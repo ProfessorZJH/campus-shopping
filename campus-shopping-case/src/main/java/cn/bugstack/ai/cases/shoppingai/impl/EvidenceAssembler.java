@@ -79,13 +79,80 @@ public final class EvidenceAssembler {
         return messages
             .stream()
             .map(message -> {
+                if (!"assistant".equals(message.role())) {
+                    return message;
+                }
+                boolean hasCitations = message.citationsRecorded() && !message.citations().isEmpty();
+                if (hasCitations) {
+                    boolean anyRevoked = message
+                        .citations()
+                        .stream()
+                        .anyMatch(citation -> !allowedIds.contains(citation.documentId()));
+                    if (anyRevoked) {
+                        // 引用粒度权限纪元校验：仅当该条历史消息实际引用的文档被撤权时遮蔽该条回复，不波及同会话其余商品对话。
+                        return new MessageVO(
+                            message.id(),
+                            message.conversationId(),
+                            message.role(),
+                            "资料权限或版本已变化，此历史回答已隐藏，请重新提问。",
+                            message.createdAt(),
+                            fingerprint,
+                            List.of(),
+                            true,
+                            false,
+                            List.of(),
+                            message.diagnostics(),
+                            null,
+                            null
+                        );
+                    }
+                    List<AiCitationVO> valid = message
+                        .citations()
+                        .stream()
+                        .filter(citation -> validCitation(citation, currentCitations, allowedIds))
+                        .toList();
+                    if (valid.size() < message.citations().size()) {
+                        // 文档仍在可读范围内但版本已更新：保留历史回答正文，隐藏已过期的旧引用切片。
+                        return new MessageVO(
+                            message.id(),
+                            message.conversationId(),
+                            message.role(),
+                            message.content(),
+                            message.createdAt(),
+                            message.accessFingerprint(),
+                            List.of(),
+                            true,
+                            false,
+                            sanitizeCitationBlocks(message.blocks(), List.of()),
+                            message.diagnostics(),
+                            message.turnSummaryJson(),
+                            message.thoughtSummaryJson()
+                        );
+                    }
+                    List<MessageBlockVO> safeBlocks = sanitizeCitationBlocks(message.blocks(), valid);
+                    return new MessageVO(
+                        message.id(),
+                        message.conversationId(),
+                        message.role(),
+                        message.content(),
+                        message.createdAt(),
+                        message.accessFingerprint(),
+                        valid,
+                        true,
+                        true,
+                        safeBlocks,
+                        message.diagnostics(),
+                        message.turnSummaryJson(),
+                        message.thoughtSummaryJson()
+                    );
+                }
+                // 无引用记录的旧历史消息若未记录引用清单且指纹漂移，保持兼容保守策略；已记录 citationsRecorded=true 且无引用的纯商品轮次不受无关文档变动影响。
                 if (
-                    "assistant".equals(message.role()) &&
+                    !message.citationsRecorded() &&
                     message.accessFingerprint() != null &&
                     !message.accessFingerprint().isBlank() &&
                     !fingerprint.equals(message.accessFingerprint())
                 ) {
-                    // 知识权限/版本变化时同步清空 blocks，杜绝通过 blocks_json 绕过历史回答遮蔽。
                     return new MessageVO(
                         message.id(),
                         message.conversationId(),
@@ -94,30 +161,15 @@ public final class EvidenceAssembler {
                         message.createdAt(),
                         fingerprint,
                         List.of(),
-                        message.citationsRecorded(),
                         false,
-                        List.of()
+                        false,
+                        List.of(),
+                        message.diagnostics(),
+                        null,
+                        null
                     );
                 }
-                if (!message.citationsRecorded() || message.citations().isEmpty()) return message;
-                List<AiCitationVO> valid = message
-                    .citations()
-                    .stream()
-                    .filter(citation -> validCitation(citation, currentCitations, allowedIds))
-                    .toList();
-                List<MessageBlockVO> safeBlocks = sanitizeCitationBlocks(message.blocks(), valid);
-                return new MessageVO(
-                    message.id(),
-                    message.conversationId(),
-                    message.role(),
-                    message.content(),
-                    message.createdAt(),
-                    message.accessFingerprint(),
-                    valid,
-                    true,
-                    valid.size() == message.citations().size(),
-                    safeBlocks
-                );
+                return message;
             })
             .toList();
     }

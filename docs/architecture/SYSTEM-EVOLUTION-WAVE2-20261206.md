@@ -104,10 +104,10 @@ sequenceDiagram
 
 ### 2.2 并发扇出召回、加权 RRF、交叉重排与多轮槽位追踪
 
-1. **Java 词面与语义并发扇出**：[CandidateResolver.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/CandidateResolver.java) 使用有界线程池并发执行 MySQL 词面全量召回与 Python 语义商品召回（默认 `2500ms` 超时预算），任一远端超时平滑退回本地词面召回，不退回“最新 100 件”无条件截断；候选集由 [RecommendationPolicy.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/service/RecommendationPolicy.java) 确定性融合与配额采样。
+1. **Java 词面与语义并发扇出**：`CandidateResolver.java`（已于 ADR-028 移除） 使用有界线程池并发执行 MySQL 词面全量召回与 Python 语义商品召回（默认 `2500ms` 超时预算），任一远端超时平滑退回本地词面召回，不退回“最新 100 件”无条件截断；候选集由 [RecommendationPolicy.java](../../campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/service/RecommendationPolicy.java) 确定性融合与配额采样。
 2. **加权 RRF 与组合 MMR 多样性排序**：[ranking.py](../../ai-service/app/ranking.py) 提供支持通道权重的 `reciprocal_rank_fusion`（消除本地演示伪向量对高置信度 BM25 的等权稀释）与 `mmr_category_rerank`（套餐/搭配场景按品类惩罚同款多规格冗余）。
 3. **可插拔重排与外发最小化**：[reranker.py](../../ai-service/app/reranker.py) 内置零依赖 `LocalCrossFeatureReranker` 与带熔断（3 次/30 秒触发 20 秒冷却）的 `CrossEncoderReranker`；`external_allowed=False` 的内部文档严格禁止发往远端重排接口。
-4. **确定性多轮槽位状态机**：[slot_tracker.py](../../ai-service/app/slot_tracker.py) 在 [engine.py](../../ai-service/app/engine.py) 入口确定性解析预算、数量、规格偏好/排除、省略主语追问与话题切换，与 Java 侧规格校验保持同构。
+4. **确定性多轮槽位状态机**：`slot_tracker.py`（已于 ADR-028 移除） 在 [engine.py](../../ai-service/app/engine.py) 入口确定性解析预算、数量、规格偏好/排除、省略主语追问与话题切换，与 Java 侧规格校验保持同构。
 
 ### 2.3 L1/L2 多级缓存与优雅降级
 

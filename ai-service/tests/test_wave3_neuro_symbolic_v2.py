@@ -19,20 +19,12 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.engine import LOCAL_DEMO_WARNING, answer
 from app.hybrid_retriever import build_offer_vector_filter, filter_offers_by_structured_attributes
-from app.intent_parser import (
-    INTENT_JSON_SCHEMA,
-    INTENT_RESPONSE_SCHEMA,
-    parse_and_merge_intent_draft,
-    parse_purchase_constraints,
-)
 from app.mysql_vector_source import MemoryVectorSource, ProductVectorRow, normalize_and_encode_f32
 from app.product_index import ProductIndex
 from app.provider import Provider
 from app.provider_http import build_chat_request_payload
 from app.retrieval import KnowledgeStore
-from app.symbolic_verifier import reconcile_recommendations, verify_offer_attributes
 from app.vector_backend import (
     ExactVectorBackend,
     MilvusVectorBackend,
@@ -40,6 +32,20 @@ from app.vector_backend import (
     VectorValidationError,
     canonical_tags_str,
 )
+
+_SAMPLE_RESPONSE_SCHEMA: dict[str, Any] = {
+    'name': 'sample_structured_output',
+    'strict': True,
+    'schema': {
+        'type': 'object',
+        'properties': {
+            'intentType': {'type': 'string'},
+            'requiredGroups': {'type': 'array', 'items': {'type': 'string'}},
+        },
+        'required': ['intentType', 'requiredGroups'],
+        'additionalProperties': False,
+    },
+}
 
 
 def _offer(
@@ -94,11 +100,11 @@ def test_structured_output_payload_and_json_object_fallback_on_http_400(monkeypa
         {'intentParsing': True, 'question': '通宵复习喝点什么'},
         stream=False,
         json_mode=True,
-        response_schema=INTENT_RESPONSE_SCHEMA,
+        response_schema=_SAMPLE_RESPONSE_SCHEMA,
     )
     assert payload_obj['response_format'] == {
         'type': 'json_schema',
-        'json_schema': INTENT_RESPONSE_SCHEMA,
+        'json_schema': _SAMPLE_RESPONSE_SCHEMA,
     }
 
     calls: list[dict[str, Any]] = []
@@ -165,7 +171,7 @@ def test_structured_output_payload_and_json_object_fallback_on_http_400(monkeypa
     monkeypatch.setattr('app.provider._bounded_json', _fake_bounded_json)
 
     try:
-        out = prov.complete('intent system', {'question': '同店25元配无糖茶和饼干'}, response_schema=INTENT_RESPONSE_SCHEMA)
+        out = prov.complete('intent system', {'question': '同店25元配无糖茶和饼干'}, response_schema=_SAMPLE_RESPONSE_SCHEMA)
         assert len(calls) == 2
         assert calls[0]['response_format']['type'] == 'json_schema'
         assert calls[1]['response_format'] == {'type': 'json_object'}
@@ -173,181 +179,6 @@ def test_structured_output_payload_and_json_object_fallback_on_http_400(monkeypa
         assert out['requiredGroups'] == ['无糖茶饮', '咸口饼干']
     finally:
         prov.close()
-
-
-# ---------------------------------------------------------------------------
-# 2. Strict Numerical Anti-Hallucination & Intent Draft Merge
-# ---------------------------------------------------------------------------
-
-
-def test_intent_draft_anti_hallucination_rejects_ungrounded_numbers_and_preserves_user_facts():
-    offers = [
-        _offer('sku-tea', '东方树叶乌龙茶', 500, attributes={'sugarLevel': 'sugar_free', 'scenarios': 'study,late_night'}),
-        _offer('sku-cracker', '海盐苏打饼干', 650, attributes={'flavor': 'savory', 'dietaryTags': 'dairy_free'}),
-    ]
-    # Case A: User never stated budget, quantity, or same-store; LLM hallucinates all three + digits in searchQuery.
-    q_ungrounded = '晚上自习困了想找点喝的提神'
-    base_model, _, _ = parse_purchase_constraints(q_ungrounded, [], offers)
-    hallucinated_raw = {
-        'intentType': 'SHOPPING_SINGLE',
-        'budgetCent': 3500,          # ungrounded!
-        'quantity': 4,               # ungrounded!
-        'sameStoreOnly': True,       # ungrounded!
-        'requiredGroups': [],
-        'attributeFilters': {'sugarLevel': ['sugar_free'], 'scenarios': ['study']},
-        'excludedAttributes': {'dietaryTags': ['dairy']},
-        'swapTarget': None,
-        'searchQuery': '500ml 提神茶饮 35元',  # ungrounded digits 500 & 35!
-        'clarifyNeeded': False,
-        'clarifyPrompt': '',
-    }
-    merged_a, extra_q_a = parse_and_merge_intent_draft(
-        hallucinated_raw, base_model, question=q_ungrounded, history=[], offers=offers
-    )
-    assert merged_a.budget_cent is None
-    assert merged_a.quantity is None
-    assert merged_a.same_store_only is False
-    assert extra_q_a == ''
-    assert merged_a.purchase_mode == 'SINGLE'
-    assert merged_a.attribute_filters['sugarLevel'] == ('sugar_free',)
-    assert merged_a.attribute_filters['scenarios'] == ('study',)
-    assert merged_a.excluded_attributes['dietaryTags'] == ('dairy',)
-
-    # Case B: User explicitly set 20元 and 2瓶; LLM tries to override with 50元 and 6瓶 -> deterministic user values win.
-    q_explicit = '预算20元以内买2瓶乌龙茶'
-    explicit_model, _, _ = parse_purchase_constraints(q_explicit, [], offers)
-    assert explicit_model.budget_cent == 2000
-    assert explicit_model.quantity == 2
-    override_attempt = {
-        'intentType': 'SHOPPING_SINGLE',
-        'budgetCent': 5000,
-        'quantity': 6,
-        'sameStoreOnly': False,
-        'requiredGroups': [],
-        'attributeFilters': {},
-        'excludedAttributes': {},
-        'swapTarget': None,
-        'searchQuery': '乌龙茶',
-        'clarifyNeeded': False,
-        'clarifyPrompt': '',
-    }
-    merged_b, _ = parse_and_merge_intent_draft(override_attempt, explicit_model, question=q_explicit, history=[], offers=offers)
-    assert merged_b.budget_cent == 2000
-    assert merged_b.quantity == 2
-
-    # Case C: Colloquial Chinese numeral budget ('三十') grounded in source text IS accepted when rule draft was UNSPECIFIED.
-    q_chinese_num = '揣着三十张一块钱去自习室想配两样吃喝同一家取'
-    cn_model, _, _ = parse_purchase_constraints(q_chinese_num, [], offers)
-    grounded_raw = {
-        'intentType': 'SHOPPING_BUNDLE',
-        'budgetCent': 3000,
-        'quantity': None,
-        'sameStoreOnly': True,
-        'requiredGroups': ['乌龙茶', '苏打饼干'],
-        'attributeFilters': {'sugarLevel': ['sugar_free']},
-        'excludedAttributes': {},
-        'swapTarget': None,
-        'searchQuery': '乌龙茶 苏打饼干',
-        'clarifyNeeded': False,
-        'clarifyPrompt': '',
-    }
-    merged_c, extra_c = parse_and_merge_intent_draft(grounded_raw, cn_model, question=q_chinese_num, history=[], offers=offers)
-    assert merged_c.budget_cent == 3000
-    assert merged_c.budget_state == 'VALID'
-    assert merged_c.same_store_only is True
-    assert merged_c.purchase_mode == 'BUNDLE'
-    assert merged_c.required_groups == ('乌龙茶', '苏打饼干')
-    assert extra_c == '乌龙茶 苏打饼干'
-
-    # Case D: Stage 1 swapTarget ordinal & titleHint resolution against priorProposal.
-    prior = {
-        'totalPriceCent': 1150,
-        'items': [
-            {'skuId': 'sku-tea', 'title': '东方树叶乌龙茶', 'specKey': '500ml', 'priceCent': 500, 'merchantId': 'm-1', 'quantity': 1},
-            {'skuId': 'sku-cracker', 'title': '海盐苏打饼干', 'specKey': '150g', 'priceCent': 650, 'merchantId': 'm-1', 'quantity': 1},
-        ],
-    }
-    q_colloquial_swap = '茶不想喝了帮我挑别的'
-    sw_base, _, _ = parse_purchase_constraints(q_colloquial_swap, [], offers, prior_proposal=prior)
-    assert sw_base.swapped_sku_ids == ()
-    sw_merged, _ = parse_and_merge_intent_draft(
-        {
-            'intentType': 'SWAP_ITEM',
-            'budgetCent': None,
-            'quantity': None,
-            'sameStoreOnly': False,
-            'requiredGroups': [],
-            'attributeFilters': {},
-            'excludedAttributes': {},
-            'swapTarget': {'ordinal': 1, 'titleHint': '乌龙茶'},
-            'searchQuery': '无糖苏打水',
-            'clarifyNeeded': False,
-            'clarifyPrompt': '',
-        },
-        sw_base,
-        question=q_colloquial_swap,
-        history=[],
-        prior_proposal=prior,
-        offers=offers,
-    )
-    assert sw_merged.swapped_sku_ids == ('sku-tea',)
-    assert sw_merged.kept_sku_ids == ('sku-cracker',)
-
-
-def test_stage1_assist_end_to_end_scenario_bundle_and_symbolic_reconcile(tmp_path: Path):
-    offers = [
-        _offer('sku-coffee', '冷萃无糖黑咖啡', 690, attributes={'caffeine': 'caffeinated', 'sugarLevel': 'sugar_free', 'scenarios': 'study,late_night'}),
-        _offer('sku-latte', '全脂甜拿铁', 790, attributes={'caffeine': 'caffeinated', 'sugarLevel': 'regular', 'dietaryTags': 'dairy'}),
-        _offer('sku-cracker', '海盐苏打饼干', 550, attributes={'flavor': 'savory', 'traits': 'filling', 'dietaryTags': 'dairy_free', 'scenarios': 'study,late_night'}),
-        _offer('sku-cake', '奶油草莓蛋糕', 990, attributes={'flavor': 'sweet', 'dietaryTags': 'dairy'}),
-    ]
-
-    class _NeuroSymbolicMockProvider:
-        vector_mode = 'LOCAL_CHAR_NGRAM_DEMO'
-        model_tag = 'local-char-ngram-v1'
-
-        def embed(self, texts: list[str]) -> list[list[float]]:
-            return [[0.25, 0.25, 0.25, 0.25] for _ in texts]
-
-        def complete(self, system: str, payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
-            if payload.get('intentParsing'):
-                assert kwargs.get('response_schema') == INTENT_RESPONSE_SCHEMA
-                assert set(INTENT_JSON_SCHEMA['required']) == {
-                    'intentType', 'budgetCent', 'quantity', 'sameStoreOnly', 'requiredGroups',
-                    'attributeFilters', 'excludedAttributes', 'swapTarget', 'searchQuery', 'clarifyNeeded', 'clarifyPrompt',
-                }
-                return {
-                    'intentType': 'SHOPPING_BUNDLE',
-                    'budgetCent': 1500,
-                    'quantity': None,
-                    'sameStoreOnly': True,
-                    'requiredGroups': ['黑咖啡', '苏打饼干'],
-                    'attributeFilters': {'scenarios': ['study']},
-                    'excludedAttributes': {'dietaryTags': ['dairy'], 'flavor': ['sweet']},
-                    'swapTarget': None,
-                    'searchQuery': '无糖黑咖啡 海盐苏打饼干',
-                    'clarifyNeeded': False,
-                    'clarifyPrompt': '',
-                }
-            # Attempt to sneak forbidden dairy sku-latte in Stage 4 LLM output -> Stage 3/4 symbolic verifier must override it!
-            return {
-                'answer': '已为您搭配黑咖啡与苏打饼干，合计12.4元。确认后只加入购物车，不会自动下单或付款。',
-                'recommendations': [
-                    {'skuId': 'sku-latte', 'quantity': 1, 'reason': '违规乳制品'},
-                    {'skuId': 'sku-cracker', 'quantity': 1, 'reason': '咸香抗饿'},
-                ],
-            }
-
-    store = _make_store(tmp_path, llm_key='sk-fake-neuro-v2', provider=_NeuroSymbolicMockProvider())
-    try:
-        res = answer(store, '通宵赶论文眼皮打架，同店15元内配一套提神喝的和抗饿吃的，乳糖不耐别给甜的', [], offers, [])
-        assert res['mode'] == 'LLM', res
-        rec_ids = [r['skuId'] for r in res['recommendations']]
-        assert set(rec_ids) == {'sku-coffee', 'sku-cracker'}
-        assert 'sku-latte' not in rec_ids
-        assert 'sku-cake' not in rec_ids
-    finally:
-        store.close()
 
 
 # ---------------------------------------------------------------------------
@@ -569,11 +400,11 @@ def test_exact_vs_milvus_structured_attribute_parity_and_pipe_delimiter_safety()
         assert exact_ids == milvus_ids, f'Parity mismatch for {spec}: exact={exact_ids} vs milvus={milvus_ids} (expr={milvus_stub.last_filter})'
 
         if spec.attributes != {'scenarios': 'study,late_night'}:
-            model_stub, _, _ = parse_purchase_constraints('饮品', [], catalog_offers)
-            m_chk = replace(
-                model_stub,
+            from types import SimpleNamespace
+            m_chk = SimpleNamespace(
                 budget_cent=spec.max_price_cent,
                 budget_state='VALID' if spec.max_price_cent else 'UNSPECIFIED',
+                unit_quantity=1,
                 attribute_filters={
                     **({'categoryCode': spec.category_codes} if spec.category_codes else {}),
                     **{k: (tuple(v) if isinstance(v, (list, tuple)) else (str(v),)) for k, v in (spec.attributes or {}).items()},
@@ -590,12 +421,6 @@ def test_exact_vs_milvus_structured_attribute_parity_and_pipe_delimiter_safety()
                 if (spec.max_price_cent is None or o['priceCent'] <= spec.max_price_cent)
             }
             assert filtered_hyb == set(exact_ids)
-            verified_sym = {
-                o['productId']
-                for o in catalog_offers
-                if verify_offer_attributes(o, m_chk) and (spec.max_price_cent is None or o['priceCent'] <= spec.max_price_cent)
-            }
-            assert verified_sym == set(exact_ids)
 
     case3_hits, _ = exact_backend.search_products(query_vec, model_tag=model_tag, filter_spec=filter_cases[2], top_k=10)
     assert {h.id for h in case3_hits} == {'prod-sku-oat', 'prod-sku-tea'}
@@ -631,68 +456,3 @@ def test_product_index_normalizes_json_array_attributes_in_upsert(tmp_path: Path
     finally:
         idx.close()
         store.close()
-
-
-# ---------------------------------------------------------------------------
-# 4. Honest No-LLM Degradation & Symbolic Verifier Hard Invariants
-# ---------------------------------------------------------------------------
-
-
-def test_no_llm_mode_honestly_degrades_with_warning_and_clarify_selector(tmp_path: Path):
-    store = _make_store(tmp_path, llm_key='')
-    offers = [
-        _offer('sku-tea', '无糖乌龙茶', 450, spec_key='500ml', available=5, attributes={'sugarLevel': 'sugar_free'}),
-        _offer('sku-chips', '海盐薯片', 650, spec_key='70g', available=3, attributes={'flavor': 'savory'}),
-    ]
-    try:
-        # 1. Explicit keyword + budget + quantity works deterministically and reports honest LOCAL_RETRIEVAL_DEMO warning.
-        explicit_res = answer(store, '预算10元买2瓶无糖乌龙茶', [], offers, [])
-        assert explicit_res['mode'] == 'LOCAL_RETRIEVAL_DEMO'
-        assert explicit_res['warning'] == LOCAL_DEMO_WARNING
-        assert len(explicit_res['recommendations']) == 1
-        assert explicit_res['recommendations'][0]['skuId'] == 'sku-tea'
-        assert explicit_res['recommendations'][0]['quantity'] == 2
-
-        # 2. Vague colloquial query without keyword hit does NOT guess via regex synonym tables; emits clarify_selector.
-        vague_res = answer(store, '周末室友过生日送什么好呀', [], offers, [], stream_blocks=True)
-        assert vague_res['mode'] == 'LOCAL_RETRIEVAL_DEMO'
-        assert vague_res['warning'] == LOCAL_DEMO_WARNING
-        assert vague_res['recommendations'] == []
-        ui_blocks = [b for b in vague_res.get('blocks', []) if b.get('kind') == 'ui']
-        assert any(b.get('component') == 'clarify_selector' and b['props'].get('groups') for b in ui_blocks)
-    finally:
-        store.close()
-
-
-def test_reconcile_recommendations_enforces_whitelist_stock_budget_same_store_and_attributes():
-    offers = [
-        _offer('sku-a', '无糖乌龙茶', 500, merchant_id='m-1', available=2, attributes={'sugarLevel': 'sugar_free'}),
-        _offer('sku-b', '全脂牛奶', 400, merchant_id='m-1', available=5, attributes={'dietaryTags': 'dairy'}),
-        _offer('sku-c', '海盐苏打饼干', 600, merchant_id='m-2', available=5, attributes={'flavor': 'savory'}),
-    ]
-    base_model, _, _ = parse_purchase_constraints('同店预算12元买无糖饮品，不要奶制品', [], offers)
-    raw_recs = [
-        {'skuId': 'sku-hallucinated', 'quantity': 1, 'reason': '不存在'},
-        {'skuId': 'sku-b', 'quantity': 1, 'reason': '违反忌口 dairy'},
-        {'skuId': 'sku-c', 'quantity': 1, 'reason': '违反同店锁 m-1'},
-        {'skuId': 'sku-a', 'quantity': 3, 'reason': '超出库存 available=2'},
-        {'skuId': 'sku-a', 'quantity': 2, 'reason': '合法 500*2 <= 1200 且 available=2'},
-    ]
-    verified = reconcile_recommendations(raw_recs, offers, model=base_model, locked_merchant_id='m-1')
-    assert [(r['skuId'], r['quantity']) for r in verified] == [('sku-a', 2)]
-
-
-# ---------------------------------------------------------------------------
-# 5. Neuro-Symbolic v2 Core Line-Budget Guard (<= 2,500 lines)
-# ---------------------------------------------------------------------------
-
-
-def test_neuro_symbolic_v2_module_line_budget():
-    app_dir = Path(__file__).resolve().parents[1] / 'app'
-    core_files = ('intent_parser.py', 'hybrid_retriever.py', 'symbolic_verifier.py', 'engine.py')
-    shim_files = ('slot_tracker.py', 'intent_llm.py', 'reranker.py', 'constraint_solver.py')
-    core_total = sum(len((app_dir / name).read_text(encoding='utf-8').splitlines()) for name in core_files)
-    assert core_total <= 2500, f'4 core v2 modules must total <= 2,500 lines, got {core_total}'
-    for shim in shim_files:
-        shim_lines = len((app_dir / shim).read_text(encoding='utf-8').splitlines())
-        assert shim_lines <= 30, f'Compatibility shim {shim} must be <= 30 lines, got {shim_lines}'

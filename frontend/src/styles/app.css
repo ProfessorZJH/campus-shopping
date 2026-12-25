@@ -3,6 +3,8 @@
 @import './auth.css';
 @import './consumer.css';
 @import './guide.css';
+@import './intelligent-ui-primitives.css';
+@import './intelligent-ui.css';
 @import './backoffice.css';
 @import './themes.css';
 @import './responsive.css';

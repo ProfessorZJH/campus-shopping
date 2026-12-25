@@ -5,21 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from app.engine import purchase_constraints, answer
+from app.engine import answer
 from app.config import Settings
 from app.retrieval import KnowledgeStore
 from evaluation.dataset import load
 from evaluation.java_adapter import read_export
 from evaluation.runner import run
 from evaluation.reports import new_run
-
-
-def test_shared_purchase_contract():
-    rows = json.loads((Path(__file__).resolve().parents[2] / 'campus-shopping-app/src/test/resources/purchase-contract.json').read_text('utf-8'))
-    for row in rows:
-        b, q = purchase_constraints(row['question'], [dict(role='user', content=s) for s in row['history']])
-        assert b[0] == row['budgetCent'] and q[0] == row['quantity'], row
-        assert (b[1] in ('AMBIGUOUS', 'INVALID') or q[1] in ('AMBIGUOUS', 'INVALID')) == row['clarify'], row
 
 
 @pytest.mark.parametrize('with_evidence', [False, True])

@@ -1,0 +1,160 @@
+package cn.bugstack.ai.test.commerce;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import cn.bugstack.ai.cases.shoppingai.IConversationTurnCase;
+import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
+import cn.bugstack.ai.cases.shoppingai.agent.AgentToolContracts.*;
+import cn.bugstack.ai.cases.shoppingai.agent.AgentToolGateway;
+import cn.bugstack.ai.cases.shoppingai.agent.AgentTurnOrchestrator;
+import cn.bugstack.ai.cases.shoppingai.agent.TurnCapabilityTokenService;
+import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
+import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
+import cn.bugstack.ai.domain.catalog.service.ICatalogCandidateQuery;
+import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
+import cn.bugstack.ai.domain.inventory.service.IInventoryService;
+import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.*;
+import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
+import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
+import cn.bugstack.ai.domain.shoppingai.service.IUserPreferenceMemoryService;
+import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.Test;
+
+/** 验证 AgentTurnOrchestrator SSE v3 事件顺序、真相锁定持久化与真实多轮历史+偏好注入（Task 3.3）。 */
+class AgentV5OrchestratorAndSseV3Test {
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void orchestratesSseV3WithLockedDraftPersistenceAndNoReset() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T12:00:00Z"), ZoneOffset.UTC);
+        IConversationService conversations = mock(IConversationService.class);
+        IConversationTurnCase turns = mock(IConversationTurnCase.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IUserPreferenceMemoryService memory = mock(IUserPreferenceMemoryService.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+
+        TurnCapabilityTokenService tokenSvc = new TurnCapabilityTokenService("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8), clock);
+        AgentToolGateway toolGateway = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-secret",
+            "svc-secret",
+            clock
+        );
+
+        ConversationTurnVO turn = new ConversationTurnVO("c-100", "u-1", "tok-100");
+        when(conversations.beginTurn("u-1", "c-100", "20元买无糖茶")).thenReturn(turn);
+        when(conversations.turnStatus("u-1", "c-100")).thenReturn(new ConversationTurnStatusVO("c-100", "RUNNING", null));
+        when(conversations.messages("u-1", "c-100", 16)).thenReturn(
+            List.of(
+                new MessageVO("m-1", "c-100", "user", "平时喜欢无糖", clock.instant(), "fp"),
+                new MessageVO("m-2", "c-100", "assistant", "好的，会优先挑无糖现货。", clock.instant(), "fp")
+            )
+        );
+        when(knowledge.readableScope("u-1")).thenReturn(List.of());
+        when(memory.get("u-1")).thenReturn(
+            new UserPreferenceMemoryVO("u-1", List.of("spicy"), List.of("sugar_free"), "东区", 1000L, 2500L, List.of(), 1, clock.instant())
+        );
+
+        SkuOfferVO tea1 = new SkuOfferVO("sku-1", "p-1", "m-1", "s-1", "东方树叶", "500ml", 450L, 2L, "PUBLISHED", "ACTIVE", "", "", "drink");
+        SkuOfferVO tea2 = new SkuOfferVO("sku-2", "p-2", "m-1", "s-1", "三得利乌龙茶", "500ml", 500L, 4L, "PUBLISHED", "ACTIVE", "", "", "drink");
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(tea1, tea2));
+        when(inventory.stocks(anyList())).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-1", 10, 0, 1L), new StockVO("m-1", "s-1", "sku-2", 8, 0, 1L)));
+
+        // 模拟 Python Agent Runtime 流式推送 SSE v3 事件并回调 Java ToolGateway 锁定草稿
+        when(engine.streamAgentTurn(any(), any(), any())).thenAnswer(inv -> {
+            AiAgentTurnModels.AgentTurnRequest req = inv.getArgument(0);
+            Consumer<AiAgentStreamEventVO> listener = inv.getArgument(1);
+            // 验证传入的真实多轮历史同时包含 user 和 assistant 以及结构化偏好记忆
+            assertEquals(2, req.history().size());
+            assertEquals("assistant", req.history().get(1).role());
+            assertEquals(List.of("spicy"), req.userPreferences().get("dietaryExclusions"));
+
+            TurnCapabilityTokenService.Claims claims = tokenSvc.verify(req.capabilityToken());
+            CommitDraftResponse locked = toolGateway.commitRecommendationDraft(
+                claims,
+                new CommitDraftRequest(
+                    "无糖茶双瓶方案",
+                    List.of(new DraftItemInput("sku-1", 1, "首选", "0糖经典"), new DraftItemInput("sku-2", 1, "备选", "回甘清爽")),
+                    2000L,
+                    List.of(),
+                    List.of(),
+                    "native"
+                )
+            );
+            assertEquals("LOCKED", locked.status());
+
+            listener.accept(new AiAgentStreamEventVO("thought_delta", Map.of("text", "正在核验两款无糖茶实时库存与价格")));
+            listener.accept(new AiAgentStreamEventVO("tool_call", Map.of("callId", "c1", "tool", "commit_recommendation_draft", "label", "锁定推荐方案")));
+            listener.accept(
+                new AiAgentStreamEventVO("tool_result", Map.of("callId", "c1", "tool", "commit_recommendation_draft", "summary", "已锁定 2 款", "status", "ok"))
+            );
+            listener.accept(new AiAgentStreamEventVO("artifact_locked", Map.of("draftId", locked.draft().draftId(), "artifactType", "recommendation")));
+            listener.accept(new AiAgentStreamEventVO("answer_delta", Map.of("text", "首选 [#1] 东方树叶（¥4.50），次选 [#2] 三得利乌龙茶（¥5）。")));
+
+            return new AiAgentTurnModels.AgentTurnResponse(
+                "首选 [#1] 东方树叶（¥4.50），次选 [#2] 三得利乌龙茶（¥5）。",
+                "AGENT_V5",
+                Map.of("draftId", locked.draft().draftId()),
+                List.of(Map.of("artifactType", "recommendation", "payload", Map.of("draftId", locked.draft().draftId()))),
+                List.of(),
+                List.of(),
+                "{}",
+                "{}",
+                null,
+                320L
+            );
+        });
+
+        List<ProposalItemVO> persistedItems = new ArrayList<>();
+        when(turns.supportsTurnDiagnostics()).thenReturn(true);
+        when(turns.complete(eq(turn), eq("20元买无糖茶"), anyString(), anyList(), anyList(), anyList(), any(), anyString(), any())).thenAnswer(inv -> {
+            persistedItems.addAll(inv.getArgument(3));
+            return new ProposalVO("prop-1", "u-1", "c-100", "PENDING", List.copyOf(persistedItems), "h", clock.instant().plusSeconds(600));
+        });
+
+        AgentTurnOrchestrator orchestrator = new AgentTurnOrchestrator(
+            conversations,
+            turns,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            engine,
+            tokenSvc,
+            toolGateway,
+            memory,
+            clock
+        );
+
+        List<String> eventTypes = new ArrayList<>();
+        ChatResult result = orchestrator.runTurn("u-1", "c-100", "20元买无糖茶", null, null, ev -> eventTypes.add(ev.type()), (BooleanSupplier) () -> false);
+
+        assertEquals(List.of("thought_delta", "tool_call", "tool_result", "artifact_locked", "answer_delta"), eventTypes);
+        assertFalse(eventTypes.contains("reset"));
+        assertNotNull(result.proposal());
+        assertEquals(2, persistedItems.size());
+        assertEquals("sku-1", persistedItems.get(0).skuId());
+        assertEquals("sku-2", persistedItems.get(1).skuId());
+        assertEquals(450L, persistedItems.get(0).priceCent());
+        assertEquals(500L, persistedItems.get(1).priceCent());
+    }
+}

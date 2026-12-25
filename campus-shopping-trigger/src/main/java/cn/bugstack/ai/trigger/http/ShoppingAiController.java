@@ -6,6 +6,7 @@ import static cn.bugstack.ai.types.common.Checks.require;
 import static cn.bugstack.ai.types.common.Checks.text;
 
 import cn.bugstack.ai.api.IShoppingAiApi;
+import cn.bugstack.ai.api.dto.AiTurnDiagnosticsResponseDTO;
 import cn.bugstack.ai.api.dto.ChatRequestDTO;
 import cn.bugstack.ai.api.dto.ChatResponseDTO;
 import cn.bugstack.ai.api.dto.CitationResponseDTO;
@@ -23,6 +24,7 @@ import cn.bugstack.ai.api.dto.ProposalItemResponseDTO;
 import cn.bugstack.ai.api.dto.ProposalResponseDTO;
 import cn.bugstack.ai.api.dto.RenameConversationRequestDTO;
 import cn.bugstack.ai.api.dto.UiStateDTO;
+import cn.bugstack.ai.api.dto.UserMemoryResponseDTO;
 import cn.bugstack.ai.api.response.Response;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
 import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
@@ -82,6 +84,7 @@ public class ShoppingAiController implements IShoppingAiApi {
                 .latencyMs(answer.latencyMs())
                 .budgetMaxCent(answer.budgetMaxCent())
                 .blocks(messageBlocks(answer.blocks()))
+                .diagnostics(diagnosticsDto(answer.diagnostics()))
                 .build()
         );
     }
@@ -196,10 +199,42 @@ public class ShoppingAiController implements IShoppingAiApi {
                         )
                         .citationStatus(citationStatus(m))
                         .blocks(messageBlocks(m.blocks()))
+                        .diagnostics(diagnosticsDto(m.diagnostics()))
                         .build();
                 })
                 .toList()
         );
+    }
+
+    private static AiTurnDiagnosticsResponseDTO diagnosticsDto(cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO d) {
+        if (d == null) return null;
+        return AiTurnDiagnosticsResponseDTO.builder()
+            .answerSource(d.answerSource())
+            .fallbackReason(d.fallbackReason())
+            .genUiParseStatus(d.genUiParseStatus())
+            .droppedBlockCount(d.droppedBlockCount())
+            .providerHost(d.providerHost())
+            .model(d.model())
+            .promptTokens(d.promptTokens())
+            .completionTokens(d.completionTokens())
+            .reasoningTokens(d.reasoningTokens())
+            .totalTokens(d.totalTokens())
+            .upstreamHttpStatus(d.upstreamHttpStatus())
+            .llmCalls(d.llmCalls())
+            .primaryLlmCalls(d.primaryLlmCalls())
+            .auxLlmCalls(d.auxLlmCalls())
+            .upstreamHttpRequests(d.upstreamHttpRequests())
+            .retryCount(d.retryCount())
+            .succeededCalls(d.succeededCalls())
+            .failedCalls(d.failedCalls())
+            .usageMissingCalls(d.usageMissingCalls())
+            .usageStatus(d.usageStatus())
+            .usageSource(d.usageSource())
+            .mode(d.mode())
+            .warning(d.warning())
+            .vectorDegraded(d.vectorDegraded())
+            .vectorDegradeReason(d.vectorDegradeReason())
+            .build();
     }
 
     /** 查询本人当前会话轮次状态；租约令牌只留在服务端。 */
@@ -435,6 +470,55 @@ public class ShoppingAiController implements IShoppingAiApi {
                     .map(i -> item(i.snapshot(), i.productId(), i.detailAvailable(), i.detailUnavailableReason()))
                     .toList()
             )
+            .build();
+    }
+
+    @Override
+    @GetMapping("/ai/memory")
+    public Response<UserMemoryResponseDTO> userMemory(Principal principal) {
+        String currentActor = cleanActor(principal);
+        return ApiResponses.success(toMemoryDto(shopping.userMemory(currentActor)));
+    }
+
+    @Override
+    @DeleteMapping("/ai/memory/items")
+    public Response<UserMemoryResponseDTO> deleteUserMemoryItem(
+        @RequestParam("field") String field,
+        @RequestParam(value = "value", defaultValue = "") String value,
+        Principal principal
+    ) {
+        String currentActor = cleanActor(principal);
+        String cleanField = text(field, "记忆槽位", 32);
+        String cleanValue = value == null ? "" : value.trim();
+        return ApiResponses.success(toMemoryDto(shopping.removeUserMemoryItem(currentActor, cleanField, cleanValue)));
+    }
+
+    @Override
+    @DeleteMapping("/ai/memory")
+    public Response<UserMemoryResponseDTO> clearUserMemory(Principal principal) {
+        String currentActor = cleanActor(principal);
+        return ApiResponses.success(toMemoryDto(shopping.clearUserMemory(currentActor)));
+    }
+
+    private static UserMemoryResponseDTO toMemoryDto(cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO m) {
+        if (m == null) {
+            return UserMemoryResponseDTO.builder()
+                .dietaryExclusions(List.of())
+                .tastePreferences(List.of())
+                .defaultPickupZone("")
+                .dislikedTerms(List.of())
+                .version(0)
+                .build();
+        }
+        return UserMemoryResponseDTO.builder()
+            .dietaryExclusions(m.dietaryExclusions())
+            .tastePreferences(m.tastePreferences())
+            .defaultPickupZone(m.defaultPickupZone())
+            .typicalBudgetMinCent(m.typicalBudgetMinCent())
+            .typicalBudgetMaxCent(m.typicalBudgetMaxCent())
+            .dislikedTerms(m.dislikedTerms())
+            .version(m.version())
+            .updatedAt(m.updatedAt())
             .build();
     }
 

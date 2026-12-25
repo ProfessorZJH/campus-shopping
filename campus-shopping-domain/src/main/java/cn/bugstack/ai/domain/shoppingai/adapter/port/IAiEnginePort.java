@@ -158,6 +158,27 @@ public interface IAiEnginePort {
         return new cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels.SemanticSearchResult(semanticProductRanks(question, limit), "EXACT", null);
     }
 
+    /** 是否原生支持 Agent v5 多轮 Tool-Calling 与 SSE v3 透明思考流。 */
+    default boolean supportsAgentV5() {
+        return false;
+    }
+
+    /** 同步执行 Agent v5 轮次。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse runAgentTurn(
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest request
+    ) {
+        throw new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.AI_UNAVAILABLE);
+    }
+
+    /** 流式执行 Agent v5 轮次并透传 SSE v3 六类正交事件。 */
+    default cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse streamAgentTurn(
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest request,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO> eventListener,
+        java.util.function.BooleanSupplier cancelled
+    ) {
+        return runAgentTurn(request);
+    }
+
     /** Wave 2 运行态探针（GET /v1/vectors/runtime），用于模型/维度漂移检测。 */
     default cn.bugstack.ai.domain.shoppingai.model.valobj.VectorRuntimeVO vectorRuntime() {
         throw new UnsupportedOperationException("vectorRuntime not implemented");

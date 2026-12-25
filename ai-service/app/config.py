@@ -87,6 +87,7 @@ class Settings:
     llm_url: str = ""
     llm_key: str = ""
     llm_model: str = ""
+    llm_proxy: str = ""
     milvus_uri: str = ""
     milvus_token: str = ""
     milvus_transport: str = "auto"
@@ -223,6 +224,18 @@ class Settings:
             or ""
         ).strip()
 
+        iui_provider = os.getenv("IUI_LLM_PROVIDER", "").strip().lower()
+        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
+        openai_url = (os.getenv("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/")
+        openai_model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-4.1"
+        llm_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
+        llm_key = os.getenv("LLM_API_KEY", "")
+        llm_model = os.getenv("LLM_MODEL", "")
+        if openai_key and (iui_provider == "openai" or not llm_key):
+            llm_url = openai_url
+            llm_key = openai_key
+            llm_model = openai_model
+
         return cls(
             api_key=os.getenv("AI_SERVICE_KEY", ""),
             vector_backend=raw_vb,
@@ -236,9 +249,10 @@ class Settings:
             embedding_fallback_model=os.getenv("EMBEDDING_FALLBACK_MODEL", "").strip(),
             embedding_dimensions=int(os.getenv("EMBEDDING_DIMENSIONS", "0") or "0"),
             embedding_proxy=os.getenv("EMBEDDING_PROXY", "").strip(),
-            llm_url=os.getenv("LLM_BASE_URL", "").rstrip("/"),
-            llm_key=os.getenv("LLM_API_KEY", ""),
-            llm_model=os.getenv("LLM_MODEL", ""),
+            llm_url=llm_url,
+            llm_key=llm_key,
+            llm_model=llm_model,
+            llm_proxy=os.getenv("LLM_PROXY", "").strip(),
             milvus_uri=milvus_uri,
             milvus_token=milvus_token,
             milvus_transport=os.getenv("MILVUS_TRANSPORT", "auto").strip().lower() or "auto",
@@ -311,14 +325,15 @@ class Settings:
                 raise ValueError("配置 EMBEDDING_FALLBACK_MODEL 前必须先配置主 EMBEDDING_MODEL")
             if len(self.embedding_fallback_model) > 128 or any(ord(ch) < 32 for ch in self.embedding_fallback_model):
                 raise ValueError("EMBEDDING_FALLBACK_MODEL 格式非法")
-        if self.embedding_proxy:
-            parsed_proxy = urlsplit(self.embedding_proxy)
-            if parsed_proxy.scheme not in ("http", "https") or not parsed_proxy.hostname:
-                raise ValueError("EMBEDDING_PROXY 必须为合法 http/https 代理地址")
-            if parsed_proxy.username or parsed_proxy.password:
-                raise ValueError("EMBEDDING_PROXY 不允许内嵌凭据")
-            if parsed_proxy.scheme == "http" and parsed_proxy.hostname.lower() not in ("127.0.0.1", "localhost", "::1"):
-                raise ValueError("明文 HTTP EMBEDDING_PROXY 仅允许本机回环地址")
+        for proxy_val, proxy_env in ((self.embedding_proxy, "EMBEDDING_PROXY"), (self.llm_proxy, "LLM_PROXY")):
+            if proxy_val:
+                parsed_proxy = urlsplit(proxy_val)
+                if parsed_proxy.scheme not in ("http", "https") or not parsed_proxy.hostname:
+                    raise ValueError(f"{proxy_env} 必须为合法 http/https 代理地址")
+                if parsed_proxy.username or parsed_proxy.password:
+                    raise ValueError(f"{proxy_env} 不允许内嵌凭据")
+                if parsed_proxy.scheme == "http" and parsed_proxy.hostname.lower() not in ("127.0.0.1", "localhost", "::1"):
+                    raise ValueError(f"明文 HTTP {proxy_env} 仅允许本机回环地址")
         for prefix in ("embedding", "llm", "reranker", "vision"):
             values = [getattr(self, prefix + "_" + x) for x in ("url", "key", "model")]
             if any(values) and not all(values):

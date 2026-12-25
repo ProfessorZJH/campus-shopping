@@ -64,16 +64,23 @@ def add_campus_bundle(page, ui):
     """以原生 ES Module 加载打包后的 ui.bundle.js 及按路由拆分的 chunks/*.js，兼容离线 DOM 契约页。"""
     root = resolve_built_ui_dir(ui)
 
+    mime_map = {
+        '.js': 'application/javascript; charset=utf-8',
+        '.css': 'text/css; charset=utf-8',
+        '.wasm': 'application/wasm',
+    }
+
     def serve_bundle(route):
         rel = urlparse(route.request.url).path.lstrip('/')
         target = (root / rel).resolve()
-        if not rel.endswith('.js') or (root != target.parent and root not in target.parents) or not target.is_file():
+        content_type = mime_map.get(target.suffix.lower())
+        if not content_type or (root != target.parent and root not in target.parents) or not target.is_file():
             route.fulfill(status=404, body='Not Found')
             return
         route.fulfill(
             status=200,
             headers={
-                'Content-Type': 'application/javascript; charset=utf-8',
+                'Content-Type': content_type,
                 'Access-Control-Allow-Origin': '*',
             },
             body=target.read_bytes(),

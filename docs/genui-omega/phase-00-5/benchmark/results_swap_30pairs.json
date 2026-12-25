@@ -1,0 +1,1834 @@
+{
+  "meta": {
+    "phase": "00.5.1",
+    "model": "deepseek-chat",
+    "providerHost": "api.deepseek.com",
+    "catalogSkuCount": 46,
+    "caseCount": 30,
+    "note": "Same 46-SKU pool, same 30 swap cases, same locked SKU/budget/exclusion/same-store constraints, and identical verify_swap_outcome validator. Algorithmic local latency measures JS findLocalSwapCandidate; full browser DOM+Vue local swap latency (100 runs) is reported separately in results_csp_tx_perf_v2.json for apples-to-apples user-perceived speedup calculation!"
+  },
+  "summary": {
+    "localPoolSwap": {
+      "n": 30,
+      "swapSuccessCount": 27,
+      "swapSuccessRate": 0.9,
+      "llmCallsTotal": 0,
+      "candidateQueriesTotal": 30,
+      "latencyMs": {
+        "p50": 0.016,
+        "p95": 0.023,
+        "p99": 0.031,
+        "max": 0.033
+      },
+      "tokensTotal": 0
+    },
+    "realLlmSwap": {
+      "n": 30,
+      "httpSuccessCount": 29,
+      "swapSuccessCount": 24,
+      "swapSuccessRate": 0.8,
+      "llmCallsTotal": 30,
+      "upstreamAttemptsTotal": 30,
+      "candidateQueriesTotal": 30,
+      "ttftMs": {
+        "p50": 868.05,
+        "p95": 2176.224
+      },
+      "latencyMs": {
+        "p50": 1270.36,
+        "p95": 2535.358,
+        "p99": 2945.404,
+        "max": 3093.88
+      },
+      "avgPromptTokens": 4595.9,
+      "avgCompletionTokens": 105.9,
+      "avgTotalTokens": 4701.7,
+      "sumTotalTokens": 136350,
+      "missingUsageCount": 1
+    },
+    "matchedBothSuccessComparison": {
+      "matchedPairCount": 24,
+      "localAlgorithmicP50Ms": 0.014,
+      "realLlmP50Ms": 1216.765,
+      "algorithmicSpeedupRatio": 86911.8,
+      "browserDomSpeedupNote": "Compute user-perceived speedup using browser 100-run local swap DOM P50 from results_csp_tx_perf_v2.json"
+    }
+  },
+  "cases": [
+    {
+      "caseId": "SWAP-01",
+      "description": "锁定饮品，替换同品类零食（预算¥74.50，同店优先，不辣）",
+      "planSkuIds": [
+        "1d0405e0-34a1-45dd-9a6b-5f094f0a8358",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "lockedSkuIds": [
+        "1d0405e0-34a1-45dd-9a6b-5f094f0a8358"
+      ],
+      "targetSkuId": "00449562-fa47-47f9-8f6a-bc94d7309d91",
+      "budgetCent": 7450,
+      "sameStoreOnly": true,
+      "excludeTerms": [
+        "辣"
+      ]
+    },
+    {
+      "caseId": "SWAP-02",
+      "description": "锁定饮品，替换同品类零食（预算¥65.70）",
+      "planSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "4a1654f1-0716-484d-8b49-513c91b318cd"
+      ],
+      "lockedSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9"
+      ],
+      "targetSkuId": "2e2d62ef-f398-44dd-9bf2-612359a80159",
+      "budgetCent": 6570,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-03",
+      "description": "锁定饮品，替换同品类零食（预算¥53.20，不辣）",
+      "planSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d"
+      ],
+      "lockedSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a"
+      ],
+      "targetSkuId": "328402b0-b703-49da-ad43-40f365c10d17",
+      "budgetCent": 5320,
+      "sameStoreOnly": false,
+      "excludeTerms": [
+        "辣"
+      ]
+    },
+    {
+      "caseId": "SWAP-04",
+      "description": "锁定饮品，替换同品类零食（预算¥72.60，同店优先）",
+      "planSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d"
+      ],
+      "lockedSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5"
+      ],
+      "targetSkuId": "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+      "budgetCent": 7260,
+      "sameStoreOnly": true,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-05",
+      "description": "锁定饮品，替换同品类零食（预算¥70.60，不辣）",
+      "planSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb"
+      ],
+      "lockedSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527"
+      ],
+      "targetSkuId": "4a1654f1-0716-484d-8b49-513c91b318cd",
+      "budgetCent": 7060,
+      "sameStoreOnly": false,
+      "excludeTerms": [
+        "辣"
+      ]
+    },
+    {
+      "caseId": "SWAP-06",
+      "description": "锁定饮品，替换同品类零食（预算¥65.30）",
+      "planSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69",
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+        "dae9a81f-ac2c-4ba5-9fc0-245305af26fe"
+      ],
+      "lockedSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69"
+      ],
+      "targetSkuId": "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+      "budgetCent": 6530,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-07",
+      "description": "锁定饮品，替换同品类零食（预算¥43.70，同店优先，不辣）",
+      "planSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20",
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91"
+      ],
+      "lockedSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20"
+      ],
+      "targetSkuId": "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+      "budgetCent": 4370,
+      "sameStoreOnly": true,
+      "excludeTerms": [
+        "辣"
+      ]
+    },
+    {
+      "caseId": "SWAP-08",
+      "description": "锁定饮品，替换同品类零食（预算¥59.60）",
+      "planSkuIds": [
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17",
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159"
+      ],
+      "lockedSkuIds": [
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17"
+      ],
+      "targetSkuId": "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb",
+      "budgetCent": 5960,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-09",
+      "description": "锁定饮品，替换同品类零食（预算¥47.90，不辣）",
+      "planSkuIds": [
+        "895a4ab6-00aa-4407-aa86-8d1e32012d1d",
+        "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+        "328402b0-b703-49da-ad43-40f365c10d17"
+      ],
+      "lockedSkuIds": [
+        "895a4ab6-00aa-4407-aa86-8d1e32012d1d"
+      ],
+      "targetSkuId": "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+      "budgetCent": 4790,
+      "sameStoreOnly": false,
+      "excludeTerms": [
+        "辣"
+      ]
+    },
+    {
+      "caseId": "SWAP-10",
+      "description": "锁定饮品，替换同品类零食（预算¥94.60，同店优先）",
+      "planSkuIds": [
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "lockedSkuIds": [
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677"
+      ],
+      "targetSkuId": "00449562-fa47-47f9-8f6a-bc94d7309d91",
+      "budgetCent": 9460,
+      "sameStoreOnly": true,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-11",
+      "description": "锁定零食，替换同品类饮品（预算¥55.40，不含碳酸）",
+      "planSkuIds": [
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "1d0405e0-34a1-45dd-9a6b-5f094f0a8358",
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a"
+      ],
+      "lockedSkuIds": [
+        "00449562-fa47-47f9-8f6a-bc94d7309d91"
+      ],
+      "targetSkuId": "1d0405e0-34a1-45dd-9a6b-5f094f0a8358",
+      "budgetCent": 5540,
+      "sameStoreOnly": false,
+      "excludeTerms": [
+        "可乐",
+        "碳酸"
+      ]
+    },
+    {
+      "caseId": "SWAP-12",
+      "description": "锁定零食，替换同品类饮品（预算¥59.70）",
+      "planSkuIds": [
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "25389108-5bdf-474f-8a8b-4be1f35efde9",
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5"
+      ],
+      "lockedSkuIds": [
+        "2e2d62ef-f398-44dd-9bf2-612359a80159"
+      ],
+      "targetSkuId": "25389108-5bdf-474f-8a8b-4be1f35efde9",
+      "budgetCent": 5970,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-13",
+      "description": "锁定零食，替换同品类饮品（预算¥37.30，不含碳酸）",
+      "planSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "4ee15e36-3040-40b7-9d69-986803aa2527"
+      ],
+      "lockedSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17"
+      ],
+      "targetSkuId": "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+      "budgetCent": 3730,
+      "sameStoreOnly": false,
+      "excludeTerms": [
+        "可乐",
+        "碳酸"
+      ]
+    },
+    {
+      "caseId": "SWAP-14",
+      "description": "锁定零食，替换同品类饮品（预算¥74.20）",
+      "planSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "7ce07bae-1730-4f51-9308-786f3439fb69"
+      ],
+      "lockedSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "targetSkuId": "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+      "budgetCent": 7420,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-15",
+      "description": "锁定零食，替换同品类饮品（预算¥52.80，不含碳酸）",
+      "planSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "7facf3da-78f6-4e35-94e1-66894940ba20"
+      ],
+      "lockedSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd"
+      ],
+      "targetSkuId": "4ee15e36-3040-40b7-9d69-986803aa2527",
+      "budgetCent": 5280,
+      "sameStoreOnly": false,
+      "excludeTerms": [
+        "可乐",
+        "碳酸"
+      ]
+    },
+    {
+      "caseId": "SWAP-16",
+      "description": "锁定零食，替换同品类饮品（预算¥67.30）",
+      "planSkuIds": [
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+        "7ce07bae-1730-4f51-9308-786f3439fb69",
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17"
+      ],
+      "lockedSkuIds": [
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d"
+      ],
+      "targetSkuId": "7ce07bae-1730-4f51-9308-786f3439fb69",
+      "budgetCent": 6730,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-17",
+      "description": "锁定零食，替换同品类饮品（预算¥42.40，不含碳酸）",
+      "planSkuIds": [
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+        "7facf3da-78f6-4e35-94e1-66894940ba20",
+        "895a4ab6-00aa-4407-aa86-8d1e32012d1d"
+      ],
+      "lockedSkuIds": [
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d"
+      ],
+      "targetSkuId": "7facf3da-78f6-4e35-94e1-66894940ba20",
+      "budgetCent": 4240,
+      "sameStoreOnly": false,
+      "excludeTerms": [
+        "可乐",
+        "碳酸"
+      ]
+    },
+    {
+      "caseId": "SWAP-18",
+      "description": "锁定零食，替换同品类饮品（预算¥85.60）",
+      "planSkuIds": [
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb",
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17",
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677"
+      ],
+      "lockedSkuIds": [
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb"
+      ],
+      "targetSkuId": "83fb2acf-67b2-47c6-b41f-4680951a7e17",
+      "budgetCent": 8560,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-19",
+      "description": "锁定饮品，替换同品类日用品（预算¥94.00）",
+      "planSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9",
+        "018ab7a1-45ed-4bfb-aeb3-d7a43967a59a"
+      ],
+      "lockedSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9"
+      ],
+      "targetSkuId": "018ab7a1-45ed-4bfb-aeb3-d7a43967a59a",
+      "budgetCent": 9400,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-20",
+      "description": "锁定饮品，替换同品类日用品（预算¥50.70）",
+      "planSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "338b3906-1bce-4e60-a3f6-8b17b3f43836"
+      ],
+      "lockedSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a"
+      ],
+      "targetSkuId": "338b3906-1bce-4e60-a3f6-8b17b3f43836",
+      "budgetCent": 5070,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-21",
+      "description": "锁定饮品，替换同品类日用品（预算¥57.70）",
+      "planSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "38bef8ed-427f-433b-89ce-1cb5a69722d6"
+      ],
+      "lockedSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5"
+      ],
+      "targetSkuId": "38bef8ed-427f-433b-89ce-1cb5a69722d6",
+      "budgetCent": 5770,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-22",
+      "description": "锁定饮品，替换同品类日用品（预算¥44.90）",
+      "planSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "57fc8552-e58a-4f64-8967-b3f80164f04e"
+      ],
+      "lockedSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527"
+      ],
+      "targetSkuId": "57fc8552-e58a-4f64-8967-b3f80164f04e",
+      "budgetCent": 4490,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-23",
+      "description": "锁定饮品，替换同品类日用品（预算¥57.40）",
+      "planSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69",
+        "cbb8b35c-43de-400c-99b7-aa9e5656face"
+      ],
+      "lockedSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69"
+      ],
+      "targetSkuId": "cbb8b35c-43de-400c-99b7-aa9e5656face",
+      "budgetCent": 5740,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-24",
+      "description": "锁定饮品，替换同品类日用品（预算¥72.00）",
+      "planSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20",
+        "eb9409ff-dfed-4695-9332-fcc5711b4c73"
+      ],
+      "lockedSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20"
+      ],
+      "targetSkuId": "eb9409ff-dfed-4695-9332-fcc5711b4c73",
+      "budgetCent": 7200,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-25",
+      "description": "锁定饮品，替换同品类水果（预算¥41.60）",
+      "planSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "4672d21c-cda0-471f-a7bc-1dc0dbdd6064"
+      ],
+      "lockedSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a"
+      ],
+      "targetSkuId": "4672d21c-cda0-471f-a7bc-1dc0dbdd6064",
+      "budgetCent": 4160,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-26",
+      "description": "锁定饮品，替换同品类水果（预算¥66.70）",
+      "planSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "4ad9515f-34eb-4065-b72e-8992e6140b42"
+      ],
+      "lockedSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5"
+      ],
+      "targetSkuId": "4ad9515f-34eb-4065-b72e-8992e6140b42",
+      "budgetCent": 6670,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-27",
+      "description": "锁定饮品，替换同品类水果（预算¥42.90）",
+      "planSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "97f830b8-2b21-40e5-9b7f-b6945769f71d"
+      ],
+      "lockedSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527"
+      ],
+      "targetSkuId": "97f830b8-2b21-40e5-9b7f-b6945769f71d",
+      "budgetCent": 4290,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-28",
+      "description": "锁定零食，替换同品类文具（预算¥44.00）",
+      "planSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "3925627c-4b41-4dc8-ac84-8fb5e8518f4e"
+      ],
+      "lockedSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17"
+      ],
+      "targetSkuId": "3925627c-4b41-4dc8-ac84-8fb5e8518f4e",
+      "budgetCent": 4400,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-29",
+      "description": "锁定零食，替换同品类文具（预算¥56.80）",
+      "planSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "737c2688-9a46-44ce-b2d6-d4791972a6ed"
+      ],
+      "lockedSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "targetSkuId": "737c2688-9a46-44ce-b2d6-d4791972a6ed",
+      "budgetCent": 5680,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    },
+    {
+      "caseId": "SWAP-30",
+      "description": "锁定零食，替换同品类文具（预算¥70.70）",
+      "planSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "ba4d44df-c794-4a7a-80ab-51b4a8143d4b"
+      ],
+      "lockedSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd"
+      ],
+      "targetSkuId": "ba4d44df-c794-4a7a-80ab-51b4a8143d4b",
+      "budgetCent": 7070,
+      "sameStoreOnly": false,
+      "excludeTerms": []
+    }
+  ],
+  "localResults": [
+    {
+      "caseId": "SWAP-01",
+      "elapsedMs": 0.033,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "1d0405e0-34a1-45dd-9a6b-5f094f0a8358",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": false,
+      "newSkuId": "2e2d62ef-f398-44dd-9bf2-612359a80159",
+      "totalCent": 5860,
+      "sameStore": false,
+      "violations": [
+        "same_store_violated:merchants=2"
+      ]
+    },
+    {
+      "caseId": "SWAP-02",
+      "elapsedMs": 0.0178,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "4a1654f1-0716-484d-8b49-513c91b318cd"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "00449562-fa47-47f9-8f6a-bc94d7309d91",
+      "totalCent": 5160,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-03",
+      "elapsedMs": 0.016,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+      "totalCent": 3960,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-04",
+      "elapsedMs": 0.0199,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+      "totalCent": 6060,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-05",
+      "elapsedMs": 0.0159,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+      "totalCent": 5370,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-06",
+      "elapsedMs": 0.0136,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69",
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "dae9a81f-ac2c-4ba5-9fc0-245305af26fe"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "4a1654f1-0716-484d-8b49-513c91b318cd",
+      "totalCent": 5220,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-07",
+      "elapsedMs": 0.0088,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": false,
+      "newSkuId": "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+      "totalCent": 3870,
+      "sameStore": false,
+      "violations": [
+        "same_store_violated:merchants=2"
+      ]
+    },
+    {
+      "caseId": "SWAP-08",
+      "elapsedMs": 0.0137,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "00449562-fa47-47f9-8f6a-bc94d7309d91",
+      "totalCent": 4260,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-09",
+      "elapsedMs": 0.0152,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "895a4ab6-00aa-4407-aa86-8d1e32012d1d",
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+        "328402b0-b703-49da-ad43-40f365c10d17"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+      "totalCent": 3590,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-10",
+      "elapsedMs": 0.0164,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": false,
+      "newSkuId": "2e2d62ef-f398-44dd-9bf2-612359a80159",
+      "totalCent": 7870,
+      "sameStore": false,
+      "violations": [
+        "same_store_violated:merchants=2"
+      ]
+    },
+    {
+      "caseId": "SWAP-11",
+      "elapsedMs": 0.0249,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+      "totalCent": 4440,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-12",
+      "elapsedMs": 0.017,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "e8a9c652-4b3a-442f-b985-71469e0d327f",
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "e8a9c652-4b3a-442f-b985-71469e0d327f",
+      "totalCent": 4850,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-13",
+      "elapsedMs": 0.0188,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+        "4ee15e36-3040-40b7-9d69-986803aa2527"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+      "totalCent": 2550,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-14",
+      "elapsedMs": 0.0165,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "1d0405e0-34a1-45dd-9a6b-5f094f0a8358",
+        "7ce07bae-1730-4f51-9308-786f3439fb69"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "1d0405e0-34a1-45dd-9a6b-5f094f0a8358",
+      "totalCent": 6120,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-15",
+      "elapsedMs": 0.0188,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "ee452768-2578-4474-adb3-7d4968899343",
+        "7facf3da-78f6-4e35-94e1-66894940ba20"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "ee452768-2578-4474-adb3-7d4968899343",
+      "totalCent": 4170,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-16",
+      "elapsedMs": 0.0164,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+        "895a4ab6-00aa-4407-aa86-8d1e32012d1d",
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "895a4ab6-00aa-4407-aa86-8d1e32012d1d",
+      "totalCent": 5530,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-17",
+      "elapsedMs": 0.0176,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+        "ba0b2d46-53db-48b8-af0a-ae0cd631fe97",
+        "895a4ab6-00aa-4407-aa86-8d1e32012d1d"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "ba0b2d46-53db-48b8-af0a-ae0cd631fe97",
+      "totalCent": 3320,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-18",
+      "elapsedMs": 0.0166,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb",
+        "ee452768-2578-4474-adb3-7d4968899343",
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "ee452768-2578-4474-adb3-7d4968899343",
+      "totalCent": 7260,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-19",
+      "elapsedMs": 0.0182,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9",
+        "eb9409ff-dfed-4695-9332-fcc5711b4c73"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "eb9409ff-dfed-4695-9332-fcc5711b4c73",
+      "totalCent": 5500,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-20",
+      "elapsedMs": 0.0118,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "cbb8b35c-43de-400c-99b7-aa9e5656face"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "cbb8b35c-43de-400c-99b7-aa9e5656face",
+      "totalCent": 2170,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-21",
+      "elapsedMs": 0.0113,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "57fc8552-e58a-4f64-8967-b3f80164f04e"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "57fc8552-e58a-4f64-8967-b3f80164f04e",
+      "totalCent": 3170,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-22",
+      "elapsedMs": 0.0111,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "38bef8ed-427f-433b-89ce-1cb5a69722d6"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "38bef8ed-427f-433b-89ce-1cb5a69722d6",
+      "totalCent": 2090,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-23",
+      "elapsedMs": 0.0111,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69",
+        "338b3906-1bce-4e60-a3f6-8b17b3f43836"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "338b3906-1bce-4e60-a3f6-8b17b3f43836",
+      "totalCent": 3640,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-24",
+      "elapsedMs": 0.011,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20",
+        "018ab7a1-45ed-4bfb-aeb3-d7a43967a59a"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "018ab7a1-45ed-4bfb-aeb3-d7a43967a59a",
+      "totalCent": 6100,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-25",
+      "elapsedMs": 0.0114,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "bbad0793-d87f-4c8f-9c10-a3f464889b4b"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "bbad0793-d87f-4c8f-9c10-a3f464889b4b",
+      "totalCent": 2070,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-26",
+      "elapsedMs": 0.0111,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "e7976514-5a06-4eb2-9f36-44aefb238aa2"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "e7976514-5a06-4eb2-9f36-44aefb238aa2",
+      "totalCent": 4070,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-27",
+      "elapsedMs": 0.0109,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "bbad0793-d87f-4c8f-9c10-a3f464889b4b"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "bbad0793-d87f-4c8f-9c10-a3f464889b4b",
+      "totalCent": 2690,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-28",
+      "elapsedMs": 0.0114,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "d44b3258-f94e-429e-9c74-7550be8f97bb"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "d44b3258-f94e-429e-9c74-7550be8f97bb",
+      "totalCent": 2030,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-29",
+      "elapsedMs": 0.0109,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a",
+      "totalCent": 3070,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-30",
+      "elapsedMs": 0.0108,
+      "llmCalls": 0,
+      "candidateQueries": 1,
+      "newPlanSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "d44b3258-f94e-429e-9c74-7550be8f97bb"
+      ],
+      "foundCandidate": true,
+      "swapSucceeded": true,
+      "newSkuId": "d44b3258-f94e-429e-9c74-7550be8f97bb",
+      "totalCent": 3960,
+      "sameStore": false,
+      "violations": []
+    }
+  ],
+  "llmResults": [
+    {
+      "caseId": "SWAP-01",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 2658.43,
+      "elapsedMs": 3093.88,
+      "promptTokens": 4631,
+      "completionTokens": 124,
+      "totalTokens": 4755,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "1d0405e0-34a1-45dd-9a6b-5f094f0a8358",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "rawText": "{\"skuIds\":[\"1d0405e0-34a1-45dd-9a6b-5f094f0a8358\",\"2e2d62ef-f398-44dd-9bf2-612359a80159\",\"3af352b5-be46-4dc4-aa59-b0bdeb39476c\"],\"reason\":\"替换为同店同品类有库存的日式豚骨叉烧泡面杯面(1390分)，不含辣，总价5860分未超预算，且不与已选商品重复。\"}",
+      "swapSucceeded": false,
+      "newSkuId": "2e2d62ef-f398-44dd-9bf2-612359a80159",
+      "totalCent": 5860,
+      "sameStore": false,
+      "violations": [
+        "same_store_violated:merchants=2"
+      ]
+    },
+    {
+      "caseId": "SWAP-02",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1381.21,
+      "elapsedMs": 1765.29,
+      "promptTokens": 4628,
+      "completionTokens": 116,
+      "totalTokens": 4744,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9",
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "4a1654f1-0716-484d-8b49-513c91b318cd"
+      ],
+      "rawText": "{\"skuIds\":[\"25389108-5bdf-474f-8a8b-4be1f35efde9\",\"328402b0-b703-49da-ad43-40f365c10d17\",\"4a1654f1-0716-484d-8b49-513c91b318cd\"],\"reason\":\"替换为同品类同店有库存的日式豚骨泡面杯面（750分），总价4430分未超预算，且不与已锁定及其他商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "328402b0-b703-49da-ad43-40f365c10d17",
+      "totalCent": 4430,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-03",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 806.02,
+      "elapsedMs": 1187.83,
+      "promptTokens": 4622,
+      "completionTokens": 124,
+      "totalTokens": 4746,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d"
+      ],
+      "rawText": "{\"skuIds\":[\"31a95951-15cc-48fd-8ae0-eea4d63b805a\",\"dae9a81f-ac2c-4ba5-9fc0-245305af26fe\",\"a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d\"],\"reason\":\"替换为同店同品类红烧劲道半干鲜面速食泡面碗(890分)，有库存、不含辣、未重复，总价3960分未超上限。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+      "totalCent": 3960,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-04",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1016.29,
+      "elapsedMs": 1451.92,
+      "promptTokens": 4621,
+      "completionTokens": 107,
+      "totalTokens": 4728,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d"
+      ],
+      "rawText": "{\"skuIds\":[\"35f2df47-0526-4a67-825d-b1b939dfe7d5\",\"b8752824-554f-48ed-bb5e-f3bba5dbfa8d\",\"b8752824-554f-48ed-bb5e-f3bba5dbfa8d\"],\"reason\":\"同店food候选仅剩该能量棒另一规格，但会与已保留商品重复，无法满足不重复约束\"}",
+      "swapSucceeded": false,
+      "newSkuId": null,
+      "totalCent": 4760,
+      "sameStore": false,
+      "violations": [
+        "duplicate_sku_in_plan",
+        "expected_1_replacement_got_0"
+      ]
+    },
+    {
+      "caseId": "SWAP-05",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 889.33,
+      "elapsedMs": 1325.79,
+      "promptTokens": 4633,
+      "completionTokens": 125,
+      "totalTokens": 4758,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb"
+      ],
+      "rawText": "{\"skuIds\":[\"4ee15e36-3040-40b7-9d69-986803aa2527\",\"2e2d62ef-f398-44dd-9bf2-612359a80159\",\"c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb\"],\"reason\":\"替换为同品类同店有库存的日式浓汤豚骨叉烧泡面杯面(1390分)，不含辣，总价4270分未超预算，且不与已选商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "2e2d62ef-f398-44dd-9bf2-612359a80159",
+      "totalCent": 4270,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-06",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1339.55,
+      "elapsedMs": 1683.26,
+      "promptTokens": 4630,
+      "completionTokens": 115,
+      "totalTokens": 4745,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "dae9a81f-ac2c-4ba5-9fc0-245305af26fe"
+      ],
+      "rawText": "{\"skuIds\":[\"7ce07bae-1730-4f51-9308-786f3439fb69\",\"00449562-fa47-47f9-8f6a-bc94d7309d91\",\"dae9a81f-ac2c-4ba5-9fc0-245305af26fe\"],\"reason\":\"替换为同品类food的每日坚果海苔脆综合学习零食包(1480分)，有库存且不重复，总价4020分未超预算。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "00449562-fa47-47f9-8f6a-bc94d7309d91",
+      "totalCent": 4020,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-07",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1117.81,
+      "elapsedMs": 1666.02,
+      "promptTokens": 4622,
+      "completionTokens": 113,
+      "totalTokens": 4735,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "00449562-fa47-47f9-8f6a-bc94d7309d91"
+      ],
+      "rawText": "{\"skuIds\":[\"7facf3da-78f6-4e35-94e1-66894940ba20\",\"3af352b5-be46-4dc4-aa59-b0bdeb39476c\",\"00449562-fa47-47f9-8f6a-bc94d7309d91\"],\"reason\":\"替换为同店同品类的高蛋白黑巧燕麦能量棒零食（2190分），无辣、有库存，总价3870分未超上限。\"}",
+      "swapSucceeded": false,
+      "newSkuId": "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+      "totalCent": 3870,
+      "sameStore": false,
+      "violations": [
+        "same_store_violated:merchants=2"
+      ]
+    },
+    {
+      "caseId": "SWAP-08",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1226.65,
+      "elapsedMs": 1703.82,
+      "promptTokens": 4632,
+      "completionTokens": 121,
+      "totalTokens": 4753,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17",
+        "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159"
+      ],
+      "rawText": "{\"skuIds\":[\"83fb2acf-67b2-47c6-b41f-4680951a7e17\",\"dae9a81f-ac2c-4ba5-9fc0-245305af26fe\",\"2e2d62ef-f398-44dd-9bf2-612359a80159\"],\"reason\":\"替换为同品类同店有库存的红烧劲道半干鲜面速食泡面碗（890分），总价3670分未超预算，且不与已选商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "dae9a81f-ac2c-4ba5-9fc0-245305af26fe",
+      "totalCent": 3670,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-09",
+      "httpStatus": null,
+      "error": "EXC:ConnectTimeout:timed out",
+      "parseError": "json_parse_err:Expecting value: line 1 column 1 (char 0)",
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": null,
+      "elapsedMs": 15484.39,
+      "promptTokens": null,
+      "completionTokens": null,
+      "totalTokens": null,
+      "usageStatus": "UNKNOWN",
+      "newPlanSkuIds": [],
+      "rawText": "",
+      "swapSucceeded": false,
+      "newSkuId": null,
+      "totalCent": null,
+      "sameStore": false,
+      "violations": [
+        "EXC:ConnectTimeout:timed out"
+      ]
+    },
+    {
+      "caseId": "SWAP-10",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 868.05,
+      "elapsedMs": 1240.51,
+      "promptTokens": 4626,
+      "completionTokens": 119,
+      "totalTokens": 4745,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677",
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c"
+      ],
+      "rawText": "{\"skuIds\":[\"8eb29801-da31-4d5e-bb4e-7e7900dfc677\",\"2e2d62ef-f398-44dd-9bf2-612359a80159\",\"3af352b5-be46-4dc4-aa59-b0bdeb39476c\"],\"reason\":\"替换为同店同品类有库存的日式浓汤豚骨叉烧泡面杯面(1390分)，总价7870分未超预算，且不与已选商品重复。\"}",
+      "swapSucceeded": false,
+      "newSkuId": "2e2d62ef-f398-44dd-9bf2-612359a80159",
+      "totalCent": 7870,
+      "sameStore": false,
+      "violations": [
+        "same_store_violated:merchants=2"
+      ]
+    },
+    {
+      "caseId": "SWAP-11",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 883.59,
+      "elapsedMs": 1281.46,
+      "promptTokens": 4638,
+      "completionTokens": 120,
+      "totalTokens": 4758,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "00449562-fa47-47f9-8f6a-bc94d7309d91",
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677",
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a"
+      ],
+      "rawText": "{\"skuIds\":[\"00449562-fa47-47f9-8f6a-bc94d7309d91\",\"8eb29801-da31-4d5e-bb4e-7e7900dfc677\",\"31a95951-15cc-48fd-8ae0-eea4d63b805a\"],\"reason\":\"替换为同品类drink的高钙低脂晚安纯牛奶整箱（4290分），有库存、无排除词，总价5450分未超5540分上限。\"}",
+      "swapSucceeded": false,
+      "newSkuId": "8eb29801-da31-4d5e-bb4e-7e7900dfc677",
+      "totalCent": 6350,
+      "sameStore": false,
+      "violations": [
+        "over_budget:6350>5540"
+      ]
+    },
+    {
+      "caseId": "SWAP-12",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1497.56,
+      "elapsedMs": 1915.57,
+      "promptTokens": 4628,
+      "completionTokens": 128,
+      "totalTokens": 4756,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "2e2d62ef-f398-44dd-9bf2-612359a80159",
+        "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5"
+      ],
+      "rawText": "{\"skuIds\":[\"2e2d62ef-f398-44dd-9bf2-612359a80159\",\"d5e2cf1c-7cef-4369-9549-725f8a729fc1\",\"35f2df47-0526-4a67-825d-b1b939dfe7d5\"],\"reason\":\"替换为同品类drink的无糖原叶乌龙茶（600分，学一食堂东侧自提店，有库存），总价4370分未超上限，且与已锁定及其他商品不重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+      "totalCent": 4370,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-13",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 600.67,
+      "elapsedMs": 1028.58,
+      "promptTokens": 4624,
+      "completionTokens": 115,
+      "totalTokens": 4739,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+        "4ee15e36-3040-40b7-9d69-986803aa2527"
+      ],
+      "rawText": "{\"skuIds\":[\"328402b0-b703-49da-ad43-40f365c10d17\",\"d5e2cf1c-7cef-4369-9549-725f8a729fc1\",\"4ee15e36-3040-40b7-9d69-986803aa2527\"],\"reason\":\"替换为同品类drink、有库存且不重复的无糖原叶乌龙茶（600分），总价2550分未超预算，且不含忌口词。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+      "totalCent": 2550,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-14",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 743.4,
+      "elapsedMs": 1145.98,
+      "promptTokens": 4623,
+      "completionTokens": 114,
+      "totalTokens": 4737,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "ee452768-2578-4474-adb3-7d4968899343",
+        "7ce07bae-1730-4f51-9308-786f3439fb69"
+      ],
+      "rawText": "{\"skuIds\":[\"3af352b5-be46-4dc4-aa59-b0bdeb39476c\",\"ee452768-2578-4474-adb3-7d4968899343\",\"7ce07bae-1730-4f51-9308-786f3439fb69\"],\"reason\":\"替换为同品类同店有库存的12h低温冰萃美式黑咖啡（1290分），总价5130分未超预算，且不与已锁定及其他商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "ee452768-2578-4474-adb3-7d4968899343",
+      "totalCent": 5130,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-15",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 2212.84,
+      "elapsedMs": 2563.61,
+      "promptTokens": 4627,
+      "completionTokens": 118,
+      "totalTokens": 4745,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+        "7facf3da-78f6-4e35-94e1-66894940ba20"
+      ],
+      "rawText": "{\"skuIds\":[\"4a1654f1-0716-484d-8b49-513c91b318cd\",\"d5e2cf1c-7cef-4369-9549-725f8a729fc1\",\"7facf3da-78f6-4e35-94e1-66894940ba20\"],\"reason\":\"替换为同店同品类无糖原叶乌龙茶（600分），有库存、不重复、无排除词，总价3480分未超上限。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+      "totalCent": 3480,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-16",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 2121.3,
+      "elapsedMs": 2492.98,
+      "promptTokens": 4624,
+      "completionTokens": 121,
+      "totalTokens": 4745,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d",
+        "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+        "83fb2acf-67b2-47c6-b41f-4680951a7e17"
+      ],
+      "rawText": "{\"skuIds\":[\"a06e3d3a-b7c1-47a0-aa26-d64cd2041f0d\",\"d5e2cf1c-7cef-4369-9549-725f8a729fc1\",\"83fb2acf-67b2-47c6-b41f-4680951a7e17\"],\"reason\":\"替换为同品类无糖原叶乌龙茶（600分，有库存），总价4480分未超预算，且不与已锁定及其他商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+      "totalCent": 4480,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-17",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 862.84,
+      "elapsedMs": 1270.36,
+      "promptTokens": 4624,
+      "completionTokens": 119,
+      "totalTokens": 4743,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "b8752824-554f-48ed-bb5e-f3bba5dbfa8d",
+        "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+        "895a4ab6-00aa-4407-aa86-8d1e32012d1d"
+      ],
+      "rawText": "{\"skuIds\":[\"b8752824-554f-48ed-bb5e-f3bba5dbfa8d\",\"d5e2cf1c-7cef-4369-9549-725f8a729fc1\",\"895a4ab6-00aa-4407-aa86-8d1e32012d1d\"],\"reason\":\"替换为同品类drink的无糖原叶乌龙茶（600分，有库存，同店，无排除词），总价3440分未超上限。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "d5e2cf1c-7cef-4369-9549-725f8a729fc1",
+      "totalCent": 3440,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-18",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 525.65,
+      "elapsedMs": 901.33,
+      "promptTokens": 4632,
+      "completionTokens": 116,
+      "totalTokens": 4748,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb",
+        "ee452768-2578-4474-adb3-7d4968899343",
+        "8eb29801-da31-4d5e-bb4e-7e7900dfc677"
+      ],
+      "rawText": "{\"skuIds\":[\"c19be5b9-a4fb-4ea9-b8c3-b8ea474b9dbb\",\"ee452768-2578-4474-adb3-7d4968899343\",\"8eb29801-da31-4d5e-bb4e-7e7900dfc677\"],\"reason\":\"替换为同品类有库存的12h低温冰萃美式黑咖啡(1290分)，总价7260分未超预算，且不与已选商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "ee452768-2578-4474-adb3-7d4968899343",
+      "totalCent": 7260,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-19",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 816.91,
+      "elapsedMs": 1093.49,
+      "promptTokens": 4555,
+      "completionTokens": 87,
+      "totalTokens": 4642,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "25389108-5bdf-474f-8a8b-4be1f35efde9",
+        "eb9409ff-dfed-4695-9332-fcc5711b4c73"
+      ],
+      "rawText": "{\"skuIds\":[\"25389108-5bdf-474f-8a8b-4be1f35efde9\",\"eb9409ff-dfed-4695-9332-fcc5711b4c73\"],\"reason\":\"替换为同品类daily的护眼学习台灯，库存充足，总价6900分未超预算，且与已锁定商品不重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "eb9409ff-dfed-4695-9332-fcc5711b4c73",
+      "totalCent": 5500,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-20",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 945.52,
+      "elapsedMs": 1245.7,
+      "promptTokens": 4556,
+      "completionTokens": 87,
+      "totalTokens": 4643,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "38bef8ed-427f-433b-89ce-1cb5a69722d6"
+      ],
+      "rawText": "{\"skuIds\":[\"31a95951-15cc-48fd-8ae0-eea4d63b805a\",\"38bef8ed-427f-433b-89ce-1cb5a69722d6\"],\"reason\":\"替换为同品类daily抽纸巾，库存充足，价格890分，总价1470分未超预算，且不与已锁定商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "38bef8ed-427f-433b-89ce-1cb5a69722d6",
+      "totalCent": 1470,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-21",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 636.86,
+      "elapsedMs": 1310.57,
+      "promptTokens": 4552,
+      "completionTokens": 92,
+      "totalTokens": 4644,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "57fc8552-e58a-4f64-8967-b3f80164f04e"
+      ],
+      "rawText": "{\"skuIds\":[\"35f2df47-0526-4a67-825d-b1b939dfe7d5\",\"57fc8552-e58a-4f64-8967-b3f80164f04e\"],\"reason\":\"将抽纸巾替换为同品类有库存的EDI消毒湿纸巾，价格790分，总价3170分未超预算，且不与已锁定商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "57fc8552-e58a-4f64-8967-b3f80164f04e",
+      "totalCent": 3170,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-22",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 612.8,
+      "elapsedMs": 960.38,
+      "promptTokens": 4546,
+      "completionTokens": 93,
+      "totalTokens": 4639,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "cbb8b35c-43de-400c-99b7-aa9e5656face"
+      ],
+      "rawText": "{\"skuIds\":[\"4ee15e36-3040-40b7-9d69-986803aa2527\",\"cbb8b35c-43de-400c-99b7-aa9e5656face\"],\"reason\":\"替换为同品类有库存的EDI纯水弱酸便携消毒湿纸巾（1590分），总价2790分未超预算，且不与已锁定商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "cbb8b35c-43de-400c-99b7-aa9e5656face",
+      "totalCent": 2790,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-23",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1039.89,
+      "elapsedMs": 1360.85,
+      "promptTokens": 4547,
+      "completionTokens": 95,
+      "totalTokens": 4642,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "7ce07bae-1730-4f51-9308-786f3439fb69",
+        "57fc8552-e58a-4f64-8967-b3f80164f04e"
+      ],
+      "rawText": "{\"skuIds\":[\"7ce07bae-1730-4f51-9308-786f3439fb69\",\"57fc8552-e58a-4f64-8967-b3f80164f04e\"],\"reason\":\"将待替换的消毒湿纸巾替换为同品类、有库存且不重复的EDI纯水弱酸便携消毒湿纸巾（790分），总价2440分未超预算。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "57fc8552-e58a-4f64-8967-b3f80164f04e",
+      "totalCent": 2440,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-24",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 757.76,
+      "elapsedMs": 1160.07,
+      "promptTokens": 4546,
+      "completionTokens": 92,
+      "totalTokens": 4638,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "7facf3da-78f6-4e35-94e1-66894940ba20",
+        "018ab7a1-45ed-4bfb-aeb3-d7a43967a59a"
+      ],
+      "rawText": "{\"skuIds\":[\"7facf3da-78f6-4e35-94e1-66894940ba20\",\"018ab7a1-45ed-4bfb-aeb3-d7a43967a59a\"],\"reason\":\"台灯替换为同品类有库存的国AA级护眼学习台灯，总价6500分未超预算，且与已锁定商品不重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "018ab7a1-45ed-4bfb-aeb3-d7a43967a59a",
+      "totalCent": 6100,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-25",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 802.99,
+      "elapsedMs": 1103.41,
+      "promptTokens": 4548,
+      "completionTokens": 89,
+      "totalTokens": 4637,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "31a95951-15cc-48fd-8ae0-eea4d63b805a",
+        "bbad0793-d87f-4c8f-9c10-a3f464889b4b"
+      ],
+      "rawText": "{\"skuIds\":[\"31a95951-15cc-48fd-8ae0-eea4d63b805a\",\"bbad0793-d87f-4c8f-9c10-a3f464889b4b\"],\"reason\":\"替换为同品类水果杯，库存充足，总价580+1490=2070分，未超预算且不与已锁定商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "bbad0793-d87f-4c8f-9c10-a3f464889b4b",
+      "totalCent": 2070,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-26",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 565.48,
+      "elapsedMs": 855.07,
+      "promptTokens": 4552,
+      "completionTokens": 85,
+      "totalTokens": 4637,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "35f2df47-0526-4a67-825d-b1b939dfe7d5",
+        "bbad0793-d87f-4c8f-9c10-a3f464889b4b"
+      ],
+      "rawText": "{\"skuIds\":[\"35f2df47-0526-4a67-825d-b1b939dfe7d5\",\"bbad0793-d87f-4c8f-9c10-a3f464889b4b\"],\"reason\":\"替换为同品类水果杯，库存充足，总价3870分未超预算，且不与已锁定商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "bbad0793-d87f-4c8f-9c10-a3f464889b4b",
+      "totalCent": 3870,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-27",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 771.92,
+      "elapsedMs": 1092.61,
+      "promptTokens": 4554,
+      "completionTokens": 89,
+      "totalTokens": 4643,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "4ee15e36-3040-40b7-9d69-986803aa2527",
+        "bbad0793-d87f-4c8f-9c10-a3f464889b4b"
+      ],
+      "rawText": "{\"skuIds\":[\"4ee15e36-3040-40b7-9d69-986803aa2527\",\"bbad0793-d87f-4c8f-9c10-a3f464889b4b\"],\"reason\":\"替换为同品类水果杯，库存充足，总价1200+1490=2690分未超预算，且不与已锁定商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "bbad0793-d87f-4c8f-9c10-a3f464889b4b",
+      "totalCent": 2690,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-28",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 828.27,
+      "elapsedMs": 1089.8,
+      "promptTokens": 4552,
+      "completionTokens": 73,
+      "totalTokens": 4625,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "328402b0-b703-49da-ad43-40f365c10d17",
+        "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a"
+      ],
+      "rawText": "{\"skuIds\":[\"328402b0-b703-49da-ad43-40f365c10d17\",\"e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a\"],\"reason\":\"替换为同品类文具活页笔记本，有库存且总价不超预算\"}",
+      "swapSucceeded": true,
+      "newSkuId": "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a",
+      "totalCent": 1630,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-29",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 1737.23,
+      "elapsedMs": 1976.19,
+      "promptTokens": 4548,
+      "completionTokens": 81,
+      "totalTokens": 4629,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "3af352b5-be46-4dc4-aa59-b0bdeb39476c",
+        "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a"
+      ],
+      "rawText": "{\"skuIds\":[\"3af352b5-be46-4dc4-aa59-b0bdeb39476c\",\"e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a\"],\"reason\":\"替换为同品类文具笔记本，有库存且总价2190+880=3070分未超预算\"}",
+      "swapSucceeded": true,
+      "newSkuId": "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a",
+      "totalCent": 3070,
+      "sameStore": false,
+      "violations": []
+    },
+    {
+      "caseId": "SWAP-30",
+      "httpStatus": 200,
+      "error": null,
+      "parseError": null,
+      "llmCalls": 1,
+      "upstreamAttempts": 1,
+      "candidateQueries": 1,
+      "ttftMs": 795.27,
+      "elapsedMs": 1119.23,
+      "promptTokens": 4559,
+      "completionTokens": 92,
+      "totalTokens": 4651,
+      "usageStatus": "COMPLETE",
+      "newPlanSkuIds": [
+        "4a1654f1-0716-484d-8b49-513c91b318cd",
+        "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a"
+      ],
+      "rawText": "{\"skuIds\":[\"4a1654f1-0716-484d-8b49-513c91b318cd\",\"e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a\"],\"reason\":\"替换为同品类文具活页笔记本，库存充足，价格880分，总价3560分未超预算，且不与已锁定商品重复。\"}",
+      "swapSucceeded": true,
+      "newSkuId": "e4e1bc5f-d30a-4c2e-a222-9ce5cf09d91a",
+      "totalCent": 3560,
+      "sameStore": false,
+      "violations": []
+    }
+  ]
+}

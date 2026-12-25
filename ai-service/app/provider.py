@@ -9,6 +9,7 @@ import hashlib
 import json
 import time
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -25,18 +26,25 @@ from .provider_http import (
     RETRYABLE_HTTP_STATUSES, RetryBudgetPolicy,
     _CONTENT_LENGTH_RE, _HEADER_NAME_RE, _REAL_HTTPX_CLIENT, _W3C_TRACEPARENT_RE,
     _is_circuit_failure, _is_real_httpx_client as _http_is_real_client,
-    assert_payload_size, backoff_if_budget_allows, build_chat_request_payload, build_outbound_headers,
-    current_traceparent, extract_embedding_vectors, extract_usage_tokens, has_control_chars, is_circuit_failure,
-    is_retryable_status, is_retryable_transport_error, is_valid_vector as _valid_vector, open_stream_with_retry,
-    read_bounded_json, read_bounded_response_bytes, redact_secrets, redact_url_for_log,
-    remaining_timeout, run_with_retry, sanitize_traceparent, sanitized_http_error,
-    tighten_deadline, validate_outbound_url, validate_stream_response_headers,
+    assert_payload_size, backoff_if_budget_allows, build_chat_request_payload, build_embedding_request_payload,
+    build_outbound_headers, call_with_compatible_kwargs, current_traceparent, dedupe_embedding_requests,
+    execute_chat_completion_http, extract_embedding_vectors, extract_usage_tokens,
+    fetch_embedding_batch_with_fallback, finalize_llm_call_ledger, has_control_chars, is_circuit_failure,
+    is_retryable_status, is_retryable_transport_error, is_valid_vector as _valid_vector, new_llm_call_ledger,
+    open_agent_chat_stream_with_usage_fallback,
+    open_chat_stream_with_usage_fallback, open_stream_with_retry, read_bounded_json,
+    read_bounded_response_bytes, record_llm_call_result, record_llm_http_attempt, redact_secrets,
+    redact_url_for_log, remaining_timeout, resolve_cached_embeddings, run_with_retry,
+    sanitize_traceparent, sanitized_http_error, tighten_deadline, validate_outbound_url,
+    validate_stream_response_headers,
 )
 from .provider_stream import (
-    BoundedUtf8LineDecoder, IncrementalAnswerExtractor, IncrementalStreamParser,
+    AgentStreamChunk,
+    BoundedUtf8LineDecoder, IncrementalStreamParser,
     MAX_STREAM_CONTENT_BYTES, MAX_STREAM_EVENT_BYTES, MAX_STREAM_LINE_BYTES, MAX_STREAM_RESPONSE_BYTES,
-    StreamDelta, StreamEvent, _DEFAULT_FAKE_EXEC_RE, _LONE_SURROGATE_RE, _contains_surrogate,
-    extract_openai_chat_delta, iter_bounded_sse_lines, iter_openai_chat_stream, parse_json_content,
+    StreamDelta, StreamEvent, ToolCallAccumulator, _contains_surrogate,
+    extract_openai_chat_delta, iter_bounded_sse_lines, iter_openai_agent_stream,
+    iter_openai_chat_stream, parse_json_content,
 )
 from .redis_cache import RedisCache, _DEFAULT_EMBED_TTL_SECONDS, _encode_embedding_f32_safe
 
@@ -63,7 +71,11 @@ class _ProviderCore:
     def __init__(self, settings: Settings, *, clock: Callable[[], float] | None = None):
         self.settings, self._clock = settings, clock or time.monotonic
         self.redis_cache = RedisCache(url=settings.redis_url, username=getattr(settings, "redis_username", ""), password=settings.redis_password, namespace=settings.redis_namespace)
-        self._http_pool = EndpointHttpPool(llm_timeout_seconds=settings.llm_timeout_seconds, embed_proxy=settings.embedding_proxy)
+        self._http_pool = EndpointHttpPool(
+            llm_timeout_seconds=settings.llm_timeout_seconds,
+            embed_proxy=settings.embedding_proxy,
+            llm_proxy=getattr(settings, "llm_proxy", ""),
+        )
         self._embed_breaker = EndpointCircuitBreaker(threshold=self._CB_THRESHOLD, window_seconds=self._CB_WINDOW_SECONDS, open_seconds=self._CB_OPEN_SECONDS, clock=self._clock)
         self._llm_breaker = EndpointCircuitBreaker(threshold=self._CB_THRESHOLD, window_seconds=self._CB_WINDOW_SECONDS, open_seconds=self._CB_OPEN_SECONDS, clock=self._clock)
 
@@ -184,40 +196,21 @@ class _ProviderCore:
 
         real_http = _is_real_httpx_client()
         prepared = [minimized(t, "content") for t in texts]
-        resolved: list[list[float] | None] = [None] * len(prepared)
-        missing: list[tuple[int, str, str | None]] = []
-
-        cache_hits = 0
-        if real_http:
-            cache_keys = [self._embed_cache_key(m_text, input_type) for m_text in prepared]
-            cached_map = self.redis_cache.get_embedding_many(cache_keys)
-            for idx, (m_text, cache_key) in enumerate(zip(prepared, cache_keys)):
-                cached = cached_map.get(cache_key)
-                if _valid_vector(cached):
-                    resolved[idx] = cached
-                    cache_hits += 1
-                else:
-                    missing.append((idx, m_text, cache_key))
-            record_embedding_cache(hits=cache_hits, misses=len(missing))
-            if not missing:
-                vectors = [v for v in resolved if v is not None]
-                if len({len(v) for v in vectors}) != 1:
-                    raise ValueError("向量维度不一致")
-                return vectors
-        else:
-            missing = [(idx, m_text, None) for idx, m_text in enumerate(prepared)]
+        resolved, missing = resolve_cached_embeddings(
+            prepared,
+            real_http=real_http,
+            cache_key_fn=lambda text: self._embed_cache_key(text, input_type),
+            redis_cache=self.redis_cache,
+            record_cache_fn=record_embedding_cache,
+        )
+        if not missing:
+            vectors = [v for v in resolved if v is not None]
+            if len({len(v) for v in vectors}) != 1:
+                raise ValueError("向量维度不一致")
+            return vectors
 
         # 同批次重复文本只发送一次远端嵌入，再回填全部索引。
-        unique_order: list[tuple[str, str | None, list[int]]] = []
-        unique_lookup: dict[str, int] = {}
-        for orig_idx, m_text, cache_key in missing:
-            pos = unique_lookup.get(m_text)
-            if pos is None:
-                unique_lookup[m_text] = len(unique_order)
-                unique_order.append((m_text, cache_key, [orig_idx]))
-            else:
-                unique_order[pos][2].append(orig_idx)
-
+        unique_order = dedupe_embedding_requests(missing)
         embed_is_probe, embed_gen = self._acquire_circuit(
             self._embed_breaker, lambda: EmbeddingCircuitOpenError("远端向量嵌入软熔断开启")
         )
@@ -229,46 +222,22 @@ class _ProviderCore:
                 fallback_model = (getattr(s, "embedding_fallback_model", "") or "").strip()
                 if fallback_model == s.embedding_model:
                     fallback_model = ""
+                dims = int(getattr(s, "embedding_dimensions", 0) or 0)
                 for start in range(0, len(unique_order), 32):
                     slice_items = unique_order[start : start + 32]
-                    batch = [item[0] for item in slice_items]
-                    dims = int(getattr(s, "embedding_dimensions", 0) or 0)
-
-                    def _build_embed_payload(model_name: str, items: list[str]) -> dict[str, Any]:
-                        body: dict[str, Any] = {"model": model_name, "input": items}
-                        if dims > 0:
-                            body["dimensions"] = dims
-                        if model_name.startswith("nvidia/"):
-                            body.update(input_type=input_type, truncate="END")
-                        return body
-
-                    def _fetch_batch(model_name: str) -> list[list[float]]:
-                        body = _build_embed_payload(model_name, batch)
-                        # 审计仅含供应商、用途、数量和字节，不含待嵌入文本。
-                        audit(s.embedding_url, "embedding." + input_type, len(batch), body)
-                        try:
-                            data = self._post_embed(client, body, allow_retry=real_http and len(batch) == 1, deadline=deadline)
-                            return extract_embedding_vectors(data, len(batch))
-                        except httpx.HTTPStatusError as error:
-                            status = getattr(getattr(error, "response", None), "status_code", None)
-                            if len(batch) <= 1 or status not in (413, 422, 500):
-                                raise
-                            out: list[list[float]] = []
-                            for text in batch:
-                                single_payload = _build_embed_payload(model_name, [text])
-                                audit(s.embedding_url, "embedding." + input_type, 1, single_payload)
-                                single_data = self._post_embed(client, single_payload, allow_retry=real_http, deadline=deadline)
-                                out.extend(extract_embedding_vectors(single_data, 1))
-                            return out
-
-                    used_fallback = False
-                    try:
-                        vectors = _fetch_batch(s.embedding_model)
-                    except (httpx.HTTPError, ValueError):
-                        if not fallback_model or self._clock() >= deadline:
-                            raise
-                        used_fallback = True
-                        vectors = _fetch_batch(fallback_model)
+                    vectors, used_fallback = fetch_embedding_batch_with_fallback(
+                        batch=[item[0] for item in slice_items],
+                        primary_model=s.embedding_model,
+                        fallback_model=fallback_model,
+                        dims=dims,
+                        input_type=input_type,
+                        embedding_url=s.embedding_url,
+                        real_http=real_http,
+                        deadline=deadline,
+                        clock=self._clock,
+                        audit_fn=audit,
+                        post_embed_fn=lambda body, **kw: self._post_embed(client, body, **kw),
+                    )
                     for (_, cache_key, orig_indices), vector in zip(slice_items, vectors):
                         out_vec = vector
                         if real_http and cache_key and not used_fallback:
@@ -290,7 +259,6 @@ class _ProviderCore:
                 self._embed_breaker.release_probe(is_probe=embed_is_probe, generation=embed_gen)
         if to_cache:
             self.redis_cache.set_embedding_many(to_cache, ttl_seconds=_DEFAULT_EMBED_TTL_SECONDS)
-
         result = [v for v in resolved if v is not None]
         if len(result) != len(texts) or len({len(v) for v in result}) != 1:
             raise ValueError("向量维度不一致")
@@ -306,93 +274,91 @@ class _ProviderCore:
         max_retries: int | None = None,
         max_completion_tokens: int | None = None,
         response_schema: dict[str, Any] | None = None,
+        affect_circuit_breaker: bool = True,
+        meta_sink: dict[str, Any] | None = None,
+        call_role: str = "primary",
     ) -> dict[str, Any]:
         s = self.settings
         if not s.llm_key:
             raise RuntimeError("未配置真实模型")
         clean_payload = minimized(payload)
-        data = build_chat_request_payload(
-            s.llm_model,
-            system,
-            clean_payload,
-            stream=False,
-            response_schema=response_schema,
-            max_completion_tokens=max_completion_tokens,
-        )
         headers = build_outbound_headers(s.llm_key)
         url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
+        host = urlsplit(url).hostname or ""
         audit(s.llm_url, "completion", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
-
-        llm_is_probe, llm_gen = self._acquire_circuit(self._llm_breaker, lambda: LlmCircuitOpenError("远端模型软熔断开启"))
+        if affect_circuit_breaker:
+            llm_is_probe, llm_gen = self._acquire_circuit(self._llm_breaker, lambda: LlmCircuitOpenError("远端模型软熔断开启"))
+        else:
+            llm_is_probe, llm_gen = False, 0
         recorded_outcome = False
         attempted = False
+        attempt_count = 0
         eff_timeout = float(s.llm_timeout_seconds) if timeout_seconds is None else min(float(s.llm_timeout_seconds), float(timeout_seconds))
         eff_retries = self._MAX_RETRIES if max_retries is None else max(0, int(max_retries))
         deadline = tighten_deadline(self._clock() + max(0.05, eff_timeout), clock=self._clock)
 
         def _mark_attempted() -> None:
-            nonlocal attempted
+            nonlocal attempted, attempt_count
             attempted = True
-
-        def _send_body(req_body: dict[str, Any], remaining: float) -> dict[str, Any]:
-            with self._http_client("llm", read_timeout=remaining) as client:
-                req_kwargs: dict[str, Any] = {"headers": headers, "json": req_body}
-                if isinstance(client, _REAL_HTTPX_CLIENT) and _is_real_httpx_client():
-                    req_kwargs["timeout"] = remaining_timeout(deadline, clock=self._clock, connect_cap=8.0)
-                return _bounded_json(client, "POST", url, limit=MAX_LLM_RESPONSE_BYTES, deadline=deadline, clock=self._clock, **req_kwargs)
-
-        def _send(remaining: float) -> dict[str, Any]:
-            try:
-                return _send_body(data, remaining)
-            except httpx.HTTPStatusError as status_err:
-                code = getattr(getattr(status_err, "response", None), "status_code", None)
-                if response_schema and code in (400, 422) and self._clock() < deadline:
-                    fallback_data = build_chat_request_payload(
-                        s.llm_model,
-                        system,
-                        clean_payload,
-                        stream=False,
-                        response_schema=None,
-                        max_completion_tokens=max_completion_tokens,
-                    )
-                    rem2 = max(0.05, deadline - self._clock())
-                    return _send_body(fallback_data, rem2)
-                raise
+            attempt_count += 1
+            record_llm_http_attempt(meta_sink, is_retry=(attempt_count > 1))
 
         try:
-            result = run_with_retry(
-                _send,
+            result = execute_chat_completion_http(
+                http_client_fn=lambda rem: self._http_client("llm", read_timeout=rem),
+                bounded_json_fn=_bounded_json,
+                is_real_client_fn=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
+                url=url,
+                headers=headers,
+                model=s.llm_model,
+                system=system,
+                clean_payload=clean_payload,
+                response_schema=response_schema,
+                max_completion_tokens=max_completion_tokens,
                 deadline=deadline,
                 max_retries=eff_retries,
                 base_delay=self._RETRY_DELAY_SECONDS,
                 max_delay=self._RETRY_MAX_DELAY_SECONDS,
-                operation="llm",
                 clock=self._clock,
                 sleeper=time.sleep,
                 on_attempt=_mark_attempted,
+                run_retry_fn=run_with_retry,
             )
+            resp_model = result.get("model").strip() if isinstance(result, dict) and isinstance(result.get("model"), str) and result["model"].strip() else s.llm_model
             try:
                 content = result["choices"][0]["message"]["content"]
             except (KeyError, IndexError, TypeError):
+                record_llm_call_result(meta_sink, call_role=call_role, succeeded=False, body_or_usage=result, model=resp_model, provider_host=host)
                 raise ValueError("模型输出无效或超限") from None
             if not isinstance(content, str) or len(content) > MAX_STREAM_CONTENT_BYTES:
+                record_llm_call_result(meta_sink, call_role=call_role, succeeded=False, body_or_usage=result, model=resp_model, provider_host=host)
                 raise ValueError("模型输出无效或超限")
-            self._llm_breaker.record_success(is_probe=llm_is_probe, generation=llm_gen)
-            recorded_outcome = True
-            return self.parse_json_content(content)
+            parsed = self.parse_json_content(content)
+            record_llm_call_result(meta_sink, call_role=call_role, succeeded=True, body_or_usage=result, model=resp_model, provider_host=host)
+            if affect_circuit_breaker:
+                self._llm_breaker.record_success(is_probe=llm_is_probe, generation=llm_gen)
+                recorded_outcome = True
+            return parsed
         except httpx.HTTPError as error:
-            if attempted and is_circuit_failure(error):
+            status_code = int(error.response.status_code) if isinstance(error, httpx.HTTPStatusError) and error.response is not None else None
+            record_llm_call_result(meta_sink, call_role=call_role, succeeded=False, model=s.llm_model, provider_host=host, http_status=status_code)
+            if affect_circuit_breaker and attempted and is_circuit_failure(error):
                 self._fail_circuit(self._llm_breaker, is_probe=llm_is_probe, generation=llm_gen)
                 recorded_outcome = True
             raise sanitized_http_error(error, "llm") from None
         except json.JSONDecodeError:
+            record_llm_call_result(meta_sink, call_role=call_role, succeeded=False, model=s.llm_model, provider_host=host)
             raise ValueError("模型输出不是合法 JSON") from None
         finally:
-            if not recorded_outcome:
+            if affect_circuit_breaker and not recorded_outcome:
                 self._llm_breaker.release_probe(is_probe=llm_is_probe, generation=llm_gen)
 
-    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
-        """读取 OpenAI 兼容供应商的真实 SSE 分块；json_mode=False 时直出纯文本免去 JSON 增量解析开销。"""
+    def _run_llm_stream(
+        self, *, audit_op: str, audit_count: int, audit_payload: Any,
+        open_fn: Callable[[str, dict[str, str], bool, float, Callable[[], None]], tuple[Any, Any]],
+        iter_fn: Callable[[Any, float, dict[str, Any], dict[str, Any]], Any],
+        meta_sink: dict[str, Any] | None, include_usage: bool, call_role: str,
+    ):
         started = time.perf_counter()
         operation = "llm"
         succeeded = False
@@ -402,52 +368,43 @@ class _ProviderCore:
         recorded_outcome = False
         circuit_acquired = False
         llm_is_probe = False
-        llm_gen: int | None = None
         attempted = False
+        attempt_count = 0
+        llm_gen: int | None = None
+        host = ""
+        stream_meta: dict[str, Any] = {}
 
         def _mark_attempted() -> None:
-            nonlocal attempted
+            nonlocal attempted, attempt_count
             attempted = True
+            attempt_count += 1
+            record_llm_http_attempt(meta_sink, is_retry=(attempt_count > 1))
 
         try:
             if not s.llm_key:
                 raise RuntimeError("未配置真实模型")
-            clean_payload = minimized(payload)
-            data = build_chat_request_payload(s.llm_model, system, clean_payload, stream=True, json_mode=json_mode)
+            want_usage = bool(include_usage and not (s.llm_model or "").startswith("spark-"))
             headers = build_outbound_headers(s.llm_key, extra={"Accept-Encoding": "identity"})
             url = validate_outbound_url(s.llm_url, "/chat/completions", trusted_http_hosts=s.trusted_http_hosts, label="LLM")
-            audit(s.llm_url, "completion.stream", len(clean_payload.get("authorizedEvidence", [])), clean_payload)
-
+            host = urlsplit(url).hostname or ""
+            audit(s.llm_url, audit_op, audit_count, audit_payload)
             llm_is_probe, llm_gen = self._acquire_circuit(self._llm_breaker, lambda: LlmCircuitOpenError("远端模型软熔断开启"))
             circuit_acquired = True
             deadline = tighten_deadline(self._clock() + max(0.05, float(s.llm_timeout_seconds)), clock=self._clock)
-            with open_stream_with_retry(
-                lambda rem: self._http_client("llm", read_timeout=rem),
-                method="POST",
-                url=url,
-                headers=headers,
-                json_body=data,
-                deadline=deadline,
-                max_retries=self._MAX_RETRIES,
-                base_delay=self._RETRY_DELAY_SECONDS,
-                max_delay=self._RETRY_MAX_DELAY_SECONDS,
-                max_response_bytes=MAX_STREAM_RESPONSE_BYTES,
-                operation="llm",
-                clock=self._clock,
-                sleeper=time.sleep,
-                on_attempt=_mark_attempted,
-                use_real_timeout=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
-            ) as response:
-                yield from iter_openai_chat_stream(
-                    response,
-                    deadline=deadline,
-                    clock=self._clock,
-                    timeout_error=lambda: sanitized_http_error(httpx.ReadTimeout("stream timeout"), "llm"),
-                )
+            usage_sink: dict[str, Any] = {}
+            stream_cm, response = open_fn(url, headers, want_usage, deadline, _mark_attempted)
+            try:
+                yield from iter_fn(response, deadline, usage_sink, stream_meta)
+            finally:
+                stream_cm.__exit__(None, None, None)
+            resp_model = str(stream_meta.get("model") or "").strip() or s.llm_model
+            record_llm_call_result(meta_sink, call_role=call_role, succeeded=True, body_or_usage=usage_sink or None, model=resp_model, provider_host=host)
             self._llm_breaker.record_success(is_probe=llm_is_probe, generation=llm_gen)
             recorded_outcome = True
             succeeded = True
         except httpx.HTTPError as error:
+            status_code = int(error.response.status_code) if isinstance(error, httpx.HTTPStatusError) and error.response is not None else None
+            record_llm_call_result(meta_sink, call_role=call_role, succeeded=False, model=s.llm_model, provider_host=host, http_status=status_code)
             safe_error = sanitized_http_error(error, "llm")
             if circuit_acquired and attempted and is_circuit_failure(safe_error):
                 self._fail_circuit(self._llm_breaker, is_probe=llm_is_probe, generation=llm_gen)
@@ -455,6 +412,7 @@ class _ProviderCore:
             failure(operation, safe_error)
             raise safe_error from None
         except Exception as error:
+            record_llm_call_result(meta_sink, call_role=call_role, succeeded=False, model=s.llm_model, provider_host=host)
             failure(operation, error)
             raise
         finally:
@@ -467,6 +425,63 @@ class _ProviderCore:
                 counts[operation + ".duration_ms"] += round(elapsed_ms)
             record_latency(operation, elapsed_ms)
 
+    def stream_complete(
+        self, system: str, payload: dict[str, Any], *, json_mode: bool = True, meta_sink: dict[str, Any] | None = None,
+        cancel_check: Callable[[], bool] | None = None, on_reasoning_activity: Callable[[int], None] | None = None,
+        include_usage: bool = True, call_role: str = "primary",
+    ):
+        """读取 OpenAI 兼容供应商的真实 SSE 分块；json_mode=False 时直出纯文本免去 JSON 增量解析开销。"""
+        s = self.settings
+        clean_payload = minimized(payload)
+        yield from self._run_llm_stream(
+            audit_op="completion.stream",
+            audit_count=len(clean_payload.get("authorizedEvidence", [])),
+            audit_payload=clean_payload,
+            open_fn=lambda url, headers, want_usage, deadline, on_attempt: open_chat_stream_with_usage_fallback(
+                http_client_fn=lambda rem: self._http_client("llm", read_timeout=rem),
+                is_real_client_fn=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
+                url=url, headers=headers, model=s.llm_model, system=system, clean_payload=clean_payload,
+                json_mode=json_mode, want_usage=want_usage, deadline=deadline,
+                max_retries=self._MAX_RETRIES, base_delay=self._RETRY_DELAY_SECONDS, max_delay=self._RETRY_MAX_DELAY_SECONDS,
+                max_response_bytes=MAX_STREAM_RESPONSE_BYTES, clock=self._clock, sleeper=time.sleep,
+                on_attempt=on_attempt, open_stream_fn=open_stream_with_retry,
+            ),
+            iter_fn=lambda response, deadline, usage_sink, stream_meta: iter_openai_chat_stream(
+                response, deadline=deadline, clock=self._clock,
+                timeout_error=lambda: sanitized_http_error(httpx.ReadTimeout("stream timeout"), "llm"),
+                usage_sink=usage_sink, meta_sink=stream_meta, on_reasoning_activity=on_reasoning_activity, cancel_check=cancel_check,
+            ),
+            meta_sink=meta_sink, include_usage=include_usage, call_role=call_role,
+        )
+
+    def stream_agent_messages(
+        self, messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None, meta_sink: dict[str, Any] | None = None,
+        cancel_check: Callable[[], bool] | None = None, include_usage: bool = True, call_role: str = "primary",
+    ):
+        """原生多轮 Agent v5 流式调用：直接透传 reasoning_content、content 并增量组装 tool_calls。"""
+        s = self.settings
+        yield from self._run_llm_stream(
+            audit_op="agent.stream",
+            audit_count=len(messages),
+            audit_payload={"messagesCount": len(messages), "toolsCount": len(tools or [])},
+            open_fn=lambda url, headers, want_usage, deadline, on_attempt: open_agent_chat_stream_with_usage_fallback(
+                http_client_fn=lambda rem: self._http_client("llm", read_timeout=rem),
+                is_real_client_fn=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
+                url=url, headers=headers, model=s.llm_model, messages=messages, tools=tools, tool_choice=tool_choice,
+                want_usage=want_usage, deadline=deadline,
+                max_retries=self._MAX_RETRIES, base_delay=self._RETRY_DELAY_SECONDS, max_delay=self._RETRY_MAX_DELAY_SECONDS,
+                max_response_bytes=MAX_STREAM_RESPONSE_BYTES, clock=self._clock, sleeper=time.sleep,
+                on_attempt=on_attempt, open_stream_fn=open_stream_with_retry,
+            ),
+            iter_fn=lambda response, deadline, usage_sink, stream_meta: iter_openai_agent_stream(
+                response, deadline=deadline, clock=self._clock,
+                timeout_error=lambda: sanitized_http_error(httpx.ReadTimeout("stream timeout"), "llm"),
+                usage_sink=usage_sink, meta_sink=stream_meta, cancel_check=cancel_check,
+            ),
+            meta_sink=meta_sink, include_usage=include_usage, call_role=call_role,
+        )
+
     @staticmethod
     def parse_json_content(content: str) -> dict[str, Any]:
         return parse_json_content(content)
@@ -475,80 +490,83 @@ class _ProviderCore:
 class EmbeddingProvider:
     """负责向量嵌入；不向调用方暴露聊天生成。"""
 
-    def __init__(self, core: _ProviderCore): self._core = core
-    @property
-    def is_embedding_configured(self) -> bool: return self._core.is_embedding_configured
-    @property
-    def active_model_tag(self) -> str: return self._core.active_model_tag
-    @property
-    def vector_mode(self) -> str: return self._core.vector_mode
-    @property
-    def model_tag(self) -> str: return self._core.model_tag
-    @property
-    def redis_cache(self) -> RedisCache: return self._core.redis_cache
-    @property
-    def redis_connected(self) -> bool: return self._core.redis_connected
-    def embed(self, texts: list[str], input_type: str = "passage") -> list[list[float]]: return self._core.embed(texts, input_type)
-    def reset_circuit_breakers(self) -> None: self._core.reset_circuit_breakers()
-    def close(self) -> None: self._core.close()
+    _EXPOSED = frozenset({
+        "is_embedding_configured", "active_model_tag", "vector_mode", "model_tag",
+        "redis_cache", "redis_connected", "embed", "reset_circuit_breakers", "close",
+    })
+
+    def __init__(self, core: _ProviderCore):
+        self._core = core
+
+    def __getattr__(self, name: str) -> Any:
+        if name in self._EXPOSED:
+            return getattr(self._core, name)
+        raise AttributeError(name)
 
 
 class ChatProvider:
     """负责一次性/流式聊天生成和 JSON 内容解析。"""
 
-    def __init__(self, core: _ProviderCore): self._core = core
+    def __init__(self, core: _ProviderCore):
+        self._core = core
+
     @property
-    def is_chat_configured(self) -> bool: return self._core.is_chat_configured
+    def is_chat_configured(self) -> bool:
+        return self._core.is_chat_configured
+
     @property
-    def is_fast_chat_configured(self) -> bool: return self._core.is_fast_chat_configured
+    def is_fast_chat_configured(self) -> bool:
+        return self._core.is_fast_chat_configured
 
-    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None, response_schema: dict[str, Any] | None = None) -> dict[str, Any]:
-        return self._core.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens, response_schema=response_schema)
+    def complete(self, system: str, payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        return call_with_compatible_kwargs(self._core.complete, system, payload, **kwargs)
 
-    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
-        return self._core.stream_complete(system, payload) if json_mode else self._core.stream_complete(system, payload, json_mode=False)
+    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True, **kwargs: Any):
+        extra = dict(kwargs)
+        if not json_mode:
+            extra["json_mode"] = False
+        return call_with_compatible_kwargs(self._core.stream_complete, system, payload, **extra)
 
-    def reset_circuit_breakers(self) -> None: self._core.reset_circuit_breakers()
+    def stream_agent_messages(self, messages: list[dict[str, Any]], **kwargs: Any):
+        return call_with_compatible_kwargs(self._core.stream_agent_messages, messages, **kwargs)
+
+    def reset_circuit_breakers(self) -> None:
+        self._core.reset_circuit_breakers()
+
     @staticmethod
-    def parse_json_content(content: str) -> dict[str, Any]: return parse_json_content(content)
+    def parse_json_content(content: str) -> dict[str, Any]:
+        return parse_json_content(content)
 
 
 class Provider:
     """兼容外观：旧调用方继续使用 Provider，新代码可依赖窄 Provider。"""
 
+    _EXPOSED = frozenset({
+        "is_chat_configured", "is_fast_chat_configured", "is_embedding_configured", "is_vision_configured",
+        "active_model_tag", "vector_mode", "model_tag", "redis_cache", "redis_connected",
+        "embed", "reset_circuit_breakers", "circuit_breaker_snapshot", "close",
+    })
+
     def __init__(self, settings: Settings):
         self.settings = settings
         self._core = _ProviderCore(settings)
-        self.chat, self.embedding = ChatProvider(self._core), EmbeddingProvider(self._core)
+        self.chat = ChatProvider(self._core)
+        self.embedding = EmbeddingProvider(self._core)
 
-    @property
-    def is_chat_configured(self) -> bool: return self._core.is_chat_configured
-    @property
-    def is_fast_chat_configured(self) -> bool: return self._core.is_fast_chat_configured
-    @property
-    def is_embedding_configured(self) -> bool: return self._core.is_embedding_configured
-    @property
-    def is_vision_configured(self) -> bool: return self._core.is_vision_configured
-    @property
-    def active_model_tag(self) -> str: return self._core.active_model_tag
-    @property
-    def vector_mode(self) -> str: return self.embedding.vector_mode
-    @property
-    def model_tag(self) -> str: return self.embedding.model_tag
-    @property
-    def redis_cache(self) -> RedisCache: return self.embedding.redis_cache
-    @property
-    def redis_connected(self) -> bool: return self.embedding.redis_connected
-    def embed(self, texts: list[str], input_type: str = "passage") -> list[list[float]]: return self.embedding.embed(texts, input_type)
+    def __getattr__(self, name: str) -> Any:
+        if name in self._EXPOSED:
+            return getattr(self._core, name)
+        raise AttributeError(name)
 
-    def complete(self, system: str, payload: dict[str, Any], *, timeout_seconds: float | None = None, max_retries: int | None = None, max_completion_tokens: int | None = None, response_schema: dict[str, Any] | None = None) -> dict[str, Any]:
-        return self.chat.complete(system, payload, timeout_seconds=timeout_seconds, max_retries=max_retries, max_completion_tokens=max_completion_tokens, response_schema=response_schema)
+    def complete(self, system: str, payload: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        return self.chat.complete(system, payload, **kwargs)
 
-    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True):
-        return self.chat.stream_complete(system, payload) if json_mode else self.chat.stream_complete(system, payload, json_mode=False)
+    def stream_complete(self, system: str, payload: dict[str, Any], *, json_mode: bool = True, **kwargs: Any):
+        return self.chat.stream_complete(system, payload, json_mode=json_mode, **kwargs)
 
-    def reset_circuit_breakers(self) -> None: self._core.reset_circuit_breakers()
-    def circuit_breaker_snapshot(self) -> dict[str, Any]: return self._core.circuit_breaker_snapshot()
-    def close(self) -> None: self._core.close()
+    def stream_agent_messages(self, messages: list[dict[str, Any]], **kwargs: Any):
+        return self.chat.stream_agent_messages(messages, **kwargs)
+
     @staticmethod
-    def parse_json_content(content: str) -> dict[str, Any]: return ChatProvider.parse_json_content(content)
+    def parse_json_content(content: str) -> dict[str, Any]:
+        return ChatProvider.parse_json_content(content)

@@ -26666,6 +26666,658 @@
         }
       }
     },
+    "/api/v1/ai/memory": {
+      "delete": {
+        "tags": [
+          "13-AI智能导购"
+        ],
+        "x-apifox-folder": "13-AI智能导购",
+        "summary": "清空我的跨会话偏好记忆",
+        "description": "清空当前登录用户的全部跨会话偏好记忆槽位。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "ShoppingAiController_clearUserMemory",
+        "x-java-controller": "ShoppingAiController.java",
+        "x-java-method": "clearUserMemory",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功（code=0000）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "成功响应信封",
+                  "required": [
+                    "code",
+                    "info",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "0000",
+                      "description": "业务成功固定返回 0000"
+                    },
+                    "info": {
+                      "type": "string",
+                      "description": "成功提示信息"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UserMemoryResponseDTO"
+                    },
+                    "traceId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "全链路追踪 ID（对应 X-Request-ID / traceparent）"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：非法参数、Bean 校验失败或 JSON 反序列化/小数截断/尾随字符错误。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0002/A0004：未登录、会话失效或登录凭据错误（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0003/A0005/A0006/M0003：账号停用、CSRF 无效或无权执行此操作（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：API 路由不存在或资源不可访问。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：HTTP 方法不支持（附 Allow 头与 details.allowMethods）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "G0002/G0003/A0001/M0001/M0002/M0006/C0002/C0003/I0002/T0001/T0002/T0004/F0002/F0003/AI0002/AI0003/AI0007：状态冲突、乐观锁并发冲突、唯一约束冲突或幂等键载荷冲突。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过允许大小（普通 JSON 256 KiB / 上传路由 3,000,000 字节）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "M0004/M0005/C0001/I0001/T0003/T0005/T0006/F0001/AI0004/AI0005：语法合法但违反领域规则、库存额度或文件内容校验。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A0007/AI0006：入口限流、业务配额或流式并发超限（附 Retry-After 与 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "距窗口重置的秒数。"
+              }
+            }
+          },
+          "500": {
+            "description": "0001：系统内部未预期异常（脱敏返回，不含堆栈或 SQL）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0003/AI0001：核心依赖（Redis/账号状态库/下游 AI 服务）不可用，失败关闭（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "13-AI智能导购"
+        ],
+        "x-apifox-folder": "13-AI智能导购",
+        "summary": "查询我的跨会话偏好记忆胶囊",
+        "description": "返回当前登录用户已生效的受控白名单偏好记忆槽位（忌口、口味、自提片区、常见预算与排除词元），严格按本人隔离。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验。",
+        "operationId": "ShoppingAiController_userMemory",
+        "x-java-controller": "ShoppingAiController.java",
+        "x-java-method": "userMemory",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "业务成功（code=0000）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "成功响应信封",
+                  "required": [
+                    "code",
+                    "info",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "0000",
+                      "description": "业务成功固定返回 0000"
+                    },
+                    "info": {
+                      "type": "string",
+                      "description": "成功提示信息"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UserMemoryResponseDTO"
+                    },
+                    "traceId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "全链路追踪 ID（对应 X-Request-ID / traceparent）"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：非法参数、Bean 校验失败或 JSON 反序列化/小数截断/尾随字符错误。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0002/A0004：未登录、会话失效或登录凭据错误（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0003/A0005/A0006/M0003：账号停用、CSRF 无效或无权执行此操作（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：API 路由不存在或资源不可访问。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：HTTP 方法不支持（附 Allow 头与 details.allowMethods）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "G0002/G0003/A0001/M0001/M0002/M0006/C0002/C0003/I0002/T0001/T0002/T0004/F0002/F0003/AI0002/AI0003/AI0007：状态冲突、乐观锁并发冲突、唯一约束冲突或幂等键载荷冲突。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过允许大小（普通 JSON 256 KiB / 上传路由 3,000,000 字节）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "M0004/M0005/C0001/I0001/T0003/T0005/T0006/F0001/AI0004/AI0005：语法合法但违反领域规则、库存额度或文件内容校验。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A0007/AI0006：入口限流、业务配额或流式并发超限（附 Retry-After 与 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "距窗口重置的秒数。"
+              }
+            }
+          },
+          "500": {
+            "description": "0001：系统内部未预期异常（脱敏返回，不含堆栈或 SQL）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0003/AI0001：核心依赖（Redis/账号状态库/下游 AI 服务）不可用，失败关闭（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ai/memory/items": {
+      "delete": {
+        "tags": [
+          "13-AI智能导购"
+        ],
+        "x-apifox-folder": "13-AI智能导购",
+        "summary": "删除单条偏好记忆胶囊",
+        "description": "按指定槽位与值删除当前登录用户的单条跨会话偏好记忆，删除后后续导购轮次立即不再生效。\n\n访问权限：需登录并通过服务端实时领域/商户权限校验；写请求须先调用 GET /api/v1/auth/csrf 并在请求头携带 X-CSRF-TOKEN。",
+        "operationId": "ShoppingAiController_deleteUserMemoryItem",
+        "x-java-controller": "ShoppingAiController.java",
+        "x-java-method": "deleteUserMemoryItem",
+        "x-authorization": "authenticated + domain ACL",
+        "parameters": [
+          {
+            "name": "field",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "要删除的偏好记忆白名单槽位键名（dietaryExclusions / tastePreferences / defaultPickupZone / typicalBudget / dislikedTerms）"
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": ""
+            },
+            "description": "要删除的偏好记忆槽位值（清空片区或预算区间时可传空字符串）"
+          },
+          {
+            "name": "X-CSRF-TOKEN",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "由 GET /api/v1/auth/csrf 的 data.headerName 和 data.token 动态确定；本工程默认为该名称"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "业务成功（code=0000）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "成功响应信封",
+                  "required": [
+                    "code",
+                    "info",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "0000",
+                      "description": "业务成功固定返回 0000"
+                    },
+                    "info": {
+                      "type": "string",
+                      "description": "成功提示信息"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/UserMemoryResponseDTO"
+                    },
+                    "traceId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "全链路追踪 ID（对应 X-Request-ID / traceparent）"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "0002：非法参数、Bean 校验失败或 JSON 反序列化/小数截断/尾随字符错误。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A0002/A0004：未登录、会话失效或登录凭据错误（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A0003/A0005/A0006/M0003：账号停用、CSRF 无效或无权执行此操作（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "G0001：API 路由不存在或资源不可访问。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "G0005：HTTP 方法不支持（附 Allow 头与 details.allowMethods）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Allow": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "支持的 HTTP 方法。"
+              }
+            }
+          },
+          "406": {
+            "description": "G0007：响应媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "G0002/G0003/A0001/M0001/M0002/M0006/C0002/C0003/I0002/T0001/T0002/T0004/F0002/F0003/AI0002/AI0003/AI0007：状态冲突、乐观锁并发冲突、唯一约束冲突或幂等键载荷冲突。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "G0004：请求体超过允许大小（普通 JSON 256 KiB / 上传路由 3,000,000 字节）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "G0006：请求媒体类型不支持。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "M0004/M0005/C0001/I0001/T0003/T0005/T0006/F0001/AI0004/AI0005：语法合法但违反领域规则、库存额度或文件内容校验。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A0007/AI0006：入口限流、业务配额或流式并发超限（附 Retry-After 与 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "距窗口重置的秒数。"
+              }
+            }
+          },
+          "500": {
+            "description": "0001：系统内部未预期异常（脱敏返回，不含堆栈或 SQL）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "0003/AI0001：核心依赖（Redis/账号状态库/下游 AI 服务）不可用，失败关闭（附 Cache-Control: no-store）。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ]
+      }
+    },
     "/api/v1/ai/proposals/{proposalId}/confirm": {
       "post": {
         "tags": [
@@ -28509,6 +29161,324 @@
         "x-nullable-fields": [],
         "title": "售后退款/争议单详情响应"
       },
+      "AiTurnDiagnosticsResponseDTO": {
+        "type": "object",
+        "properties": {
+          "answerSource": {
+            "type": "string",
+            "description": "本轮回答来源分类（REAL_LLM / REAL_LLM_PARSE_FALLBACK / GUARDRAIL_REWRITE / LOCAL_FALLBACK / RULE_FAST_PATH / LLM_UNCONFIGURED）"
+          },
+          "fallbackReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "降级、解析失败或护栏改写的受控原因编码（正常真实模型成功时为 null）"
+          },
+          "genUiParseStatus": {
+            "type": "string",
+            "description": "GenUI 流式块解析状态（OK / PARTIAL_DROPPED / FALLBACK_BLOCKS / NOT_APPLICABLE）"
+          },
+          "droppedBlockCount": {
+            "type": "integer",
+            "format": "int32",
+            "description": "流式解析中被丢弃的畸形或非法 UI 块数量"
+          },
+          "providerHost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "脱敏上游模型主机名（不含路径与凭据，未调用远端模型时为 null）"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "实际执行的远端模型名称（未调用远端模型时为 null）"
+          },
+          "promptTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "远端模型返回的输入 Token 数（不可用或缺失时为 null，绝不按 0 统计）"
+          },
+          "completionTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "远端模型返回的输出 Token 数（不可用或缺失时为 null，绝不按 0 统计）"
+          },
+          "reasoningTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "推理模型返回的思考 Token 数（仅供应商返回时有值，否则为 null）"
+          },
+          "totalTokens": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "远端模型返回的总 Token 数（不可用或缺失时为 null，绝不按 0 统计）"
+          },
+          "upstreamHttpStatus": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "上游供应商返回异常时的脱敏 HTTP 状态码（正常时为 null）"
+          },
+          "llmCalls": {
+            "type": "integer",
+            "format": "int32",
+            "description": "本轮逻辑 LLM 调用总次数（主模型 + 辅助模型）"
+          },
+          "primaryLlmCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮主模型逻辑调用次数"
+          },
+          "auxLlmCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮辅助模型逻辑调用次数（如召回改写、意图结构化解析）"
+          },
+          "upstreamHttpRequests": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮实际发往上游供应商的 HTTP 请求总次数（含重试）"
+          },
+          "retryCount": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮上游 HTTP 重试次数（含 400/422 兼容回退重试）"
+          },
+          "succeededCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮成功的逻辑 LLM 调用次数"
+          },
+          "failedCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮失败的逻辑 LLM 调用次数"
+          },
+          "usageMissingCalls": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int32"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮成功但供应商未返回 usage 字段的调用次数"
+          },
+          "usageStatus": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Token 用量完整度状态（COMPLETE / PARTIAL / UNKNOWN / NOT_APPLICABLE）"
+          },
+          "usageSource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Token 用量来源标注（PROVIDER_USAGE / UNKNOWN / NOT_APPLICABLE）"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮执行模式快照（LLM / LOCAL_FALLBACK / LOCAL_RETRIEVAL_DEMO）"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮降级或改写告警提示快照（无告警时为 null）"
+          },
+          "vectorDegraded": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本轮向量检索是否发生降级（true/false）"
+          },
+          "vectorDegradeReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "向量检索降级原因编码（未降级时为 null）"
+          }
+        },
+        "description": "导购单轮模型来源、GenUI 解析与降级诊断元数据（脱敏）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/AiTurnDiagnosticsResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "answerSource",
+          "fallbackReason",
+          "genUiParseStatus",
+          "droppedBlockCount",
+          "providerHost",
+          "model",
+          "promptTokens",
+          "completionTokens",
+          "reasoningTokens",
+          "totalTokens",
+          "upstreamHttpStatus",
+          "llmCalls",
+          "primaryLlmCalls",
+          "auxLlmCalls",
+          "upstreamHttpRequests",
+          "retryCount",
+          "succeededCalls",
+          "failedCalls",
+          "usageMissingCalls",
+          "usageStatus",
+          "usageSource",
+          "mode",
+          "warning",
+          "vectorDegraded",
+          "vectorDegradeReason"
+        ],
+        "x-nullable-fields": [
+          "fallbackReason",
+          "providerHost",
+          "model",
+          "promptTokens",
+          "completionTokens",
+          "reasoningTokens",
+          "totalTokens",
+          "upstreamHttpStatus",
+          "primaryLlmCalls",
+          "auxLlmCalls",
+          "upstreamHttpRequests",
+          "retryCount",
+          "succeededCalls",
+          "failedCalls",
+          "usageMissingCalls",
+          "usageStatus",
+          "usageSource",
+          "mode",
+          "warning",
+          "vectorDegraded",
+          "vectorDegradeReason"
+        ],
+        "title": "导购单轮模型来源、GenUI 解析与降级诊断元数据（脱敏）"
+      },
       "AuditLogPageResponseDTO": {
         "type": "object",
         "properties": {
@@ -28841,7 +29811,8 @@
             "enum": [
               "LOCAL_RETRIEVAL_DEMO",
               "LLM",
-              "LOCAL_FALLBACK"
+              "LOCAL_FALLBACK",
+              "AGENT_V5"
             ],
             "description": "AI 回答运行模式（LLM / LOCAL_RETRIEVAL_DEMO / LOCAL_FALLBACK）"
           },
@@ -28850,7 +29821,8 @@
             "enum": [
               "REMOTE_EMBEDDING",
               "LOCAL_CHAR_NGRAM_DEMO",
-              "BM25_DEGRADED"
+              "BM25_DEGRADED",
+              "AGENT_V5_TOOL_LOOP"
             ],
             "description": "知识/商品检索运行模式（REMOTE_EMBEDDING / LOCAL_CHAR_NGRAM_DEMO / BM25_DEGRADED）"
           },
@@ -28913,6 +29885,17 @@
               }
             ],
             "description": "有序穿插的生成式 UI 内容块列表（Markdown 文本块与服务端水合组件块；旧端可继续只读 answer 与 proposal）"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiTurnDiagnosticsResponseDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "导购单轮模型来源、GenUI 解析状态与降级归因元数据（脱敏，不含凭据或提示词）"
           }
         },
         "description": "AI 智能导购问答结果响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/ChatResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -28926,13 +29909,15 @@
           "proposal",
           "latencyMs",
           "budgetMaxCent",
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "x-nullable-fields": [
           "warning",
           "proposal",
           "budgetMaxCent",
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "title": "AI 智能导购问答结果响应"
       },
@@ -30392,6 +31377,17 @@
               }
             ],
             "description": "持久化还原的有序内容块列表（历史旧消息或撤权隐藏时为空数组或 null）"
+          },
+          "diagnostics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AiTurnDiagnosticsResponseDTO"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "持久化还原的导购单轮模型来源、GenUI 解析与降级归因元数据（旧历史消息为 null）"
           }
         },
         "description": "导购会话单条消息响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/MessageResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
@@ -30402,10 +31398,12 @@
           "createdAt",
           "citations",
           "citationStatus",
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "x-nullable-fields": [
-          "blocks"
+          "blocks",
+          "diagnostics"
         ],
         "title": "导购会话单条消息响应"
       },
@@ -32683,6 +33681,94 @@
         },
         "description": "AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/UiStateDTO.java（字段类型来自源码；必填以领域规则为准）",
         "title": "AI 导购画布前端当前交互态上下文（纯辅助上下文，不替代服务端实时核价与库存复验）"
+      },
+      "UserMemoryResponseDTO": {
+        "type": "object",
+        "properties": {
+          "dietaryExclusions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "饮食忌口白名单枚举列表（如 spicy / dairy / nuts 等）"
+          },
+          "tastePreferences": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "口味偏好白名单枚举列表（如 sugar_free / low_sugar 等）"
+          },
+          "defaultPickupZone": {
+            "type": "string",
+            "description": "常用校内自提片区名称（为空表示未设置）"
+          },
+          "typicalBudgetMinCent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "常见采购预算下限（单位：分，未设置时为 null）"
+          },
+          "typicalBudgetMaxCent": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "format": "int64"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "常见采购预算上限（单位：分，未设置时为 null）"
+          },
+          "dislikedTerms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "用户明确排除的受控短词元列表（最多 10 项，严禁包含指令文本）"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "偏好记忆乐观锁版本号（无记录时为 0）"
+          },
+          "updatedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "偏好记忆最近更新时间（未写入时为 null）"
+          }
+        },
+        "description": "跨会话受控结构化买家偏好记忆响应。来自 campus-shopping-api/src/main/java/cn/bugstack/ai/api/dto/UserMemoryResponseDTO.java（字段类型来自源码；必填以领域规则为准）",
+        "required": [
+          "dietaryExclusions",
+          "tastePreferences",
+          "defaultPickupZone",
+          "typicalBudgetMinCent",
+          "typicalBudgetMaxCent",
+          "dislikedTerms",
+          "version",
+          "updatedAt"
+        ],
+        "x-nullable-fields": [
+          "typicalBudgetMinCent",
+          "typicalBudgetMaxCent",
+          "updatedAt"
+        ],
+        "title": "跨会话受控结构化买家偏好记忆响应"
       },
       "VerifyPickupRequestDTO": {
         "type": "object",

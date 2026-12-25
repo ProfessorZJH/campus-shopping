@@ -1273,7 +1273,35 @@ export function reconcileProposalStatusInMessages<
       String(msg.proposalSnapshot?.proposalId || '').trim() === pid;
     if (Array.isArray(msg.blocks)) {
       for (const block of msg.blocks) {
-        if (!block || block.kind !== 'ui' || block.component !== 'proposal_cards' || !block.props) {
+        if (!block || block.kind !== 'ui' || !block.props) continue;
+        if (block.component === 'intelligent_ui') {
+          const auth =
+            block.props.authority && typeof block.props.authority === 'object'
+              ? (block.props.authority as Record<string, unknown>)
+              : null;
+          const blockPid = String(auth?.proposalId || block.props.proposalId || '').trim();
+          if (blockPid !== pid && !(snapshotMatches && !blockPid)) continue;
+          const nextAuth: Record<string, unknown> = {
+            ...(auth || {}),
+            proposalId: blockPid || pid,
+            proposalStatus: normalizedStatus,
+            commitReady: true,
+          };
+          if (hasConfirmedSelection && confirmedSelection) {
+            nextAuth.confirmedSkuIds = [...confirmedSelection.selectedSkuIds];
+            if (confirmedSelection.itemQuantities) {
+              nextAuth.proposalQuantities = { ...confirmedSelection.itemQuantities };
+            }
+          }
+          block.props = {
+            ...block.props,
+            commitReady: true,
+            authority: nextAuth,
+          };
+          updated = true;
+          continue;
+        }
+        if (block.component !== 'proposal_cards') {
           continue;
         }
         const blockPid = String(block.props.proposalId || '').trim();

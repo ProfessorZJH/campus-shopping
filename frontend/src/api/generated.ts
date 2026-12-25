@@ -33,6 +33,34 @@ export interface AfterSaleResponseDTO {
   evidenceImageUrl: string;
 }
 
+export interface AiTurnDiagnosticsResponseDTO {
+  answerSource: string;
+  fallbackReason: string | null;
+  genUiParseStatus: string;
+  droppedBlockCount: number;
+  providerHost: string | null;
+  model: string | null;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  reasoningTokens: number | null;
+  totalTokens: number | null;
+  upstreamHttpStatus: number | null;
+  llmCalls: number;
+  primaryLlmCalls: number | null;
+  auxLlmCalls: number | null;
+  upstreamHttpRequests: number | null;
+  retryCount: number | null;
+  succeededCalls: number | null;
+  failedCalls: number | null;
+  usageMissingCalls: number | null;
+  usageStatus: string | null;
+  usageSource: string | null;
+  mode: string | null;
+  warning: string | null;
+  vectorDegraded: boolean | null;
+  vectorDegradeReason: string | null;
+}
+
 export interface AuditLogPageResponseDTO {
   items: AuditLogResponseDTO[];
   size: number;
@@ -95,14 +123,15 @@ export interface ChatRequestDTO {
 export interface ChatResponseDTO {
   conversationId: string;
   answer: string;
-  mode: 'LOCAL_RETRIEVAL_DEMO' | 'LLM' | 'LOCAL_FALLBACK';
-  retrievalMode: 'REMOTE_EMBEDDING' | 'LOCAL_CHAR_NGRAM_DEMO' | 'BM25_DEGRADED';
+  mode: 'LOCAL_RETRIEVAL_DEMO' | 'LLM' | 'LOCAL_FALLBACK' | 'AGENT_V5';
+  retrievalMode: 'REMOTE_EMBEDDING' | 'LOCAL_CHAR_NGRAM_DEMO' | 'BM25_DEGRADED' | 'AGENT_V5_TOOL_LOOP';
   warning: string | null;
   citations: CitationResponseDTO[];
   proposal: ProposalResponseDTO | null;
   latencyMs: number;
   budgetMaxCent: number | null;
   blocks: MessageBlockResponseDTO[] | null;
+  diagnostics: AiTurnDiagnosticsResponseDTO | null;
 }
 
 export interface CheckoutItemDTO {
@@ -374,6 +403,7 @@ export interface MessageResponseDTO {
   citations: CitationResponseDTO[];
   citationStatus: 'AVAILABLE' | 'NONE' | 'MISSING' | 'HIDDEN';
   blocks: MessageBlockResponseDTO[] | null;
+  diagnostics: AiTurnDiagnosticsResponseDTO | null;
 }
 
 export interface ObservabilitySnapshotResponseDTO {
@@ -791,6 +821,17 @@ export interface UiStateDTO {
   activeCanvasTab?: string;
 }
 
+export interface UserMemoryResponseDTO {
+  dietaryExclusions: string[];
+  tastePreferences: string[];
+  defaultPickupZone: string;
+  typicalBudgetMinCent: number | null;
+  typicalBudgetMaxCent: number | null;
+  dislikedTerms: string[];
+  version: number;
+  updatedAt: string | null;
+}
+
 export interface VerifyPickupRequestDTO {
   token: string;
 }
@@ -1013,6 +1054,22 @@ export interface ApiEndpoints {
     POST: {
       request: ImageSearchRequestDTO;
       response: ImageSearchResponseDTO;
+    };
+  };
+  '/api/v1/ai/memory': {
+    GET: {
+      request: never;
+      response: UserMemoryResponseDTO;
+    };
+    DELETE: {
+      request: never;
+      response: UserMemoryResponseDTO;
+    };
+  };
+  '/api/v1/ai/memory/items': {
+    DELETE: {
+      request: never;
+      response: UserMemoryResponseDTO;
     };
   };
   '/api/v1/ai/proposals/{proposalId}/confirm': {

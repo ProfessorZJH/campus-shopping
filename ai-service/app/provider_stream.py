@@ -1,10 +1,9 @@
-"""有界流式传输解析与增量 JSON 回答提取。
+"""有界流式传输解析与 OpenAI 原生 Agent 流式解析。
 
 职责边界：
 1. 增量 UTF-8 与 CRLF/CR/LF 规范化行解码（跨任意 1/2 字节分块拆分 CJK/Emoji 零损坏）。
 2. 单行、单事件与总字节三重有界防护，彻底阻断无换行恶意大流触发的 OOM。
-3. SSE 与 NDJSON 事件解析、OpenAI 兼容 delta/usage 提取及 JSON 正文容错解析。
-4. 面向流式 JSON 输出的前瞻安全窗口增量 answer 提取器（IncrementalAnswerExtractor）。
+3. SSE 与 NDJSON 事件解析、OpenAI 兼容 delta/reasoning_content/tool_calls/usage 提取及 JSON 正文容错解析。
 """
 from __future__ import annotations
 
@@ -23,9 +22,6 @@ MAX_STREAM_EVENT_BYTES = 256 * 1024
 MAX_STREAM_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_STREAM_CONTENT_BYTES = 20_000
 
-_DEFAULT_FAKE_EXEC_RE = re.compile(
-    r"已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功"
-)
 _LONE_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
 
@@ -51,6 +47,74 @@ class StreamDelta:
     done: bool = False
     tool_calls: list[dict[str, Any]] | None = None
     reasoning_content: str = ""
+    model: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentStreamChunk:
+    """Agent v5 原生流式输出单元：完整保留 reasoning_content、content 与增量拼接后的 tool_calls。"""
+
+    kind: str  # "reasoning" | "content" | "tool_calls" | "done"
+    text: str = ""
+    tool_calls: list[dict[str, Any]] | None = None
+    finish_reason: str | None = None
+
+
+class ToolCallAccumulator:
+    """按 OpenAI 流式 chunk.index 增量组装并行 tool_calls，严格限制数量与参数字节数。"""
+
+    def __init__(self, *, max_calls: int = 12, max_args_bytes: int = 32_768):
+        self._max_calls = max(1, int(max_calls))
+        self._max_args_bytes = max(512, int(max_args_bytes))
+        self._slots: dict[int, dict[str, Any]] = {}
+        self._args_bytes: dict[int, int] = {}
+
+    def feed(self, deltas: list[dict[str, Any]]) -> None:
+        for raw in deltas:
+            if not isinstance(raw, dict):
+                continue
+            idx = raw.get("index", 0)
+            if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0 or idx >= self._max_calls:
+                raise ValueError("模型工具调用索引非法或超限")
+            slot = self._slots.get(idx)
+            if slot is None:
+                if len(self._slots) >= self._max_calls:
+                    raise ValueError("单轮模型工具调用数超限")
+                slot = {"id": "", "type": "function", "function": {"name": "", "arguments": ""}}
+                self._slots[idx] = slot
+                self._args_bytes[idx] = 0
+            if isinstance(raw.get("id"), str) and raw["id"]:
+                slot["id"] = raw["id"]
+            if isinstance(raw.get("type"), str) and raw["type"]:
+                slot["type"] = raw["type"]
+            fn = raw.get("function")
+            if isinstance(fn, dict):
+                if isinstance(fn.get("name"), str) and fn["name"]:
+                    slot["function"]["name"] += fn["name"]
+                if isinstance(fn.get("arguments"), str) and fn["arguments"]:
+                    part = fn["arguments"]
+                    self._args_bytes[idx] += len(part.encode("utf-8"))
+                    if self._args_bytes[idx] > self._max_args_bytes:
+                        raise ValueError("模型工具调用参数字节超限")
+                    slot["function"]["arguments"] += part
+
+    def has_calls(self) -> bool:
+        return bool(self._slots)
+
+    def build(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for idx in sorted(self._slots):
+            slot = self._slots[idx]
+            call_id = slot["id"] or f"call_{idx}"
+            name = (slot["function"]["name"] or "").strip()
+            if not name:
+                raise ValueError("模型工具调用缺少函数名")
+            out.append({
+                "id": call_id,
+                "type": slot.get("type") or "function",
+                "function": {"name": name, "arguments": slot["function"]["arguments"] or "{}"},
+            })
+        return out
 
 
 def _contains_surrogate(obj: Any) -> bool:
@@ -405,14 +469,16 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
         return StreamDelta()
 
     usage = chunk.get("usage") if isinstance(chunk.get("usage"), dict) else None
+    raw_model = chunk.get("model")
+    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else None
     choices = chunk.get("choices")
     if not isinstance(choices, list) or not choices:
-        return StreamDelta(usage=usage)
+        return StreamDelta(usage=usage, model=model)
     choice = choices[0]
     if not isinstance(choice, dict):
         if strict:
             raise ValueError("模型流式数据无效")
-        return StreamDelta(usage=usage)
+        return StreamDelta(usage=usage, model=model)
 
     raw_reason = choice.get("finish_reason")
     finish_reason = None if raw_reason in (None, "") else str(raw_reason)
@@ -420,7 +486,7 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
     if raw_delta is not None and not isinstance(raw_delta, dict):
         if strict:
             raise ValueError("模型流式数据无效")
-        return StreamDelta(finish_reason=finish_reason, usage=usage)
+        return StreamDelta(finish_reason=finish_reason, usage=usage, model=model)
     delta_map = raw_delta or {}
     raw_content = delta_map.get("content")
     content = "" if raw_content is None else raw_content
@@ -443,6 +509,7 @@ def extract_openai_chat_delta(raw_data: str, *, strict: bool = True) -> StreamDe
         done=False,
         tool_calls=tool_calls,
         reasoning_content=reasoning_content,
+        model=model,
     )
 
 
@@ -457,7 +524,10 @@ def iter_openai_chat_stream(
     max_total_bytes: int = MAX_STREAM_RESPONSE_BYTES,
     max_content_bytes: int = MAX_STREAM_CONTENT_BYTES,
     usage_sink: dict[str, Any] | None = None,
+    meta_sink: dict[str, Any] | None = None,
     on_first_activity: Callable[[], None] | None = None,
+    on_reasoning_activity: Callable[[int], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> Iterator[str]:
     """消费 OpenAI 兼容 SSE 流，产出有界内容增量并强制校验 finish_reason=='stop' 与 [DONE]。"""
     total = 0
@@ -475,6 +545,9 @@ def iter_openai_chat_stream(
         total_error=lambda: ValueError("供应商响应超过容量限制"),
         timeout_error=timeout_error,
     ):
+        if cancel_check is not None and cancel_check():
+            _close_stream_response(response)
+            return
         if not line or line.startswith(":"):
             continue
         if not line.startswith("data:"):
@@ -486,18 +559,24 @@ def iter_openai_chat_stream(
         if delta.done:
             saw_done = True
             break
+        if delta.model and meta_sink is not None:
+            meta_sink["model"] = delta.model
         if delta.usage is not None and usage_sink is not None:
             usage_sink.clear()
             usage_sink.update(delta.usage)
         if delta.finish_reason is not None:
+            if meta_sink is not None:
+                meta_sink["finishReason"] = delta.finish_reason
             if delta.finish_reason != "stop":
-                raise ValueError("模型流式未正常结束")
+                raise ValueError(f"模型流式未正常结束:{delta.finish_reason}")
             finish_reason = delta.finish_reason
         if delta.reasoning_content:
             if not saw_activity:
                 saw_activity = True
                 if on_first_activity is not None:
                     on_first_activity()
+            if on_reasoning_activity is not None:
+                on_reasoning_activity(len(delta.reasoning_content.encode("utf-8", errors="replace")))
         if delta.content:
             if not saw_activity:
                 saw_activity = True
@@ -510,6 +589,95 @@ def iter_openai_chat_stream(
 
     if finish_reason != "stop" or not saw_done:
         raise ValueError("模型流式未正常结束")
+
+
+def iter_openai_agent_stream(
+    response: Any,
+    *,
+    deadline: float,
+    clock: Callable[[], float],
+    timeout_error: Callable[[], BaseException],
+    max_line_bytes: int = MAX_STREAM_LINE_BYTES,
+    max_event_bytes: int = MAX_STREAM_EVENT_BYTES,
+    max_total_bytes: int = MAX_STREAM_RESPONSE_BYTES,
+    max_content_bytes: int = MAX_STREAM_CONTENT_BYTES,
+    max_reasoning_bytes: int = MAX_STREAM_CONTENT_BYTES,
+    usage_sink: dict[str, Any] | None = None,
+    meta_sink: dict[str, Any] | None = None,
+    on_first_activity: Callable[[], None] | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+) -> Iterator[AgentStreamChunk]:
+    """消费原生多轮 Agent SSE 流：实时透传 reasoning_content、content，并增量组装 tool_calls。"""
+    total_content = 0
+    total_reasoning = 0
+    finish_reason: str | None = None
+    saw_done = False
+    saw_activity = False
+    tool_acc = ToolCallAccumulator()
+
+    for line in iter_bounded_sse_lines(
+        response,
+        max_line_bytes=max_line_bytes,
+        max_total_bytes=max_total_bytes,
+        deadline=deadline,
+        clock=clock,
+        line_error=lambda: ValueError("模型流式行超限"),
+        total_error=lambda: ValueError("供应商响应超过容量限制"),
+        timeout_error=timeout_error,
+    ):
+        if cancel_check is not None and cancel_check():
+            _close_stream_response(response)
+            return
+        if not line or line.startswith(":") or not line.startswith("data:"):
+            continue
+        body = line[5:].strip()
+        if len(body.encode("utf-8")) > max_event_bytes:
+            raise ValueError("模型流式事件超限")
+        delta = extract_openai_chat_delta(body, strict=True)
+        if delta.done:
+            saw_done = True
+            break
+        if delta.model and meta_sink is not None:
+            meta_sink["model"] = delta.model
+        if delta.usage is not None and usage_sink is not None:
+            usage_sink.clear()
+            usage_sink.update(delta.usage)
+        if delta.reasoning_content:
+            if not saw_activity:
+                saw_activity = True
+                if on_first_activity is not None:
+                    on_first_activity()
+            total_reasoning += len(delta.reasoning_content.encode("utf-8", errors="replace"))
+            if total_reasoning <= max_reasoning_bytes:
+                yield AgentStreamChunk(kind="reasoning", text=delta.reasoning_content)
+        if delta.tool_calls:
+            if not saw_activity:
+                saw_activity = True
+                if on_first_activity is not None:
+                    on_first_activity()
+            tool_acc.feed(delta.tool_calls)
+        if delta.content:
+            if not saw_activity:
+                saw_activity = True
+                if on_first_activity is not None:
+                    on_first_activity()
+            total_content += len(delta.content.encode("utf-8"))
+            if total_content > max_content_bytes:
+                raise ValueError("模型输出无效或超限")
+            yield AgentStreamChunk(kind="content", text=delta.content)
+        if delta.finish_reason is not None:
+            if meta_sink is not None:
+                meta_sink["finishReason"] = delta.finish_reason
+            if delta.finish_reason not in ("stop", "tool_calls"):
+                raise ValueError(f"模型流式未正常结束:{delta.finish_reason}")
+            finish_reason = delta.finish_reason
+
+    if finish_reason not in ("stop", "tool_calls") or not saw_done:
+        raise ValueError("模型流式未正常结束")
+    if finish_reason == "tool_calls" or tool_acc.has_calls():
+        yield AgentStreamChunk(kind="tool_calls", tool_calls=tool_acc.build(), finish_reason=finish_reason)
+    else:
+        yield AgentStreamChunk(kind="done", finish_reason=finish_reason)
 
 
 def parse_json_content(content: str) -> dict[str, Any]:
@@ -549,244 +717,3 @@ def parse_json_content(content: str) -> dict[str, Any]:
     if _contains_surrogate(result):
         raise ValueError("模型返回包含非法 Unicode 代理字符")
     return result
-
-
-class IncrementalAnswerExtractor:
-    """面向流式 JSON 输出的增量安全 answer 字段提取器。
-
-    特性：
-    1. 精确跟踪 JSON 顶层对象深度，支持键顺序任意（如 recommendations 在前、answer 在后）
-       及前置 Markdown 代码块/空白，完整解码 JSON 字符串转义与 \\uXXXX / UTF-16 代理对。
-    2. 维护前瞻安全窗口（lookahead），在释放每个增量块前实时检查虚假交易执行声称
-       （FAKE_EXEC_ANSWER）；一旦命中立即阻断后续输出且不泄露窗口内违禁文本。
-    """
-
-    def __init__(
-        self,
-        *,
-        field_name: str = "answer",
-        lookahead: int = 16,
-        guard_pattern: re.Pattern[str] | None = _DEFAULT_FAKE_EXEC_RE,
-    ):
-        self.field_name = field_name
-        self.lookahead = max(0, int(lookahead))
-        self.guard_pattern = guard_pattern
-
-        # JSON 有限状态机：seek_root -> top_key_wait -> top_key_str -> after_top_key -> top_val_start -> target_str
-        self._state = "seek_root"
-        self._depth = 0
-        self._in_str = False
-        self._escape = False
-        self._unicode_buf: str | None = None
-        self._high_surrogate: int | None = None
-        self._key_buf: list[str] = []
-        self._matched_key = False
-        self._expect_key_at_top = False
-
-        self._pending: str = ""
-        self._emitted_parts: list[str] = []
-        self._emitted_tail: str = ""
-        self.blocked: bool = False
-        self.completed: bool = False
-
-    @property
-    def emitted_text(self) -> str:
-        return "".join(self._emitted_parts)
-
-    def _decode_string_char(self, ch: str) -> tuple[str, bool, bool]:
-        """解码 JSON 字符串中的单字符；返回 (解码文本, 字符串是否闭合, 是否检测到畸形/孤立代理对)。"""
-        if self._unicode_buf is not None:
-            if ch not in "0123456789abcdefABCDEF":
-                self._unicode_buf = None
-                self._high_surrogate = None
-                return "", False, True
-            self._unicode_buf += ch
-            if len(self._unicode_buf) < 4:
-                return "", False, False
-            hex_part = self._unicode_buf
-            self._unicode_buf = None
-            code = int(hex_part, 16)
-            if 0xD800 <= code <= 0xDBFF:
-                if self._high_surrogate is not None:
-                    self._high_surrogate = None
-                    return "", False, True
-                self._high_surrogate = code
-                return "", False, False
-            if 0xDC00 <= code <= 0xDFFF:
-                if self._high_surrogate is None:
-                    return "", False, True
-                full = 0x10000 + ((self._high_surrogate - 0xD800) << 10) + (code - 0xDC00)
-                self._high_surrogate = None
-                return chr(full), False, False
-            if self._high_surrogate is not None:
-                self._high_surrogate = None
-                return "", False, True
-            return chr(code), False, False
-
-        if self._escape:
-            self._escape = False
-            if ch == "u":
-                self._unicode_buf = ""
-                return "", False, False
-            if self._high_surrogate is not None:
-                self._high_surrogate = None
-                return "", False, True
-            escapes = {'"': '"', "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
-            if ch not in escapes:
-                return "", False, True
-            return escapes[ch], False, False
-
-        if ch == "\\":
-            self._escape = True
-            return "", False, False
-        if self._high_surrogate is not None:
-            self._high_surrogate = None
-            return "", False, True
-        if ch == '"':
-            return "", True, False
-        if ord(ch) < 0x20 or 0xD800 <= ord(ch) <= 0xDFFF:
-            return "", False, True
-        return ch, False, False
-
-    def _check_guard_and_flush(self, *, flush_all: bool = False) -> str:
-        if self.blocked:
-            self._pending = ""
-            return ""
-        if self.guard_pattern is not None and self._pending:
-            window = self._emitted_tail + self._pending
-            if self.guard_pattern.search(window):
-                self.blocked = True
-                self._pending = ""
-                return ""
-        if flush_all:
-            out = self._pending
-            self._pending = ""
-        else:
-            if len(self._pending) <= self.lookahead:
-                return ""
-            cut = len(self._pending) - self.lookahead
-            out = self._pending[:cut]
-            self._pending = self._pending[cut:]
-        if out:
-            self._emitted_parts.append(out)
-            tail_window = max(self.lookahead, 16)
-            self._emitted_tail = (self._emitted_tail + out)[-tail_window:]
-        return out
-
-    def feed(self, fragment: str) -> str:
-        """喂入原始流式 JSON 片段，返回当前已通过前瞻安全检查的可推送文本。"""
-        if not fragment or self.blocked or self.completed:
-            return ""
-        for ch in fragment:
-            if self.blocked or self.completed:
-                break
-            if self._state == "seek_root":
-                if ch == "{":
-                    self._depth = 1
-                    self._state = "top_key_wait"
-                continue
-
-            if self._state == "top_key_wait":
-                if ch.isspace() or ch == ",":
-                    continue
-                if ch == '"':
-                    self._key_buf = []
-                    self._escape = False
-                    self._unicode_buf = None
-                    self._high_surrogate = None
-                    self._state = "top_key_str"
-                elif ch == "}":
-                    self._depth = 0
-                    self.completed = True
-                continue
-
-            if self._state == "top_key_str":
-                decoded, closed, malformed = self._decode_string_char(ch)
-                if malformed:
-                    self.blocked = True
-                    self._pending = ""
-                    return ""
-                if decoded:
-                    self._key_buf.append(decoded)
-                if closed:
-                    self._matched_key = "".join(self._key_buf) == self.field_name
-                    self._state = "after_top_key"
-                continue
-
-            if self._state == "after_top_key":
-                if ch.isspace():
-                    continue
-                if ch == ":":
-                    self._state = "top_val_start"
-                else:
-                    self._state = "skip_val"
-                continue
-
-            if self._state == "top_val_start":
-                if ch.isspace():
-                    continue
-                if self._matched_key and ch == '"':
-                    self._escape = False
-                    self._unicode_buf = None
-                    self._high_surrogate = None
-                    self._state = "target_str"
-                else:
-                    self._state = "skip_val"
-                    self._in_str = ch == '"'
-                    self._escape = False
-                    if ch in "{[":
-                        self._depth += 1
-                    elif ch == "}" and self._depth == 1:
-                        self._depth = 0
-                        self.completed = True
-                continue
-
-            if self._state == "target_str":
-                decoded, closed, malformed = self._decode_string_char(ch)
-                if malformed:
-                    self.blocked = True
-                    self._pending = ""
-                    return ""
-                if decoded:
-                    self._pending += decoded
-                    # 实时检查前瞻缓冲区，避免长 chunk 中途违禁短语漏出。
-                    if self.guard_pattern is not None and self.guard_pattern.search(self._emitted_tail + self._pending):
-                        self.blocked = True
-                        self._pending = ""
-                        return ""
-                if closed:
-                    self.completed = True
-                    break
-                continue
-
-            if self._state == "skip_val":
-                if self._in_str:
-                    if self._escape:
-                        self._escape = False
-                    elif ch == "\\":
-                        self._escape = True
-                    elif ch == '"':
-                        self._in_str = False
-                    continue
-                if ch == '"':
-                    self._in_str = True
-                    self._escape = False
-                elif ch in "{[":
-                    self._depth += 1
-                elif ch in "}]":
-                    self._depth -= 1
-                    if self._depth <= 0:
-                        self.completed = True
-                elif ch == "," and self._depth == 1:
-                    self._state = "top_key_wait"
-
-        return self._check_guard_and_flush(flush_all=False)
-
-    def finalize(self) -> tuple[str, bool]:
-        """在流结束且外部校验通过后冲刷尾部前瞻缓冲区，返回 (剩余安全文本, 是否曾触发阻断)。"""
-        if self._high_surrogate is not None or self._unicode_buf is not None or self._escape:
-            self.blocked = True
-            self._pending = ""
-            return "", True
-        tail = self._check_guard_and_flush(flush_all=True)
-        return tail, self.blocked

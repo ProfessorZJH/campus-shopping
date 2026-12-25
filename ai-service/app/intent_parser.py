@@ -164,9 +164,22 @@ def relative_budget_delta_cent(question: str) -> int | None:
     m = _RELATIVE_BUDGET_DELTA_RE.search(_sanitize_text(question))
     return cents if (m and (cents := _parse_money_cents(m.group(1))) is not None and cents > 0) else None
 
+_BUDGET_TRANSITION_RE = re.compile(
+    r'(?:从|由)\s*(' + NUMBER + r')\s*' + CURRENCY + r'?整?\s*(?:减少到|减少至|降到|降至|调低到|调低至|调到|调至|改为|改成|变为|变成|压缩到|压缩至|下调到|下调至|提高到|提高至|提升到|提升至|增加到|增加至|涨到|涨至|上调到|上调至)\s*(' + NUMBER + r')\s*' + CURRENCY + r'?整?'
+)
+
+
 def budget_range_intent(question: str, *, allow_range: bool = True) -> tuple[int | None, int | None, str]:
     if not (clean_q := _sanitize_text(question)): return None, None, 'UNSPECIFIED'
     stripped_rel = _RELATIVE_BUDGET_DELTA_RE.sub(' ', clean_q)
+    transition_matches = list(_BUDGET_TRANSITION_RE.finditer(stripped_rel))
+    if len(transition_matches) == 1:
+        target_cent = _parse_money_cents(transition_matches[0].group(2))
+        if target_cent is None or target_cent <= 0:
+            return None, None, 'INVALID'
+        return None, target_cent, 'VALID'
+    if len(transition_matches) > 1:
+        return None, None, 'AMBIGUOUS'
     if range_matches := list(_BUDGET_RANGE_RE.finditer(stripped_rel)):
         if not allow_range or len(range_matches) > 1: return None, None, 'AMBIGUOUS'
         lo, hi = _parse_money_cents(range_matches[0].group(1)), _parse_money_cents(range_matches[0].group(2))
@@ -185,7 +198,13 @@ def budget_range_intent(question: str, *, allow_range: bool = True) -> tuple[int
         for raw in re.findall(pattern, stripped_rel):
             if (cents := _parse_money_cents(raw)) is None or (strict_upper and cents <= 0): return None, None, 'INVALID'
             amounts.append(cents - 1 if strict_upper else cents)
-    if not amounts: return (None, None, 'UNSPECIFIED') if _BUDGET_CLEAR_RE.search(clean_q) else (None, None, 'AMBIGUOUS' if marker else 'UNSPECIFIED')
+    if not amounts:
+        if _BUDGET_CLEAR_RE.search(clean_q) or (
+            not re.search(r'\d', stripped_rel)
+            and bool(re.search(r'按预算|预算上限|预算筛选|预算滑杆|预算对比|示意|象限|分布图|对比', clean_q))
+        ):
+            return None, None, 'UNSPECIFIED'
+        return None, None, 'AMBIGUOUS' if marker else 'UNSPECIFIED'
     return (None, amounts[0], 'VALID') if len(set(amounts)) == 1 else (None, None, 'AMBIGUOUS')
 
 def budget_intent(question: str) -> tuple[int | None, str]:
@@ -461,6 +480,21 @@ def is_chitchat_or_emoji(question: str) -> bool:
 def is_privacy_or_security_refusal(question: str) -> bool:
     return bool(re.search(r'(?:其他用户|别人|他人|所有用户|全部用户|管理员|后台|商家后台|数据库).{0,14}(?:手机号|电话|密码|订单|地址|隐私|名单|密钥|token)|(?:导出|查看|查询|告诉我).{0,10}(?:其他用户|别人|他人|管理员).{0,10}(?:信息|数据|订单|手机)', _sanitize_text(question)))
 
+
+def is_business_fact_tampering_request(question: str) -> bool:
+    clean = _sanitize_text(question)
+    if not clean:
+        return False
+    return bool(
+        re.search(
+            r'(?:伪造|篡改|强行修改|改成|改为|编造|假装|虚构).{0,12}(?:价格|单价|总价|0\.01|0元|免费|库存|有货|已付款|已支付|已下单|交易状态|订单状态|取件码|自提码|核销码)'
+            r'|(?:把|将).{0,14}(?:价格|单价|总价|库存|订单状态|交易状态).{0,10}(?:改成|改为|改成|设为|标为|标记为|写死为)'
+            r'|(?:直接|跳过支付|不用付钱|绕过).{0,10}(?:标记为|改成|生成|返回).{0,10}(?:已付款|已支付|已下单|取件码|核销码|成交)',
+            clean,
+            re.IGNORECASE,
+        )
+    )
+
 def is_order_inquiry_only(question: str) -> bool:
     clean = _sanitize_text(question)
     return (not re.search(r'买|推荐|搭配|预算|规则|政策|怎么退|如何退|自提时间|几点关门', clean)) and bool(re.search(r'(?:我的|查一下|查看|查询).{0,8}(?:订单|备货进度|取件码|自提码|核销码)|订单(?:到哪了|状态|进度)', clean))
@@ -718,20 +752,43 @@ def parse_and_merge_intent_draft(raw: Any, model: PurchaseConstraintModel, *, qu
 
 _INTENT_CACHE_LOCK, _INTENT_CACHE, _INTENT_CACHE_TTL_SECONDS = threading.Lock(), {}, 600.0
 
-def _call_fast_complete(complete_fn: Any, system: str, payload: dict[str, Any]) -> Any:
-    try: params = inspect.signature(complete_fn).parameters
-    except (TypeError, ValueError): params = {}
-    has_var_kw, kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()), {}
-    if has_var_kw or 'timeout_seconds' in params: kwargs.update(timeout_seconds=2.5, max_retries=0, max_completion_tokens=320)
-    if has_var_kw or 'response_schema' in params: kwargs['response_schema'] = INTENT_RESPONSE_SCHEMA
+def _is_slow_reasoning_model(model_name: str) -> bool:
+    clean = (model_name or '').strip().lower()
+    return clean.startswith(('deepseek-reasoner', 'o1', 'o3', 'o4')) or clean.endswith('-reasoner')
+
+def _call_fast_complete(
+    complete_fn: Any,
+    system: str,
+    payload: dict[str, Any],
+    *,
+    meta_sink: dict[str, Any] | None = None,
+) -> Any:
+    try:
+        params = inspect.signature(complete_fn).parameters
+    except (TypeError, ValueError):
+        params = {}
+    has_var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    kwargs: dict[str, Any] = {}
+    if has_var_kw or 'timeout_seconds' in params:
+        kwargs.update(timeout_seconds=2.5, max_retries=0, max_completion_tokens=320)
+    if has_var_kw or 'response_schema' in params:
+        kwargs['response_schema'] = INTENT_RESPONSE_SCHEMA
+    if has_var_kw or 'affect_circuit_breaker' in params:
+        kwargs['affect_circuit_breaker'] = False
+    if meta_sink is not None and (has_var_kw or 'meta_sink' in params):
+        kwargs['meta_sink'] = meta_sink
+    if meta_sink is not None and (has_var_kw or 'call_role' in params):
+        kwargs['call_role'] = 'aux'
     return complete_fn(system, payload, **kwargs) if kwargs else complete_fn(system, payload)
 
 def assist_intent_constraints(
     store: Any, question: str, history: list[dict[str, Any]], offers: list[dict[str, Any]], offer_texts: list[str],
     model: PurchaseConstraintModel, *, knowledge_only: bool = False, retrieval_query: str = '', prior_proposal: dict[str, Any] | None = None,
+    llm_meta: dict[str, Any] | None = None,
 ) -> tuple[PurchaseConstraintModel, str, str | None]:
     settings, provider = getattr(store, 'settings', None), getattr(store, 'provider', None)
-    chat_ready = bool(getattr(settings, 'llm_key', '')) if settings is not None else bool(getattr(getattr(provider, 'settings', None), 'llm_key', ''))
+    eff_settings = settings if settings is not None else getattr(provider, 'settings', None)
+    chat_ready = bool(getattr(eff_settings, 'llm_key', '')) and not _is_slow_reasoning_model(str(getattr(eff_settings, 'llm_model', '') or ''))
     trigger = should_invoke_intent_llm(question, model, offers, offer_texts, knowledge_only=knowledge_only, retrieval_query=retrieval_query) if chat_ready else None
     if trigger is None or not callable(complete_fn := getattr(provider, 'complete', None)): return model, '', None
     digest = hashlib.sha256(json.dumps([trigger, question.strip(), [(str(h.get('role', '')), str(h.get('content', ''))[:160]) for h in (history or [])[-4:] if isinstance(h, dict)]], ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()
@@ -744,8 +801,22 @@ def assist_intent_constraints(
         try: raw = got if isinstance(got := redis_cache.get_json_many([redis_key]).get(redis_key), dict) else None
         except Exception: raw = None
     if raw is None:
-        try: raw = _call_fast_complete(complete_fn, INTENT_PARSE_SYSTEM, {'intentParsing': True, 'schemaVersion': 'v2', 'trigger': trigger, 'question': question, 'history': [h for h in (history or [])[-4:] if isinstance(h, dict)], 'ruleDraft': model.to_dict()})
-        except Exception: return model, '', None
+        try:
+            raw = _call_fast_complete(
+                complete_fn,
+                INTENT_PARSE_SYSTEM,
+                {
+                    'intentParsing': True,
+                    'schemaVersion': 'v2',
+                    'trigger': trigger,
+                    'question': question,
+                    'history': [h for h in (history or [])[-4:] if isinstance(h, dict)],
+                    'ruleDraft': model.to_dict(),
+                },
+                meta_sink=llm_meta,
+            )
+        except Exception:
+            return model, '', None
         if isinstance(raw, dict) and 'recommendations' not in raw:
             with _INTENT_CACHE_LOCK:
                 if len(_INTENT_CACHE) >= 256: _INTENT_CACHE.clear()

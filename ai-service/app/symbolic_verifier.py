@@ -69,8 +69,10 @@ def solve_bundle_branch_and_bound(eligible: list[dict[str, Any]], offer_texts: l
             if len(idxs) < len(model.required_groups): continue
             sr = solve_bundle_branch_and_bound([eligible[i] for i in idxs], [offer_texts[i] for i in idxs], relaxed, local_reranker, max_nodes=max_nodes, semantic_sku_ids=semantic_sku_ids)
             nodes_acc, pruned_acc = nodes_acc + sr.nodes_explored, pruned_acc + sr.pruned_branches
-            if sr.recommendations and (best_rk is None or (rk := (-len(sr.recommendations), -round(sr.total_relevance, 4), sr.total_price_cent)) < best_rk):
-                best_rk, best_res, best_mid = (-len(sr.recommendations), -round(sr.total_relevance, 4), sr.total_price_cent), sr, mid
+            if sr.recommendations:
+                rk = (-len(sr.recommendations), -round(sr.total_relevance, 4), sr.total_price_cent)
+                if best_rk is None or rk < best_rk:
+                    best_rk, best_res, best_mid = rk, sr, mid
         if best_res is not None and best_mid is not None:
             return replace(best_res, solved_mode='BUNDLE_BNB', nodes_explored=nodes_acc, pruned_branches=pruned_acc, solve_ms=(time.perf_counter() - t0) * 1000.0, same_store_satisfied=True, same_store_merchant_id=best_mid)
         cross = solve_bundle_branch_and_bound(eligible, offer_texts, relaxed, local_reranker, max_nodes=max_nodes, semantic_sku_ids=semantic_sku_ids)
@@ -130,8 +132,10 @@ def solve_ranked_candidates(eligible: list[dict[str, Any]], ordered_results: lis
         relaxed, best_mid, best_res, best_rk = replace(model, same_store_only=False), None, None, None
         for mid, sub_r in by_m.items():
             sr = solve_ranked_candidates(eligible, sub_r, rerank_map, relaxed, question=question, has_semantic=has_semantic)
-            if sr.recommendations and (best_rk is None or (rk := (-min(2, len(sr.recommendations)), -round(sum(rerank_map[rec['skuId']].score for rec in sr.recommendations if rec['skuId'] in rerank_map), 4), sr.total_price_cent)) < best_rk):
-                best_rk, best_res, best_mid = rk, sr, mid
+            if sr.recommendations:
+                rk = (-min(2, len(sr.recommendations)), -round(sum(rerank_map[rec['skuId']].score for rec in sr.recommendations if rec['skuId'] in rerank_map), 4), sr.total_price_cent)
+                if best_rk is None or rk < best_rk:
+                    best_rk, best_res, best_mid = rk, sr, mid
         if best_res is not None and best_mid is not None:
             return replace(best_res, solve_ms=(time.perf_counter() - t0) * 1000.0, same_store_satisfied=True, same_store_merchant_id=best_mid)
 
@@ -288,3 +292,65 @@ def reconcile_recommendations(recs: Any, candidates: list[dict[str, Any]], *, mo
         reconciled.append({'skuId': sid, 'quantity': qty, 'reason': sanitize_reason_fn(rec.get('reason'), offer) if sanitize_reason_fn else f"规格：{offer.get('specKey', '')}；数量、库存和预算已校验"})
         if len(reconciled) >= max_items: break
     return reconciled
+
+@dataclass(frozen=True)
+class BundleSuggestion:
+    items: list[dict[str, Any]]
+    total_price_cent: int
+    same_store: bool
+    merchant_id: str | None
+
+def solve_budget_bundle(
+    candidates: Sequence[Mapping[str, Any]],
+    *,
+    budget_cent: int | None = None,
+    same_store_only: bool = False,
+    max_items: int = 4,
+) -> BundleSuggestion | None:
+    """确定性贪心/同店组合建议算子：在给定实时有货候选中挑选总价不超预算的最优组合。"""
+    sellable = [
+        dict(c)
+        for c in candidates
+        if isinstance(c, Mapping)
+        and c.get("skuId")
+        and int(c.get("priceCent") or 0) > 0
+        and int(c.get("available") or 0) > 0
+    ]
+    if not sellable:
+        return None
+
+    pools: list[tuple[str | None, list[dict[str, Any]]]] = []
+    if same_store_only:
+        by_merchant: dict[str, list[dict[str, Any]]] = {}
+        for item in sellable:
+            mid = str(item.get("merchantId") or "").strip()
+            if mid:
+                by_merchant.setdefault(mid, []).append(item)
+        pools = sorted(by_merchant.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    else:
+        pools = [(None, sellable)]
+
+    best: BundleSuggestion | None = None
+    for merchant_id, pool in pools:
+        picked: list[dict[str, Any]] = []
+        seen_products: set[str] = set()
+        total = 0
+        for item in sorted(pool, key=lambda x: (int(x["priceCent"]), str(x["skuId"]))):
+            if len(picked) >= max(1, min(10, max_items)):
+                break
+            pk = offer_category_key(item)
+            if pk in seen_products:
+                continue
+            price = int(item["priceCent"])
+            if budget_cent is not None and total + price > budget_cent:
+                continue
+            seen_products.add(pk)
+            picked.append({"skuId": str(item["skuId"]), "quantity": 1, "priceCent": price, "merchantId": item.get("merchantId")})
+            total += price
+        if not picked:
+            continue
+        merchants = {str(x.get("merchantId") or "") for x in picked if x.get("merchantId")}
+        cand = BundleSuggestion(items=picked, total_price_cent=total, same_store=len(merchants) <= 1, merchant_id=merchant_id)
+        if best is None or (len(cand.items), cand.total_price_cent) > (len(best.items), best.total_price_cent):
+            best = cand
+    return best

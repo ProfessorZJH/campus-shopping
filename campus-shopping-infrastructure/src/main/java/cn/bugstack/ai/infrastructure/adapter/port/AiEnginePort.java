@@ -13,6 +13,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecommendationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamBlockEventVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamResetVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiStreamStageVO;
+import cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiUiStateVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
@@ -100,7 +101,7 @@ public class AiEnginePort implements IAiEnginePort {
                 .allMatch(t -> text(t, 20) && t.length() >= 2 && t.matches("[\\p{L}\\p{N}_-]+")),
             ResponseCode.AI_UNAVAILABLE
         );
-        return new AiRecallVO(response.query(), List.copyOf(response.terms()));
+        return new AiRecallVO(response.query(), List.copyOf(response.terms()), toDiagnostics(response.llmMeta(), null, null));
     }
 
     public AiAnswerVO query(AiQueryEntity query) {
@@ -519,7 +520,65 @@ public class AiEnginePort implements IAiEnginePort {
             response.budgetMaxCent(),
             Boolean.TRUE.equals(response.specConstrained()),
             toMessageBlocks(response.blocks()),
-            vectorMeta
+            vectorMeta,
+            toDiagnostics(response.diagnostics(), response.mode(), response.warning())
+        );
+    }
+
+    private AiTurnDiagnosticsVO toDiagnostics(AiGatewayDTO.Diagnostics raw, String mode, String warning) {
+        if (raw == null) return null;
+        String source =
+            optional(raw.answerSource(), 40) && raw.answerSource() != null && !raw.answerSource().isBlank() ? raw.answerSource().strip() : "LLM_UNCONFIGURED";
+        String fb = optional(raw.fallbackReason(), 64) ? raw.fallbackReason() : null;
+        String parseStatus =
+            optional(raw.genUiParseStatus(), 32) && raw.genUiParseStatus() != null && !raw.genUiParseStatus().isBlank()
+                ? raw.genUiParseStatus().strip()
+                : "NOT_APPLICABLE";
+        int dropped = raw.droppedBlockCount() == null ? 0 : Math.max(0, Math.min(64, raw.droppedBlockCount()));
+        String host = optional(raw.providerHost(), 128) ? raw.providerHost() : null;
+        String model = optional(raw.model(), 128) ? raw.model() : null;
+        Integer pt = raw.promptTokens() != null && raw.promptTokens() >= 0 ? raw.promptTokens() : null;
+        Integer ct = raw.completionTokens() != null && raw.completionTokens() >= 0 ? raw.completionTokens() : null;
+        Integer rt = raw.reasoningTokens() != null && raw.reasoningTokens() >= 0 ? raw.reasoningTokens() : null;
+        Integer tt = raw.totalTokens() != null && raw.totalTokens() >= 0 ? raw.totalTokens() : null;
+        Integer httpStatus =
+            raw.upstreamHttpStatus() != null && raw.upstreamHttpStatus() >= 100 && raw.upstreamHttpStatus() <= 599 ? raw.upstreamHttpStatus() : null;
+        int calls = raw.llmCalls() == null ? 0 : Math.max(0, Math.min(64, raw.llmCalls()));
+        Integer primaryCalls = raw.primaryLlmCalls() != null && raw.primaryLlmCalls() >= 0 ? Math.min(32, raw.primaryLlmCalls()) : null;
+        Integer auxCalls = raw.auxLlmCalls() != null && raw.auxLlmCalls() >= 0 ? Math.min(32, raw.auxLlmCalls()) : null;
+        Integer httpReqs = raw.upstreamHttpRequests() != null && raw.upstreamHttpRequests() >= 0 ? Math.min(128, raw.upstreamHttpRequests()) : null;
+        Integer retries = raw.retryCount() != null && raw.retryCount() >= 0 ? Math.min(128, raw.retryCount()) : null;
+        Integer succeeded = raw.succeededCalls() != null && raw.succeededCalls() >= 0 ? Math.min(64, raw.succeededCalls()) : null;
+        Integer failed = raw.failedCalls() != null && raw.failedCalls() >= 0 ? Math.min(64, raw.failedCalls()) : null;
+        Integer missing = raw.usageMissingCalls() != null && raw.usageMissingCalls() >= 0 ? Math.min(64, raw.usageMissingCalls()) : null;
+        String usageStatus = optional(raw.usageStatus(), 32) ? raw.usageStatus() : null;
+        String usageSource = optional(raw.usageSource(), 32) ? raw.usageSource() : null;
+        return new AiTurnDiagnosticsVO(
+            source,
+            fb,
+            parseStatus,
+            dropped,
+            host,
+            model,
+            pt,
+            ct,
+            tt,
+            httpStatus,
+            calls,
+            mode,
+            warning,
+            null,
+            null,
+            primaryCalls,
+            auxCalls,
+            httpReqs,
+            retries,
+            succeeded,
+            failed,
+            rt,
+            missing,
+            usageStatus,
+            usageSource
         );
     }
 
@@ -933,6 +992,100 @@ public class AiEnginePort implements IAiEnginePort {
             productIds,
             warning
         );
+    }
+
+    @Override
+    public boolean supportsAgentV5() {
+        return true;
+    }
+
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse runAgentTurn(
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest request
+    ) {
+        java.util.Map<String, Object> raw = gateway.agentRun(toAgentRequestMap(request));
+        return toAgentTurnResponse(raw);
+    }
+
+    @Override
+    public cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse streamAgentTurn(
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest request,
+        java.util.function.Consumer<cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO> eventListener,
+        java.util.function.BooleanSupplier cancelled
+    ) {
+        java.util.Map<String, Object> raw = gateway.agentStream(
+            toAgentRequestMap(request),
+            (ev, payload) -> {
+                if (eventListener != null) {
+                    eventListener.accept(new cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO(ev, payload));
+                }
+            },
+            cancelled
+        );
+        return toAgentTurnResponse(raw);
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper AGENT_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static java.util.Map<String, Object> toAgentRequestMap(cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnRequest req) {
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("question", req.question());
+        List<java.util.Map<String, Object>> hist = new ArrayList<>();
+        if (req.history() != null) {
+            for (var h : req.history()) {
+                java.util.Map<String, Object> item = new java.util.LinkedHashMap<>();
+                item.put("role", h.role());
+                item.put("content", h.content());
+                if (h.turnSummary() != null && !h.turnSummary().isEmpty()) {
+                    item.put("turnSummary", h.turnSummary());
+                }
+                hist.add(item);
+            }
+        }
+        body.put("history", hist);
+        if (req.rollingSummary() != null && !req.rollingSummary().isEmpty()) body.put("rollingSummary", req.rollingSummary());
+        if (req.userPreferences() != null && !req.userPreferences().isEmpty()) body.put("userPreferences", req.userPreferences());
+        if (req.uiCanvasState() != null && !req.uiCanvasState().isEmpty()) body.put("uiCanvasState", req.uiCanvasState());
+        body.put("javaToolBaseUrl", req.javaToolBaseUrl());
+        body.put("capabilityToken", req.capabilityToken());
+        body.put("nonPublicTitles", req.nonPublicTitles() == null ? List.of() : req.nonPublicTitles());
+        body.put("enableIntelligentUi", req.enableIntelligentUi());
+        return body;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse toAgentTurnResponse(java.util.Map<String, Object> raw) {
+        require(raw != null, ResponseCode.AI_UNAVAILABLE);
+        String answer = raw.get("answer") instanceof String s ? s : "";
+        String mode = raw.get("mode") instanceof String s ? s : "AGENT_V5";
+        java.util.Map<String, Object> lockedDraft = raw.get("lockedDraft") instanceof java.util.Map<?, ?> m ? (java.util.Map<String, Object>) m : null;
+        List<java.util.Map<String, Object>> artifacts = raw.get("artifacts") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
+        List<java.util.Map<String, Object>> citations = raw.get("citations") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
+        List<java.util.Map<String, Object>> toolTrace = raw.get("toolTrace") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
+        String turnSummaryJson = safeToJson(raw.get("turnSummary"));
+        String thoughtSummaryJson = safeToJson(raw.get("thoughtSummary"));
+        long latencyMs = raw.get("latencyMs") instanceof Number n ? n.longValue() : 0L;
+        return new cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse(
+            answer,
+            mode,
+            lockedDraft,
+            artifacts,
+            citations,
+            toolTrace,
+            turnSummaryJson,
+            thoughtSummaryJson,
+            null,
+            latencyMs
+        );
+    }
+
+    private static String safeToJson(Object obj) {
+        if (obj == null) return null;
+        try {
+            return AGENT_JSON.writeValueAsString(obj);
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private static boolean text(String value, int max) {

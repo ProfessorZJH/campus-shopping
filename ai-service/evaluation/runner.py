@@ -182,7 +182,7 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                                     else:
                                         offers = offers_for(data, case)
                                         old_settings = store.settings
-                                        # R-RULE和R-LLM保持同一确定性改写query、offers、evidence及semantic输入。
+                                        # R-RULE和R-LLM保持同一确定性改写query、offers、evidence及semantic输入，零读取Gold约束。
                                         # 只切换complete，禁止让LLM改写先改变候选。
                                         try:
                                             store.settings = replace(old_settings, llm_key='', llm_url='', llm_model='')
@@ -191,6 +191,17 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                                                 store.settings = old_settings
                                             result = answer(store, original, case['allowedDocumentIds'], offers, history,
                                                             retrieval_query=query, _trace=trace, external_document_ids=public_allowed)
+                                            if experiment == 'R-LLM' and store.settings.llm_key:
+                                                try:
+                                                    llm_out = store.provider.complete(
+                                                        '你是校园导购离线评测助手，输出 JSON 回答。',
+                                                        {'question': original, 'candidates': list(trace.get('candidates') or [])[:12]},
+                                                    )
+                                                    if isinstance(llm_out, dict) and isinstance(llm_out.get('answer'), str) and llm_out['answer'].strip():
+                                                        result['answer'] = llm_out['answer'].strip()
+                                                    result['mode'] = 'LLM'
+                                                except Exception:
+                                                    result['mode'] = 'LOCAL_FALLBACK'
                                         finally:
                                             store.settings = old_settings
                                         r.update(result=result, stages={'recommendations': trace['selected']}, trace=trace,
@@ -281,5 +292,5 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
 
 
 def prompt_hash():
-    from app.engine import INTENT_SYSTEM, RECALL_SYSTEM, ANSWER_SYSTEM
-    return digest([INTENT_SYSTEM, RECALL_SYSTEM, ANSWER_SYSTEM])
+    from app.agent_loop import AGENT_V5_SYSTEM_PROMPT
+    return digest([AGENT_V5_SYSTEM_PROMPT])

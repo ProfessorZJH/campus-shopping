@@ -12,12 +12,13 @@ import httpx
 from .config import Settings
 from .egress import audit, minimized
 from .http_limits import bounded_json
-from .intent_parser import _CONTROL_OR_SURROGATE_RE, PurchaseConstraintModel
 from .observability import failure, observed
 from .provider_http import build_outbound_headers, sanitized_http_error, validate_outbound_url
 from .ranking import reciprocal_rank_contribution, reciprocal_rank_fusion, stable_top_k
 from .retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE, KnowledgeStore, bm25, current_knowledge_vector_meta
 from .vector_backend import VectorFilterSpec, matches_structured_attributes, parse_attribute_tokens
+
+_CONTROL_OR_SURROGATE_RE = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ud800-\udfff\ufeff\u200b\u200c\u200d\u202a-\u202e\u2066-\u2069]')
 
 _DEFAULT_BOUNDED_JSON, _REAL_HTTPX_CLIENT = bounded_json, httpx.Client
 _ASCII_TOKEN_RE, _CJK_SEQ_RE = re.compile(r'[a-z0-9]+(?:[.\-][a-z0-9]+)*'), re.compile(r'[\u3400-\u9fff]+')
@@ -269,12 +270,12 @@ def build_offer_index_text(offer: Mapping[str, Any]) -> str:
     cat = str(offer.get('categoryCode') or attrs.get('categoryCode') or '').strip()
     return ' '.join(p for p in (str(offer.get('title') or ''), str(offer.get('specKey') or ''), cat, attr_parts, str(offer.get('description') or '')) if p)
 
-def build_offer_vector_filter(model: PurchaseConstraintModel) -> VectorFilterSpec:
+def build_offer_vector_filter(model: Any) -> VectorFilterSpec:
     attrs: dict[str, Any] = {k: (v[0] if len(v) == 1 else tuple(v)) for k, v in model.attribute_filters.items() if v}
     exc: dict[str, tuple[str, ...]] = {k: tuple(v) for k, v in model.excluded_attributes.items() if v}
     return VectorFilterSpec(scope='product', attributes=attrs, excluded_attributes=exc, max_price_cent=model.budget_cent if (model.budget_cent is not None and model.unit_quantity == 1) else None)
 
-def filter_offers_by_structured_attributes(offers: Sequence[dict[str, Any]], model: PurchaseConstraintModel) -> list[dict[str, Any]]:
+def filter_offers_by_structured_attributes(offers: Sequence[dict[str, Any]], model: Any) -> list[dict[str, Any]]:
     if not model.attribute_filters and not model.excluded_attributes:
         return list(offers)
     pop_keys = {k for o in offers for k in ((o.get('attributes') or {}).keys())} | ({'categoryCode', 'category'} if any(o.get('categoryCode') for o in offers) else set())
@@ -282,7 +283,7 @@ def filter_offers_by_structured_attributes(offers: Sequence[dict[str, Any]], mod
     return [o for o in offers if matches_structured_attributes(o.get('attributes'), required_attributes=eff_req, excluded_attributes=model.excluded_attributes, category_code=str(o.get('categoryCode') or '').strip())]
 
 def hybrid_retrieve_offers(
-    eligible: list[dict[str, Any]], offer_texts: list[str], product_query: str, model: PurchaseConstraintModel,
+    eligible: list[dict[str, Any]], offer_texts: list[str], product_query: str, model: Any,
     semantic_sku_ids: list[str] | None, reranker: Any, local_reranker: LightweightAttributeReranker, *, category_key_fn: Any = None,
 ) -> tuple[list[RerankResult], dict[str, RerankResult], float]:
     if not eligible:

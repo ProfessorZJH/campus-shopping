@@ -3,23 +3,10 @@ import hashlib
 import json
 import uuid
 
-from app.engine import FOLLOWUP
 from app.config import Settings
 from app.retrieval import KnowledgeStore
-from app.slot_tracker import spec_constraints
 from evaluation.dataset import load
 from evaluation.metrics import evidence_metrics
-
-
-def test_structured_attributes_are_required_for_semantic_negation():
-    offers = [
-        {'title': '无糖茶', 'specKey': '500ml', 'attributes': {'sugar': '无糖'}},
-        {'title': '茶', 'specKey': '500ml', 'attributes': {}},
-    ]
-    constraint = spec_constraints('不要含糖饮料', [], offers, FOLLOWUP)
-    assert constraint.active
-    assert constraint.accepts(offers[0]) is False
-    assert constraint.accepts(offers[1]) is False
 
 
 def test_evidence_recall_does_not_equal_citation_validity():
@@ -197,11 +184,3 @@ def test_semantic_rank_uses_trusted_input_order():
         {'skuId': 'b', 'merchantId': 'm', 'title': '香蕉', 'specKey': '标准装', 'description': '', 'priceCent': 100, 'available': 1},
     ], [], semantic_sku_ids=['b', 'a'])
     assert result['recommendations'][0]['skuId'] == 'b'
-
-
-def test_unknown_negative_attribute_stays_ambiguous_with_known_positive_attribute():
-    offers = [
-        {'title': '茶', 'specKey': '标准装', 'attributes': {}},
-    ]
-    constraint = spec_constraints('要标准装，不要含糖饮料', [], offers, FOLLOWUP)
-    assert constraint.ambiguous

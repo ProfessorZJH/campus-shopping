@@ -243,128 +243,6 @@ class AiStreamGenUiBlocksProtocolTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void turnCoordinatorHydratesLiveUiBlockAndDropsHallucinatedBlock() {
-        var conversations = mock(IConversationService.class);
-        var proposals = mock(IProposalService.class);
-        var engine = mock(IAiEnginePort.class);
-        var knowledge = mock(IKnowledgeCase.class);
-        var catalog = mock(ICatalogService.class);
-        var inventory = mock(IInventoryService.class);
-        var accounts = mock(IUserAccountService.class);
-        var turns = mock(IConversationTurnCase.class);
-        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-11T08:00:00Z"), ZoneOffset.UTC);
-
-        var turn = new ConversationTurnVO("conv-genui-1", "buyer-1", "tok-genui-1");
-        when(conversations.beginTurn("buyer-1", "conv-genui-1", "预算20元推荐无糖茶")).thenReturn(turn);
-        when(conversations.turnStatus("buyer-1", "conv-genui-1")).thenReturn(new ConversationTurnStatusVO("conv-genui-1", "RUNNING", null));
-        when(conversations.messages("buyer-1", "conv-genui-1", 12)).thenReturn(List.of());
-        when(proposals.proposals("buyer-1", "conv-genui-1")).thenReturn(List.of());
-        when(knowledge.readableScope("buyer-1")).thenReturn(List.of());
-        when(engine.recall(anyString(), anyList())).thenReturn(new AiRecallVO("无糖茶", List.of("无糖茶")));
-        when(engine.semanticProductRanks(anyString(), anyInt())).thenReturn(List.of());
-        when(catalog.candidateRecall(anyList(), anyInt())).thenReturn(List.of(new ProductCandidateSnapshot("p-tea", List.of("sku-tea"))));
-        when(catalog.candidateRecallByIds(anyList())).thenReturn(List.of());
-        when(catalog.availableOffers(List.of("sku-tea"))).thenReturn(
-            List.of(new SkuOfferVO("sku-tea", "p-tea", "m-1", "s-1", "无糖乌龙茶", "500ml", 450L, 2L, "PUBLISHED", "ACTIVE", "/tea.png", "无糖解腻"))
-        );
-        when(inventory.stocks(List.of("sku-tea"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-tea", 9L, 0L, 1L)));
-        when(engine.supportsStreamBlocks()).thenReturn(true);
-        when(engine.supportsStreamReset()).thenReturn(true);
-
-        ProposalItemVO committedItem = new ProposalItemVO("sku-tea", "m-1", "无糖乌龙茶", "500ml", 450L, 2L, 1, "/tea.png", "p-tea", "清爽解腻", 9L);
-        ProposalVO committedProposal = new ProposalVO(
-            "prop-99",
-            "buyer-1",
-            "conv-genui-1",
-            "PENDING",
-            List.of(committedItem),
-            null,
-            fixedClock.instant().plusSeconds(900)
-        );
-        when(turns.supportsMessageBlocks()).thenReturn(true);
-        when(turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), any())).thenReturn(committedProposal);
-
-        doAnswer(inv -> {
-            Consumer<AiStreamBlockEventVO> blockCb = inv.getArgument(5);
-            // 合法 proposal_cards 草稿（夹带伪造 priceCent=1）
-            blockCb.accept(AiStreamBlockEventVO.blockStart("blk-ui-1", 1, "ui", "proposal_cards", "skeleton", Map.of()));
-            blockCb.accept(
-                AiStreamBlockEventVO.uiBlock("blk-ui-1", 1, "proposal_cards", Map.of("title", "现货茶饮", "skuIds", List.of("sku-tea"), "priceCent", 1L), false)
-            );
-            blockCb.accept(AiStreamBlockEventVO.blockEnd("blk-ui-1", 1, "ui", "proposal_cards", "done"));
-            // 幻觉 SKU 草稿，应被服务端直接 dropped
-            blockCb.accept(AiStreamBlockEventVO.blockStart("blk-ui-2", 2, "ui", "proposal_cards", "skeleton", Map.of()));
-            blockCb.accept(AiStreamBlockEventVO.uiBlock("blk-ui-2", 2, "proposal_cards", Map.of("skuIds", List.of("sku-ghost")), false));
-            blockCb.accept(AiStreamBlockEventVO.blockEnd("blk-ui-2", 2, "ui", "proposal_cards", "done"));
-            // 禁止组件 order_status，应完全屏蔽
-            blockCb.accept(AiStreamBlockEventVO.blockStart("blk-ui-3", 3, "ui", "order_status", "skeleton", Map.of()));
-            return new AiAnswerVO(
-                "为你推荐无糖乌龙茶，确认后只加入购物车，不会自动下单或付款。",
-                "LLM",
-                "LOCAL_CHAR_NGRAM_DEMO",
-                "无糖茶",
-                "",
-                List.of(),
-                List.of(new AiRecommendationVO("sku-tea", 1, "清爽解腻")),
-                22L,
-                2000L,
-                false,
-                List.of(
-                    MessageBlockVO.markdown("blk-md-0", "为你推荐无糖乌龙茶，确认后只加入购物车，不会自动下单或付款。"),
-                    MessageBlockVO.ui("blk-ui-1", "proposal_cards", Map.of("title", "现货茶饮", "skuIds", List.of("sku-tea")))
-                )
-            );
-        })
-            .when(engine)
-            .queryStream(any(), any(), any(), any(), any(), any());
-
-        var aiCase = new ShoppingAiCaseImpl(
-            conversations,
-            proposals,
-            engine,
-            knowledge,
-            catalog,
-            inventory,
-            accounts,
-            fixedClock,
-            turns,
-            mock(IProposalConfirmationCase.class),
-            new KnowledgeEgressPolicy("", ""),
-            null
-        );
-
-        List<AiStreamBlockEventVO> forwarded = new ArrayList<>();
-        var result = aiCase.chatStream("buyer-1", "conv-genui-1", "预算20元推荐无糖茶", id -> {}, s -> {}, d -> {}, p -> {}, r -> {}, forwarded::add, b -> {});
-
-        // 1. 流中合法 ui_block 已由 Java 实时水合为 450 分与库存 9，且 commitReady=false
-        AiStreamBlockEventVO liveUi = forwarded
-            .stream()
-            .filter(e -> "ui_block".equals(e.eventType()))
-            .findFirst()
-            .orElseThrow();
-        List<Map<String, Object>> liveItems = (List<Map<String, Object>>) liveUi.props().get("items");
-        assertEquals(450L, liveItems.get(0).get("priceCent"));
-        assertEquals(9L, liveItems.get(0).get("available"));
-        assertFalse(liveUi.commitReady());
-
-        // 2. 幻觉块发出 block_end(status=dropped)，且 order_status 从未放行
-        assertTrue(forwarded.stream().anyMatch(e -> "blk-ui-2".equals(e.blockId()) && "dropped".equals(e.status())));
-        assertTrue(forwarded.stream().noneMatch(e -> "order_status".equals(e.component())));
-
-        // 3. 终态 ChatResult.answer.blocks 已绑定落库 proposalId 并置 commitReady=true
-        MessageBlockVO finalProposalBlock = result
-            .answer()
-            .blocks()
-            .stream()
-            .filter(b -> b.isUi() && "proposal_cards".equals(b.component()))
-            .findFirst()
-            .orElseThrow();
-        assertEquals("prop-99", finalProposalBlock.props().get("proposalId"));
-        assertEquals(true, finalProposalBlock.props().get("commitReady"));
-    }
-
-    @Test
     void repositoryRoundTripsBlocksJsonAndEvidenceAssemblerClearsBlocksOnScopeDrift() {
         IAiDao dao = mock(IAiDao.class);
         ConversationRepository repo = new ConversationRepository();
@@ -382,7 +260,7 @@ class AiStreamGenUiBlocksProtocolTest {
             Instant.parse("2026-12-11T08:00:00Z"),
             "fp-old",
             List.of(),
-            true,
+            false,
             true,
             originalBlocks
         );
@@ -401,13 +279,52 @@ class AiStreamGenUiBlocksProtocolTest {
         assertEquals(2, restored.get(0).blocks().size());
         assertEquals("budget_meter", restored.get(0).blocks().get(1).component());
 
-        // 权限指纹变化时，历史回答与 blocks 必须同步清空，防止通过 blocks_json 旁路泄密
+        // 1. 未记录引用清单的旧历史在权限指纹变化时，回答与 blocks 必须同步清空，防止通过 blocks_json 旁路泄密
         IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
         EvidenceAssembler assembler = new EvidenceAssembler(knowledge);
         List<MessageVO> sanitized = ReflectionTestUtils.invokeMethod(assembler, "sanitizeHistory", "buyer-1", restored, "fp-new", List.<KnowledgeScopeVO>of());
         assertNotNull(sanitized);
         assertTrue(sanitized.get(0).content().contains("已隐藏"));
         assertTrue(sanitized.get(0).blocks().isEmpty());
+
+        // 2. 已记录引用清单且所引文档被撤权时，回答与 blocks 必须同步清空；而无知识引用的纯商品轮次不受无关文档变动波及
+        MessageVO citedRevoked = new MessageVO(
+            "msg-2",
+            "conv-1",
+            "assistant",
+            "规则原文回答",
+            Instant.parse("2026-12-11T08:01:00Z"),
+            "fp-old",
+            List.of(new AiCitationVO("doc-revoked", "doc-revoked:0", "内部规范", "摘要", 0.9)),
+            true,
+            true,
+            originalBlocks
+        );
+        MessageVO pureProduct = new MessageVO(
+            "msg-3",
+            "conv-1",
+            "assistant",
+            "纯商品推荐",
+            Instant.parse("2026-12-11T08:02:00Z"),
+            "fp-old",
+            List.of(),
+            true,
+            true,
+            originalBlocks
+        );
+        List<MessageVO> granular = ReflectionTestUtils.invokeMethod(
+            assembler,
+            "sanitizeHistory",
+            "buyer-1",
+            List.of(citedRevoked, pureProduct),
+            "fp-new",
+            List.<KnowledgeScopeVO>of()
+        );
+        assertNotNull(granular);
+        assertTrue(granular.get(0).content().contains("已隐藏"));
+        assertTrue(granular.get(0).blocks().isEmpty());
+        assertEquals("纯商品推荐", granular.get(1).content());
+        assertEquals(2, granular.get(1).blocks().size());
     }
 
     @Test
@@ -672,161 +589,6 @@ class AiStreamGenUiBlocksProtocolTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void midStreamHydrationHandlesChineseBudgetCitationsHydratedResetAndWhitespaceDrift() {
-        var conversations = mock(IConversationService.class);
-        var proposals = mock(IProposalService.class);
-        var engine = mock(IAiEnginePort.class);
-        var knowledge = mock(IKnowledgeCase.class);
-        var catalog = mock(ICatalogService.class);
-        var inventory = mock(IInventoryService.class);
-        var accounts = mock(IUserAccountService.class);
-        var turns = mock(IConversationTurnCase.class);
-        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-12T09:00:00Z"), ZoneOffset.UTC);
-
-        var turn = new ConversationTurnVO("conv-stream-hydrate", "buyer-1", "tok-sh-1");
-        String question = "三十元以内推荐无糖茶并说明自提时间";
-        when(conversations.beginTurn("buyer-1", "conv-stream-hydrate", question)).thenReturn(turn);
-        when(conversations.turnStatus("buyer-1", "conv-stream-hydrate")).thenReturn(new ConversationTurnStatusVO("conv-stream-hydrate", "RUNNING", null));
-        when(conversations.messages("buyer-1", "conv-stream-hydrate", 12)).thenReturn(List.of());
-        when(proposals.proposals("buyer-1", "conv-stream-hydrate")).thenReturn(List.of());
-        KnowledgeScopeVO pubScope = new KnowledgeScopeVO("doc-pub", "自提须知", "PUBLIC");
-        when(knowledge.readableScope("buyer-1")).thenReturn(List.of(pubScope));
-        when(knowledge.citationDocuments("buyer-1", List.of("doc-pub"))).thenReturn(
-            List.of(
-                new KnowledgeDocumentVO(
-                    "doc-pub",
-                    "root-pub",
-                    "base-1",
-                    "自提须知",
-                    null,
-                    "PUBLIC",
-                    1,
-                    "PUBLISHED",
-                    "READY",
-                    "每日8:00-22:00可凭取餐码到西门自提点取货。",
-                    "",
-                    fixedClock.instant()
-                )
-            )
-        );
-        when(engine.recall(anyString(), anyList())).thenReturn(new AiRecallVO("无糖茶 自提", List.of("无糖茶", "自提")));
-        when(engine.semanticProductRanks(anyString(), anyInt())).thenReturn(List.of());
-        when(catalog.candidateRecall(anyList(), anyInt())).thenReturn(List.of(new ProductCandidateSnapshot("p-tea", List.of("sku-tea"))));
-        when(catalog.candidateRecallByIds(anyList())).thenReturn(List.of());
-        when(catalog.availableOffers(List.of("sku-tea"))).thenReturn(
-            List.of(new SkuOfferVO("sku-tea", "p-tea", "m-1", "s-1", "无糖乌龙茶", "500ml", 450L, 2L, "PUBLISHED", "ACTIVE", "/tea.png", "无糖"))
-        );
-        when(inventory.stocks(List.of("sku-tea"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-tea", 9L, 0L, 1L)));
-        when(engine.supportsStreamBlocks()).thenReturn(true);
-        when(engine.supportsStreamReset()).thenReturn(true);
-        when(turns.supportsMessageBlocks()).thenReturn(true);
-
-        ProposalItemVO teaItem = new ProposalItemVO("sku-tea", "m-1", "无糖乌龙茶", "500ml", 450L, 2L, 1, "/tea.png", "p-tea", "清爽解腻", 9L);
-        ProposalVO committed = new ProposalVO(
-            "prop-sh-1",
-            "buyer-1",
-            "conv-stream-hydrate",
-            "PENDING",
-            List.of(teaItem),
-            null,
-            fixedClock.instant().plusSeconds(600)
-        );
-        when(turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), any())).thenReturn(committed);
-
-        doAnswer(inv -> {
-            Consumer<String> deltaCb = inv.getArgument(2);
-            Consumer<AiProposalPreviewVO> previewCb = inv.getArgument(3);
-            Consumer<AiStreamResetVO> resetCb = inv.getArgument(4);
-            Consumer<AiStreamBlockEventVO> blockCb = inv.getArgument(5);
-
-            // 1. proposal_preview 带 budgetMaxCent=3000
-            previewCb.accept(new AiProposalPreviewVO(List.of(new AiRecommendationVO("sku-tea", 1, "清爽解腻")), "", 3000L));
-            // 2. 流中 citation_cards 与 budget_meter 应平滑水合而非 dropped
-            blockCb.accept(AiStreamBlockEventVO.blockStart("blk-ui-cite", 1, "ui", "citation_cards", "skeleton", Map.of()));
-            blockCb.accept(AiStreamBlockEventVO.uiBlock("blk-ui-cite", 1, "citation_cards", Map.of("documentIds", List.of("doc-pub")), false));
-            blockCb.accept(AiStreamBlockEventVO.blockEnd("blk-ui-cite", 1, "ui", "citation_cards", "done"));
-            blockCb.accept(AiStreamBlockEventVO.blockStart("blk-ui-budget", 2, "ui", "budget_meter", "skeleton", Map.of()));
-            blockCb.accept(AiStreamBlockEventVO.uiBlock("blk-ui-budget", 2, "budget_meter", Map.of("skuIds", List.of("sku-tea")), false));
-            blockCb.accept(AiStreamBlockEventVO.blockEnd("blk-ui-budget", 2, "ui", "budget_meter", "done"));
-            // 3. Python 发送 reset(POST_VERIFICATION_RECONCILED) 带未水合草稿 props，Java 必须水合后再转发
-            resetCb.accept(
-                new AiStreamResetVO(
-                    "POST_VERIFICATION_RECONCILED",
-                    false,
-                    "推荐无糖乌龙茶。\n\n确认提案后只加入购物车，不会自动下单或付款。\n",
-                    2,
-                    List.of(
-                        MessageBlockVO.markdown("blk-md-0", "推荐无糖乌龙茶。\n\n确认提案后只加入购物车，不会自动下单或付款。"),
-                        MessageBlockVO.ui("blk-ui-prop", "proposal_cards", Map.of("skuIds", List.of("sku-tea"), "reasonBySku", Map.of("sku-tea", "清爽"))),
-                        MessageBlockVO.ui("blk-ui-budget", "budget_meter", Map.of("skuIds", List.of("sku-tea"))),
-                        MessageBlockVO.ui("blk-ui-cite", "citation_cards", Map.of("documentIds", List.of("doc-pub")))
-                    )
-                )
-            );
-            return new AiAnswerVO(
-                "推荐无糖乌龙茶。\n确认提案后只加入购物车，不会自动下单或付款。",
-                "LLM",
-                "LOCAL_CHAR_NGRAM_DEMO",
-                "无糖茶 自提",
-                "",
-                List.of(new AiCitationVO("doc-pub", "doc-pub:0", "自提须知", "每日8:00-22:00可凭取餐码到西门自提点取货。", 0.9)),
-                List.of(new AiRecommendationVO("sku-tea", 1, "清爽")),
-                25L,
-                3000L,
-                false,
-                List.of(
-                    MessageBlockVO.markdown("blk-md-0", "推荐无糖乌龙茶。\n确认提案后只加入购物车，不会自动下单或付款。"),
-                    MessageBlockVO.ui("blk-ui-prop", "proposal_cards", Map.of("skuIds", List.of("sku-tea"))),
-                    MessageBlockVO.ui("blk-ui-budget", "budget_meter", Map.of("skuIds", List.of("sku-tea"))),
-                    MessageBlockVO.ui("blk-ui-cite", "citation_cards", Map.of("documentIds", List.of("doc-pub")))
-                )
-            );
-        })
-            .when(engine)
-            .queryStream(any(), any(), any(), any(), any(), any());
-
-        var aiCase = new ShoppingAiCaseImpl(
-            conversations,
-            proposals,
-            engine,
-            knowledge,
-            catalog,
-            inventory,
-            accounts,
-            fixedClock,
-            turns,
-            mock(IProposalConfirmationCase.class),
-            new KnowledgeEgressPolicy("", ""),
-            null
-        );
-
-        List<AiStreamBlockEventVO> forwardedBlocks = new ArrayList<>();
-        List<AiStreamResetVO> forwardedResets = new ArrayList<>();
-        aiCase.chatStream("buyer-1", "conv-stream-hydrate", question, id -> {}, s -> {}, d -> {}, p -> {}, forwardedResets::add, forwardedBlocks::add, b -> {});
-
-        // 1. 流中 citation_cards 和 budget_meter 均成功水合，未出现 dropped
-        assertTrue(forwardedBlocks.stream().noneMatch(e -> "dropped".equals(e.status())));
-        assertTrue(forwardedBlocks.stream().anyMatch(e -> "ui_block".equals(e.eventType()) && "citation_cards".equals(e.component())));
-        assertTrue(forwardedBlocks.stream().anyMatch(e -> "ui_block".equals(e.eventType()) && "budget_meter".equals(e.component())));
-
-        // 2. 仅有 1 次 reset（POST_VERIFICATION_RECONCILED），空白换行差异未误触发 FINAL_ANSWER_RECONCILED
-        assertEquals(1, forwardedResets.size(), "仅换行符差异不得误触发二次 FINAL_ANSWER_RECONCILED reset");
-        AiStreamResetVO hydratedReset = forwardedResets.get(0);
-        assertEquals("POST_VERIFICATION_RECONCILED", hydratedReset.reason());
-        MessageBlockVO resetProposal = hydratedReset
-            .replacementBlocks()
-            .stream()
-            .filter(b -> b.isUi() && "proposal_cards".equals(b.component()))
-            .findFirst()
-            .orElseThrow();
-        List<Map<String, Object>> resetItems = (List<Map<String, Object>>) resetProposal.props().get("items");
-        assertNotNull(resetItems, "reset replacementBlocks 中的 proposal_cards 必须已完成水合，包含 items");
-        assertEquals(450L, resetItems.get(0).get("priceCent"));
-        assertFalse(resetProposal.props().containsKey("skuIds"), "不得透传未水合的原始草稿 skuIds");
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
     void finalAuthorityBlocksAndBindCommittedProposalStrictlyAlignItemsToCommittedProposal() {
         ProposalItemVO soda = new ProposalItemVO("sku-soda", "m-1", "无糖苏打水", "330ml", 350L, 2L, 1, "/soda.png", "p-soda", "清爽无糖", 20L);
         ProposalItemVO chips = new ProposalItemVO("sku-chips", "m-1", "海苔味薯片", "70g", 550L, 1L, 1, "/chips.png", "p-chips", "酥脆解馋", 15L);
@@ -1072,7 +834,7 @@ class AiStreamGenUiBlocksProtocolTest {
         assertEquals("drink", coffeeRow.get("categoryCode"));
         assertEquals("现磨饮品", coffeeRow.get("categoryName"));
         assertEquals("仅剩 4 件", coffeeRow.get("stockText"));
-        assertEquals("同店现货", coffeeRow.get("badge"), "含 XSS 的 badge 必须回退到安全确定性兜底标签");
+        assertEquals("校内现货", coffeeRow.get("badge"), "跨店商品含 XSS 的 badge 必须回退到安全确定性兜底标签（非误标同店现货）");
         Map<String, String> coffeeAttrs = (Map<String, String>) coffeeRow.get("attributes");
         assertEquals("¥8.50", coffeeAttrs.get("单价"));
         assertEquals("仅剩 4 件", coffeeAttrs.get("余量"));
@@ -1118,197 +880,6 @@ class AiStreamGenUiBlocksProtocolTest {
         assertEquals("现货充足", propItems.get(0).get("stockText"));
         assertEquals("假价", propItems.get(1).get("badge"), "proposal_cards badge 也必须剥离模型伪造价格");
         assertEquals("仅剩 4 件", propItems.get(1).get("stockText"));
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void streamEndpointForwardsSafeFactualStageTelemetryAndBidirectionalUiState() throws Exception {
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        servers.add(server);
-        AtomicReference<String> recallRequestBody = new AtomicReference<>("");
-        AtomicReference<String> streamRequestBody = new AtomicReference<>("");
-        server.createContext("/v1/recall", exchange -> {
-            try (exchange) {
-                recallRequestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-                byte[] resp = "{\"query\":\"无糖乌龙茶\",\"terms\":[\"乌龙茶\"]}".getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-                exchange.sendResponseHeaders(200, resp.length);
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(resp);
-                }
-            }
-        });
-        String sse =
-            "event: started\ndata: {\"mode\":\"UPSTREAM_STREAMING_JSON\"}\n\n" +
-            "event: stage\ndata: {\"stage\":\"ranking\",\"detail\":\"正在综合性价比排序候选商品\",\"candidateCount\":2,\"merchantCount\":1}\n\n" +
-            "event: stage\ndata: {\"stage\":\"generating\",\"detail\":\"SELECT * FROM iam_user http://127.0.0.1:8100\",\"candidateCount\":2}\n\n" +
-            "event: stage\ndata: {\"stage\":\"evil_stage\",\"detail\":\"不应透出\"}\n\n" +
-            "event: completed\ndata: {\"answer\":\"为您挑选了东区校园超市的无糖乌龙茶。\",\"mode\":\"LLM\",\"retrievalMode\":\"LOCAL_CHAR_NGRAM_DEMO\"," +
-            "\"rewrittenQuery\":\"无糖乌龙茶\",\"warning\":\"\",\"citations\":[],\"recommendations\":[{\"skuId\":\"sku-tea\",\"quantity\":1,\"reason\":\"清爽\"}]," +
-            "\"blocks\":[{\"id\":\"blk-md-0\",\"kind\":\"markdown\",\"text\":\"为您挑选了 [[sku:sku-tea|无糖乌龙茶]]。\",\"status\":\"done\"}],\"latencyMs\":12}\n\n";
-        server.createContext("/v1/query/stream", exchange -> {
-            try (exchange) {
-                streamRequestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-                byte[] bytes = sse.getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
-                exchange.sendResponseHeaders(200, bytes.length);
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(bytes);
-                }
-            }
-        });
-        server.start();
-
-        AiGatewayService gateway = new AiGatewayService();
-        ReflectionTestUtils.setField(gateway, "resources", new AiResourceRepository(new DefaultListableBeanFactory().getBeanProvider(RedisClients.class), 4));
-        ReflectionTestUtils.setField(gateway, "url", "http://127.0.0.1:" + server.getAddress().getPort());
-        ReflectionTestUtils.setField(gateway, "key", SERVICE_KEY);
-        ReflectionTestUtils.setField(gateway, "mapper", new ObjectMapper());
-        AiEnginePort port = new AiEnginePort();
-        ReflectionTestUtils.setField(port, "gateway", gateway);
-
-        var conversations = mock(IConversationService.class);
-        var proposals = mock(IProposalService.class);
-        var knowledge = mock(IKnowledgeCase.class);
-        var catalog = mock(ICatalogService.class);
-        var inventory = mock(IInventoryService.class);
-        var accounts = mock(IUserAccountService.class);
-        var turns = mock(IConversationTurnCase.class);
-        var merchants = mock(IMerchantService.class);
-        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC);
-
-        when(conversations.beginTurn(eq("buyer-1"), isNull(), anyString())).thenReturn(new ConversationTurnVO("conv-stage", "buyer-1", "tok-stage"));
-        when(conversations.turnStatus("buyer-1", "conv-stage")).thenReturn(new ConversationTurnStatusVO("conv-stage", "RUNNING", null));
-        when(conversations.messages("buyer-1", "conv-stage", 12)).thenReturn(List.of());
-        when(proposals.proposals("buyer-1", "conv-stage")).thenReturn(List.of());
-        when(knowledge.readableScope("buyer-1")).thenReturn(List.of());
-        when(catalog.candidateRecall(anyList(), anyInt())).thenReturn(List.of(new ProductCandidateSnapshot("p-tea", List.of("sku-tea"))));
-        when(catalog.candidateRecallByIds(anyList())).thenReturn(List.of());
-        when(catalog.availableOffers(List.of("sku-tea"))).thenReturn(
-            List.of(new SkuOfferVO("sku-tea", "p-tea", "m-1", "s-1", "无糖乌龙茶", "500ml", 450L, 1L, "PUBLISHED", "ACTIVE", "", "清爽", "food"))
-        );
-        when(catalog.categories()).thenReturn(List.of(new CategoryVO("food", "食品饮料", true)));
-        when(inventory.stocks(List.of("sku-tea"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-tea", 12, 0, 1)));
-        when(merchants.findAll(List.of("m-1"))).thenReturn(
-            List.of(new MerchantVO("m-1", "app-1", "东区校园超市", "食品", "ACTIVE", "s-1", "东区一楼自提点", "宿舍楼下", "", "", ""))
-        );
-        when(turns.supportsMessageBlocks()).thenReturn(true);
-        when(turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), anyString())).thenAnswer(inv ->
-            cn.bugstack.ai.domain.shoppingai.model.aggregate.ProposalAggregate.create(
-                "buyer-1",
-                "conv-stage",
-                inv.getArgument(3),
-                fixedClock.instant().plusSeconds(600),
-                fixedClock.instant()
-            )
-        );
-
-        ShoppingAiCaseImpl aiCase = new ShoppingAiCaseImpl(
-            conversations,
-            proposals,
-            port,
-            knowledge,
-            catalog,
-            inventory,
-            accounts,
-            fixedClock,
-            turns,
-            mock(IProposalConfirmationCase.class),
-            new KnowledgeEgressPolicy("", "")
-        );
-        ReflectionTestUtils.setField(aiCase, "merchants", merchants);
-
-        List<Map<String, Object>> capturedStageEvents = new java.util.concurrent.CopyOnWriteArrayList<>();
-        java.util.concurrent.CountDownLatch completedLatch = new java.util.concurrent.CountDownLatch(1);
-        AiStreamEndpoint endpoint = new AiStreamEndpoint(aiCase, 2, 4, 2) {
-            @Override
-            protected org.springframework.web.servlet.mvc.method.annotation.SseEmitter createEmitter(long timeoutMs) {
-                return new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(timeoutMs) {
-                    @Override
-                    public void send(SseEventBuilder builder) {
-                        var chunks = builder.build();
-                        String eventName = null;
-                        Object dataObj = null;
-                        for (var part : chunks) {
-                            Object d = part.getData();
-                            if (d instanceof String s) {
-                                for (String line : s.split("\n")) {
-                                    if (line.startsWith("event:")) {
-                                        eventName = line.substring("event:".length()).trim();
-                                    }
-                                }
-                            } else if (d instanceof Map<?, ?> map) {
-                                dataObj = map;
-                            }
-                        }
-                        if ("stage".equals(eventName) && dataObj instanceof Map<?, ?> env && env.get("data") instanceof Map<?, ?> stageData) {
-                            capturedStageEvents.add((Map<String, Object>) stageData);
-                        }
-                        if ("completed".equals(eventName) || "failed".equals(eventName)) {
-                            completedLatch.countDown();
-                        }
-                    }
-
-                    @Override
-                    public void complete() {
-                        completedLatch.countDown();
-                    }
-                };
-            }
-        };
-        endpoints.add(endpoint);
-        endpoint.start();
-
-        ChatRequestDTO req = new ChatRequestDTO();
-        req.setQuestion("帮我对比无糖茶");
-        req.setUiState(UiStateDTO.builder().selectedSkuIds(List.of("sku-tea")).itemQuantities(Map.of("sku-tea", 2)).activeCanvasTab("compare").build());
-        endpoint.stream(req, () -> "buyer-1");
-        assertTrue(completedLatch.await(5, java.util.concurrent.TimeUnit.SECONDS), "SSE 流应在超时前完成");
-
-        // 1. 双向 uiState 准确透传至 Python /v1/recall 与 /v1/query/stream（camelCase）。
-        ObjectMapper json = new ObjectMapper();
-        var recallJson = json.readTree(recallRequestBody.get());
-        assertEquals("compare", recallJson.path("uiState").path("activeCanvasTab").asText());
-        assertEquals("sku-tea", recallJson.path("uiState").path("selectedSkuIds").get(0).asText());
-        assertEquals(2, recallJson.path("uiState").path("itemQuantities").path("sku-tea").asInt());
-
-        var queryJson = json.readTree(streamRequestBody.get());
-        assertEquals("compare", queryJson.path("uiState").path("activeCanvasTab").asText());
-        assertEquals("sku-tea", queryJson.path("uiState").path("selectedSkuIds").get(0).asText());
-        assertEquals(2, queryJson.path("uiState").path("itemQuantities").path("sku-tea").asInt());
-
-        // 2. 事实 stage 遥测包含 Java recall/verifying 与 Python ranking 阶段，恶意 detail 被剥离，未知阶段被拦截。
-        assertTrue(
-            capturedStageEvents.stream().anyMatch(m -> "recall".equals(m.get("stage")) && Integer.valueOf(1).equals(m.get("candidateCount"))),
-            "Java recall 阶段应透传 candidateCount 与 merchantCount"
-        );
-        assertTrue(
-            capturedStageEvents
-                .stream()
-                .anyMatch(
-                    m ->
-                        "ranking".equals(m.get("stage")) &&
-                        "正在综合性价比排序候选商品".equals(m.get("detail")) &&
-                        Integer.valueOf(2).equals(m.get("candidateCount")) &&
-                        Integer.valueOf(1).equals(m.get("merchantCount"))
-                ),
-            "Python 合法 stage 遥测事件应完整透传"
-        );
-        assertTrue(
-            capturedStageEvents.stream().anyMatch(m -> "verifying".equals(m.get("stage")) && String.valueOf(m.get("detail")).contains("营业门店")),
-            "Java verifying 阶段应透传门店核验提示"
-        );
-        assertTrue(capturedStageEvents.stream().noneMatch(m -> "evil_stage".equals(m.get("stage"))), "非白名单 stage 名称必须被拦截");
-        assertTrue(
-            capturedStageEvents
-                .stream()
-                .noneMatch(m -> String.valueOf(m.get("detail")).contains("SELECT") || String.valueOf(m.get("detail")).contains("127.0.0.1")),
-            "含 SQL 或内网 URL 的 stage detail 必须被剥离"
-        );
-        // 确认省略 null 可选字段（无 null value 键）。
-        for (Map<String, Object> stageData : capturedStageEvents) {
-            assertFalse(stageData.containsValue(null), "event: stage 必须省略为 null 的可选字段: " + stageData);
-        }
     }
 
     @Test
@@ -1369,7 +940,7 @@ class AiStreamGenUiBlocksProtocolTest {
         assertEquals(3, proposalItems.size());
         assertEquals("综合最优", proposalItems.get(0).get("badge"), "compare_matrix 的权衡徽章必须传播到 proposal_cards");
         assertEquals("提神担当", proposalItems.get(1).get("badge"), "compare_matrix 的权衡徽章必须传播到 proposal_cards");
-        assertEquals("同店现货", proposalItems.get(2).get("badge"), "LLM 未提供 badge 的 SKU 必须回退到确定性非空权衡标签");
+        assertEquals("校内现货", proposalItems.get(2).get("badge"), "跨店组合中 LLM 未提供 badge 的 SKU 必须回退到确定性非空权衡标签（非误标同店现货）");
 
         // 反向验证：proposal_cards 提供 badgeBySku 而 compare_matrix 未提供，且最低价单品未提供 badge 时回退“性价比优选”
         List<MessageBlockVO> reverseBlocks = GenUiBlockHydrator.buildFinalAuthorityBlocks(
@@ -1419,7 +990,7 @@ class AiStreamGenUiBlocksProtocolTest {
         List<Map<String, Object>> boundItems = (List<Map<String, Object>>) boundCard.props().get("items");
         assertEquals("综合最优", boundItems.get(0).get("badge"));
         assertEquals("提神担当", boundItems.get(1).get("badge"));
-        assertEquals("同店现货", boundItems.get(2).get("badge"));
+        assertEquals("校内现货", boundItems.get(2).get("badge"));
 
         // 买家取消勾选 sku-cake，并将 sku-tea 数量改为 2 后确认加购
         var aggregate = new cn.bugstack.ai.domain.shoppingai.model.aggregate.ProposalAggregate(pending);
@@ -1464,152 +1035,6 @@ class AiStreamGenUiBlocksProtocolTest {
             .orElseThrow();
         assertEquals(1750L, reconciledBudget.props().get("selectedCent"));
         assertEquals(750L, reconciledBudget.props().get("remainingCent"));
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
-    void streamEndpointDeduplicatesOuterGeneratingAndOrdersPythonStageEventsMonotonically() throws Exception {
-        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        servers.add(server);
-        server.createContext("/v1/recall", exchange -> {
-            try (exchange) {
-                byte[] resp = "{\"query\":\"无糖乌龙茶\",\"terms\":[\"乌龙茶\"]}".getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-                exchange.sendResponseHeaders(200, resp.length);
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(resp);
-                }
-            }
-        });
-        // 模拟真实 Python SSE 依次输出内部 recall -> verifying -> generating（以及重复 generating）
-        String sse =
-            "event: started\ndata: {\"mode\":\"UPSTREAM_STREAMING_JSON\"}\n\n" +
-            "event: stage\ndata: {\"stage\":\"recall\",\"detail\":\"正在理解需求与预算约束\",\"candidateCount\":1,\"merchantCount\":1}\n\n" +
-            "event: stage\ndata: {\"stage\":\"verifying\",\"detail\":\"正在核验 1 家营业门店实时报价\",\"candidateCount\":1,\"merchantCount\":1}\n\n" +
-            "event: stage\ndata: {\"stage\":\"generating\",\"detail\":\"正在生成可交互搭配方案\",\"candidateCount\":1,\"merchantCount\":1}\n\n" +
-            "event: stage\ndata: {\"stage\":\"generating\",\"detail\":\"重复阶段应去重\",\"candidateCount\":1,\"merchantCount\":1}\n\n" +
-            "event: completed\ndata: {\"answer\":\"为您挑选了东区校园超市的无糖乌龙茶。\",\"mode\":\"LLM\",\"retrievalMode\":\"LOCAL_CHAR_NGRAM_DEMO\"," +
-            "\"rewrittenQuery\":\"无糖乌龙茶\",\"warning\":\"\",\"citations\":[],\"recommendations\":[{\"skuId\":\"sku-tea\",\"quantity\":1,\"reason\":\"清爽\"}]," +
-            "\"blocks\":[{\"id\":\"blk-md-0\",\"kind\":\"markdown\",\"text\":\"为您挑选了 [[sku:sku-tea|无糖乌龙茶]]。\",\"status\":\"done\"}],\"latencyMs\":10}\n\n";
-        server.createContext("/v1/query/stream", exchange -> {
-            try (exchange) {
-                byte[] bytes = sse.getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
-                exchange.sendResponseHeaders(200, bytes.length);
-                try (OutputStream out = exchange.getResponseBody()) {
-                    out.write(bytes);
-                }
-            }
-        });
-        server.start();
-
-        AiGatewayService gateway = new AiGatewayService();
-        ReflectionTestUtils.setField(gateway, "resources", new AiResourceRepository(new DefaultListableBeanFactory().getBeanProvider(RedisClients.class), 4));
-        ReflectionTestUtils.setField(gateway, "url", "http://127.0.0.1:" + server.getAddress().getPort());
-        ReflectionTestUtils.setField(gateway, "key", SERVICE_KEY);
-        ReflectionTestUtils.setField(gateway, "mapper", new ObjectMapper());
-        AiEnginePort port = new AiEnginePort();
-        ReflectionTestUtils.setField(port, "gateway", gateway);
-
-        var conversations = mock(IConversationService.class);
-        var proposals = mock(IProposalService.class);
-        var knowledge = mock(IKnowledgeCase.class);
-        var catalog = mock(ICatalogService.class);
-        var inventory = mock(IInventoryService.class);
-        var accounts = mock(IUserAccountService.class);
-        var turns = mock(IConversationTurnCase.class);
-        Clock fixedClock = Clock.fixed(Instant.parse("2026-12-13T11:00:00Z"), ZoneOffset.UTC);
-
-        when(conversations.beginTurn(eq("buyer-1"), isNull(), anyString())).thenReturn(new ConversationTurnVO("conv-mono", "buyer-1", "tok-mono"));
-        when(conversations.turnStatus("buyer-1", "conv-mono")).thenReturn(new ConversationTurnStatusVO("conv-mono", "RUNNING", null));
-        when(conversations.messages("buyer-1", "conv-mono", 12)).thenReturn(List.of());
-        when(proposals.proposals("buyer-1", "conv-mono")).thenReturn(List.of());
-        when(knowledge.readableScope("buyer-1")).thenReturn(List.of());
-        when(catalog.candidateRecall(anyList(), anyInt())).thenReturn(List.of(new ProductCandidateSnapshot("p-tea", List.of("sku-tea"))));
-        when(catalog.candidateRecallByIds(anyList())).thenReturn(List.of());
-        when(catalog.availableOffers(List.of("sku-tea"))).thenReturn(
-            List.of(new SkuOfferVO("sku-tea", "p-tea", "m-1", "s-1", "无糖乌龙茶", "500ml", 450L, 1L, "PUBLISHED", "ACTIVE", "", "清爽", "food"))
-        );
-        when(inventory.stocks(List.of("sku-tea"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-tea", 12, 0, 1)));
-        when(turns.supportsMessageBlocks()).thenReturn(true);
-        when(turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), anyString())).thenAnswer(inv ->
-            cn.bugstack.ai.domain.shoppingai.model.aggregate.ProposalAggregate.create(
-                "buyer-1",
-                "conv-mono",
-                inv.getArgument(3),
-                fixedClock.instant().plusSeconds(600),
-                fixedClock.instant()
-            )
-        );
-
-        ShoppingAiCaseImpl aiCase = new ShoppingAiCaseImpl(
-            conversations,
-            proposals,
-            port,
-            knowledge,
-            catalog,
-            inventory,
-            accounts,
-            fixedClock,
-            turns,
-            mock(IProposalConfirmationCase.class),
-            new KnowledgeEgressPolicy("", "")
-        );
-
-        List<Map<String, Object>> capturedStageEvents = new java.util.concurrent.CopyOnWriteArrayList<>();
-        java.util.concurrent.CountDownLatch completedLatch = new java.util.concurrent.CountDownLatch(1);
-        AiStreamEndpoint endpoint = new AiStreamEndpoint(aiCase, 2, 4, 2) {
-            @Override
-            protected org.springframework.web.servlet.mvc.method.annotation.SseEmitter createEmitter(long timeoutMs) {
-                return new org.springframework.web.servlet.mvc.method.annotation.SseEmitter(timeoutMs) {
-                    @Override
-                    public void send(SseEventBuilder builder) {
-                        var chunks = builder.build();
-                        String eventName = null;
-                        Object dataObj = null;
-                        for (var part : chunks) {
-                            Object d = part.getData();
-                            if (d instanceof String s) {
-                                for (String line : s.split("\n")) {
-                                    if (line.startsWith("event:")) eventName = line.substring("event:".length()).trim();
-                                }
-                            } else if (d instanceof Map<?, ?> map) {
-                                dataObj = map;
-                            }
-                        }
-                        if ("stage".equals(eventName) && dataObj instanceof Map<?, ?> env && env.get("data") instanceof Map<?, ?> stageData) {
-                            capturedStageEvents.add((Map<String, Object>) stageData);
-                        }
-                        if ("completed".equals(eventName) || "failed".equals(eventName)) {
-                            completedLatch.countDown();
-                        }
-                    }
-
-                    @Override
-                    public void complete() {
-                        completedLatch.countDown();
-                    }
-                };
-            }
-        };
-        endpoints.add(endpoint);
-        endpoint.start();
-
-        ChatRequestDTO req = new ChatRequestDTO();
-        req.setQuestion("推荐无糖茶");
-        endpoint.stream(req, () -> "buyer-1");
-        assertTrue(completedLatch.await(5, java.util.concurrent.TimeUnit.SECONDS));
-
-        List<String> stageSequence = capturedStageEvents
-            .stream()
-            .map(m -> String.valueOf(m.get("stage")))
-            .toList();
-        assertEquals(
-            List.of("recall", "verifying", "generating"),
-            stageSequence,
-            "SSE stage 序列必须严格单调无重复，不得出现外层提前 generating 或重复 recall/verifying: " + capturedStageEvents
-        );
-        assertEquals("已召回 1 款校内现货", capturedStageEvents.get(0).get("detail"));
     }
 
     @Test

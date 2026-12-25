@@ -335,3 +335,35 @@
 ## 决策维护要求
 
 新 ADR 追加唯一递增编号、日期、状态、背景、选项、结论、后果。若推翻已接受 ADR，不直接篡改历史，应新增替代 ADR 并说明迁移影响和测试证据。
+
+
+## ADR-028：Campus Buyer Agent v5 控制流反转、真相先锁、双轨记忆与 Intelligent UI 权威绑定（2026-12-24，Accepted）
+
+- **状态**：Accepted（2026-12-24；配套 OpenSpec 变更 `openspec/changes/campus-buyer-agent-v5`）
+- **日期**：2026-12-24
+- **适用范围**：校园智能导购全链路（Java 权威工具网关 + Python 无状态 Agent Runtime + Vue 3 Agent Surface + Intelligent UI 沙箱）
+
+### 1. 背景
+
+v4 导购采用“Java 正则盲盒预召回（最多 300 SKU）+ Python 11 个正则罐头拦截 + 丢弃 `assistant` 历史的单轮 JSON 填表 + 事后覆盖排序/暴力 `event: reset`”架构，并叠加了三套冲突的 GenUI 协议（`genui-v2`、`genui-omega-v1`、`genui-iui-v1`）。同时上游推理模型产出的 `reasoning_content` 仅被计数为心跳字节后丢弃，前端只能展示写死的三段假进度条。
+
+### 2. 核心决定
+
+1. **严守三条不可动摇底线与既有 DDD 七模块边界**：
+   - **交易写权限 100% 属于 Java/MySQL**：Agent 工具集零交易写工具，确认加购继续由用户显式点击触发 `ProposalConfirmationCaseImpl` 与确定性锁序；
+   - **AI 长调用绝不持数据库事务或行锁**：`AgentTurnOrchestrator` 与 `AgentToolGateway` 均标记 `Propagation.NEVER`，延续 600 秒 `turn_token` 分布式租约与单短事务终态提交；
+   - **内部知识文档物理零外发**：`search_policy` 在 Java 工具出站前对 `external_allowed=0` 命中项物理剥离标题、正文与切片，仅回传不透明脱敏句柄（`INTERNAL#n`），辅以流式安全缓冲 `StreamSecurityBuffer`。
+2. **控制流反转与最小正交 6-Tool 内核**：
+   - Python `ai-service` 重构为原生 OpenAI `messages[]` + `tools[]` 多轮/并行循环（`agent_loop.py`，上限 6 轮/12 次调用 + `X-Deadline-Ms` + 即时取消），回调受独立无状态 `@Order(1)` 安全链与 HMAC-SHA256 轮次能力令牌保护的 Java `AgentInternalToolEndpoint` → `AgentToolGateway`；
+   - 提供正交 6 工具：`search_catalog`、`get_sku_details`、`search_policy`、`get_user_context`、`simulate_cart_plan`、`commit_recommendation_draft`。
+3. **真相先锁协议（Draft-First, Narrate-Second）与 Intelligent UI 权威绑定**：
+   - 推荐类回复在开讲正文前必须调用 `commit_recommendation_draft`，由 `ArtifactDraftAssembler` + `RecommendationPolicy.select` 实时核验价格、库存、营业状态、单提案限额与预算并签发带 1-based 槽位（`#1..#N`）与 HMAC 签名的不可变 `LockedDraftSnapshot`；并发售罄/超预算时即时反馈模型自主重搜自愈；
+   - 彻底废除 `genui-v2` 围栏流与 `genui-omega-v1`；保留当前分支已迁移的 **Intelligent UI（QuickJS-NG WASM）** 作为开放式交互画布，其 `__CATALOG__` 与预检强制绑定 `LockedDraftSnapshot`，编译/预检失败时零闪烁回退原生锁定 Artifact。
+4. **安全双轨记忆（真实多轮脉络 + 白名单跨会话偏好）**：
+   - 新增不可变迁移 `V20261224_01__agent_v5_memory_and_turn_ledger.sql`（`ai_message.turn_summary_json`/`thought_summary_json`、`ai_conversation.rolling_summary_json`、`ai_user_preference_memory`）；
+   - 恢复原生交替 `user`/`assistant` 历史与折叠核验账本，升级 `EvidenceAssembler.sanitizeHistory` 为按引用文档粒度权限纪元校验；
+   - 新增 `/api/v1/ai/memory`（GET/DELETE）暴露用户可见/可删的 Memory Chips，所有持久化偏好经白名单枚举与防提示注入规则严格过滤。
+5. **透明思考流与 SSE v3（6 事件协议）**：
+   - `provider_stream.py` 原生透传 `reasoning_content` 与增量 `tool_calls`，SSE 收敛为 `thought_delta` / `tool_call` / `tool_result` / `artifact_locked` / `answer_delta` / `done`（及两阶段隔离 `error`），前端以可折叠 `BuyerThoughtTrace.vue` 呈现真实买手思考与多步核验轨迹。
+6. **兼容与离线基准边界说明**：
+   - 正式在线导购主链 100% 走 `/v1/agent/stream`（Agent v5，零前置正则拦截、零旧 `genui-v2` / `genui-omega-v1` 管道）；仅保留纯无副作用的确定性约束解析与求解内核（`ai-service/app/intent_parser.py`、`ai-service/app/symbolic_verifier.py`）供 `/v1/query`、`/v1/query/stream` 无密钥兼容兜底、检索调试及 V1/V2 离线客观基准回归使用（评测零读取 Gold `case['constraints']`）。

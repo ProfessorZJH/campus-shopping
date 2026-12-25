@@ -97,7 +97,7 @@ flowchart TB
 
 ### 2.4 Track 4D：AI 提案确认实时复验、600 秒对话租约与全量召回加固
 
-- **架构演进**：聚焦 AI 导购向真实交易跨越的核心信任边界，覆盖 [ProposalConfirmationCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ProposalConfirmationCaseImpl.java)、[ConversationTurnCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ConversationTurnCaseImpl.java)、[CandidateResolver.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/CandidateResolver.java) 与 [ShoppingAiController.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ShoppingAiController.java)（租约规范见 [SDD-REDIS-12.md](../specs/SDD-REDIS-12.md)）。
+- **架构演进**：聚焦 AI 导购向真实交易跨越的核心信任边界，覆盖 [ProposalConfirmationCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ProposalConfirmationCaseImpl.java)、[ConversationTurnCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ConversationTurnCaseImpl.java)、`CandidateResolver.java`（已于 ADR-028 移除） 与 [ShoppingAiController.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/ShoppingAiController.java)（租约规范见 [SDD-REDIS-12.md](../specs/SDD-REDIS-12.md)）。
 - **关键不变量**：
   1. **提案确认零信任实时复验**：模型生成的 Proposal 仅作导购建议；买家确认提案时强制先校验会话/提案本人归属（跨用户拦截返回 `A0006`），再由 Java/MySQL 实时复验商户 `ACTIVE`、商品 `PUBLISHED`、SKU `ACTIVE`、实时价格、可用库存与 `1..99` 数量上限，严防过期或重复确认双倍加购。
   2. **600 秒 `turn_token` 短事务原子提交**：未过期活跃轮次阻断并发重入，已过期租约可安全接管；`completeTurn` 仅在 `turn_token` 精确匹配当前活跃租约时于单个短事务内原子写入消息、引用、提案并释放租约，杜绝陈旧慢响应覆盖新轮次。
@@ -112,7 +112,7 @@ flowchart TB
 
 ### 2.6 Track 4F：Python 核心基础设施、多轮槽位状态机、排序与可观测性加固
 
-- **架构演进**：在 [redis_cache.py](../../ai-service/app/redis_cache.py)、[observability.py](../../ai-service/app/observability.py)、[slot_tracker.py](../../ai-service/app/slot_tracker.py)、[ranking.py](../../ai-service/app/ranking.py) 与 [product_index.py](../../ai-service/app/product_index.py) 中消除长稳运行隐患，同时严格保持 Benchmark V2 `dev/local` 检索与导购精度零退化（检索设计见 [rag-design.md](../ai/rag-design.md)）。
+- **架构演进**：在 [redis_cache.py](../../ai-service/app/redis_cache.py)、[observability.py](../../ai-service/app/observability.py)、`slot_tracker.py`（已于 ADR-028 移除）、[ranking.py](../../ai-service/app/ranking.py) 与 [product_index.py](../../ai-service/app/product_index.py) 中消除长稳运行隐患，同时严格保持 Benchmark V2 `dev/local` 检索与导购精度零退化（检索设计见 [rag-design.md](../ai/rag-design.md)）。
 - **关键不变量**：
   1. **缓存与并发闸门自愈**：`redis_cache.py` 维持严格命名空间隔离、有界本地回退映射、损坏 JSON/非法 UTF-8 自动剔除自愈，以及分布式执行许可（`DistributedExecutionGate`）严格按持有者令牌释放且零凭据日志泄露。
   2. **高基数指标防护与 Prometheus 转义**：`observability.py` 对路由、阶段与错误原因标签施加硬基数上限，严格转义 Prometheus `0.0.4` 标签特殊字符（`\`、`"`、`\n`），安全钳制 `NaN`/`inf`/负延迟。

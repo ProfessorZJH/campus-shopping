@@ -9,6 +9,7 @@ import cn.bugstack.ai.infrastructure.dao.po.KnowledgeIndexStatusCountPO;
 import cn.bugstack.ai.infrastructure.dao.po.MessageCitationPO;
 import cn.bugstack.ai.infrastructure.dao.po.MessagePO;
 import cn.bugstack.ai.infrastructure.dao.po.ProposalPO;
+import cn.bugstack.ai.infrastructure.dao.po.UserPreferenceMemoryPO;
 import java.time.Instant;
 import java.util.List;
 import org.apache.ibatis.annotations.Mapper;
@@ -58,6 +59,7 @@ public interface IAiDao {
         @Param("summary") String summary
     );
     int conversationRename(@Param("conversationId") String conversationId, @Param("userId") String userId, @Param("title") String title);
+    int conversationRollingSummary(@Param("id") String id, @Param("actor") String actor, @Param("rollingSummaryJson") String rollingSummaryJson);
     int claimTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
     int finishTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
     int releaseTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
@@ -69,4 +71,12 @@ public interface IAiDao {
     ProposalPO proposal(@Param("id") String id, @Param("lock") boolean lock);
     int proposalState(@Param("id") String id, @Param("status") String status, @Param("selectionHash") String selectionHash);
     List<ProposalPO> proposals(@Param("user") String user, @Param("conversation") String conversation);
+    UserPreferenceMemoryPO userPreferenceMemory(@Param("userId") String userId);
+    int userPreferenceMemoryInsert(@Param("p") UserPreferenceMemoryPO p);
+    int userPreferenceMemoryUpdate(
+        @Param("userId") String userId,
+        @Param("preferencesJson") String preferencesJson,
+        @Param("expectedVersion") int expectedVersion
+    );
+    int userPreferenceMemoryDelete(@Param("userId") String userId);
 }

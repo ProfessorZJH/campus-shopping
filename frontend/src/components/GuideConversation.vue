@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import GenUiClarifyCard from './GenUiClarifyCard.vue';
 import GenUiOrderCard, { type GenUiOrderSummary } from './GenUiOrderCard.vue';
+import BuyerThoughtTrace, { type BuyerToolStep } from './BuyerThoughtTrace.vue';
 import GenUiBlockList from './genui/GenUiBlockList.vue';
 import GenUiMarkdownBlock from './genui/GenUiMarkdownBlock.vue';
 import GenUiSkeletonBlock from './genui/GenUiSkeletonBlock.vue';
@@ -42,6 +43,11 @@ export interface TraceMeta {
   latencyMs?: number;
   mode?: string;
   retrievalMode?: string;
+  answerSource?: string | null;
+  fallbackReason?: string | null;
+  genUiParseStatus?: string | null;
+  model?: string | null;
+  totalTokens?: number | null;
   itemCount?: number;
   candidateCount?: number | null;
   merchantCount?: number | null;
@@ -127,6 +133,8 @@ const props = withDefaults(
     stageCandidateCount?: number | null;
     stageMerchantCount?: number | null;
     stageTrail?: StageStepRecord[];
+    liveThoughtText?: string;
+    liveToolSteps?: BuyerToolStep[];
     streamingText?: string;
     streamingGenUiBlocks?: GenUiBlock[];
     error: string;
@@ -149,6 +157,7 @@ const props = withDefaults(
     multiStore?: boolean;
     budgetMaxCent?: number | null;
     proposalExpiresAt?: string | null;
+    liveHasPendingProposalUi?: boolean;
     isMobile?: boolean;
   }>(),
   {
@@ -157,6 +166,8 @@ const props = withDefaults(
     stageCandidateCount: null,
     stageMerchantCount: null,
     stageTrail: () => [],
+    liveThoughtText: '',
+    liveToolSteps: () => [],
     streamingGenUiBlocks: () => [],
     previewItems: () => [],
     previewCitations: () => [],
@@ -176,6 +187,7 @@ const props = withDefaults(
     multiStore: false,
     budgetMaxCent: null,
     proposalExpiresAt: null,
+    liveHasPendingProposalUi: false,
     isMobile: false,
   },
 );
@@ -189,7 +201,7 @@ const emit = defineEmits<{
   'swap-item': [item: ProposalSnapshotItem];
   'like-item': [item: ProposalSnapshotItem];
   reject: [];
-  confirm: [];
+  confirm: [payload?: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
   cart: [];
   'open-canvas': [tab: 'proposal' | 'compare' | 'bag'];
   'inspect-sku': [skuId: string, label: string];
@@ -197,6 +209,7 @@ const emit = defineEmits<{
   'scroll-bottom-change': [visible: boolean];
   regenerate: [messageIndex: number];
   'edit-resend': [question: string];
+  'sync-draft': [payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
 }>();
 
 const threadRef = ref<HTMLElement | null>(null);
@@ -282,27 +295,35 @@ const activeProposalOwnerIndex = computed(() => {
           (b) =>
             b &&
             b.kind === 'ui' &&
-            b.component === 'proposal_cards' &&
-            String(b.props?.proposalId || '') === pid,
+            ((b.component === 'proposal_cards' && String(b.props?.proposalId || '') === pid) ||
+              (b.component === 'intelligent_ui' &&
+                String(b.props?.authority?.proposalId || '') === pid)),
         );
       if (blockMatch) return i;
     }
   }
   for (let i = props.messages.length - 1; i >= 0; i -= 1) {
     const msg = props.messages[i];
-    if (!msg || msg.role !== 'assistant' || !messageHasUiComponent(msg, 'proposal_cards')) continue;
+    if (
+      !msg ||
+      msg.role !== 'assistant' ||
+      (!messageHasUiComponent(msg, 'proposal_cards') &&
+        !messageHasUiComponent(msg, 'intelligent_ui'))
+    )
+      continue;
     if (pid) {
       const hasConflictingPid =
         Array.isArray(msg.blocks) &&
-        msg.blocks.some(
-          (b) =>
-            b &&
-            b.kind === 'ui' &&
-            b.component === 'proposal_cards' &&
-            b.status !== 'dropped' &&
-            String(b.props?.proposalId || '').trim() &&
-            String(b.props?.proposalId || '').trim() !== pid,
-        );
+        msg.blocks.some((b) => {
+          if (!b || b.kind !== 'ui' || b.status === 'dropped') return false;
+          const bPid =
+            b.component === 'proposal_cards'
+              ? String(b.props?.proposalId || '').trim()
+              : b.component === 'intelligent_ui'
+                ? String(b.props?.authority?.proposalId || '').trim()
+                : '';
+          return Boolean(bPid) && bPid !== pid;
+        });
       if (hasConflictingPid) continue;
     }
     return i;
@@ -324,10 +345,19 @@ function messageProposalDefaultView(message: Message): GenUiProposalViewMode {
 
 function shouldRenderClarify(message: Message, index: number): boolean {
   if (index !== lastAssistantIndex.value || props.thinking || props.preview) return false;
+  if (messageHasUiComponent(message, 'intelligent_ui')) return false;
+  const qText = String(message.questionText || lastUserQuestion.value || '');
+  const aText = String(message.content || '');
+  if (
+    /几点|关门|营业|售后|怎么退|退款|退货|规则|自提点|核销|取货|保质期/.test(qText) ||
+    /门店公开说明|营业/.test(aText)
+  ) {
+    return false;
+  }
   if (typeof message.showClarify === 'boolean') return message.showClarify;
   return shouldShowClarifySelector({
-    question: message.questionText || lastUserQuestion.value,
-    answer: message.content,
+    question: qText,
+    answer: aText,
     hasProposal: Boolean(props.showProposal && !props.isPreviewStage),
     isOrderInquiry: activeOrderInquiry.value,
     hasCitations: Boolean(message.citations?.length),
@@ -390,18 +420,24 @@ function formatLatency(ms?: number): string {
   return `${(num / 1000).toFixed(1)}s`;
 }
 
-function modeBadgeText(mode?: string): string {
-  if (!mode || mode === 'LLM') return '';
-  if (mode === 'LOCAL_RETRIEVAL_DEMO') return '基础检索降级模式';
-  if (mode === 'LOCAL_FALLBACK') return '基础检索兜底';
+function modeBadgeText(metaOrMode?: TraceMeta | string): string {
+  const mode = typeof metaOrMode === 'string' ? metaOrMode : metaOrMode?.mode;
+  const source = typeof metaOrMode === 'string' ? '' : String(metaOrMode?.answerSource || '');
+  const parseStatus =
+    typeof metaOrMode === 'string' ? '' : String(metaOrMode?.genUiParseStatus || '');
+  if (source === 'LOCAL_FALLBACK' || mode === 'LOCAL_FALLBACK') return '模型故障·本地兜底';
+  if (source === 'GUARDRAIL_REWRITE') return '实时核验改写';
+  if (source === 'REAL_LLM_PARSE_FALLBACK' || parseStatus === 'FALLBACK_BLOCKS') {
+    return mode === 'LLM' ? '模型文本·兜底卡片' : '基础检索降级模式';
+  }
+  if (source === 'RULE_FAST_PATH') return '规则快路径';
+  if (mode === 'LOCAL_RETRIEVAL_DEMO' || source === 'LLM_UNCONFIGURED') return '基础检索降级模式';
+  if (source === 'REAL_LLM' && parseStatus === 'PARTIAL_DROPPED') return '部分UI块已跳过';
   return '';
 }
 
-function friendlyWarning(raw?: string, mode?: string): string {
-  if (mode === 'LOCAL_RETRIEVAL_DEMO') {
-    return resolveGuideDegradedNotice(mode, raw);
-  }
-  return String(raw || '').trim();
+function friendlyWarning(raw?: string, mode?: string, traceMeta?: TraceMeta): string {
+  return resolveGuideDegradedNotice(mode, raw, traceMeta || null);
 }
 
 const liveStreamingMarkdownBlock = computed<GenUiBlock>(() => ({
@@ -466,6 +502,7 @@ function completedTracePillText(message: Message): string {
 
 function shouldShowCompletedTrace(message: Message): boolean {
   if (message.role === 'user' || !message.traceMeta) return false;
+  if (modeBadgeText(message.traceMeta)) return true;
   return (
     Number(message.traceMeta.itemCount || 0) > 0 ||
     Number(message.traceMeta.candidateCount || 0) > 0 ||
@@ -475,13 +512,16 @@ function shouldShowCompletedTrace(message: Message): boolean {
 
 const liveStreamingHasProposalUi = computed(
   () =>
-    hasLiveInterleavedBlocks.value &&
-    props.streamingGenUiBlocks.some(
-      (b) =>
-        b &&
-        b.kind === 'ui' &&
-        (b.component === 'proposal_cards' || b.component === 'compare_matrix'),
-    ),
+    props.liveHasPendingProposalUi ||
+    (hasLiveInterleavedBlocks.value &&
+      props.streamingGenUiBlocks.some(
+        (b) =>
+          b &&
+          b.kind === 'ui' &&
+          (b.component === 'proposal_cards' ||
+            b.component === 'compare_matrix' ||
+            b.component === 'intelligent_ui'),
+      )),
 );
 
 function hasStructuredBlocks(message: Message): boolean {
@@ -621,6 +661,7 @@ function canOpenCanvasForMessage(message: Message, index: number): boolean {
   return (
     messageHasUiComponent(message, 'proposal_cards') ||
     messageHasUiComponent(message, 'compare_matrix') ||
+    messageHasUiComponent(message, 'intelligent_ui') ||
     isMessageActiveProposalOwner(index) ||
     Boolean(message.proposalSnapshot?.items?.length)
   );
@@ -981,8 +1022,8 @@ watch(
                 <Icon name="check" :size="10" :stroke="2.5" />
               </span>
               <span class="guide-thinking-label">{{ completedTracePillText(message) }}</span>
-              <span v-if="modeBadgeText(message.traceMeta?.mode)" class="guide-mode-pill">
-                {{ modeBadgeText(message.traceMeta?.mode) }}
+              <span v-if="modeBadgeText(message.traceMeta)" class="guide-mode-pill">
+                {{ modeBadgeText(message.traceMeta) }}
               </span>
               <span class="guide-thinking-caret" aria-hidden="true">
                 <Icon name="chevronDown" :size="13" />
@@ -1131,13 +1172,17 @@ watch(
             @like-item="$emit('like-item', $event)"
             @prompt="$emit('prompt', $event)"
             @reject="$emit('reject')"
-            @confirm="$emit('confirm')"
+            @confirm="$emit('confirm', $event)"
             @cart="$emit('cart')"
             @open-orders="$emit('open-orders')"
             @open-order="$emit('open-order', $event)"
             @open-canvas="$emit('open-canvas', $event)"
             @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
             @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
+            @sync-draft="
+              (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
+                $emit('sync-draft', payload)
+            "
           />
 
           <!-- 历史旧消息或纯文本助手回答（统一走 GenUiMarkdownBlock，共享富 Markdown 与 SKU 悬停预览） -->
@@ -1153,18 +1198,20 @@ watch(
 
           <div
             v-if="
-              !message.streamingReveal && friendlyWarning(message.warning, message.traceMeta?.mode)
+              !message.streamingReveal &&
+              friendlyWarning(message.warning, message.traceMeta?.mode, message.traceMeta)
             "
             class="message-warning"
           >
-            {{ friendlyWarning(message.warning, message.traceMeta?.mode) }}
+            {{ friendlyWarning(message.warning, message.traceMeta?.mode, message.traceMeta) }}
           </div>
 
-          <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards 块时渲染（如演示预览或旧后端） -->
+          <!-- 兼容兜底槽位：仅在消息不含结构化 proposal_cards / intelligent_ui 块时渲染 -->
           <div
             v-if="
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
+              !messageHasUiComponent(message, 'intelligent_ui') &&
               isMessageActiveProposalOwner(index)
             "
             class="genui-inline-block guide-inline-proposal-wrap is-breakout-wide"
@@ -1207,6 +1254,7 @@ watch(
             v-else-if="
               message.role !== 'user' &&
               !messageHasUiComponent(message, 'proposal_cards') &&
+              !messageHasUiComponent(message, 'intelligent_ui') &&
               message.proposalSnapshot?.items?.length
             "
             class="genui-history-snapshot"
@@ -1299,7 +1347,11 @@ watch(
 
           <!-- 门店规则水平换行引用胶囊（兼容无 blocks 旧消息，零 <a> 链接） -->
           <div
-            v-if="message.citations?.length && !messageHasUiComponent(message, 'citation_cards')"
+            v-if="
+              message.citations?.length &&
+              !messageHasUiComponent(message, 'citation_cards') &&
+              !messageHasUiComponent(message, 'intelligent_ui')
+            "
             class="citation-chips"
           >
             <details
@@ -1440,7 +1492,16 @@ watch(
       <!-- 实时流式 AI 回合：o3 风格可折叠思考链手风琴 + 穿插 GenUI 块 + 60fps 吐字 -->
       <div v-if="thinking" class="chat-row is-assistant is-streaming-row">
         <div class="chat-body">
+          <BuyerThoughtTrace
+            v-if="liveThoughtText || (liveToolSteps && liveToolSteps.length)"
+            :thought-text="liveThoughtText"
+            :steps="liveToolSteps"
+            :streaming="thinking"
+            :answer-started="liveHasVisibleContent"
+            :duration-ms="thinkingElapsedMs"
+          />
           <div
+            v-else
             class="typing-bubble guide-thinking-accordion is-live"
             :class="{ 'is-open': liveThinkingExpanded }"
             role="status"
@@ -1530,6 +1591,10 @@ watch(
             @open-canvas="$emit('open-canvas', $event)"
             @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
             @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
+            @sync-draft="
+              (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
+                $emit('sync-draft', payload)
+            "
           />
 
           <GenUiMarkdownBlock

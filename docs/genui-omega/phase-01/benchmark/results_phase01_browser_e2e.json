@@ -1,0 +1,236 @@
+{
+  "meta": {
+    "generatedAtUtc": "2026-12-22T01:50:58.844352+00:00",
+    "platform": "Windows-10-10.0.22631-SP0",
+    "python": "3.11.9",
+    "catalogSkuCount": 45,
+    "oosTestSkuTitle": "生椰燕麦冰拿铁咖啡",
+    "bundleGzipDelta": {
+      "uiBundleBaselineGzipKb": 119.28,
+      "uiBundlePhase01GzipKb": 119.35,
+      "uiBundleDeltaGzipKb": 0.07,
+      "guideChunkGzipKb": 61.42,
+      "lazyOmegaChunkGzipKb": 69.13
+    }
+  },
+  "browser": {
+    "strictCsp": {
+      "responseHeader": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+      "bootAndRuntimeViolationCount": 0,
+      "bootAndRuntimeViolations": [],
+      "canaryBlockedAndReported": true
+    },
+    "pageErrors": [],
+    "consoleErrors": [
+      "ctx1:Failed to load resource: the server responded with a status of 401 ()",
+      "ctx1:Failed to load resource: the server responded with a status of 401 ()",
+      "ctx1:Refused to execute inline script because it violates the following Content Security Policy directive: \"script-src 'self'\". Either the 'unsafe-inline' keyword, a hash ('sha256-vMtiaGzqlr+cWhJpw9N1xhaRIzJ0x8FjX/sNfbbr/lc='), or a nonce ('nonce-...') is required to enable inline execution.\n"
+    ],
+    "browserTurns": [
+      {
+        "prompt": "给六人宿舍准备120元看电影的零食和饮料，不要辣味商品。",
+        "terminalEvent": "completed",
+        "omegaRootCount": 1,
+        "newOmegaRendered": true,
+        "productCardCount": 3,
+        "submitToFirstTokenMs": 560.8,
+        "submitToFirstProtocolDataMs": 218.4,
+        "submitToFirstMeaningfulProductMs": 2567.9,
+        "submitToFirstUsableInteractionMs": 2923.6,
+        "usableInteractionDetail": "qty 1 -> 2 (verified state change in 288.9ms)",
+        "submitToFinalCompletionMs": 2404.6,
+        "renderDurationMs": 198.9,
+        "leakedDebugTokens": []
+      },
+      {
+        "prompt": "对比三款不同饮料的价格、规格和性价比。",
+        "terminalEvent": "completed",
+        "omegaRootCount": 2,
+        "newOmegaRendered": true,
+        "productCardCount": 3,
+        "submitToFirstTokenMs": 419.0,
+        "submitToFirstProtocolDataMs": 96.8,
+        "submitToFirstMeaningfulProductMs": 2377.0,
+        "submitToFirstUsableInteractionMs": 3173.3,
+        "usableInteractionDetail": "qty 1 -> 2 (verified state change in 402.6ms)",
+        "submitToFinalCompletionMs": 2696.1,
+        "renderDurationMs": 49.1,
+        "leakedDebugTokens": []
+      },
+      {
+        "prompt": "推荐一款10元以内适合自习的无糖饮料。",
+        "terminalEvent": "completed",
+        "omegaRootCount": 3,
+        "newOmegaRendered": true,
+        "productCardCount": 2,
+        "submitToFirstTokenMs": 424.4,
+        "submitToFirstProtocolDataMs": 81.4,
+        "submitToFirstMeaningfulProductMs": 2999.8,
+        "submitToFirstUsableInteractionMs": 3492.6,
+        "usableInteractionDetail": "qty 1 -> 2 (verified state change in 418.6ms)",
+        "submitToFinalCompletionMs": 1737.6,
+        "renderDurationMs": 1309.8,
+        "leakedDebugTokens": []
+      },
+      {
+        "prompt": "推荐一款10元以内适合自习的无糖饮料。",
+        "terminalEvent": "completed",
+        "omegaRootCount": 1,
+        "newOmegaRendered": true,
+        "productCardCount": 2,
+        "submitToFirstTokenMs": 419.0,
+        "submitToFirstProtocolDataMs": 95.1,
+        "submitToFirstMeaningfulProductMs": 2024.5,
+        "submitToFirstUsableInteractionMs": 2381.3,
+        "usableInteractionDetail": "qty 1 -> 2 (verified state change in 288.0ms)",
+        "submitToFinalCompletionMs": 1613.3,
+        "renderDurationMs": 453.0,
+        "leakedDebugTokens": []
+      },
+      {
+        "prompt": "在宿舍零食和饮料里，给我做一套人数优先方案（按6个人每人都有份来分组采购）。",
+        "terminalEvent": "completed",
+        "omegaRootCount": 2,
+        "newOmegaRendered": true,
+        "productCardCount": 4,
+        "submitToFirstTokenMs": 439.6,
+        "submitToFirstProtocolDataMs": 75.9,
+        "submitToFirstMeaningfulProductMs": 2822.6,
+        "submitToFirstUsableInteractionMs": 3349.1,
+        "usableInteractionDetail": "qty 1 -> 2 (verified state change in 390.7ms)",
+        "submitToFinalCompletionMs": 2880.8,
+        "renderDurationMs": 45.0,
+        "leakedDebugTokens": []
+      },
+      {
+        "prompt": "推荐一款10元以内适合自习的无糖饮料。",
+        "terminalEvent": "completed",
+        "omegaRootCount": 1,
+        "newOmegaRendered": true,
+        "productCardCount": 2,
+        "submitToFirstTokenMs": 510.5,
+        "submitToFirstProtocolDataMs": 96.7,
+        "submitToFirstMeaningfulProductMs": 3047.1,
+        "submitToFirstUsableInteractionMs": 3413.7,
+        "usableInteractionDetail": "qty 1 -> 2 (verified state change in 287.5ms)",
+        "submitToFinalCompletionMs": 1677.9,
+        "renderDurationMs": 1420.2,
+        "leakedDebugTokens": []
+      },
+      {
+        "prompt": "对比三款不同饮料的价格、规格和性价比。",
+        "terminalEvent": "completed",
+        "omegaRootCount": 2,
+        "newOmegaRendered": true,
+        "productCardCount": 3,
+        "submitToFirstTokenMs": 504.3,
+        "submitToFirstProtocolDataMs": 101.5,
+        "submitToFirstMeaningfulProductMs": 2421.9,
+        "submitToFirstUsableInteractionMs": 3121.5,
+        "usableInteractionDetail": "qty 1 -> 2 (verified state change in 404.8ms)",
+        "submitToFinalCompletionMs": 2636.6,
+        "renderDurationMs": 53.4,
+        "leakedDebugTokens": []
+      }
+    ],
+    "localInteractionBenchmark": {
+      "measuredOps": 100,
+      "summaryMs": {
+        "count": 100,
+        "min": 20.7,
+        "mean": 24.8,
+        "p50": 24.9,
+        "p95": 26.4,
+        "p99": 26.6,
+        "max": 27.1
+      },
+      "apiRequestsTriggered": 0,
+      "llmCallsTriggered": 0
+    },
+    "realJavaProposalConfirm": {
+      "triggered": true,
+      "httpStatus": 200,
+      "cartRowsBefore": 0,
+      "cartRowsAfter": 2,
+      "cartQtyBefore": 0,
+      "cartQtyAfter": 2,
+      "dbWriteVerified": true
+    },
+    "midStreamCancelAndMultiturn": {
+      "stopButtonClicked": true,
+      "followupTurn1Completed": true,
+      "followupTurn2Completed": true
+    },
+    "multiMessageIsolation": {
+      "omegaBlockCount": 2,
+      "msg1QtyBefore": "1",
+      "msg1QtyAfter": "1",
+      "msg2QtyBefore": "1",
+      "msg2QtyAfter": "2",
+      "isolated": true
+    },
+    "historyAndLegacyV2Compatibility": {
+      "omegaReloadRestoredCount": 2,
+      "omegaReloadLlmCalls": 0,
+      "legacyConvId": "conv-legacy-80a8d2f3",
+      "legacyTextRendered": false,
+      "legacyRestoreLlmCalls": 2
+    },
+    "screenshots": [
+      {
+        "name": "desktop-1440x900-composable.png",
+        "viewport": "1440x900",
+        "scenario": "Q03-group-6-composable"
+      },
+      {
+        "name": "desktop-1440x900-compare.png",
+        "viewport": "1440x900",
+        "scenario": "Q02-compare-3"
+      },
+      {
+        "name": "desktop-1440x900-grouped.png",
+        "viewport": "1440x900",
+        "scenario": "Q01-single-rec"
+      },
+      {
+        "name": "desktop-1280x800-bundle.png",
+        "viewport": "1280x800",
+        "scenario": "Q01-desktop-1280"
+      },
+      {
+        "name": "mobile-390x844-composable.png",
+        "viewport": "390x844",
+        "scenario": "Q01-mobile-390",
+        "horizontalOverflow": false
+      },
+      {
+        "name": "mobile-390x844-compare.png",
+        "viewport": "390x844",
+        "scenario": "Q02-mobile-compare"
+      },
+      {
+        "name": "mobile-375x812-bundle.png",
+        "viewport": "375x812",
+        "scenario": "Q02-mobile-375",
+        "horizontalOverflow": false
+      }
+    ],
+    "videos": [
+      {
+        "name": "video-01-composable-and-confirm.webm",
+        "sizeBytes": 1784537,
+        "scenario": "composable-ui-interaction-and-real-java-confirm"
+      },
+      {
+        "name": "video-02-cancel-and-multiturn.webm",
+        "sizeBytes": 991838,
+        "scenario": "mid-stream-cancel-multiturn-and-isolation"
+      },
+      {
+        "name": "video-03-mobile-and-history.webm",
+        "sizeBytes": 800821,
+        "scenario": "mobile-390-375-and-legacy-v2-history-restore"
+      }
+    ]
+  }
+}

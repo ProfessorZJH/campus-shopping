@@ -109,6 +109,20 @@ public class ConversationServiceImpl implements IConversationService {
         String accessFingerprint,
         Supplier<List<MessageBlockVO>> blocksAfterTurnClaimed
     ) {
+        appendTurn(turn, question, answer, citations, accessFingerprint, blocksAfterTurnClaimed, null);
+    }
+
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    @Override
+    public void appendTurn(
+        ConversationTurnVO turn,
+        String question,
+        String answer,
+        List<AiCitationVO> citations,
+        String accessFingerprint,
+        Supplier<List<MessageBlockVO>> blocksAfterTurnClaimed,
+        cn.bugstack.ai.domain.shoppingai.model.valobj.AiTurnDiagnosticsVO diagnostics
+    ) {
         List<AiCitationVO> safeCitations = citations == null ? List.of() : List.copyOf(citations);
         require(safeCitations.stream().allMatch(AiCitationVO::hasDocumentSnapshot), ResponseCode.KNOWLEDGE_NOT_READY);
         require(repository.finishTurn(turn), ResponseCode.STATE_CONFLICT);
@@ -128,7 +142,8 @@ public class ConversationServiceImpl implements IConversationService {
                 safeCitations,
                 true,
                 true,
-                safeBlocks
+                safeBlocks,
+                diagnostics
             )
         );
         require(repository.updateActivity(turn.conversationId(), turn.userId(), activeAt, summary(safeQuestion)), ResponseCode.STATE_CONFLICT);

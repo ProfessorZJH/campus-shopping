@@ -20,7 +20,6 @@ from app.provider import (
     EmbeddingCircuitOpenError,
     EmbeddingProvider,
     EndpointCircuitBreaker,
-    IncrementalAnswerExtractor,
     IncrementalStreamParser,
     LlmCircuitOpenError,
     MAX_EMBED_REQUEST_BYTES,
@@ -539,7 +538,6 @@ def test_provider_facade_reexports_all_legacy_and_caller_symbols_and_stays_compa
         "MAX_STREAM_CONTENT_BYTES": provider_stream.MAX_STREAM_CONTENT_BYTES,
         "BoundedUtf8LineDecoder": provider_stream.BoundedUtf8LineDecoder,
         "IncrementalStreamParser": provider_stream.IncrementalStreamParser,
-        "IncrementalAnswerExtractor": provider_stream.IncrementalAnswerExtractor,
         "iter_bounded_sse_lines": provider_stream.iter_bounded_sse_lines,
         "iter_openai_chat_stream": provider_stream.iter_openai_chat_stream,
         "extract_openai_chat_delta": provider_stream.extract_openai_chat_delta,
@@ -740,8 +738,8 @@ def test_adversarial_done_stops_reading_immediately_without_pulling_trailing_chu
     assert pulled["count"] == 2
 
 
-def test_adversarial_json_and_incremental_extractor_immune_to_escaped_quotes_braces_and_fences():
-    # 1) Escaped quotes, escaped backslashes, nested braces, fake nested "answer" keys, and } ``` inside strings.
+def test_adversarial_json_parser_immune_to_escaped_quotes_braces_and_fences():
+    # Escaped quotes, escaped backslashes, nested braces, fake nested "answer" keys, and } ``` inside strings.
     tricky_answer = '引用："价格 {10} 元" \\ 反斜杠结尾 \\" 闭合括号 } ``` 仍在字符串内'
     payload_obj = {
         "meta": {"answer": 'FAKE " } { \\" nested', "note": 'escaped \\"quote\\" and } brace \\\\'},
@@ -751,20 +749,7 @@ def test_adversarial_json_and_incremental_extractor_immune_to_escaped_quotes_bra
     }
     raw_json = json.dumps(payload_obj, ensure_ascii=False)
 
-    # Stream 1 character at a time into IncrementalAnswerExtractor.
-    extractor = IncrementalAnswerExtractor(lookahead=8)
-    emitted: list[str] = []
-    for ch in raw_json:
-        piece = extractor.feed(ch)
-        if piece:
-            emitted.append(piece)
-    tail, blocked = extractor.finalize()
-    if tail:
-        emitted.append(tail)
-    assert blocked is False
-    assert "".join(emitted) == tricky_answer
-
-    # 2) parse_json_content with prose + markdown fence where the JSON string itself contains } ```!
+    # parse_json_content with prose + markdown fence where the JSON string itself contains } ```!
     wrapped = f"以下为结构化推荐：\n```JSON\n{raw_json}\n```\n说明完毕。"
     parsed = parse_json_content(wrapped)
     assert parsed == payload_obj

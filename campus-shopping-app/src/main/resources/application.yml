@@ -66,6 +66,10 @@ campus:
   ai:
     url: ${AI_SERVICE_URL:http://127.0.0.1:8100}
     service-key: ${AI_SERVICE_KEY:}
+    agent:
+      capability-secret: ${AI_AGENT_CAPABILITY_SECRET:}
+      java-tool-base-url: ${AI_JAVA_TOOL_BASE_URL:http://127.0.0.1:${server.port:8091}}
+      allow-empty-service-key: ${AI_AGENT_ALLOW_EMPTY_SERVICE_KEY:false}
     egress:
       base-ids: ${AI_EGRESS_BASE_IDS:}
       merchant-ids: ${AI_EGRESS_MERCHANT_IDS:}
@@ -88,7 +92,7 @@ campus:
       failure-threshold: ${AI_CIRCUIT_BREAKER_FAILURE_THRESHOLD:5}
       sliding-window-seconds: ${AI_CIRCUIT_BREAKER_SLIDING_WINDOW_SECONDS:30}
       open-duration-seconds: ${AI_CIRCUIT_BREAKER_OPEN_DURATION_SECONDS:15}
-      slow-call-threshold-ms: ${AI_CIRCUIT_BREAKER_SLOW_CALL_THRESHOLD_MS:15000}
+      slow-call-threshold-ms: ${AI_CIRCUIT_BREAKER_SLOW_CALL_THRESHOLD_MS:75000}
   uploads: ${UPLOAD_DIR:./var/uploads}
   images:
     # 默认 LOCAL，历史本地图片路由保持不变；显式选择 QINIU 才启用云上传。

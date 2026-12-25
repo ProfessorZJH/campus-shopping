@@ -123,7 +123,7 @@ class MediaAssetPublicHttpTest {
         String csp = mockMvc.perform(get(ASSET)).andReturn().getResponse().getHeader("Content-Security-Policy");
         assertNotNull(csp, "响应必须带真实 CSP 头");
         assertEquals(
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://" +
+            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' data: https://" +
                 HOST +
                 " http://" +
                 HOST +

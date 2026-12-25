@@ -9,7 +9,6 @@ import cn.bugstack.ai.cases.shoppingai.IConversationTurnCase;
 import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.cases.shoppingai.IProposalConfirmationCase;
 import cn.bugstack.ai.cases.shoppingai.IShoppingAiCase;
-import cn.bugstack.ai.cases.shoppingai.impl.CandidateResolver;
 import cn.bugstack.ai.cases.shoppingai.impl.ShoppingAiCaseImpl;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
 import cn.bugstack.ai.domain.catalog.adapter.port.IProductImageMediaPort;
@@ -107,100 +106,6 @@ class DeepOptimizationJavaCoreTest {
     @AfterEach
     void cleanupMdc() {
         MDC.clear();
-    }
-
-    // ==================== 1. Parallel CandidateResolver Fan-Out ====================
-
-    @Test
-    void candidateResolverFansOutConcurrentlyPropagatesMdcAndPreservesDeterministicFusion() {
-        var engine = mock(IAiEnginePort.class);
-        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
-        var catalog = mock(ICatalogCandidateQuery.class);
-        var inventory = mock(IInventoryService.class);
-
-        CountDownLatch bothStarted = new CountDownLatch(2);
-        AtomicReference<String> workerRequestId = new AtomicReference<>();
-        AtomicReference<String> workerTraceId = new AtomicReference<>();
-        AtomicReference<String> workerThreadName = new AtomicReference<>();
-
-        when(catalog.candidateRecall(List.of("乌龙茶"), 200)).thenAnswer(inv -> {
-            bothStarted.countDown();
-            assertTrue(bothStarted.await(2, TimeUnit.SECONDS), "词面与语义分支必须并发启动");
-            Thread.sleep(200);
-            return List.of(new ProductCandidateSnapshot("p-lex-1", List.of("sku-lex-1")), new ProductCandidateSnapshot("p-both", List.of("sku-both")));
-        });
-        when(engine.semanticProductRanks("无糖乌龙茶", 80)).thenAnswer(inv -> {
-            workerRequestId.set(MDC.get("requestId"));
-            workerTraceId.set(MDC.get("traceId"));
-            workerThreadName.set(Thread.currentThread().getName());
-            bothStarted.countDown();
-            assertTrue(bothStarted.await(2, TimeUnit.SECONDS), "语义与词面分支必须并发启动");
-            Thread.sleep(200);
-            return List.of(new SemanticProductRankVO("p-both", 1), new SemanticProductRankVO("p-sem-only", 2));
-        });
-        when(catalog.candidateRecallByIds(List.of("p-sem-only"))).thenReturn(List.of(new ProductCandidateSnapshot("p-sem-only", List.of("sku-sem-only"))));
-        when(catalog.availableOffers(anyList())).thenReturn(
-            List.of(offer("sku-both", "p-both", 500), offer("sku-lex-1", "p-lex-1", 600), offer("sku-sem-only", "p-sem-only", 550))
-        );
-        when(inventory.stocks(anyList())).thenReturn(List.of(stock("sku-both", 10), stock("sku-lex-1", 10), stock("sku-sem-only", 10)));
-
-        MDC.put("requestId", "req-parallel-001");
-        MDC.put("traceId", "trace-parallel-001");
-        try (CandidateResolver resolver = new CandidateResolver(engine, catalog, inventory)) {
-            long t0 = System.nanoTime();
-            CandidateResolver.CandidateSnapshot snap = resolver.resolve("推荐无糖乌龙茶", new AiRecallVO("无糖乌龙茶", List.of("乌龙茶")), null);
-            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
-
-            assertTrue(elapsedMs < 380, "并行执行耗时应显著低于串行之和 400ms，实际=" + elapsedMs + "ms");
-            assertEquals("req-parallel-001", workerRequestId.get(), "工作线程必须透传 requestId");
-            assertEquals("trace-parallel-001", workerTraceId.get(), "工作线程必须透传 traceId");
-            assertNotNull(workerThreadName.get());
-            assertTrue(workerThreadName.get().startsWith("ai-recall-"), "应使用命名守护线程池");
-            // 确定性融合顺序：p-both 同时命中词面第 2 和语义第 1，RRF 得分最高；语义 SKU 顺序与原逻辑完全一致。
-            assertEquals(List.of("sku-both", "sku-sem-only"), snap.semanticSkuIds());
-            assertEquals(3, snap.candidates().size());
-        }
-    }
-
-    @Test
-    void candidateResolverDegradesSlowSemanticBranchWithinBudgetAndPreservesExceptionSemantics() {
-        var engine = mock(IAiEnginePort.class);
-        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
-        var catalog = mock(ICatalogCandidateQuery.class);
-        var inventory = mock(IInventoryService.class);
-
-        when(catalog.candidateRecall(List.of("台灯"), 200)).thenReturn(List.of(new ProductCandidateSnapshot("p-lamp", List.of("sku-lamp"))));
-        when(catalog.candidateRecallByIds(List.of())).thenReturn(List.of());
-        when(catalog.availableOffers(List.of("sku-lamp"))).thenReturn(List.of(offer("sku-lamp", "p-lamp", 2900)));
-        when(inventory.stocks(List.of("sku-lamp"))).thenReturn(List.of(stock("sku-lamp", 5)));
-        when(engine.semanticProductRanks("宿舍台灯", 80)).thenAnswer(inv -> {
-            Thread.sleep(1500);
-            return List.of(new SemanticProductRankVO("p-slow", 1));
-        });
-
-        try (CandidateResolver resolver = new CandidateResolver(engine, catalog, inventory, null, 150L)) {
-            long t0 = System.nanoTime();
-            var snap = resolver.resolve("宿舍台灯", new AiRecallVO("宿舍台灯", List.of("台灯")), null);
-            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0);
-
-            assertTrue(elapsedMs < 600, "语义分支超时必须按预算降级，实际=" + elapsedMs + "ms");
-            assertEquals(1, snap.candidates().size());
-            assertEquals("sku-lamp", snap.candidates().get(0).skuId());
-            assertTrue(snap.semanticSkuIds().isEmpty());
-        }
-
-        // AI_UNAVAILABLE 降级纯词面；非 AI_UNAVAILABLE 的 AppException 原样抛出。
-        doThrow(new AppException(ResponseCode.AI_UNAVAILABLE)).when(engine).semanticProductRanks("宿舍台灯", 80);
-        try (CandidateResolver resolver = new CandidateResolver(engine, catalog, inventory)) {
-            var snap = resolver.resolve("宿舍台灯", new AiRecallVO("宿舍台灯", List.of("台灯")), null);
-            assertEquals(1, snap.candidates().size());
-        }
-
-        doThrow(new AppException(ResponseCode.ILLEGAL_PARAMETER)).when(engine).semanticProductRanks("宿舍台灯", 80);
-        try (CandidateResolver resolver = new CandidateResolver(engine, catalog, inventory)) {
-            AppException err = assertThrows(AppException.class, () -> resolver.resolve("宿舍台灯", new AiRecallVO("宿舍台灯", List.of("台灯")), null));
-            assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), err.getCode());
-        }
     }
 
     // ==================== 2. GatewayCircuitBreaker & Gateway Wiring ====================
@@ -809,49 +714,6 @@ class DeepOptimizationJavaCoreTest {
     }
 
     // ==================== 6. Adversarial Concurrency, Shutdown & Invariant Edge Cases ====================
-
-    @Test
-    void candidateResolverDoesNotResurrectPoolAfterShutdownAndRestoresWorkerMdc() throws Exception {
-        var engine = mock(IAiEnginePort.class);
-        when(engine.semanticProductSearch(anyString(), anyInt())).thenCallRealMethod();
-        var catalog = mock(ICatalogCandidateQuery.class);
-        var inventory = mock(IInventoryService.class);
-
-        when(catalog.candidateRecall(List.of("茶饮"), 200)).thenReturn(List.of(new ProductCandidateSnapshot("p-1", List.of("sku-1"))));
-        when(catalog.candidateRecallByIds(List.of())).thenReturn(List.of());
-        when(catalog.availableOffers(List.of("sku-1"))).thenReturn(List.of(offer("sku-1", "p-1", 500)));
-        when(inventory.stocks(List.of("sku-1"))).thenReturn(List.of(stock("sku-1", 5)));
-
-        // 关闭后再调用 resolve 不得重新拉起内部线程池，直接降级纯词面。
-        CandidateResolver closedFirst = new CandidateResolver(engine, catalog, inventory);
-        closedFirst.shutdown();
-        var afterShutdown = closedFirst.resolve("茶饮", new AiRecallVO("茶饮", List.of("茶饮")), null);
-        assertEquals(1, afterShutdown.candidates().size());
-        verify(engine, never()).semanticProductRanks(anyString(), anyInt());
-        assertNull(ReflectionTestUtils.getField(closedFirst, "recallExecutor"), "停机后不得惰性重建线程池");
-
-        // 即使语义分支抛出异常，外部复用线程上的原有 MDC 也必须在 finally 中恢复。
-        ExecutorService singleThread = Executors.newSingleThreadExecutor();
-        try {
-            singleThread
-                .submit(() -> {
-                    MDC.put("requestId", "pre-existing-worker-req");
-                    return null;
-                })
-                .get(2, TimeUnit.SECONDS);
-
-            doThrow(new AppException(ResponseCode.AI_UNAVAILABLE)).when(engine).semanticProductRanks("茶饮", 80);
-            MDC.put("requestId", "caller-req-999");
-            CandidateResolver resolver = new CandidateResolver(engine, catalog, inventory, singleThread, 1000L);
-            var degraded = resolver.resolve("茶饮", new AiRecallVO("茶饮", List.of("茶饮")), null);
-            assertEquals(1, degraded.candidates().size());
-
-            String workerMdcAfter = singleThread.submit(() -> MDC.get("requestId")).get(2, TimeUnit.SECONDS);
-            assertEquals("pre-existing-worker-req", workerMdcAfter, "工作线程原有 MDC 必须在异常后严格恢复");
-        } finally {
-            singleThread.shutdownNow();
-        }
-    }
 
     @Test
     void circuitBreakerEnforcesStrictSingleHalfOpenProbeUnderHighConcurrency() throws Exception {

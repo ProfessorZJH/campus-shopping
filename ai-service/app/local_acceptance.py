@@ -29,11 +29,11 @@ def create_app():
     # 只记录错误类别及耗时，定位真实供应商降级；不记录请求、响应或凭据。
     complete = app.state.store.provider.complete
     logger = logging.getLogger('uvicorn.error')
-    def observed_complete(system, payload):
+    def observed_complete(system, payload, *args, **kwargs):
         started = time.perf_counter()
         stage = 'answer' if 'candidates' in payload else 'recall'
         try:
-            result = complete(system, payload)
+            result = complete(system, payload, *args, **kwargs)
         except Exception as exc:
             response = getattr(exc, 'response', None)
             logger.warning('acceptance_llm stage=%s result=failed type=%s http=%s duration_ms=%d',

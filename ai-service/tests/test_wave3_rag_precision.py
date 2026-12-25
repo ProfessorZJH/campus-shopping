@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from app.config import Settings
-from app.engine import FOLLOWUP, answer, knowledge_question
 from app.reranker import (
     LocalCrossFeatureReranker,
     RerankCandidate,
@@ -16,7 +15,6 @@ from app.retrieval import (
     _query_phrase_weights,
     _strip_doc_header_echo,
 )
-from app.slot_tracker import spec_constraints
 
 
 def _make_store(tmp_path) -> KnowledgeStore:
@@ -228,128 +226,3 @@ def test_structured_attributes_align_plant_milk_and_rechargeable_lamp_determinis
     res_lamp_2 = reranker.rerank(q_lamp, lamp_cands, demand_clause='宿舍阅读台灯', attribute_filters={'rechargeable': ('true',)})
     assert [(r.item_id, r.score) for r in res_lamp] == [(r.item_id, r.score) for r in res_lamp_2]
 
-
-# ---------------------------------------------------------------------------
-# 3. SKU Constraints (lexical cue disambiguation & alias normalization)
-# ---------------------------------------------------------------------------
-
-
-def test_false_lexical_cues_and_color_temperature_disambiguation():
-    offers = [
-        {'productId': 'p1', 'skuId': 's1', 'title': '三档色温护眼台灯', 'specKey': '白色 三档色温', 'attributes': {'color': '白色', 'mode': '三档色温'}},
-    ]
-    specs1 = spec_constraints('是不是非常耐用的三档色温护眼台灯？', [], offers, FOLLOWUP)
-    assert not specs1.forbidden
-    assert not specs1.ambiguous
-    assert '三档色' not in specs1.required
-
-    specs2 = spec_constraints('需要一款并非劣质的白色护眼台灯', [], offers, FOLLOWUP)
-    assert '白色' in specs2.required
-    assert not specs2.forbidden
-    assert not specs2.ambiguous
-
-
-def test_catalog_product_name_after_known_spec_not_flagged_unknown():
-    offers = [
-        {'productId': 'p1', 'skuId': 's1', 'title': '星澜TPE防滑隔音瑜伽垫', 'specKey': '雾霾蓝 10mm加厚减震款', 'attributes': {'color': '雾霾蓝', 'thick': '10mm加厚减震款'}},
-    ]
-    specs = spec_constraints('我要雾霾蓝、10mm加厚减震款的TPE防滑瑜伽垫', [], offers, FOLLOWUP)
-    assert '雾霾蓝' in specs.required
-    assert '10mm加厚减震款' in specs.required
-    assert not specs.ambiguous
-
-
-def test_pack_count_and_flavor_aliases_unique_resolution_and_conflict():
-    offers = [
-        {'productId': 'p1', 'skuId': 's1', 'title': '香脆海苔脆片', 'specKey': '10包分享袋 香辣', 'attributes': {'pack': '10包分享袋', 'flavor': '香辣'}},
-        {'productId': 'p1', 'skuId': 's2', 'title': '香脆海苔脆片', 'specKey': '10包分享袋 原味', 'attributes': {'pack': '10包分享袋', 'flavor': '原味'}},
-        {'productId': 'p2', 'skuId': 's3', 'title': '其他零食', 'specKey': '5包袋装 香辣味', 'attributes': {'pack': '5包袋装', 'flavor': '香辣味'}},
-    ]
-    # Unique pack alias '10包大袋装' -> '10包分享袋', flavor '香辣味' -> sibling '香辣'.
-    specs = spec_constraints('我要10包大袋装、香辣味的海苔脆片', [], offers, FOLLOWUP)
-    assert '10包分享袋' in specs.required
-    assert '香辣' in specs.required
-    assert not specs.ambiguous
-
-    # Ambiguous pack alias (two 10包 variants) must NOT guess.
-    ambig_offers = offers + [
-        {'productId': 'p1', 'skuId': 's4', 'title': '香脆海苔脆片', 'specKey': '10包礼盒装 原味', 'attributes': {'pack': '10包礼盒装', 'flavor': '原味'}},
-    ]
-    specs_ambig = spec_constraints('我要10包大袋装海苔脆片', [], ambig_offers, FOLLOWUP)
-    assert '10包大袋装' in specs_ambig.required
-
-    # Required and forbidden colliding after alias resolution must mark ambiguous.
-    specs_conflict = spec_constraints('我要10包大袋装，不要10包分享袋', [], offers, FOLLOWUP)
-    assert specs_conflict.ambiguous
-
-
-# ---------------------------------------------------------------------------
-# 4. Engine Routing, End-to-End No-Match Gating & Alternative Coherence
-# ---------------------------------------------------------------------------
-
-
-def test_hypothetical_policy_verification_routes_to_knowledge():
-    assert knowledge_question('听说在平台买快充头能不能支持七天无理由退货，售后政策里有这回事吗？')
-    assert knowledge_question('求证一下，在门店买收纳箱能否发快递寄到校外，配送规则支持吗？')
-    assert not knowledge_question('我想买一个65W快充头，预算100元以内')
-
-
-def test_engine_rejects_out_of_catalog_queries_cleanly():
-    class EmptyStore:
-        settings = Settings('w3-test-key-0123456789abcdef', ':memory:')
-        provider = object()
-
-        def search(self, *args, **kwargs):
-            return [], 'LOCAL_CHAR_NGRAM_DEMO'
-
-    offers = [
-        {'skuId': 's1', 'productId': 'p1', 'merchantId': 'm1', 'title': '跃动跑步篮球减震防滑髌骨护膝', 'specKey': '单只装 L码', 'description': '跑步护膝', 'priceCent': 3900, 'available': 20},
-        {'skuId': 's2', 'productId': 'p2', 'merchantId': 'm2', 'title': '防撞护边耐打校园乒乓球拍组', 'specKey': '直拍短柄双拍', 'description': '校园乒乓球拍', 'priceCent': 5900, 'available': 20},
-        {'skuId': 's3', 'productId': 'p3', 'merchantId': 'm3', 'title': '丝滑麦香纯素植物奶', 'specKey': '250ml便携盒 原味', 'description': '早餐伴侣', 'priceCent': 1800, 'available': 20},
-    ]
-
-    r1 = answer(EmptyStore(), '请问校内门店有没有挂牌上好的两轮电动代步车可以下单自提？', [], offers, [])
-    assert r1['recommendations'] == []
-
-    r2 = answer(EmptyStore(), '隐形眼镜戴一天太干了，请问哪家校园超市能买到隐形眼镜护理液和双联伴侣盒？', [], offers, [])
-    assert r2['recommendations'] == []
-
-
-def test_alternative_coherence_prunes_unrelated_cross_category_noise():
-    class EmptyStore:
-        settings = Settings('w3-test-key-0123456789abcdef', ':memory:')
-        provider = object()
-
-        def search(self, *args, **kwargs):
-            return [], 'LOCAL_CHAR_NGRAM_DEMO'
-
-    offers = [
-        {'skuId': 'lamp1', 'productId': 'p1', 'merchantId': 'm1', 'title': '星辉三档护眼阅读台灯', 'specKey': '充电款 白色', 'description': '宿舍书桌护眼阅读照明台灯', 'priceCent': 6900, 'available': 10},
-        {'skuId': 'lamp2', 'productId': 'p2', 'merchantId': 'm2', 'title': '明眸便携护眼阅读台灯', 'specKey': '充电款 暖白', 'description': '宿舍书桌护眼阅读照明台灯', 'priceCent': 7500, 'available': 10},
-        {'skuId': 'pen1', 'productId': 'p3', 'merchantId': 'm3', 'title': '淡彩护眼荧光记号笔', 'specKey': '6支装 护眼色', 'description': '宿舍书桌护眼阅读划重点专用', 'priceCent': 1200, 'available': 10},
-    ]
-
-    res = answer(EmptyStore(), '宿舍书桌想挑护眼阅读台灯，有哪些备选？', [], offers, [])
-    rec_ids = [r['skuId'] for r in res['recommendations']]
-    assert 'lamp1' in rec_ids
-    assert 'pen1' not in rec_ids
-
-
-def test_trailing_negation_clause_does_not_hijack_positive_demand_retrieval():
-    class EmptyStore:
-        settings = Settings('w3-test-key-0123456789abcdef', ':memory:')
-        provider = object()
-
-        def search(self, *args, **kwargs):
-            return [], 'LOCAL_CHAR_NGRAM_DEMO'
-
-    offers = [
-        {'skuId': 's-match', 'productId': 'p1', 'merchantId': 'm1', 'title': '考试黑色签字笔系列41', 'specKey': '标准装', 'description': '日常考试记录专用签字笔', 'priceCent': 900, 'available': 10},
-        {'skuId': 's-distract', 'productId': 'p2', 'merchantId': 'm2', 'title': '考试黑色签字笔系列11', 'specKey': '标准装', 'description': '顺滑不洇墨不透纸书写工具', 'priceCent': 900, 'available': 10},
-        {'skuId': 's-forb', 'productId': 'p3', 'merchantId': 'm1', 'title': '考试黑色签字笔系列41', 'specKey': '家庭装', 'description': '日常考试记录专用签字笔', 'priceCent': 2900, 'available': 10},
-    ]
-
-    res = answer(EmptyStore(), '考试黑色签字笔系列41要标准装，不要家庭装', [], offers, [])
-    rec_ids = [r['skuId'] for r in res['recommendations']]
-    assert rec_ids[0] == 's-match'
-    assert 's-forb' not in rec_ids

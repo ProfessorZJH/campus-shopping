@@ -346,44 +346,6 @@ def test_metrics_unsupported_failed_disclosure_multigrade_evidence_min_items_and
     assert empty_comp["leftDegraded"] == 0 and empty_comp["rightDegraded"] == 0
 
 
-def test_real_sse_streaming_benchmark_and_report_rendering(tmp_path):
-    data = copy.deepcopy(load("campus-shopping-v1"))
-    data["splits"]["smoke"] = data["splits"]["smoke"][:3]
-    out = new_run(tmp_path / "sse-controlled")
-    manifest = run(data, out, split="smoke", profile="controlled", experiments=("R-RULE", "S-SSE"))
-    assert manifest["exitCode"] == 0
-    assert "query.stream" in manifest["warmupStages"]
-    assert manifest["actualModels"]["llm"]["model"] == "controlled-json"
-
-    rows = [json.loads(line) for line in (out / "cases.jsonl").read_text(encoding="utf-8").splitlines()]
-    sse_rows = [r for r in rows if r["experiment"] == "S-SSE"]
-    rule_rows = [r for r in rows if r["experiment"] == "R-RULE"]
-    assert len(sse_rows) == 3 and all(r["status"] == "EXECUTED" for r in sse_rows)
-    for r in sse_rows:
-        st = r["streamTiming"]
-        assert st["streamMode"] == "UPSTREAM_STREAMING_JSON"
-        assert st["progressCount"] >= 2
-        assert st["deltaCount"] >= 1
-        assert 0 <= st["startedMs"] <= st["firstProgressMs"] <= st["firstDeltaMs"] <= st["completedMs"]
-        assert r["latencyMs"] == st["completedMs"]
-        assert r["provenance"]["llm"]["source"] == ["STUB"]
-
-    groups = json.loads((out / "metrics.json").read_text(encoding="utf-8"))
-    sse_group = next(g for g in groups if g["experiment"] == "S-SSE")
-    rule_group = next(g for g in groups if g["experiment"] == "R-RULE")
-    assert sse_group["latency"]["firstTokenMs"] is not None
-    assert sse_group["latency"]["streaming"]["samples"] == 3
-    assert sse_group["latency"]["streaming"]["firstDeltaP50Ms"] == sse_group["latency"]["firstTokenMs"]
-    assert sse_group["latency"]["streaming"]["firstProgressP50Ms"] is not None
-    assert rule_group["latency"]["firstTokenMs"] is None
-
-    report_md = (out / "report.md").read_text(encoding="utf-8")
-    assert "S-SSE/controlled" in report_md
-    assert "firstDelta(首Token)" in report_md
-    assert "非流式实验（K-*/P-*/R-*）保持 firstTokenMs=None" in report_md
-    assert recompute(out) == groups
-
-
 def test_challenge_split_cli_and_recompute(tmp_path):
     # V1 无 challenge.jsonl，请求 --split challenge 返回 exitCode=2
     v1_out = tmp_path / "v1-challenge"

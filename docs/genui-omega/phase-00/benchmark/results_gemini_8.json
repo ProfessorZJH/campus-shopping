@@ -1,0 +1,611 @@
+{
+  "generatedAt": "2026-12-21T02:36:28.672166+00:00",
+  "scope": "Real isolated MySQL 8.0 + Real Java Spring Boot + Real Python FastAPI + Real Remote LLM Provider (Zero Mock LLM)",
+  "environment": {
+    "os": "Windows-10-10.0.22631-SP0",
+    "python": "3.11.9",
+    "cpu": "Intel64 Family 6 Model 191 Stepping 2, GenuineIntel",
+    "provider": "gemini",
+    "configuredModel": "gemini-3.5-flash-lite",
+    "providerHost": "generativelanguage.googleapis.com",
+    "proxyUsed": true,
+    "vectorBackend": "exact",
+    "redisEnabled": false,
+    "redisNote": "Isolated local benchmark disables Redis because no local redis-server binary is installed; Redis shared-state/security paths are separately verified by unit/CI suites.",
+    "candidateSkuCount": 44,
+    "merchantCount": 4,
+    "taskCount": 8,
+    "turnCount": 9
+  },
+  "statisticalCaveat": "Sample size N=7 real LLM turns (cold=1, warm=6). P95/P99 on small samples (N<100) are empirical order statistics sensitive to single network/provider tail spikes and should not be extrapolated as large-scale production SLA.",
+  "summary": {
+    "taskCompletionRate": 0.875,
+    "completedTasks": 7,
+    "totalTasks": 8,
+    "totalTurns": 9,
+    "totalLlmRequests": 7,
+    "tokens": {
+      "promptTotal": 12145,
+      "completionTotal": 3438,
+      "total": 15583,
+      "meanPerLlmTurn": 2226.1
+    },
+    "genUiParseSuccessRate": 1.0,
+    "genUiOkTurns": 7,
+    "genUiLlmTurns": 7,
+    "productReferenceValidityRate": 1.0,
+    "checkedSkus": 34,
+    "validSkus": 34,
+    "authoritativePriceMismatches": 0,
+    "authoritativeStockMismatches": 0,
+    "fallbackRate": 0.0,
+    "fallbackTurns": 0,
+    "errorRate": 0.0,
+    "errorTurns": 0,
+    "historyDiagnosticsRoundtripVerified": 1,
+    "latencyMs": {
+      "ttft": {
+        "count": 7,
+        "min": 1135.2,
+        "mean": 1378.6,
+        "p50": 1355.5,
+        "p95": 1809.5,
+        "p99": 1953.4,
+        "max": 1989.4
+      },
+      "firstValidUi": {
+        "count": 7,
+        "min": 31.0,
+        "mean": 207.1,
+        "p50": 35.6,
+        "p95": 834.4,
+        "p99": 1071.0,
+        "max": 1130.2
+      },
+      "firstGenUiBlock": {
+        "count": 7,
+        "min": 1693.5,
+        "mean": 2140.7,
+        "p50": 2047.2,
+        "p95": 2584.9,
+        "p99": 2683.8,
+        "max": 2708.5
+      },
+      "fullResponse": {
+        "count": 7,
+        "min": 2030.5,
+        "mean": 2272.1,
+        "p50": 2113.6,
+        "p95": 2766.0,
+        "p99": 2916.0,
+        "max": 2953.5
+      },
+      "coldFullResponse": {
+        "count": 1,
+        "min": 2113.6,
+        "mean": 2113.6,
+        "p50": 2113.6,
+        "p95": 2113.6,
+        "p99": 2113.6,
+        "max": 2113.6
+      },
+      "warmFullResponse": {
+        "count": 6,
+        "min": 2030.5,
+        "mean": 2298.5,
+        "p50": 2196.4,
+        "p95": 2797.3,
+        "p99": 2922.3,
+        "max": 2953.5
+      },
+      "commerceAction": {
+        "count": 0,
+        "min": null,
+        "mean": null,
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "max": null
+      }
+    }
+  },
+  "sixStateProbes": {
+    "userCancelProbe": {
+      "terminalEvent": "cancelled",
+      "errorCode": "AI0007",
+      "totalMs": 25.7
+    },
+    "invalidKeyProviderFailureProbe": {
+      "mode": "LOCAL_FALLBACK",
+      "warning": "远程模型调用失败（UPSTREAM_HTTP_400），已降级为本地检索推荐；未执行任何购物操作。",
+      "diagnostics": {
+        "answerSource": "LOCAL_FALLBACK",
+        "fallbackReason": "UPSTREAM_HTTP_400",
+        "genUiParseStatus": "FALLBACK_BLOCKS",
+        "droppedBlockCount": 0,
+        "providerHost": "generativelanguage.googleapis.com",
+        "model": "gemini-3.5-flash-lite",
+        "promptTokens": null,
+        "completionTokens": null,
+        "totalTokens": null,
+        "upstreamHttpStatus": 400,
+        "llmCalls": 1
+      }
+    }
+  },
+  "tasks": [
+    {
+      "id": "T01",
+      "category": "single_recommend",
+      "cold": true,
+      "passed": true,
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "推荐一瓶无糖乌龙茶，图书馆复习解渴用",
+          "terminalEvent": "completed",
+          "ttftMs": 1355.5,
+          "firstPreviewMs": 144.1,
+          "firstUiBlockMs": 2047.2,
+          "firstUiMs": 144.1,
+          "totalMs": 2113.6,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1826,
+            "completionTokens": 355,
+            "totalTokens": 2181,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 1,
+          "proposalTotalCent": 600,
+          "blockComponents": [
+            "proposal_cards",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 2,
+            "validSkus": 2,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T05",
+      "category": "multi_compare",
+      "cold": false,
+      "passed": true,
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "对比一下无糖原叶乌龙茶和冷泡茉莉雪芽绿茶，哪个更适合午后提神？",
+          "terminalEvent": "completed",
+          "ttftMs": 1389.9,
+          "firstPreviewMs": 35.6,
+          "firstUiBlockMs": 2296.5,
+          "firstUiMs": 35.6,
+          "totalMs": 2328.6,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1968,
+            "completionTokens": 521,
+            "totalTokens": 2489,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 3,
+          "proposalTotalCent": 3310,
+          "blockComponents": [
+            "compare_matrix",
+            "proposal_cards",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 8,
+            "validSkus": 8,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T09",
+      "category": "budget_constraint",
+      "cold": false,
+      "passed": true,
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "预算10元以内，推荐一款解渴的茶饮或矿泉水",
+          "terminalEvent": "completed",
+          "ttftMs": 1369.8,
+          "firstPreviewMs": 33.8,
+          "firstUiBlockMs": 2232.7,
+          "firstUiMs": 33.8,
+          "totalMs": 2299.7,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1814,
+            "completionTokens": 472,
+            "totalTokens": 2286,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 1,
+          "proposalTotalCent": 200,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 3,
+            "validSkus": 3,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T13",
+      "category": "multi_filter",
+      "cold": false,
+      "passed": true,
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "预算20元以内，同店自提买无糖乌龙茶和零食能量棒",
+          "terminalEvent": "completed",
+          "ttftMs": 1258.3,
+          "firstPreviewMs": 41.9,
+          "firstUiBlockMs": 1693.5,
+          "firstUiMs": 41.9,
+          "totalMs": 2030.5,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1579,
+            "completionTokens": 538,
+            "totalTokens": 2117,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 2,
+          "proposalTotalCent": 1790,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 6,
+            "validSkus": 6,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T20",
+      "category": "item_swap",
+      "cold": false,
+      "passed": true,
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "预算25元内帮我搭配一瓶无糖乌龙茶和一份高蛋白燕麦能量棒",
+          "terminalEvent": "completed",
+          "ttftMs": 1152.1,
+          "firstPreviewMs": 33.1,
+          "firstUiBlockMs": 1974.1,
+          "firstUiMs": 33.1,
+          "totalMs": 2093.2,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1582,
+            "completionTokens": 501,
+            "totalTokens": 2083,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 2,
+          "proposalTotalCent": 1790,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 6,
+            "validSkus": 6,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        },
+        {
+          "turnIndex": 1,
+          "question": "保留能量棒，把无糖乌龙茶换成冷泡茉莉雪芽绿茶",
+          "terminalEvent": "completed",
+          "ttftMs": 1989.4,
+          "firstPreviewMs": 1130.2,
+          "firstUiBlockMs": 2708.5,
+          "firstUiMs": 1130.2,
+          "totalMs": 2953.5,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1791,
+            "completionTokens": 499,
+            "totalTokens": 2290,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 1,
+          "proposalTotalCent": 2190,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 3,
+            "validSkus": 3,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T24",
+      "category": "bundle_recommend",
+      "cold": false,
+      "passed": true,
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "同店自提，预算30元配齐图书馆备考套装：一杯咖啡加一套考试笔或活页本",
+          "terminalEvent": "completed",
+          "ttftMs": 1135.2,
+          "firstPreviewMs": 31.0,
+          "firstUiBlockMs": 2032.4,
+          "firstUiMs": 31.0,
+          "totalMs": 2085.3,
+          "mode": "LLM",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "REAL_LLM",
+            "fallbackReason": null,
+            "genUiParseStatus": "OK",
+            "droppedBlockCount": 0,
+            "providerHost": "generativelanguage.googleapis.com",
+            "model": "gemini-3.5-flash-lite",
+            "promptTokens": 1585,
+            "completionTokens": 552,
+            "totalTokens": 2137,
+            "upstreamHttpStatus": null,
+            "llmCalls": 1,
+            "mode": "LLM",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 2,
+          "proposalTotalCent": 2670,
+          "blockComponents": [
+            "proposal_cards",
+            "budget_meter",
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 6,
+            "validSkus": 6,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T31",
+      "category": "no_result_fallback",
+      "cold": false,
+      "passed": true,
+      "historyDiagnosticsPersisted": true,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "帮我买一台最新款笔记本电脑和一台冰箱",
+          "terminalEvent": "completed",
+          "ttftMs": 27.8,
+          "firstPreviewMs": null,
+          "firstUiBlockMs": 30.3,
+          "firstUiMs": 30.3,
+          "totalMs": 48.5,
+          "mode": "LOCAL_RETRIEVAL_DEMO",
+          "warning": "",
+          "diagnostics": {
+            "answerSource": "RULE_FAST_PATH",
+            "fallbackReason": "RULE_FAST_PATH_OOC",
+            "genUiParseStatus": "NOT_APPLICABLE",
+            "droppedBlockCount": 0,
+            "providerHost": null,
+            "model": null,
+            "promptTokens": null,
+            "completionTokens": null,
+            "totalTokens": null,
+            "upstreamHttpStatus": null,
+            "llmCalls": 0,
+            "mode": "LOCAL_RETRIEVAL_DEMO",
+            "warning": null,
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 0,
+          "proposalTotalCent": 0,
+          "blockComponents": [
+            "clarify_selector"
+          ],
+          "authCheck": {
+            "checkedSkus": 0,
+            "validSkus": 0,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T34",
+      "category": "commerce_action",
+      "cold": false,
+      "passed": false,
+      "historyDiagnosticsPersisted": false,
+      "commerceAction": null,
+      "turns": [
+        {
+          "turnIndex": 0,
+          "question": "推荐一瓶500ml无糖原叶乌龙茶，10元以内，我准备确认加入购物车",
+          "terminalEvent": "completed",
+          "ttftMs": 23.3,
+          "firstPreviewMs": null,
+          "firstUiBlockMs": 25.5,
+          "firstUiMs": 25.5,
+          "totalMs": 47.7,
+          "mode": "LOCAL_RETRIEVAL_DEMO",
+          "warning": "规格要求冲突或无法核实。",
+          "diagnostics": {
+            "answerSource": "RULE_FAST_PATH",
+            "fallbackReason": "RULE_FAST_PATH_SPEC_CONFLICT",
+            "genUiParseStatus": "NOT_APPLICABLE",
+            "droppedBlockCount": 0,
+            "providerHost": null,
+            "model": null,
+            "promptTokens": null,
+            "completionTokens": null,
+            "totalTokens": null,
+            "upstreamHttpStatus": null,
+            "llmCalls": 0,
+            "mode": "LOCAL_RETRIEVAL_DEMO",
+            "warning": "规格要求冲突或无法核实。",
+            "vectorDegraded": false,
+            "vectorDegradeReason": null
+          },
+          "resetReasons": [
+            "BLOCKS_RECONCILED"
+          ],
+          "droppedStreamBlocks": 0,
+          "proposalItemCount": 0,
+          "proposalTotalCent": 0,
+          "blockComponents": [
+            "citation_cards"
+          ],
+          "authCheck": {
+            "checkedSkus": 0,
+            "validSkus": 0,
+            "priceMismatches": 0,
+            "stockMismatches": 0
+          }
+        }
+      ]
+    }
+  ]
+}

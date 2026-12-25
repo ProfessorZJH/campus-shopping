@@ -157,9 +157,9 @@ export function normalizeProposalPreview(payload) {
 }
 
 const GENUI_DIRECTIVE_BLOCK_RE =
-  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status)(?:\])?[\s\S]*?:::/g;
+  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|intelligent_ui)(?:\])?[\s\S]*?:::/g;
 const GENUI_DIRECTIVE_UNCLOSED_RE =
-  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status)(?:\])?[\s\S]*$/g;
+  /:::\s*(?:ui\[)?(?:proposal_cards|compare_matrix|budget_meter|clarify_selector|citation_cards|order_status|intelligent_ui)(?:\])?[\s\S]*$/g;
 
 /**
  * 防御性清洗残留或格式异常的 :::...::: GenUI 原始指令，避免原始 JSON 泄露到学生对话气泡。
@@ -519,6 +519,10 @@ export function createGuideConversationTransport({
     onReset,
     onBlocksChange,
     onBlockEvent,
+    onThoughtDelta,
+    onToolCall,
+    onToolResult,
+    onArtifactLocked,
     onCompleted,
     onCancelled,
   }) {
@@ -527,9 +531,11 @@ export function createGuideConversationTransport({
     let cancelled = false;
     let abandoned = false;
     let streamedText = '';
+    let streamedThought = '';
     let latestPreview = null;
     let activeRevision = 1;
     let seenBlockEvents = false;
+    let seenLegacyDelta = false;
     let blocks = [];
     const cloneBlocks = () =>
       blocks.map((b) => ({
@@ -587,16 +593,21 @@ export function createGuideConversationTransport({
           }
           const incomingRevision = extractRevision(safePayload, safeData);
           if (event === 'stage') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             const stageMeta = normalizeStageEvent(safePayload, safeData);
             if (isCurrent() && !signal?.aborted) {
               onStage?.(stageMeta.stage, stageMeta.label, stageMeta);
             }
           } else if (event === 'progress') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             const rawBytes = Number(safeData?.bytes ?? safePayload.bytes ?? 0);
             const safeBytes = Number.isFinite(rawBytes) && rawBytes >= 0 ? rawBytes : 0;
             if (isCurrent() && !signal?.aborted) onProgress?.(safeBytes);
           } else if (event === 'proposal_preview') {
             if (incomingRevision !== null && incomingRevision < activeRevision) return;
+            if (incomingRevision !== null && incomingRevision > activeRevision) {
+              activeRevision = incomingRevision;
+            }
             latestPreview = normalizeProposalPreview(safePayload);
             if (isCurrent() && !signal?.aborted) onProposalPreview?.(latestPreview);
           } else if (
@@ -653,6 +664,12 @@ export function createGuideConversationTransport({
                     text: chunk,
                     props: null,
                   });
+                }
+                if (!seenLegacyDelta) {
+                  streamedText = blocks
+                    .filter((b) => b && b.kind === 'markdown')
+                    .map((b) => b.text || '')
+                    .join('\n\n');
                 }
                 emitBlocksSnapshot();
               }
@@ -711,6 +728,7 @@ export function createGuideConversationTransport({
               replacementText,
             );
             streamedText = replacementText;
+            seenLegacyDelta = false;
             blocks = replacementBlocks;
             if (clearPreview) latestPreview = null;
             emitBlocksSnapshot();
@@ -766,6 +784,7 @@ export function createGuideConversationTransport({
             }
             const chunk = String(safeData?.text ?? safePayload.text ?? '');
             if (chunk && isCurrent() && !signal?.aborted) {
+              seenLegacyDelta = true;
               streamedText += chunk;
               if (!seenBlockEvents) {
                 const existing = blocks.find((b) => b.id === 'blk-md-0');
@@ -789,7 +808,54 @@ export function createGuideConversationTransport({
               }
               onDelta?.(chunk, streamedText);
             }
-          } else if (event === 'completed') {
+          } else if (event === 'thought_delta') {
+            const chunk = String(safeData?.text ?? safePayload.text ?? '');
+            if (chunk && isCurrent() && !signal?.aborted) {
+              streamedThought += chunk;
+              onThoughtDelta?.(chunk, streamedThought);
+            }
+          } else if (event === 'tool_call') {
+            if (isCurrent() && !signal?.aborted) {
+              onToolCall?.({
+                callId: String(safeData?.callId ?? safePayload.callId ?? ''),
+                tool: String(safeData?.tool ?? safePayload.tool ?? ''),
+                label: String(safeData?.label ?? safePayload.label ?? ''),
+              });
+            }
+          } else if (event === 'tool_result') {
+            if (isCurrent() && !signal?.aborted) {
+              onToolResult?.({
+                callId: String(safeData?.callId ?? safePayload.callId ?? ''),
+                tool: String(safeData?.tool ?? safePayload.tool ?? ''),
+                summary: String(safeData?.summary ?? safePayload.summary ?? ''),
+                durationMs:
+                  typeof (safeData?.durationMs ?? safePayload.durationMs) === 'number'
+                    ? Number(safeData?.durationMs ?? safePayload.durationMs)
+                    : undefined,
+                status: String(safeData?.status ?? safePayload.status ?? 'ok'),
+              });
+            }
+          } else if (event === 'artifact_locked') {
+            if (isCurrent() && !signal?.aborted) {
+              const artEvent = {
+                draftId: safeData?.draftId ?? safePayload.draftId ?? null,
+                artifactType: String(safeData?.artifactType ?? safePayload.artifactType ?? ''),
+                payload:
+                  (safeData?.payload && typeof safeData.payload === 'object'
+                    ? safeData.payload
+                    : safePayload.payload) || {},
+              };
+              onArtifactLocked?.(artEvent);
+            }
+          } else if (event === 'answer_delta') {
+            const chunk = String(safeData?.text ?? safePayload.text ?? '');
+            if (chunk && isCurrent() && !signal?.aborted) {
+              seenLegacyDelta = true;
+              streamedText += chunk;
+              onDelta?.(chunk, streamedText);
+            }
+          } else if (event === 'completed' || event === 'done') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             completed = true;
             const reconciled = reconcileStreamedAnswer(streamedText, safeData || {});
             const finalBlocks = normalizeMessageBlocks(
@@ -805,9 +871,11 @@ export function createGuideConversationTransport({
               });
             }
           } else if (event === 'cancelled') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             cancelled = true;
             if (isCurrent() && !signal?.aborted) onCancelled?.();
           } else if (event === 'error' || event === 'failed') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
             throw failedEventError(safePayload);
           }
         },
@@ -883,5 +951,27 @@ export function createGuideConversationTransport({
     return { conversationId: activeConversationId, completed, cancelled };
   }
 
-  return { loadHistory, loadSnapshot, recoverAfterDisconnect, cancelTurn, streamTurn };
+  async function loadUserMemory({ signal } = {}) {
+    return request('/ai/memory', { method: 'GET', signal });
+  }
+
+  async function deleteUserMemoryItem(field, value = '') {
+    const qs = query({ field, value });
+    return request('/ai/memory/items' + qs, { method: 'DELETE' });
+  }
+
+  async function clearUserMemory() {
+    return request('/ai/memory', { method: 'DELETE' });
+  }
+
+  return {
+    loadHistory,
+    loadSnapshot,
+    recoverAfterDisconnect,
+    cancelTurn,
+    streamTurn,
+    loadUserMemory,
+    deleteUserMemoryItem,
+    clearUserMemory,
+  };
 }

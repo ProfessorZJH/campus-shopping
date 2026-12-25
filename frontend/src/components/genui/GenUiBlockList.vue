@@ -68,18 +68,23 @@ defineEmits<{
   'like-item': [item: any];
   prompt: [query: string];
   reject: [];
-  confirm: [];
+  confirm: [payload?: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
   cart: [];
   'open-orders': [];
   'open-order': [orderId: string];
   'open-canvas': [tab: 'proposal' | 'compare' | 'bag'];
   'inspect-sku': [skuId: string, label: string];
   'inspect-cite': [citeId: string, label: string];
+  'sync-draft': [payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
 }>();
 
 const hasProposalCardsBlock = computed(() =>
   props.blocks.some(
-    (b) => b && b.kind === 'ui' && b.component === 'proposal_cards' && b.status !== 'dropped',
+    (b) =>
+      b &&
+      b.kind === 'ui' &&
+      (b.component === 'proposal_cards' || b.component === 'intelligent_ui') &&
+      b.status !== 'dropped',
   ),
 );
 
@@ -123,7 +128,9 @@ function isWideBreakoutBlock(block: GenUiBlock): boolean {
   if (compactCompareSummary(block)) return false;
   return (
     block.kind === 'ui' &&
-    (block.component === 'proposal_cards' || block.component === 'compare_matrix')
+    (block.component === 'proposal_cards' ||
+      block.component === 'compare_matrix' ||
+      block.component === 'intelligent_ui')
   );
 }
 
@@ -198,13 +205,17 @@ function isHydratedUiBlock(block: GenUiBlock): boolean {
           @like-item="$emit('like-item', $event)"
           @prompt="$emit('prompt', $event)"
           @reject="$emit('reject')"
-          @confirm="$emit('confirm')"
+          @confirm="$emit('confirm', $event)"
           @cart="$emit('cart')"
           @open-orders="$emit('open-orders')"
           @open-order="$emit('open-order', $event)"
           @open-canvas="$emit('open-canvas', $event)"
           @inspect-sku="(id: string, lbl: string) => $emit('inspect-sku', id, lbl)"
           @inspect-cite="(id: string, lbl: string) => $emit('inspect-cite', id, lbl)"
+          @sync-draft="
+            (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
+              $emit('sync-draft', payload)
+          "
         />
       </div>
     </template>

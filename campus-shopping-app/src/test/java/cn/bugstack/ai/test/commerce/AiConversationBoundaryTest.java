@@ -92,7 +92,7 @@ class AiConversationBoundaryTest {
                 question,
                 "",
                 List.of(new AiCitationVO("used", "chunk", "引用", "允许引用", 1.0)),
-                ShoppingAnswerPolicy.knowledgeQuestion(question) ? List.of(new AiRecommendationVO("sku", 1, "不可信建议")) : List.of(),
+                List.of(),
                 1
             )
         );

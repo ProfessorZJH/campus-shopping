@@ -10,6 +10,7 @@ import GuideComposer from '../components/GuideComposer.vue';
 import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
 import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
+import MemoryChipsBar from '../components/MemoryChipsBar.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import { api } from '../services/api.js';
 import {
@@ -223,9 +224,11 @@ export default {
     GuideConversation,
     GuideHistory,
     GuidePreviewStrip,
+    MemoryChipsBar,
     HomeImageSearchModal,
   },
   setup() {
+    const useLegacyGuide = ref(true);
     const openLogin = (options) => openAuthModal(options);
     const bagRefreshKey = ref(0);
     const canvasOpen = ref(false);
@@ -235,6 +238,40 @@ export default {
     const highlightedSkuId = ref('');
     const highlightedCiteId = ref('');
     const itemQuantities = ref({});
+    const userMemory = ref(null);
+    const liveThoughtText = ref('');
+    const liveToolSteps = ref([]);
+
+    const refreshUserMemory = async () => {
+      if (!store.user) {
+        userMemory.value = null;
+        return;
+      }
+      try {
+        const res = await conversationTransport.loadUserMemory?.();
+        userMemory.value = res || null;
+      } catch {
+        // 记忆加载失败不阻塞主导购链路
+      }
+    };
+
+    const onRemoveMemoryItem = async ({ field, value }) => {
+      try {
+        const res = await conversationTransport.deleteUserMemoryItem?.(field, value);
+        userMemory.value = res || null;
+      } catch {
+        // 静默兜底
+      }
+    };
+
+    const onClearMemory = async () => {
+      try {
+        const res = await conversationTransport.clearUserMemory?.();
+        userMemory.value = res || null;
+      } catch {
+        // 静默兜底
+      }
+    };
 
     const sidebarCollapsed = ref(false);
     const mobileDrawerOpen = ref(false);
@@ -268,6 +305,7 @@ export default {
     const proposal = ref(null);
     const mode = ref('');
     const modeWarning = ref('');
+    const modeDiagnostics = ref(null);
     const error = ref('');
     const historyOpen = ref(false);
     const conversations = ref([]);
@@ -288,6 +326,7 @@ export default {
     const streamingText = ref('');
     const displayedStreamingText = ref('');
     const streamingGenUiBlocks = ref([]);
+    const liveHasPendingProposalUi = ref(false);
     const previewItems = ref([]);
     const previewCitations = ref([]);
     const reconnecting = ref(false);
@@ -530,6 +569,7 @@ export default {
       streamingText.value = '';
       displayedStreamingText.value = '';
       streamingGenUiBlocks.value = [];
+      liveHasPendingProposalUi.value = false;
       previewItems.value = [];
       previewCitations.value = [];
       reconnecting.value = false;
@@ -714,6 +754,7 @@ export default {
       proposalFeedback.value = '';
       mode.value = '';
       modeWarning.value = '';
+      modeDiagnostics.value = null;
       error.value = '';
       lastFailedQuestion.value = '';
       lastBudgetMaxCent.value = null;
@@ -841,6 +882,7 @@ export default {
         loadHistory();
         ensureMerchantsLoaded();
         syncCartBadgeCount();
+        refreshUserMemory();
       }
       if (preview) {
         messages.value = DEMO_CHAT.map((m, idx) => ({
@@ -977,6 +1019,7 @@ export default {
           : []
         : finalBlocks;
 
+      modeDiagnostics.value = answer.diagnostics || null;
       const assistantMsg = {
         id: answer.messageId || nextMessageId('assistant'),
         role: 'assistant',
@@ -994,6 +1037,11 @@ export default {
           latencyMs: answer.latencyMs,
           mode: answer.mode,
           retrievalMode: answer.retrievalMode,
+          answerSource: answer.diagnostics?.answerSource ?? null,
+          fallbackReason: answer.diagnostics?.fallbackReason ?? null,
+          genUiParseStatus: answer.diagnostics?.genUiParseStatus ?? null,
+          model: answer.diagnostics?.model ?? null,
+          totalTokens: answer.diagnostics?.totalTokens ?? null,
           itemCount: nextProposal?.items?.length || 0,
           candidateCount: capturedStageSnapshot?.candidateCount ?? null,
           merchantCount: capturedStageSnapshot?.merchantCount ?? null,
@@ -1103,15 +1151,46 @@ export default {
       const preservePriorOnEmpty = Boolean(options?.preservePriorOnEmpty);
       store.conversationId = id;
       persistActiveConversationId(id, currentActorId());
-      const mappedMessages = snapshot.messages.map((m, idx) => ({
-        id: m.id || `hist-${id}-${idx}`,
-        role: m.role,
-        content: m.content,
-        blocks: m.role === 'assistant' ? normalizeMessageBlocks(m.blocks, m.content) : [],
-        citations: citationsOf(m),
-        citationStatus: m.citationStatus || 'NONE',
-        time: m.createdAt ? formatHistoryTime(m.createdAt) : '历史消息',
-      }));
+      const mappedMessages = snapshot.messages.map((m, idx) => {
+        const diag = m.diagnostics && typeof m.diagnostics === 'object' ? m.diagnostics : null;
+        return {
+          id: m.id || `hist-${id}-${idx}`,
+          role: m.role,
+          content: m.content,
+          blocks: m.role === 'assistant' ? normalizeMessageBlocks(m.blocks, m.content) : [],
+          warning: m.role === 'assistant' ? diag?.warning || '' : '',
+          citations: citationsOf(m),
+          citationStatus: m.citationStatus || 'NONE',
+          time: m.createdAt ? formatHistoryTime(m.createdAt) : '历史消息',
+          traceMeta:
+            m.role === 'assistant' && diag
+              ? {
+                  mode: diag.mode || undefined,
+                  answerSource: diag.answerSource ?? null,
+                  fallbackReason: diag.fallbackReason ?? null,
+                  genUiParseStatus: diag.genUiParseStatus ?? null,
+                  model: diag.model ?? null,
+                  totalTokens: diag.totalTokens ?? null,
+                }
+              : undefined,
+        };
+      });
+      const lastAssistantSnap = [...snapshot.messages]
+        .reverse()
+        .find((m) => m.role === 'assistant');
+      const lastDiag =
+        lastAssistantSnap?.diagnostics && typeof lastAssistantSnap.diagnostics === 'object'
+          ? lastAssistantSnap.diagnostics
+          : null;
+      if (lastDiag) {
+        mode.value = lastDiag.mode || '';
+        modeWarning.value = lastDiag.warning || '';
+        modeDiagnostics.value = lastDiag;
+      } else if (!preservePriorOnEmpty || snapshot.messages.length > 0) {
+        mode.value = '';
+        modeWarning.value = '';
+        modeDiagnostics.value = null;
+      }
       const lastUser = [...snapshot.messages].reverse().find((m) => m.role === 'user');
       lastQuestionText.value = lastUser?.content || '';
       const snapProposal = snapshot.proposal;
@@ -1409,6 +1488,7 @@ export default {
       const stamp = ++conversationEpoch;
       const identity = store.identityVersion;
       const actor = currentActorId();
+      const hadConversationBeforeTurn = Boolean(store.conversationId);
       const knownCount = messages.value.length;
       const knownLastMessage = messages.value[messages.value.length - 1] || null;
       input.value = '';
@@ -1486,12 +1566,66 @@ export default {
           controller.signal,
         );
         if (!isTurnCurrent(stamp, identity, actor)) return;
+        liveThoughtText.value = '';
+        liveToolSteps.value = [];
         const result = await conversationTransport.streamTurn({
           question: text,
           conversationId: store.conversationId || null,
           uiState: liveUiState,
           signal: controller.signal,
           isCurrent: () => isTurnCurrent(stamp, identity, actor),
+          onThoughtDelta: (_chunk, accumulated) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            liveThoughtText.value = accumulated;
+          },
+          onToolCall: (ev) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            liveToolSteps.value = [
+              ...liveToolSteps.value,
+              {
+                callId: ev.callId,
+                tool: ev.tool,
+                label: ev.label || ev.tool,
+                status: 'running',
+              },
+            ];
+          },
+          onToolResult: (ev) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            liveToolSteps.value = liveToolSteps.value.map((step) =>
+              step.callId && ev.callId && step.callId === ev.callId
+                ? {
+                    ...step,
+                    summary: ev.summary,
+                    durationMs: ev.durationMs,
+                    status: ev.status || 'ok',
+                  }
+                : step,
+            );
+          },
+          onArtifactLocked: (artEvent) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            const payload = artEvent?.payload || {};
+            if (Array.isArray(payload.items) && payload.items.length > 0) {
+              previewItems.value = payload.items;
+              liveHasPendingProposalUi.value = true;
+            }
+            if (Array.isArray(payload.citations) && payload.citations.length > 0) {
+              previewCitations.value = payload.citations;
+            }
+            if (artEvent?.artifactType === 'intelligent_ui' && payload.program) {
+              liveBlockPacer.pushBlocks([
+                {
+                  id: `blk-iui-${artEvent.draftId || 'locked'}`,
+                  index: 0,
+                  kind: 'ui',
+                  component: 'intelligent_ui',
+                  status: 'hydrated',
+                  props: payload,
+                },
+              ]);
+            }
+          },
           onConversationId: (id) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamConversationId = id;
@@ -1528,6 +1662,19 @@ export default {
           },
           onBlocksChange: (nextBlocks) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
+            if (
+              Array.isArray(nextBlocks) &&
+              nextBlocks.some(
+                (b) =>
+                  b &&
+                  b.kind === 'ui' &&
+                  (b.component === 'proposal_cards' ||
+                    b.component === 'compare_matrix' ||
+                    b.component === 'intelligent_ui'),
+              )
+            ) {
+              liveHasPendingProposalUi.value = true;
+            }
             liveBlockPacer.pushBlocks(nextBlocks || []);
           },
           onDelta: (_chunk, accumulated) => {
@@ -1539,21 +1686,30 @@ export default {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             const replacement = resetEvent?.streamedText ?? '';
             const reason = String(resetEvent?.reason || '');
-            const hasReplacementBlocks =
-              Array.isArray(resetEvent?.replacementBlocks) &&
-              resetEvent.replacementBlocks.length > 0;
+            const replacementBlocks = Array.isArray(resetEvent?.replacementBlocks)
+              ? resetEvent.replacementBlocks
+              : [];
+            liveHasPendingProposalUi.value = replacementBlocks.some(
+              (b) =>
+                b &&
+                b.kind === 'ui' &&
+                (b.component === 'proposal_cards' ||
+                  b.component === 'compare_matrix' ||
+                  b.component === 'intelligent_ui'),
+            );
+            const hasReplacementBlocks = replacementBlocks.length > 0;
             const isReconcileReset =
               (Boolean(replacement) || hasReplacementBlocks) && !reason.includes('ABORTED');
             streamingText.value = replacement;
             if (isReconcileReset) {
               livePacer.pushTarget(replacement);
               if (Array.isArray(resetEvent?.replacementBlocks)) {
-                liveBlockPacer.reconcile(resetEvent.replacementBlocks);
+                liveBlockPacer.reconcile(replacementBlocks);
               }
             } else {
               livePacer.reset(replacement);
               if (Array.isArray(resetEvent?.replacementBlocks)) {
-                liveBlockPacer.reset(resetEvent.replacementBlocks);
+                liveBlockPacer.reset(replacementBlocks);
               } else {
                 liveBlockPacer.reset([]);
               }
@@ -1638,6 +1794,10 @@ export default {
           error.value = formatGuideTurnError(err);
           lastFailedQuestion.value = rawText;
           removeMessageById(userMsgId);
+          if (!hadConversationBeforeTurn && messages.value.length === 0 && store.conversationId) {
+            store.conversationId = '';
+            persistActiveConversationId('', actor);
+          }
           input.value = rawText;
           restoreRetryFocus = true;
           if (isUnauthenticatedError(err)) {
@@ -1909,6 +2069,7 @@ export default {
       proposalFeedback.value = '';
       mode.value = '';
       modeWarning.value = '';
+      modeDiagnostics.value = null;
       error.value = '';
       lastFailedQuestion.value = '';
       lastBudgetMaxCent.value = null;
@@ -2043,6 +2204,19 @@ export default {
         return askWithAttachedImage();
       }
       return ask(input.value);
+    }
+
+    function onSyncIntelligentDraft(payload) {
+      if (!payload || !Array.isArray(payload.selectedSkuIds)) return;
+      selectedIds.value = [...new Set(payload.selectedSkuIds.filter(Boolean))];
+      if (payload.itemQuantities && typeof payload.itemQuantities === 'object') {
+        const nextQty = { ...itemQuantities.value };
+        for (const [skuId, qty] of Object.entries(payload.itemQuantities)) {
+          const n = Math.max(1, Math.min(99, Math.floor(Number(qty) || 1)));
+          nextQty[skuId] = n;
+        }
+        itemQuantities.value = nextQty;
+      }
     }
 
     function toggle(id) {
@@ -2213,26 +2387,55 @@ export default {
 
     const currentRequest = (stamp, identity, actor) => isTurnCurrent(stamp, identity, actor);
 
-    async function confirm() {
+    async function confirm(selectionOverride = null) {
       if (previewGuard() || !proposal.value?.id || thinking.value || proposalBusy.value) return;
       const stamp = conversationEpoch,
         identity = store.identityVersion,
         actor = currentActorId(),
         proposalId = proposal.value.id,
-        chosen = [...selectedIds.value];
-      if (!selectedIds.value.length) {
+        hasExplicitOverride = Boolean(selectionOverride && typeof selectionOverride === 'object'),
+        overrideProposalId =
+          hasExplicitOverride && typeof selectionOverride.proposalId === 'string'
+            ? selectionOverride.proposalId.trim()
+            : '';
+      if (overrideProposalId && overrideProposalId !== proposalId) {
+        proposalFeedback.value = '该提案已非当前最新方案，请确认最新方案或重新生成。';
+        notify(proposalFeedback.value);
+        return;
+      }
+      const overrideIds =
+          hasExplicitOverride && Array.isArray(selectionOverride.selectedSkuIds)
+            ? selectionOverride.selectedSkuIds
+            : null,
+        overrideQuantities =
+          hasExplicitOverride &&
+          selectionOverride.itemQuantities &&
+          typeof selectionOverride.itemQuantities === 'object'
+            ? selectionOverride.itemQuantities
+            : null,
+        chosen = hasExplicitOverride
+          ? overrideIds
+            ? [...overrideIds]
+            : []
+          : [...selectedIds.value],
+        effectiveQtyMap = hasExplicitOverride
+          ? overrideQuantities
+            ? { ...overrideQuantities }
+            : {}
+          : itemQuantities.value;
+      if (!chosen.length) {
         notify('至少选择一件商品');
         return;
       }
-      const confirmPayload = buildConfirmProposalPayload(chosen, itemQuantities.value);
+      const confirmPayload = buildConfirmProposalPayload(chosen, effectiveQtyMap);
       const chosenSet = new Set(chosen);
       const confirmedItems = (proposal.value?.items || [])
         .filter((item) => chosenSet.has(item.skuId))
         .map((item) => ({
           ...item,
           quantity: clampItemQuantity(
-            Object.prototype.hasOwnProperty.call(itemQuantities.value, item.skuId)
-              ? itemQuantities.value[item.skuId]
+            Object.prototype.hasOwnProperty.call(effectiveQtyMap, item.skuId)
+              ? effectiveQtyMap[item.skuId]
               : item.quantity || 1,
             item.available,
           ),
@@ -2350,11 +2553,19 @@ export default {
         .map((id) => GUIDE_QUICK_ATTRIBUTE_FILTERS.find((f) => f.id === id)?.queryPhrase || '')
         .filter(Boolean),
     );
-    const degradedNotice = computed(() =>
-      mode.value === 'LOCAL_RETRIEVAL_DEMO'
-        ? resolveGuideDegradedNotice(mode.value, modeWarning.value)
-        : '',
-    );
+    const degradedNotice = computed(() => {
+      const source = modeDiagnostics.value?.answerSource || '';
+      if (
+        mode.value === 'LOCAL_RETRIEVAL_DEMO' ||
+        mode.value === 'LOCAL_FALLBACK' ||
+        source === 'GUARDRAIL_REWRITE' ||
+        source === 'REAL_LLM_PARSE_FALLBACK' ||
+        source === 'LOCAL_FALLBACK'
+      ) {
+        return resolveGuideDegradedNotice(mode.value, modeWarning.value, modeDiagnostics.value);
+      }
+      return '';
+    });
     const hasActiveConstraints = computed(
       () =>
         (activeBudgetCent.value && activeBudgetCent.value > 0) ||
@@ -2595,9 +2806,16 @@ export default {
       stageCandidateCount,
       stageMerchantCount,
       stageTrail,
+      liveThoughtText,
+      liveToolSteps,
+      userMemory,
+      refreshUserMemory,
+      onRemoveMemoryItem,
+      onClearMemory,
       streamingText,
       displayedStreamingText,
       streamingGenUiBlocks,
+      liveHasPendingProposalUi,
       previewItems,
       previewCitations,
       reconnecting,
@@ -2624,6 +2842,8 @@ export default {
       onImageSearchKeyword,
       openImageMatchProduct,
       onImageSearchCartAdded,
+      onSyncIntelligentDraft,
+      useLegacyGuide,
     };
   },
 };
@@ -2865,8 +3085,11 @@ export default {
             :stage-candidate-count="stageCandidateCount"
             :stage-merchant-count="stageMerchantCount"
             :stage-trail="stageTrail"
+            :live-thought-text="liveThoughtText"
+            :live-tool-steps="liveToolSteps"
             :streaming-text="displayedStreamingText"
             :streaming-gen-ui-blocks="streamingGenUiBlocks"
+            :live-has-pending-proposal-ui="liveHasPendingProposalUi"
             :error="error"
             :preview="preview"
             :preview-items="previewItems"
@@ -2901,6 +3124,7 @@ export default {
             @open-canvas="openCanvasPane"
             @inspect-sku="handleInspectSku"
             @inspect-cite="handleInspectCite"
+            @sync-draft="onSyncIntelligentDraft"
             @scroll-bottom-change="onScrollBottomChange"
             @regenerate="regenerateTurn"
             @edit-resend="editAndResend"
@@ -2944,6 +3168,12 @@ export default {
           </div>
 
           <div class="guide-composer-inner">
+            <MemoryChipsBar
+              v-if="userMemory"
+              :memory="userMemory"
+              @remove="onRemoveMemoryItem"
+              @clear="onClearMemory"
+            />
             <GuideComposer
               ref="composerRef"
               v-model="input"
@@ -3065,6 +3295,7 @@ export default {
     </div>
 
     <GuideCommandPalette
+      v-if="useLegacyGuide"
       :open="commandPaletteOpen"
       :conversations="visibleConversationsForPalette"
       :active-conversation-id="store.conversationId"

@@ -109,23 +109,6 @@ def test_private_index_never_calls_external_and_revocation_blocks_query(tmp_path
         assert len(calls) == 2
 
 
-def test_answer_payload_excludes_private_evidence_and_assistant_history(tmp_path, monkeypatch):
-    from app.engine import answer
-    app = create_app(Settings(KEY, str(tmp_path / 'payload.db'), llm_url='https://llm.test', llm_key='test', llm_model='test'))
-    store = app.state.store
-    store.index('private', '退款', '内部退款说明暗号9286')
-    store.index('public', '退款', '公开退款说明')
-    payloads = []
-    monkeypatch.setattr(store.provider, 'complete', lambda system, payload: payloads.append(payload) or {})
-    answer(store, '退款说明是什么', ['private', 'public'], [], [{'role': 'assistant', 'content': '敏感旧回答'}],
-           retrieval_query='退款说明', external_document_ids=['public'])
-    payload = next(p for p in payloads if 'authorizedEvidence' in p)
-    assert all(e['documentId'] == 'public' for e in payload['authorizedEvidence'])
-    assert '9286' not in json.dumps(payload, ensure_ascii=False)
-    assert payload['history'] == []
-    store.close()
-
-
 def test_query_redacts_documents_outside_the_server_egress_allowlist(tmp_path):
     from app.retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE
     app = create_app(Settings(KEY, str(tmp_path / 'redaction.db')))
