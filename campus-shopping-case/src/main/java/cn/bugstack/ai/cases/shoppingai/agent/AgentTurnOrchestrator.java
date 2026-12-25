@@ -32,6 +32,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -203,7 +204,7 @@ public class AgentTurnOrchestrator {
             }
 
             String safeFinalAnswer = scrubTextLocally(resp.answer(), localNonPublicTitles);
-            List<MessageBlockVO> blocks = buildArtifactBlocks(safeFinalAnswer, resp.artifacts());
+            List<MessageBlockVO> blocks = buildArtifactBlocks(safeFinalAnswer, resp.artifacts(), localNonPublicTitles);
             Instant expiresAt = clock.instant().plus(Duration.ofMinutes(Math.max(1L, proposalMinutes)));
             ProposalVO proposal = turns.supportsTurnDiagnostics()
                 ? turns.complete(turn, question, safeFinalAnswer, lockedProposalItems, verifiedCitations, blocks, expiresAt, fingerprint, resp.diagnostics())
@@ -342,6 +343,7 @@ public class AgentTurnOrchestrator {
             this.downstream = downstream;
         }
 
+        @SuppressWarnings("unchecked")
         void accept(AiAgentStreamEventVO ev) {
             if (ev == null) return;
             if (
@@ -355,6 +357,25 @@ public class AgentTurnOrchestrator {
                 return;
             }
             flushAll();
+            if (
+                ("artifact_delta".equals(ev.type()) || "artifact_locked".equals(ev.type())) &&
+                ev.payload() != null &&
+                !titles.isEmpty() &&
+                ev.payload().get("payload") instanceof Map<?, ?> innerRaw &&
+                (innerRaw.get("leadMarkdown") instanceof String || innerRaw.get("tailMarkdown") instanceof String)
+            ) {
+                Map<String, Object> innerPatched = new LinkedHashMap<>((Map<String, Object>) innerRaw);
+                if (innerPatched.get("leadMarkdown") instanceof String lead) {
+                    innerPatched.put("leadMarkdown", scrubTextLocally(lead, titles));
+                }
+                if (innerPatched.get("tailMarkdown") instanceof String tail) {
+                    innerPatched.put("tailMarkdown", scrubTextLocally(tail, titles));
+                }
+                Map<String, Object> outerPatched = new LinkedHashMap<>(ev.payload());
+                outerPatched.put("payload", Collections.unmodifiableMap(innerPatched));
+                downstream.accept(new AiAgentStreamEventVO(ev.type(), Collections.unmodifiableMap(outerPatched)));
+                return;
+            }
             downstream.accept(ev);
         }
 
@@ -631,9 +652,14 @@ public class AgentTurnOrchestrator {
         return out;
     }
 
-    @SuppressWarnings("unchecked")
     private static List<MessageBlockVO> buildArtifactBlocks(String answer, List<Map<String, Object>> artifacts) {
+        return buildArtifactBlocks(answer, artifacts, List.of());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<MessageBlockVO> buildArtifactBlocks(String answer, List<Map<String, Object>> artifacts, List<String> localNonPublicTitles) {
         List<MessageBlockVO> out = new ArrayList<>();
+        boolean interleavedProseEmitted = false;
         if (artifacts != null) {
             int idx = 0;
             for (Map<String, Object> art : artifacts) {
@@ -648,12 +674,37 @@ public class AgentTurnOrchestrator {
                     case "intelligent_ui" -> "intelligent_ui";
                     default -> "";
                 };
-                if (!component.isEmpty()) {
-                    out.add(MessageBlockVO.ui("art-" + ++idx, component, payload));
+                if (component.isEmpty()) {
+                    continue;
                 }
+                if ("intelligent_ui".equals(type)) {
+                    String rawLead = payload.get("leadMarkdown") instanceof String s ? s : null;
+                    String rawTail = payload.get("tailMarkdown") instanceof String s ? s : null;
+                    String safeLead = rawLead == null ? "" : scrubTextLocally(rawLead, localNonPublicTitles).trim();
+                    String safeTail = rawTail == null ? "" : scrubTextLocally(rawTail, localNonPublicTitles).trim();
+                    if (!safeLead.isBlank() || !safeTail.isBlank()) {
+                        Map<String, Object> cleanedPayload = new LinkedHashMap<>(payload);
+                        if (rawLead != null) {
+                            cleanedPayload.put("leadMarkdown", safeLead);
+                        }
+                        if (rawTail != null) {
+                            cleanedPayload.put("tailMarkdown", safeTail);
+                        }
+                        if (!safeLead.isBlank()) {
+                            out.add(MessageBlockVO.markdown("blk-md-lead", safeLead));
+                        }
+                        out.add(MessageBlockVO.ui("art-" + ++idx, "intelligent_ui", Collections.unmodifiableMap(cleanedPayload)));
+                        if (!safeTail.isBlank()) {
+                            out.add(MessageBlockVO.markdown("blk-md-tail", safeTail));
+                        }
+                        interleavedProseEmitted = true;
+                        continue;
+                    }
+                }
+                out.add(MessageBlockVO.ui("art-" + ++idx, component, payload));
             }
         }
-        if (answer != null && !answer.isBlank()) {
+        if (!interleavedProseEmitted && answer != null && !answer.isBlank()) {
             out.add(MessageBlockVO.markdown("blk-md-final", answer));
         }
         return List.copyOf(out);

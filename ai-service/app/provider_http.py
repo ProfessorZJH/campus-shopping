@@ -1219,7 +1219,7 @@ def build_agent_messages_payload(
         or bool(_REASONING_TOKEN_PARAM_RE.match(clean_model))
         or clean_model.endswith("-reasoner")
     )
-    default_tokens = 4096 if is_reasoning_model else 2048
+    default_tokens = 6144 if (is_reasoning_model or not tools) else 4096
     eff_tokens = default_tokens if max_completion_tokens is None else max(64, min(8192, int(max_completion_tokens)))
     token_key = resolve_token_param_name(model, token_param)
     data: dict[str, Any] = {

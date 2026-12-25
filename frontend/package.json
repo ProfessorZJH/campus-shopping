@@ -22,6 +22,8 @@
   },
   "dependencies": {
     "@jitl/quickjs-ng-wasmfile-release-sync": "^0.32.0",
+    "chart.js": "^4.6.4",
+    "lucide-vue-next": "^1.0.0",
     "marked": "^18.4.2",
     "quickjs-emscripten-core": "^0.32.0",
     "vue": "3.5.45",

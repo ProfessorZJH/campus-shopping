@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Check } from 'lucide-vue-next';
 import type { SafePropValue } from '@iui/protocol/index.ts';
 
 const props = withDefaults(
@@ -39,16 +40,13 @@ function toggle() {
     @click="toggle"
   >
     <span class="iui-check-ring" aria-hidden="true">
-      <svg v-if="checked" viewBox="0 0 16 16" width="11" height="11" class="iui-check-mark">
-        <path
-          d="M3.5 8.2l3 3 6-6.2"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.1"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+      <Check
+        v-if="checked"
+        :size="11"
+        :stroke-width="2.4"
+        class="iui-check-mark"
+        aria-hidden="true"
+      />
     </span>
     <span class="iui-check-copy">
       <span class="iui-check-label">{{ label }}</span>

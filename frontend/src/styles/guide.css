@@ -2194,8 +2194,9 @@ details.citation-chip > summary::-webkit-details-marker {
   left: 8px;
   right: auto;
   z-index: 3;
-  max-width: calc(100% - 58px);
+  max-width: calc(100% - 38px);
   max-height: 24px;
+  white-space: nowrap;
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(6px);
 }
@@ -3685,15 +3686,40 @@ details.citation-chip > summary::-webkit-details-marker {
     gap: 4px;
     padding-right: 4px;
   }
+  .guide-composer-toolbar-left:has([data-testid='guide-role-quick-chips']) {
+    overflow: visible;
+    flex-wrap: wrap;
+    row-gap: 5px;
+  }
   .guide-composer-toolbar-left .guide-constraint-bar {
     flex: 1 1 0%;
     min-width: 0;
+    flex-wrap: nowrap;
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
-    padding-right: 16px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 14px), transparent 100%);
-    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 14px), transparent 100%);
+    padding-right: 12px;
+  }
+  .guide-composer-toolbar-left .guide-constraint-bar[data-testid='guide-role-quick-chips'] {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    overflow: visible;
+    row-gap: 5px;
+    padding-right: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .guide-chatgpt-shell .quick-prompts {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    justify-content: center;
+    padding-right: 0;
+    row-gap: 6px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .chat-stream-flow {
+    padding-bottom: 44px;
   }
   .composer-toolbar-left::-webkit-scrollbar,
   .guide-composer-toolbar-left::-webkit-scrollbar,
@@ -3792,6 +3818,20 @@ details.citation-chip > summary::-webkit-details-marker {
   right: 6px;
   width: 20px;
   height: 20px;
+}
+
+.guide-chatgpt-shell .rec-item.is-single-item .rec-card-media-wrap > .rec-tradeoff-badge {
+  display: none;
+}
+
+.guide-chatgpt-shell .rec-tradeoff-inline.is-single-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .guide-chatgpt-shell .rec-item.is-single-item .rec-card-content {
@@ -3905,11 +3945,22 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .rec-detail-link:hover {
   }
 
   .guide-chatgpt-shell .proposal-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
     width: 100%;
+    gap: 8px;
+  }
+
+  .guide-chatgpt-shell .proposal-actions > button:not(.confirm-button) {
+    flex: 0 0 auto;
+    min-width: 76px;
+    justify-content: center;
   }
 
   .guide-chatgpt-shell .proposal-actions .confirm-button {
-    width: 100%;
+    flex: 1 1 auto;
+    width: auto;
     justify-content: center;
   }
 }
@@ -3933,13 +3984,13 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .rec-item.is-single-item .rec-
 
 @media (max-width: 768px) {
   .guide-chatgpt-shell .guide-followup-bar {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
+    overflow-x: visible;
     padding-bottom: 2px;
-    padding-right: 18px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
-    mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+    padding-right: 0;
+    row-gap: 6px;
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 
   .guide-chatgpt-shell .guide-followup-bar::-webkit-scrollbar {

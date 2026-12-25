@@ -98,7 +98,7 @@ function renderSvgChild(vnode: VNode): ReturnType<typeof h> | null {
   }
   const clickEvt = vnode.events?.onClick;
   if (clickEvt) {
-    attrs.style = 'cursor:pointer';
+    attrs.class = 'iui-svg-clickable';
     attrs.onClick = () => emit('dispatch', clickEvt, String(vnode.props?.id ?? vnode.id));
   }
   if (vnode.component === 'SvgText') {
@@ -121,21 +121,27 @@ const safeViewBox = computed(() => {
     : '0 0 360 180';
 });
 
-const wrapStyle = computed(() => {
-  const s: Record<string, string> = {};
+const wrapClasses = computed(() => {
+  const cls: string[] = ['iui-svg-wrap'];
+  if (props.align === 'center') cls.push('is-centered');
   if (props.maxW !== undefined) {
     const n = Number(props.maxW);
-    if (Number.isFinite(n) && n > 0) s.maxWidth = `${Math.min(1000, n)}px`;
+    if (Number.isFinite(n) && n > 0) {
+      if (n <= 280) cls.push('iui-svg-maxw--xs');
+      else if (n <= 400) cls.push('iui-svg-maxw--sm');
+      else if (n <= 560) cls.push('iui-svg-maxw--md');
+      else if (n <= 760) cls.push('iui-svg-maxw--lg');
+      else cls.push('iui-svg-maxw--xl');
+    }
   }
-  if (props.align === 'center') s.margin = '0 auto';
-  return s;
+  return cls;
 });
 
 const svgContent = () => (props.node.children || []).map(renderSvgChild).filter(Boolean);
 </script>
 
 <template>
-  <div class="iui-svg-wrap" :style="wrapStyle">
+  <div :class="wrapClasses">
     <svg
       :id="id"
       class="iui-svg"

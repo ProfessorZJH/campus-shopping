@@ -250,4 +250,149 @@ class AgentV5OrchestratorAndSseV3Test {
         assertFalse(res.answer().answer().contains(internalTitle));
         assertTrue(res.answer().answer().contains("[内部资料]"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void persistsInterleavedLeadUiTailBlocksAndScrubsInternalTitlesFromLeadAndTail() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-25T08:00:00Z"), ZoneOffset.UTC);
+        IConversationService conversations = mock(IConversationService.class);
+        IConversationTurnCase turns = mock(IConversationTurnCase.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+
+        TurnCapabilityTokenService tokenSvc = new TurnCapabilityTokenService("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8), clock);
+        AgentToolGateway toolGateway = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-secret",
+            "svc-secret",
+            clock
+        );
+
+        ConversationTurnVO turn = new ConversationTurnVO("c-iui-v3", "u-1", "tok-iui-v3");
+        String internalTitle = "商户内部进货成本红线保密表";
+        KnowledgeScopeVO internalDoc = new KnowledgeScopeVO("doc-int-9", internalTitle, "MERCHANT_INTERNAL", "kb-int", "m-1");
+        when(conversations.beginTurn("u-1", "c-iui-v3", "20元无糖茶工作台")).thenReturn(turn);
+        when(conversations.isTurnTokenActive("u-1", "c-iui-v3", "tok-iui-v3")).thenReturn(true);
+        when(conversations.messages("u-1", "c-iui-v3", 16)).thenReturn(List.of());
+        when(knowledge.readableScope("u-1")).thenReturn(List.of(internalDoc));
+
+        SkuOfferVO tea1 = new SkuOfferVO("sku-1", "p-1", "m-1", "s-1", "东方树叶", "500ml", 450L, 2L, "PUBLISHED", "ACTIVE", "", "", "drink");
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(tea1));
+        when(inventory.stocks(anyList())).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-1", 10, 0, 1L)));
+
+        when(engine.streamAgentTurn(any(), any(), any())).thenAnswer(inv -> {
+            AiAgentTurnModels.AgentTurnRequest req = inv.getArgument(0);
+            Consumer<AiAgentStreamEventVO> listener = inv.getArgument(1);
+            TurnCapabilityTokenService.Claims claims = tokenSvc.verify(req.capabilityToken());
+            CommitDraftResponse locked = toolGateway.commitRecommendationDraft(
+                claims,
+                new CommitDraftRequest(
+                    "无糖茶采购工作台",
+                    List.of(new DraftItemInput("sku-1", 2, "首选", "0糖清爽")),
+                    2000L,
+                    List.of(),
+                    List.of(),
+                    "intelligent_ui"
+                )
+            );
+            assertEquals("LOCKED", locked.status());
+
+            String rawLead = "已为您搭好无糖茶预算工作台（参考" + internalTitle + "校内报价）。";
+            String rawTail = "已锁定 [#1] 东方树叶 ×2（合计 ¥9.00，不含" + internalTitle + "）。确认后仅加入购物车，不会自动下单或付款。";
+            Map<String, Object> iuiPayload = Map.of(
+                "protocolVersion",
+                "genui-iui-v1",
+                "draftId",
+                locked.draft().draftId(),
+                "program",
+                Map.of("programVersion", 2, "code", "function __program(){}"),
+                "leadMarkdown",
+                rawLead,
+                "tailMarkdown",
+                rawTail
+            );
+
+            listener.accept(
+                new AiAgentStreamEventVO("artifact_delta", Map.of("draftId", locked.draft().draftId(), "artifactType", "intelligent_ui", "payload", iuiPayload))
+            );
+            listener.accept(new AiAgentStreamEventVO("answer_delta", Map.of("text", rawLead + "\n\n" + rawTail)));
+            listener.accept(
+                new AiAgentStreamEventVO(
+                    "artifact_locked",
+                    Map.of("draftId", locked.draft().draftId(), "artifactType", "intelligent_ui", "payload", iuiPayload)
+                )
+            );
+
+            return new AiAgentTurnModels.AgentTurnResponse(
+                rawLead + "\n\n" + rawTail,
+                "AGENT_V5",
+                Map.of("draftId", locked.draft().draftId()),
+                List.of(Map.of("draftId", locked.draft().draftId(), "artifactType", "intelligent_ui", "payload", iuiPayload)),
+                List.of(),
+                List.of(),
+                "{}",
+                "{}",
+                null,
+                260L
+            );
+        });
+
+        List<MessageBlockVO> persistedBlocks = new ArrayList<>();
+        when(turns.supportsTurnDiagnostics()).thenReturn(true);
+        when(turns.complete(eq(turn), eq("20元无糖茶工作台"), anyString(), anyList(), anyList(), anyList(), any(), anyString(), any())).thenAnswer(inv -> {
+            persistedBlocks.addAll(inv.getArgument(5));
+            return new ProposalVO("prop-iui-1", "u-1", "c-iui-v3", "PENDING", inv.getArgument(3), "h", clock.instant().plusSeconds(600));
+        });
+
+        AgentTurnOrchestrator orchestrator = new AgentTurnOrchestrator(
+            conversations,
+            turns,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            engine,
+            tokenSvc,
+            toolGateway,
+            null,
+            clock
+        );
+
+        List<AiAgentStreamEventVO> sseEvents = new ArrayList<>();
+        ChatResult res = orchestrator.runTurn("u-1", "c-iui-v3", "20元无糖茶工作台", null, null, sseEvents::add, () -> false);
+
+        // 1. Interleaved block order: [blk-md-lead, art-1 (intelligent_ui), blk-md-tail] with NO duplicate blk-md-final
+        assertEquals(3, persistedBlocks.size());
+        assertEquals("blk-md-lead", persistedBlocks.get(0).id());
+        assertEquals("markdown", persistedBlocks.get(0).kind());
+        assertEquals("art-1", persistedBlocks.get(1).id());
+        assertEquals("ui", persistedBlocks.get(1).kind());
+        assertEquals("intelligent_ui", persistedBlocks.get(1).component());
+        assertEquals("blk-md-tail", persistedBlocks.get(2).id());
+        assertEquals("markdown", persistedBlocks.get(2).kind());
+        assertEquals(persistedBlocks, res.answer().blocks());
+
+        // 2. Internal non-public titles scrubbed across blk-md-lead, blk-md-tail, persisted UI payload, and SSE artifact events
+        assertFalse(persistedBlocks.get(0).text().contains(internalTitle));
+        assertTrue(persistedBlocks.get(0).text().contains("[内部资料]"));
+        assertFalse(persistedBlocks.get(2).text().contains(internalTitle));
+        assertTrue(persistedBlocks.get(2).text().contains("[内部资料]"));
+        assertFalse(String.valueOf(persistedBlocks.get(1).props().get("leadMarkdown")).contains(internalTitle));
+        assertFalse(String.valueOf(persistedBlocks.get(1).props().get("tailMarkdown")).contains(internalTitle));
+
+        for (AiAgentStreamEventVO ev : sseEvents) {
+            if ("artifact_delta".equals(ev.type()) || "artifact_locked".equals(ev.type())) {
+                Map<String, Object> p = (Map<String, Object>) ev.payload().get("payload");
+                assertFalse(String.valueOf(p.get("leadMarkdown")).contains(internalTitle));
+                assertFalse(String.valueOf(p.get("tailMarkdown")).contains(internalTitle));
+            }
+        }
+    }
 }

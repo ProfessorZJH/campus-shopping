@@ -80,6 +80,58 @@ export function resolveComposerKeyAction(event, { disabled = false, text = '' } 
   return 'submit';
 }
 
+export function buildInterleavedLiveIuiBlocks(
+  iuiBlock,
+  fullText = '',
+  splitLen = null,
+  explicitLead = '',
+) {
+  if (!iuiBlock) return [];
+  const raw = String(fullText || '');
+  let leadText = '';
+  let tailText = '';
+  if (splitLen === null || splitLen === undefined) {
+    leadText = raw || String(explicitLead || '');
+    tailText = '';
+  } else {
+    const clamped = Math.max(0, Math.min(raw.length, Number(splitLen) || 0));
+    leadText = raw.slice(0, clamped) || (raw.length === 0 ? String(explicitLead || '') : '');
+    tailText = raw.slice(clamped);
+  }
+  return [
+    ...(leadText.trim()
+      ? [
+          {
+            id: 'blk-md-lead',
+            index: 0,
+            kind: 'markdown',
+            component: null,
+            status: 'streaming',
+            text: leadText,
+            props: null,
+          },
+        ]
+      : []),
+    {
+      ...iuiBlock,
+      index: 1,
+    },
+    ...(tailText.trim()
+      ? [
+          {
+            id: 'blk-md-tail',
+            index: 2,
+            kind: 'markdown',
+            component: null,
+            status: 'streaming',
+            text: tailText,
+            props: null,
+          },
+        ]
+      : []),
+  ];
+}
+
 const prompts = [
   {
     label: '30元内夜宵',
@@ -100,6 +152,106 @@ const prompts = [
     label: '查取件进度',
     icon: 'order',
     query: '帮我看看我的订单备好货了吗？',
+  },
+];
+
+const MERCHANT_ROLE_PROMPTS = [
+  {
+    label: '本店在售商品巡检',
+    icon: 'store',
+    query: '请帮我巡检当前门店公开在售商品、规格报价与库存状态',
+  },
+  {
+    label: '核对自提与售后规则',
+    icon: 'clock',
+    query: '请帮我核对当前公开的自提时间、取件流程与退换售后规则说明',
+  },
+  {
+    label: '校内同品类竞品比价',
+    icon: 'shield',
+    query: '帮我横向对比校内各门店同品类热销饮品与零食的定价及规格差异',
+  },
+  {
+    label: '低糖热销饮品盘点',
+    icon: 'flame',
+    query: '盘点目前校内在售的无糖与低糖饮品现货、价格区间与门店分布',
+  },
+];
+
+const MERCHANT_TOOLBAR_CHIPS = [
+  {
+    id: 'merchant-inspect',
+    label: '本店在售巡检',
+    icon: 'store',
+    query: '请帮我巡检当前门店公开在售商品、规格报价与库存状态',
+  },
+  {
+    id: 'merchant-policy',
+    label: '公开售后规则',
+    icon: 'shield',
+    query: '请帮我核对当前公开的退换货与售后服务规则说明',
+  },
+  {
+    id: 'merchant-compare',
+    label: '同品类价格对比',
+    icon: 'search',
+    query: '帮我横向对比校内各门店同品类在售商品的价格与规格',
+  },
+  {
+    id: 'merchant-pickup',
+    label: '营业与自提说明',
+    icon: 'clock',
+    query: '请帮我核对门店公开的营业时间与自提点取件说明',
+  },
+];
+
+const PLATFORM_ADMIN_PROMPTS = [
+  {
+    label: '全站公开规则巡检',
+    icon: 'shield',
+    query: '请帮我核查平台当前公开的自提履约、退换货与售后服务规则条款',
+  },
+  {
+    label: '各门店在售现货盘点',
+    icon: 'store',
+    query: '请盘点当前校内各合作门店公开在售的商品品类、价格带与库存概况',
+  },
+  {
+    label: '跨店同品类价格核查',
+    icon: 'search',
+    query: '帮我横向对比校内不同门店同品类商品的公开售价与规格透明度',
+  },
+  {
+    label: '自提时效与服务说明',
+    icon: 'clock',
+    query: '核查各校内自提点公开的营业时间、备货时效与超时关单说明',
+  },
+];
+
+const PLATFORM_ADMIN_TOOLBAR_CHIPS = [
+  {
+    id: 'admin-governance-rules',
+    label: '公开服务规则核查',
+    icon: 'shield',
+    query: '请帮我核查平台当前公开的自提履约、退换货与售后服务规则条款',
+  },
+  {
+    id: 'admin-store-catalog',
+    label: '各门店在售巡检',
+    icon: 'store',
+    query: '请盘点当前校内各合作门店公开在售的商品品类、价格带与库存概况',
+  },
+  {
+    id: 'admin-price-audit',
+    label: '跨店同品比价',
+    icon: 'search',
+    query: '帮我横向对比校内不同门店同品类商品的公开售价与规格透明度',
+  },
+  {
+    id: 'admin-pickup-sla',
+    label: '自提与售后条款',
+    icon: 'clock',
+    query: '核查各校内自提点公开的营业时间、备货时效与售后条款说明',
   },
 ];
 
@@ -385,6 +537,22 @@ export default {
     });
     let revealPacer = null;
     let revealBlockPacer = null;
+    let prewarmTimer = null;
+    let liveIuiBlock = null;
+    let liveIuiLeadSplitLen = null;
+    let liveIuiExplicitLead = '';
+
+    function pushLiveInterleavedIuiBlocks() {
+      if (!liveIuiBlock) return;
+      liveBlockPacer.pushBlocks(
+        buildInterleavedLiveIuiBlocks(
+          liveIuiBlock,
+          streamingText.value,
+          liveIuiLeadSplitLen,
+          liveIuiExplicitLead,
+        ),
+      );
+    }
 
     function stopRevealPacer() {
       if (revealPacer) {
@@ -418,6 +586,42 @@ export default {
       (preview || currentActorId() === actor);
 
     const isEmptyThread = computed(() => messages.value.length === 0 && !thinking.value);
+
+    const isPlatformAdminRole = computed(() =>
+      Boolean(store.user && store.workspace?.platformAdmin),
+    );
+    const isMerchantRole = computed(() =>
+      Boolean(
+        store.user &&
+        !store.workspace?.platformAdmin &&
+        Array.isArray(store.workspace?.merchants) &&
+        store.workspace.merchants.length > 0,
+      ),
+    );
+    const activePrompts = computed(() => {
+      if (isPlatformAdminRole.value) return PLATFORM_ADMIN_PROMPTS;
+      if (isMerchantRole.value) return MERCHANT_ROLE_PROMPTS;
+      return prompts;
+    });
+    const activeRoleToolbarChips = computed(() => {
+      if (isPlatformAdminRole.value) return PLATFORM_ADMIN_TOOLBAR_CHIPS;
+      if (isMerchantRole.value) return MERCHANT_TOOLBAR_CHIPS;
+      return [];
+    });
+    const composerPlaceholder = computed(() => {
+      const compactMobile = viewportWidth.value <= 640;
+      if (isPlatformAdminRole.value) {
+        return compactMobile
+          ? '平台巡检：查商品、核规则或售后…'
+          : '以平台视角核查公开服务规则、巡检各门店在售商品或售后条款…';
+      }
+      if (isMerchantRole.value) {
+        return compactMobile
+          ? '店长巡检：查现货、核规则或比价…'
+          : '以店长视角核对门店公开规则、巡检在售现货或比对同品类定价…';
+      }
+      return '问问校内现货、预算搭单或取件进度…';
+    });
 
     const activeSessionTitle = computed(() => {
       if (store.conversationId) {
@@ -562,6 +766,9 @@ export default {
     function resetStreamTransient() {
       clearCancelGraceTimer();
       pendingCancelSnapshot = null;
+      liveIuiBlock = null;
+      liveIuiLeadSplitLen = null;
+      liveIuiExplicitLead = '';
       livePacer.cancel();
       liveBlockPacer.cancel();
       streamProgress.value = 0;
@@ -713,6 +920,27 @@ export default {
       }
     }
 
+    async function ensureWorkspaceLoaded() {
+      if (preview || !store.user || store.workspace) return;
+      const identity = store.identityVersion;
+      const actor = currentActorId();
+      try {
+        const ws = await api('/workspace');
+        if (
+          ws &&
+          typeof ws === 'object' &&
+          !Array.isArray(ws) &&
+          store.user &&
+          store.identityVersion === identity &&
+          currentActorId() === actor
+        ) {
+          store.workspace = ws;
+        }
+      } catch {
+        // 静默忽略未登录或离线状态
+      }
+    }
+
     async function hydrateLiveOrderCard(targetMessage, stamp, identity, actor) {
       if (preview || !store.user) {
         targetMessage.orderCard = { loading: false, orders: [] };
@@ -793,6 +1021,7 @@ export default {
       if (now) {
         loadHistory();
         ensureMerchantsLoaded();
+        ensureWorkspaceLoaded();
         syncCartBadgeCount();
         const hadIncomingPrompt = Boolean(String(designTheme.aiPromptDraft || '').trim());
         consumeIncomingPrompt();
@@ -885,8 +1114,17 @@ export default {
       if (!preview) {
         loadHistory();
         ensureMerchantsLoaded();
+        ensureWorkspaceLoaded();
         syncCartBadgeCount();
         refreshUserMemory();
+        if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
+          prewarmTimer = setTimeout(() => {
+            prewarmTimer = null;
+            import('../genui/iui/sharedClient.ts')
+              .then((m) => m.prewarmSharedSandboxClient?.())
+              .catch(() => {});
+          }, 60);
+        }
       }
       if (preview) {
         messages.value = DEMO_CHAT.map((m, idx) => ({
@@ -915,6 +1153,10 @@ export default {
     });
 
     onUnmounted(() => {
+      if (prewarmTimer !== null) {
+        clearTimeout(prewarmTimer);
+        prewarmTimer = null;
+      }
       if (hiddenUndoTimer !== null) {
         clearTimeout(hiddenUndoTimer);
         hiddenUndoTimer = null;
@@ -1610,27 +1852,48 @@ export default {
           onArtifactDelta: (deltaEvent) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             const payload = deltaEvent?.payload || {};
-            const authItems = payload.authority?.items;
-            if (
-              Array.isArray(authItems) &&
-              authItems.length > 0 &&
-              previewItems.value.length === 0
-            ) {
+            const authItems = Array.isArray(payload.authority?.items)
+              ? payload.authority.items
+              : Array.isArray(payload.lockedDraft?.items)
+                ? payload.lockedDraft.items
+                : Array.isArray(payload.items)
+                  ? payload.items
+                  : [];
+            if (authItems.length > 0 && previewItems.value.length === 0) {
               previewItems.value = authItems;
               liveHasPendingProposalUi.value = true;
             }
-            if (deltaEvent?.artifactType === 'intelligent_ui' && payload.program) {
+            if (
+              deltaEvent?.artifactType === 'intelligent_ui' &&
+              (payload.program || payload.skeleton || authItems.length > 0)
+            ) {
               liveHasPendingProposalUi.value = true;
-              liveBlockPacer.pushBlocks([
-                {
-                  id: `blk-iui-${deltaEvent.draftId || 'locked'}`,
-                  index: 0,
-                  kind: 'ui',
-                  component: 'intelligent_ui',
-                  status: 'hydrated',
-                  props: { ...payload, streaming: true },
+              if (typeof payload.leadMarkdown === 'string') {
+                liveIuiExplicitLead = payload.leadMarkdown;
+                if (streamingText.value.startsWith(payload.leadMarkdown)) {
+                  liveIuiLeadSplitLen = payload.leadMarkdown.length;
+                } else if (payload.program && !payload.skeleton && liveIuiLeadSplitLen === null) {
+                  liveIuiLeadSplitLen = streamingText.value.length;
+                }
+              } else if (payload.program && !payload.skeleton && liveIuiLeadSplitLen === null) {
+                liveIuiLeadSplitLen = streamingText.value.length;
+              }
+              const prevProps = liveIuiBlock?.props || {};
+              liveIuiBlock = {
+                id: `blk-iui-${deltaEvent.draftId || prevProps.draftId || 'locked'}`,
+                index: 1,
+                kind: 'ui',
+                component: 'intelligent_ui',
+                status: 'hydrated',
+                props: {
+                  ...prevProps,
+                  ...payload,
+                  authority: payload.authority || prevProps.authority,
+                  draftId: deltaEvent.draftId || prevProps.draftId || 'locked',
+                  streaming: true,
                 },
-              ]);
+              };
+              pushLiveInterleavedIuiBlocks();
             }
           },
           onArtifactLocked: (artEvent) => {
@@ -1655,22 +1918,40 @@ export default {
             if (lockedCitations.length > 0) {
               previewCitations.value = lockedCitations;
             }
-            if (artEvent?.artifactType === 'intelligent_ui' && payload.program) {
-              liveBlockPacer.pushBlocks([
-                {
-                  id: `blk-iui-${artEvent.draftId || 'locked'}`,
-                  index: 0,
-                  kind: 'ui',
-                  component: 'intelligent_ui',
-                  status: 'hydrated',
-                  props: { ...payload, streaming: false },
+            if (artEvent?.artifactType === 'intelligent_ui' && (payload.program || liveIuiBlock)) {
+              if (typeof payload.leadMarkdown === 'string') {
+                liveIuiExplicitLead = payload.leadMarkdown;
+                if (streamingText.value.startsWith(payload.leadMarkdown)) {
+                  liveIuiLeadSplitLen = payload.leadMarkdown.length;
+                }
+              }
+              if (liveIuiLeadSplitLen === null) {
+                liveIuiLeadSplitLen = streamingText.value.length;
+              }
+              const prevProps = liveIuiBlock?.props || {};
+              liveIuiBlock = {
+                id: `blk-iui-${artEvent.draftId || prevProps.draftId || 'locked'}`,
+                index: 1,
+                kind: 'ui',
+                component: 'intelligent_ui',
+                status: 'hydrated',
+                props: {
+                  ...prevProps,
+                  ...payload,
+                  authority: payload.authority || prevProps.authority,
+                  draftId: artEvent.draftId || prevProps.draftId || 'locked',
+                  streaming: false,
                 },
-              ]);
+              };
+              pushLiveInterleavedIuiBlocks();
             } else if (
               artEvent?.artifactType === 'recommendation' ||
               artEvent?.artifactType === 'compare'
             ) {
               // 若前置流式编译触发降级回退到原生锁定快照，立即清除残留的流式 intelligent_ui 占位块
+              liveIuiBlock = null;
+              liveIuiLeadSplitLen = null;
+              liveIuiExplicitLead = '';
               liveBlockPacer.reset([]);
             }
           },
@@ -1710,6 +1991,9 @@ export default {
           },
           onBlocksChange: (nextBlocks) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
+            if (liveIuiBlock && (!Array.isArray(nextBlocks) || nextBlocks.length === 0)) {
+              return;
+            }
             if (
               Array.isArray(nextBlocks) &&
               nextBlocks.some(
@@ -1729,6 +2013,16 @@ export default {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             streamingText.value = accumulated;
             livePacer.pushTarget(accumulated);
+            if (liveIuiBlock) {
+              if (
+                liveIuiExplicitLead &&
+                liveIuiLeadSplitLen === null &&
+                accumulated.startsWith(liveIuiExplicitLead)
+              ) {
+                liveIuiLeadSplitLen = liveIuiExplicitLead.length;
+              }
+              pushLiveInterleavedIuiBlocks();
+            }
           },
           onReset: (resetEvent) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
@@ -1737,6 +2031,11 @@ export default {
             const replacementBlocks = Array.isArray(resetEvent?.replacementBlocks)
               ? resetEvent.replacementBlocks
               : [];
+            if (!replacementBlocks.some((b) => b && b.component === 'intelligent_ui')) {
+              liveIuiBlock = null;
+              liveIuiLeadSplitLen = null;
+              liveIuiExplicitLead = '';
+            }
             liveHasPendingProposalUi.value = replacementBlocks.some(
               (b) =>
                 b &&
@@ -2252,6 +2551,16 @@ export default {
         return askWithAttachedImage();
       }
       return ask(input.value);
+    }
+
+    function triggerRoleQuickChip(chip) {
+      if (!chip || !chip.query) return;
+      if (thinking.value || openingConversation.value || proposalBusy.value) {
+        input.value = chip.query;
+        nextTick(() => focusComposer());
+        return;
+      }
+      return handleComposerSubmit(chip.query);
     }
 
     function onSyncIntelligentDraft(payload) {
@@ -2820,6 +3129,12 @@ export default {
       effectiveBudgetCent,
       multiStore,
       prompts,
+      isPlatformAdminRole,
+      isMerchantRole,
+      activePrompts,
+      activeRoleToolbarChips,
+      composerPlaceholder,
+      triggerRoleQuickChip,
       messages,
       input,
       thinking,
@@ -3164,6 +3479,7 @@ export default {
             :budget-max-cent="effectiveBudgetCent"
             :proposal-expires-at="proposal?.expiresAt"
             :is-mobile="isMobileViewport"
+            :role-mode="isPlatformAdminRole ? 'admin' : isMerchantRole ? 'merchant' : 'consumer'"
             @prompt="ask"
             @open-orders="go('/orders')"
             @open-order="openOrderDetail"
@@ -3230,7 +3546,8 @@ export default {
             <GuideComposer
               ref="composerRef"
               v-model="input"
-              :prompts="isEmptyThread || preview ? prompts : []"
+              :prompts="isEmptyThread || preview ? activePrompts : []"
+              :placeholder="composerPlaceholder"
               :thinking="thinking"
               :opening-conversation="openingConversation"
               :proposal-busy="proposalBusy"
@@ -3245,7 +3562,25 @@ export default {
               @attach-error="onAttachImageError"
             >
               <template #toolbar-left>
-                <div class="guide-constraint-bar" aria-label="发问约束选项">
+                <div
+                  v-if="isMerchantRole || isPlatformAdminRole"
+                  class="guide-constraint-bar"
+                  data-testid="guide-role-quick-chips"
+                  :aria-label="isPlatformAdminRole ? '平台治理快捷词' : '店长巡检快捷词'"
+                >
+                  <button
+                    v-for="chip in activeRoleToolbarChips"
+                    :key="chip.id"
+                    type="button"
+                    class="guide-constraint-chip is-role-quick-chip"
+                    :disabled="thinking || openingConversation || proposalBusy"
+                    @click="triggerRoleQuickChip(chip)"
+                  >
+                    <Icon :name="chip.icon" :size="12" />
+                    <span>{{ chip.label }}</span>
+                  </button>
+                </div>
+                <div v-else class="guide-constraint-bar" aria-label="发问约束选项">
                   <button
                     v-for="opt in STRUCTURED_BUDGET_OPTIONS"
                     :key="opt.cent"

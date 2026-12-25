@@ -22,12 +22,14 @@ const props = withDefaults(
     cancelRequested: boolean;
     canCancel: boolean;
     maxLength?: number;
+    placeholder?: string;
     attachedImage?: ComposerImageAttachment | null;
     imageRecognizing?: boolean;
     allowImageAttach?: boolean;
   }>(),
   {
     maxLength: 500,
+    placeholder: '问问校内现货、预算搭单或取件进度…',
     attachedImage: null,
     imageRecognizing: false,
     allowImageAttach: true,
@@ -272,7 +274,7 @@ defineExpose({ focus });
             ? '松开鼠标即可附加商品图片…'
             : attachedImage
               ? '补充预算、口味或偏好，或直接发送识图找同款…'
-              : '问问校内现货、预算搭单或取件进度…'
+              : placeholder
         "
         @input="onInput"
         @keydown="onKeydown"

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import type { SafePropValue } from '@iui/protocol/index.ts';
+import { resolvePaletteSwatchClass, useChartJs } from '../useChartJs.ts';
 
 interface DonutItem {
   label: string;
@@ -10,14 +12,19 @@ interface DonutItem {
 const props = defineProps<{
   id?: string;
   title?: string;
+  subtitle?: string;
   items?: DonutItem[];
   unit?: string;
   prefix?: string;
   centerLabel?: string;
+  eventId?: string;
 }>();
 
-const PALETTE = ['#10a37f', '#3b82f6', '#6366f1', '#f59e0b', '#0ea5a4', '#ec4899', '#64748b'];
+const emit = defineEmits<{
+  (e: 'dispatch', eventId: string, payload?: SafePropValue): void;
+}>();
 
+const canvasRef = ref<HTMLCanvasElement | null>(null);
 const activeIdx = ref<number | null>(null);
 
 const normalized = computed(() =>
@@ -26,7 +33,7 @@ const normalized = computed(() =>
         .map((it, idx) => ({
           label: String(it?.label ?? `项 ${idx + 1}`),
           value: Math.max(0, Number(it?.value ?? 0) || 0),
-          color: it?.color || PALETTE[idx % PALETTE.length],
+          swatchClass: resolvePaletteSwatchClass(idx),
         }))
         .filter((it) => it.value > 0)
     : [],
@@ -34,31 +41,27 @@ const normalized = computed(() =>
 
 const total = computed(() => normalized.value.reduce((acc, x) => acc + x.value, 0));
 
-const r = 64;
-const circ = 2 * Math.PI * r;
-
 const slices = computed(() => {
   const sum = Math.max(1e-6, total.value);
-  let offset = 0;
-  return normalized.value.map((item) => {
-    const frac = item.value / sum;
-    const len = frac * circ;
-    const gap = normalized.value.length > 1 ? 2.5 : 0;
-    const dashLen = Math.max(1, len - gap);
-    const slice = {
-      ...item,
-      pct: Math.round(frac * 100),
-      dasharray: `${dashLen} ${circ}`,
-      dashoffset: -offset,
-    };
-    offset += len;
-    return slice;
-  });
+  return normalized.value.map((item) => ({
+    ...item,
+    pct: Math.round((item.value / sum) * 100),
+  }));
 });
 
 function fmtVal(v: number): string {
-  const p = props.prefix || '';
-  const u = props.unit ? ` ${props.unit}` : '';
+  const p = (props.prefix || '').trim();
+  const rawU = (props.unit || '').trim();
+  let u = '';
+  if (rawU) {
+    if (p.includes('¥') && rawU === '元') {
+      u = '';
+    } else if (p.includes('¥') && !rawU.startsWith('/')) {
+      u = `/${rawU}`;
+    } else {
+      u = rawU.startsWith('/') || rawU === '%' ? rawU : ` ${rawU}`;
+    }
+  }
   const f = Number.isInteger(v)
     ? v.toLocaleString('en-US')
     : v.toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -72,50 +75,109 @@ const centerDisplay = computed(() => {
   }
   return { label: props.centerLabel || '总计', value: fmtVal(total.value) };
 });
+
+function handleSelectSlice(idx: number) {
+  if (!props.eventId) return;
+  const s = slices.value[idx];
+  if (!s) return;
+  emit('dispatch', props.eventId, { label: s.label, value: s.value, index: idx });
+}
+
+const { chartRef } = useChartJs<'doughnut'>({
+  canvasRef,
+  watchDeps: [slices, () => props.unit, () => props.prefix],
+  buildConfig: (theme) => {
+    if (slices.value.length === 0) return null;
+    const colors = slices.value.map((_, idx) => theme.palette[idx % theme.palette.length]);
+    return {
+      type: 'doughnut',
+      data: {
+        labels: slices.value.map((s) => s.label),
+        datasets: [
+          {
+            data: slices.value.map((s) => s.value),
+            backgroundColor: colors,
+            hoverBackgroundColor: colors,
+            borderWidth: 0,
+            borderRadius: 5,
+            spacing: 2,
+            hoverOffset: 5,
+          },
+        ],
+      },
+      options: {
+        cutout: '72%',
+        layout: { padding: 4 },
+        onHover: (_event, elements) => {
+          activeIdx.value = elements && elements.length > 0 ? elements[0].index : null;
+        },
+        onClick: (_event, elements) => {
+          if (!elements?.length) return;
+          handleSelectSlice(elements[0].index);
+        },
+        plugins: {
+          tooltip: {
+            backgroundColor: theme.tooltipBg,
+            titleColor: theme.tooltipTitle,
+            bodyColor: theme.tooltipBody,
+            borderColor: theme.tooltipBorder,
+            borderWidth: 1,
+            cornerRadius: 10,
+            padding: 10,
+            displayColors: true,
+            titleFont: { family: theme.fontFamily, size: 12, weight: 600 },
+            bodyFont: { family: theme.fontFamily, size: 12 },
+            callbacks: {
+              label: (item) => {
+                const s = slices.value[item.dataIndex];
+                if (!s) return '';
+                return ` ${fmtVal(s.value)} (${s.pct}%)`;
+              },
+            },
+          },
+        },
+      },
+    };
+  },
+});
+
+function onLegendEnter(idx: number) {
+  activeIdx.value = idx;
+  const chart = chartRef.value;
+  if (chart && typeof chart.setActiveElements === 'function') {
+    chart.setActiveElements([{ datasetIndex: 0, index: idx }]);
+    chart.update('none');
+  }
+}
+
+function onLegendLeave() {
+  activeIdx.value = null;
+  const chart = chartRef.value;
+  if (chart && typeof chart.setActiveElements === 'function') {
+    chart.setActiveElements([]);
+    chart.update('none');
+  }
+}
 </script>
 
 <template>
   <section class="iui-chart-card" :data-iui-id="id" data-iui-component="DonutChart">
-    <header v-if="title" class="iui-chart-head">
-      <h4 class="iui-chart-title">{{ title }}</h4>
-      <span class="iui-barchart__count">{{ slices.length }} 项构成</span>
+    <header v-if="title || subtitle" class="iui-chart-head">
+      <div class="iui-chart-titles">
+        <h4 v-if="title" class="iui-chart-title">{{ title }}</h4>
+        <p v-if="subtitle" class="iui-chart-sub">{{ subtitle }}</p>
+      </div>
+      <span v-if="slices.length > 0" class="iui-barchart__count">{{ slices.length }} 项构成</span>
     </header>
 
     <div v-if="slices.length > 0" class="iui-donut-layout">
-      <div class="iui-donut-ring">
-        <svg
-          viewBox="0 0 164 164"
-          class="iui-donut-svg"
-          role="img"
-          :aria-label="title || '占比环形图'"
-        >
-          <circle
-            cx="82"
-            cy="82"
-            :r="r"
-            fill="none"
-            stroke="rgba(15,23,42,0.06)"
-            stroke-width="18"
-          />
-          <circle
-            v-for="(s, idx) in slices"
-            :key="`${s.label}-${idx}`"
-            cx="82"
-            cy="82"
-            :r="r"
-            fill="none"
-            :stroke="s.color"
-            :stroke-width="activeIdx === idx ? 22 : 18"
-            stroke-linecap="round"
-            :stroke-dasharray="s.dasharray"
-            :stroke-dashoffset="s.dashoffset"
-            transform="rotate(-90 82 82)"
-            class="iui-donut-slice"
-            :class="{ 'is-dimmed': activeIdx !== null && activeIdx !== idx }"
-            @mouseenter="activeIdx = idx"
-            @mouseleave="activeIdx = null"
-          />
-        </svg>
+      <div
+        class="iui-donut-ring iui-chart-stage--donut"
+        :class="{ 'is-interactive': Boolean(eventId) }"
+        role="img"
+        :aria-label="title || '占比环形图'"
+      >
+        <canvas ref="canvasRef" class="iui-chart-canvas" />
         <div class="iui-donut-center">
           <span class="iui-donut-center-label">{{ centerDisplay.label }}</span>
           <strong class="iui-donut-center-val">{{ centerDisplay.value }}</strong>
@@ -127,11 +189,16 @@ const centerDisplay = computed(() => {
           v-for="(s, idx) in slices"
           :key="`leg-${s.label}-${idx}`"
           class="iui-donut-leg-row"
-          :class="{ 'is-active': activeIdx === idx }"
-          @mouseenter="activeIdx = idx"
-          @mouseleave="activeIdx = null"
+          :class="{ 'is-active': activeIdx === idx, 'is-interactive': Boolean(eventId) }"
+          :tabindex="eventId ? 0 : undefined"
+          :role="eventId ? 'button' : undefined"
+          @mouseenter="onLegendEnter(idx)"
+          @mouseleave="onLegendLeave"
+          @click="handleSelectSlice(idx)"
+          @keydown.enter.prevent="handleSelectSlice(idx)"
+          @keydown.space.prevent="handleSelectSlice(idx)"
         >
-          <span class="iui-chart-leg-dot" :style="{ backgroundColor: s.color }"></span>
+          <span class="iui-chart-leg-dot" :class="s.swatchClass"></span>
           <span class="iui-donut-leg-name">{{ s.label }}</span>
           <span class="iui-donut-leg-pct">{{ s.pct }}%</span>
           <strong class="iui-donut-leg-val">{{ fmtVal(s.value) }}</strong>
