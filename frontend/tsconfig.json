@@ -15,7 +15,11 @@
     "baseUrl": ".",
     "paths": {
       "@iui/protocol/*": ["../genui-engine/protocol/*"],
-      "@iui/runtime/*": ["../genui-engine/runtime/*"]
+      "@iui/runtime/*": ["../genui-engine/runtime/*"],
+      "quickjs-emscripten-core": ["./node_modules/quickjs-emscripten-core/dist/index.d.ts"],
+      "@jitl/quickjs-ng-wasmfile-release-sync": [
+        "./node_modules/@jitl/quickjs-ng-wasmfile-release-sync/dist/index.d.ts"
+      ]
     },
     "types": ["vite/client"]
   },

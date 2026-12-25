@@ -278,13 +278,17 @@ function stockBadgeText(item: Recommendation): string {
     <div
       v-if="viewMode === 'cards'"
       class="rec-cards"
-      :class="{ 'is-grid-fit': items.length <= 4 }"
+      :class="{
+        'is-grid-fit': items.length > 1 && items.length <= 4,
+        'is-single-item': items.length === 1,
+      }"
     >
       <article
         v-for="item in items"
         :key="item.skuId"
         class="rec-item"
         :class="{
+          'is-single-item': items.length === 1,
           'is-checked': selectedIds.includes(item.skuId),
           'is-highlighted': highlightedSkuId === item.skuId,
         }"

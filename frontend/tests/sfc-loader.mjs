@@ -58,7 +58,20 @@ export function registerSfcTestHooks() {
           }
         }
       }
-      return nextResolve(specifier, context);
+      try {
+        return nextResolve(specifier, context);
+      } catch (err) {
+        if (
+          err?.code === 'ERR_MODULE_NOT_FOUND' &&
+          !specifier.startsWith('.') &&
+          !specifier.startsWith('/') &&
+          !specifier.startsWith('file:') &&
+          !specifier.startsWith('node:')
+        ) {
+          return nextResolve(specifier, { ...context, parentURL: import.meta.url });
+        }
+        throw err;
+      }
     },
     load(url, context, nextLoad) {
       if (url === 'campus-test:empty-css') {

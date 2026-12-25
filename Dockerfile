@@ -3,6 +3,8 @@ WORKDIR /workspace/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+COPY genui-engine/protocol /workspace/genui-engine/protocol
+COPY genui-engine/runtime /workspace/genui-engine/runtime
 RUN npm run build
 
 # 从现有七模块构建，前端使用上一步从锁定依赖编译的产物。

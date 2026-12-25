@@ -2,6 +2,7 @@
 from app.intelligent_ui import (
     GOLDEN_EXEMPLARS,
     IuiStreamSplitter,
+    build_authority_from_locked_draft,
     build_intelligent_ui_prompt,
     has_interactive_markup,
     select_golden_exemplars,
@@ -67,7 +68,7 @@ def test_exemplars_enforce_truth_lock_zero_english_overbudget_and_svg_collision_
         assert "__CATALOG__.proposalQuantities" in snip, f"{ex_id} must use proposalQuantities"
         assert "syncProposalDraft(" in snip
 
-    # 3. budget_bundle_optimizer removes redundant Progress & item-count KPI, uses uncapped rawPct & danger tone
+    # 3. budget_bundle_optimizer removes redundant Progress & item-count KPI, uses uncapped rawPct, danger tone, and line subtotals
     budget_snip = by_id["budget_bundle_optimizer"].snippet
     assert "预算已用" in budget_snip
     assert "<Progress" not in budget_snip
@@ -75,19 +76,66 @@ def test_exemplars_enforce_truth_lock_zero_english_overbudget_and_svg_collision_
     assert "rawPct" in budget_snip
     assert 'tone={over ? "danger" : "accent"}' in budget_snip
     assert "{ budgetCent }" in budget_snip
+    assert "q > 1 ? it.priceCent * q : it.priceCent" in budget_snip
+    assert "× {q}" in budget_snip
 
-    # 4. side_by_side_compare hides unitPriceLabel column when all empty and uses 综合分
+    # 4. side_by_side_compare removes opaque 综合分/score bars, ranks by factual criteria, and shows factual columns + 库存
     cmp_snip = by_id["side_by_side_compare"].snippet
     assert "hasUnitPrice" in cmp_snip
-    assert "综合分" in cmp_snip
+    assert "综合分" not in cmp_snip
     assert '"评分"' not in cmp_snip
+    assert "综合匹配得分条" not in cmp_snip
+    assert "折合单价优先" in cmp_snip
+    assert "单价优先" in cmp_snip
+    assert "低咖啡因优先" in cmp_snip
+    assert '["商品", "规格", "单价", "折合单价", "甜度", "咖啡因", "库存"]' in cmp_snip
 
-    # 5. svg_visual_explainer forbids rotated Chinese SVG text and uses 2D anti-collision layout
+    # 5. svg_visual_explainer keeps truthful Y-axis (zero fake vertical jitter), quadrant labels outside dashed line span, and dashed leaders
     svg_snip = by_id["svg_visual_explainer"].snippet
     assert "rotate(-90" not in svg_snip
-    assert 'viewBox="0 0 420 260"' in svg_snip
+    assert 'viewBox="0 0 420 256"' in svg_snip
     assert "↑ 甜度指数" in svg_snip
     assert "labelBoxes" in svg_snip
+    assert "laneOffsets" not in svg_snip
+    assert "y: p.ry" in svg_snip
+    assert "sameSugarTier" in svg_snip
+    assert '<SvgText x="52" y="37"' in svg_snip
+    assert '<SvgText x="368" y="37"' in svg_snip
+    assert '<SvgText x="52" y="218"' in svg_snip
+    assert '<SvgText x="368" y="218"' in svg_snip
+    assert 'y1="44" x2={budgetLineX} y2="204"' in svg_snip
+    assert 'strokeDasharray="2 2"' in svg_snip
+
+
+def test_build_authority_caffeine_wording_mapping():
+    draft = {
+        "draftId": "d-1",
+        "draftHash": "h-1",
+        "items": [
+            {"skuId": "s-empty", "priceCent": 400, "available": 5, "attributes": {"caffeine": ""}},
+            {"skuId": "s-none", "priceCent": 400, "available": 5, "attributes": {"caffeine": "none"}},
+            {"skuId": "s-zero", "priceCent": 400, "available": 5, "attributes": {"caffeine": "zero"}},
+            {"skuId": "s-free", "priceCent": 400, "available": 5, "attributes": {"caffeine": "caffeine_free"}},
+            {"skuId": "s-low", "priceCent": 500, "available": 5, "attributes": {"caffeine": "low"}},
+            {"skuId": "s-mid", "priceCent": 600, "available": 5, "attributes": {"caffeine": "medium"}},
+            {"skuId": "s-high", "priceCent": 700, "available": 5, "attributes": {"caffeine": "high"}},
+        ],
+    }
+    auth = build_authority_from_locked_draft(draft)
+    by_sku = auth["itemsBySku"]
+    for sku in ("s-empty", "s-none", "s-zero", "s-free"):
+        assert (by_sku[sku]["caffeineLabel"], by_sku[sku]["caffeineScore"]) == ("无咖啡因", 0)
+    assert (by_sku["s-low"]["caffeineLabel"], by_sku["s-low"]["caffeineScore"]) == ("低咖啡因", 25)
+    assert (by_sku["s-mid"]["caffeineLabel"], by_sku["s-mid"]["caffeineScore"]) == ("中咖啡因", 55)
+    assert (by_sku["s-high"]["caffeineLabel"], by_sku["s-high"]["caffeineScore"]) == ("高咖啡因", 85)
+
+
+def test_prompt_mandates_truthful_svg_y_axis_subtotals_and_zero_opaque_score():
+    prompt = build_intelligent_ui_prompt("对比几款无糖饮品并画象限图", has_candidates=True)
+    assert "严禁沿 Y 轴虚假上移散点" in prompt
+    assert 'y1="44"' in prompt and 'y2="204"' in prompt
+    assert "严禁杜撰不透明的 `综合分`" in prompt
+    assert "行小计" in prompt
 
 
 def test_has_interactive_markup():

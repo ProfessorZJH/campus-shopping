@@ -199,7 +199,12 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
             </Box>
           </Box>
           <Box direction="row" align="center" gap="md">
-            <Text size="sm" weight="semibold" tabular>¥{(it.priceCent / 100).toFixed(2)}</Text>
+            <Box align="end" gap="none">
+              <Text size="sm" weight="semibold" tabular>¥{((q > 1 ? it.priceCent * q : it.priceCent) / 100).toFixed(2)}</Text>
+              {q > 1 && (
+                <Text size="xs" tone="tertiary" tabular>¥{(it.priceCent / 100).toFixed(2)} × {q}</Text>
+              )}
+            </Box>
             <Stepper size="sm" value={q} min={0} max={Math.min(20, it.available ?? 10)} onChange={(val) => setItemQty(it.skuId, val)} />
           </Box>
         </Box>
@@ -214,8 +219,8 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
         id="side_by_side_compare",
         archetype="OpenAI 级并排视觉裁决工作台",
         tags=("对比", "比较", "区别", "哪个", "提神", "低糖", "熬夜", "性价比", "饮品", "咖啡", "奶茶"),
-        description="elevated 白底对比工作台：初始保留全部锁定条目与件数，支持步进器调量与偏好分段重排；表格仅在存在折合单价时显示折合单价列，评分标注为综合分。",
-        snippet="""已基于校内现货的真实报价与糖度/咖啡因属性整理好并排对比，切换侧重点可实时重排，并可直接调整每款件数。
+        description="elevated 白底对比工作台：初始保留全部锁定条目与件数，支持步进器调量与透明事实排序（折合单价优先/单价优先/低咖啡因优先）；表格仅列真实属性与库存，零黑盒综合分。",
+        snippet="""已基于校内现货的真实报价与糖度/咖啡因属性整理好并排对比，切换排序维度可实时重排，并可直接调整每款件数。
 
 :::js
 const items = (__CATALOG__.items || []).filter((it) => it && it.tradable).slice(0, 6);
@@ -224,7 +229,8 @@ const defaultIds = (__CATALOG__.defaultSkuIds && __CATALOG__.defaultSkuIds.lengt
   : items.map((it) => it.skuId);
 const defaultQtyMap = __CATALOG__.proposalQuantities || {};
 const budgetCent = __CATALOG__.budgetMaxCent || 0;
-const [priority, setPriority] = useState("balanced");
+const hasUnitPrice = items.some((it) => Boolean(it.unitPriceLabel));
+const [priority, setPriority] = useState(hasUnitPrice ? "unit_price" : "price");
 const [qtyBySku, setQtyBySku] = useState(() => {
   const m = {};
   for (const it of items) {
@@ -235,25 +241,36 @@ const [qtyBySku, setQtyBySku] = useState(() => {
 const setItemQty = (skuId, q) => {
   setQtyBySku((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(20, q)) }));
 };
-const scored = items.map((it) => {
+const ranked = items.map((it) => {
   const yuan = it.priceCent / 100;
-  const priceScore = Math.max(25, Math.min(100, Math.round(110 - yuan * 4.5)));
-  const lowSugarScore = 100 - (it.sugarScore ?? 50);
-  const caffScore = it.caffeineScore ?? 0;
-  const score = priority === "price" ? priceScore : priority === "sugar" ? lowSugarScore : Math.round(priceScore * 0.4 + lowSugarScore * 0.35 + caffScore * 0.25);
-  return { it, yuan, priceLabel: it.priceLabel || `¥${yuan.toFixed(2)}`, priceScore, lowSugarScore, caffScore, score };
-}).sort((a, b) => (b.score - a.score) || ((a.it.unitPriceCent ?? a.it.priceCent) - (b.it.unitPriceCent ?? b.it.priceCent)));
-const hasUnitPrice = scored.some((r) => Boolean(r.it.unitPriceLabel));
+  return {
+    it,
+    yuan,
+    priceLabel: it.priceLabel || `¥${yuan.toFixed(2)}`,
+    unitPriceCent: it.unitPriceCent ?? it.priceCent,
+    caffeineScore: it.caffeineScore ?? 0,
+    sugarScore: it.sugarScore ?? 50,
+  };
+}).sort((a, b) => {
+  if (priority === "price") {
+    return (a.it.priceCent - b.it.priceCent) || (a.unitPriceCent - b.unitPriceCent);
+  }
+  if (priority === "caffeine") {
+    return (a.caffeineScore - b.caffeineScore) || (a.sugarScore - b.sugarScore) || (a.it.priceCent - b.it.priceCent);
+  }
+  return (a.unitPriceCent - b.unitPriceCent) || (a.it.priceCent - b.it.priceCent);
+});
 const chosen = items.filter((it) => (qtyBySku[it.skuId] ?? 0) > 0).map((it) => ({ skuId: it.skuId, quantity: qtyBySku[it.skuId], it }));
 const totalCent = chosen.reduce((s, r) => s + r.it.priceCent * r.quantity, 0);
 const over = budgetCent > 0 && totalCent > budgetCent;
+const topPillLabel = priority === "caffeine" ? "咖啡因更低" : priority === "price" ? "单价更低" : "折合更划算";
 const tableColumns = hasUnitPrice
-  ? ["商品", "规格", "单价", "折合单价", "甜度", "咖啡因", "综合分"]
-  : ["商品", "规格", "单价", "甜度", "咖啡因", "综合分"];
-const tableRows = scored.map((r) => (
+  ? ["商品", "规格", "单价", "折合单价", "甜度", "咖啡因", "库存"]
+  : ["商品", "规格", "单价", "甜度", "咖啡因", "库存"];
+const tableRows = ranked.map((r) => (
   hasUnitPrice
-    ? [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.unitPriceLabel || "-", r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.score}分`]
-    : [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.score}分`]
+    ? [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.unitPriceLabel || "-", r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
+    : [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
 ));
 syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), budgetCent > 0 ? { budgetCent } : undefined);
 :::
@@ -268,11 +285,11 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
         </Text>
       )}
     </Box>
-    <Segmented size="sm" value={priority} onChange={setPriority} options={[{ label: "综合权衡", value: "balanced" }, { label: "性价比优先", value: "price" }, { label: "控糖优先", value: "sugar" }]} />
+    <Segmented size="sm" value={priority} onChange={setPriority} options={[{ label: "折合单价优先", value: "unit_price" }, { label: "单价优先", value: "price" }, { label: "低咖啡因优先", value: "caffeine" }]} />
   </Box>
 
   <Box display="grid" columns={2} gap="md">
-    {scored.slice(0, 2).map((row, idx) => {
+    {ranked.slice(0, 2).map((row, idx) => {
       const q = qtyBySku[row.it.skuId] || 0;
       return (
         <Box key={row.it.skuId} surface={idx === 0 ? "accent-soft" : "subtle"} radius="lg" p="lg" gap="sm">
@@ -281,19 +298,15 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
             <Box gap="xs" flex="1">
               <Box direction="row" align="center" justify="between" gap="xs">
                 <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
-                {idx === 0 && <Pill tone="accent" label="当前首选" />}
+                {idx === 0 && <Pill tone="accent" label={topPillLabel} />}
               </Box>
-              <Text size="xs" tone="tertiary">{row.it.specKey}</Text>
+              <Text size="xs" tone="tertiary">{row.it.specKey ? `${row.it.specKey} · ` : ""}库存 {row.it.available} 件</Text>
               <Box direction="row" align="baseline" gap="sm">
                 <Text size="lg" weight="bold" tabular>{row.priceLabel}</Text>
                 {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
               </Box>
             </Box>
           </Box>
-          <Svg viewBox="0 0 220 12" ariaLabel="综合匹配得分条">
-            <Rect x="0" y="3" width="220" height="6" rx="3" fill="rgba(15,23,42,0.08)" />
-            <Rect x="0" y="3" width={Math.max(16, Math.round(row.score * 2.2))} height="6" rx="3" fill={idx === 0 ? "var(--g-accent)" : "var(--g-ink)"} />
-          </Svg>
           <Box direction="row" align="center" justify="between" gap="xs" wrap>
             <Box direction="row" align="center" gap="xs" wrap>
               <Pill label={row.it.sugarLabel || "常规"} />
@@ -320,7 +333,7 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
         id="svg_visual_explainer",
         archetype="OpenAI 级防重叠 SVG 象限示意图工作台",
         tags=("图", "示意", "比例", "分布", "坐标", "象限", "咖啡因", "糖度", "自提", "距离", "步行", "构成", "结构", "预算占比"),
-        description="elevated 白底防碰撞象限图工作台：水平 Y 轴顶标（绝不旋转中文）→ 专用角落象限标签（虚线绝不穿字）→ 确定性二维防重叠散点分道与牵引线标注 → 初始同步全部锁定项。",
+        description="elevated 白底防碰撞象限图工作台：水平 Y 轴顶标（绝不旋转中文）→ 框外象限标签（虚线绝不穿字）→ 100% 真实 Y 轴坐标（绝不虚假上移圆点，仅对完全重合点做 ±7px 水平微调）→ 全网格避让扇形牵引线标签 → 初始同步全部锁定项。",
         snippet="""用二维价格 × 甜度象限把校内现货拉开，拖动上方任一滑杆即可实时框选理想区间，点击圆点可切换加购项。
 
 :::js
@@ -343,10 +356,10 @@ const [qtyBySku, setQtyBySku] = useState(() => {
 const toggleSku = (skuId) => {
   setQtyBySku((prev) => ({ ...prev, [skuId]: (prev[skuId] ?? 0) > 0 ? 0 : 1 }));
 };
-const plotLeft = 64;
-const plotRight = 384;
+const plotLeft = 60;
+const plotRight = 360;
 const plotTop = 56;
-const plotBottom = 186;
+const plotBottom = 192;
 const rawPts = items.map((it) => {
   const yuan = it.priceCent / 100;
   const sugar = it.sugarScore ?? 42;
@@ -355,35 +368,25 @@ const rawPts = items.map((it) => {
   return { it, yuan, sugar, rx, ry, matched: yuan <= priceCap && sugar <= sugarCap };
 }).sort((a, b) => (a.rx - b.rx) || (a.ry - b.ry) || a.it.skuId.localeCompare(b.it.skuId));
 
-const laneOffsets = [
-  [0, 0], [0, -24], [0, -48], [0, -72], [0, -96], [18, -14], [-18, -14], [18, -38], [-18, -38], [22, -62], [-22, -62],
-];
-const placedPts = [];
+const sameBucketCounts = {};
 for (const p of rawPts) {
-  let bestX = p.rx;
-  let bestY = p.ry;
-  let bestMinDist = -1;
-  for (const off of laneOffsets) {
-    const cx = Math.max(plotLeft + 6, Math.min(plotRight - 6, p.rx + off[0]));
-    const cy = Math.max(plotTop + 10, Math.min(plotBottom - 6, p.ry + off[1]));
-    let minD = 9999;
-    for (const q of placedPts) {
-      const d = Math.hypot(cx - q.x, cy - q.y);
-      if (d < minD) minD = d;
-    }
-    if (minD >= 28) {
-      bestX = cx;
-      bestY = cy;
-      break;
-    }
-    if (minD > bestMinDist) {
-      bestMinDist = minD;
-      bestX = cx;
-      bestY = cy;
-    }
-  }
-  placedPts.push({ ...p, x: bestX, y: bestY });
+  const k = `${p.rx}_${p.ry}`;
+  sameBucketCounts[k] = (sameBucketCounts[k] || 0) + 1;
 }
+const sameBucketIndex = {};
+const placedPts = rawPts.map((p) => {
+  const k = `${p.rx}_${p.ry}`;
+  const count = sameBucketCounts[k] || 1;
+  const idx = sameBucketIndex[k] || 0;
+  sameBucketIndex[k] = idx + 1;
+  const jitterX = count > 1 ? Math.round((idx - (count - 1) / 2) * 14) : 0;
+  const x = Math.max(plotLeft + 4, Math.min(plotRight - 4, p.rx + jitterX));
+  return { ...p, x, y: p.ry };
+});
+
+const sameSugarTier = new Set(items.map((it) => it.sugarScore ?? 42)).size <= 1;
+const commonSugarLabel = (placedPts[0] && placedPts[0].it.sugarLabel) || "无糖";
+const commonSugarScore = placedPts[0] ? placedPts[0].sugar : 0;
 
 const titlePrefixCount = {};
 for (const p of placedPts) {
@@ -398,15 +401,16 @@ const pts = placedPts.map((p) => {
     ? `${prefix}·${specShort}`
     : (p.it.title.length > 5 ? `${p.it.title.slice(0, 5)}…` : p.it.title);
   const w = Math.max(48, shortTitle.length * 10.2 + 10);
-  const h = 16;
   const cands = [];
-  for (let ly = plotTop + 12; ly <= plotBottom - 4; ly += 18) {
-    cands.push({ lx: p.x + 12, ly, anchor: "start" });
-    cands.push({ lx: p.x - 12, ly, anchor: "end" });
+  for (let ly = plotTop + 6; ly <= plotBottom - 12; ly += 18) {
     cands.push({ lx: p.x, ly, anchor: "middle" });
+    cands.push({ lx: p.x + 14, ly, anchor: "start" });
+    cands.push({ lx: p.x - 14, ly, anchor: "end" });
+    cands.push({ lx: p.x + 42, ly, anchor: "start" });
+    cands.push({ lx: p.x - 42, ly, anchor: "end" });
   }
   cands.sort((a, b) => Math.hypot(a.lx - p.x, a.ly - p.y) - Math.hypot(b.lx - p.x, b.ly - p.y));
-  let best = { lx: p.x, ly: Math.max(plotTop + 12, p.y - 16), anchor: "middle", box: [p.x - w / 2, p.y - 26, p.x + w / 2, p.y - 10] };
+  let best = { lx: p.x, ly: Math.max(plotTop + 6, p.y - 18), anchor: "middle", box: [p.x - w / 2, p.y - 29, p.x + w / 2, p.y - 14] };
   let bestPenalty = 1e9;
   for (const c of cands) {
     let lx = c.lx;
@@ -414,9 +418,9 @@ const pts = placedPts.map((p) => {
     let x1 = c.anchor === "start" ? lx : (c.anchor === "end" ? lx - w : lx - w / 2);
     let x2 = x1 + w;
     if (x1 < 52) { x1 = 52; x2 = x1 + w; lx = c.anchor === "start" ? x1 : (c.anchor === "end" ? x2 : x1 + w / 2); }
-    if (x2 > 396) { x2 = 396; x1 = x2 - w; lx = c.anchor === "start" ? x1 : (c.anchor === "end" ? x2 : x1 + w / 2); }
+    if (x2 > 368) { x2 = 368; x1 = x2 - w; lx = c.anchor === "start" ? x1 : (c.anchor === "end" ? x2 : x1 + w / 2); }
     const y1 = ly - 11;
-    const y2 = ly + 5;
+    const y2 = ly + 4;
     let penalty = Math.hypot((x1 + x2) / 2 - p.x, (y1 + y2) / 2 - p.y) * 0.08;
     for (const b of labelBoxes) {
       const ox = Math.max(0, Math.min(x2 + 4, b[2]) - Math.max(x1 - 4, b[0]));
@@ -438,8 +442,9 @@ const pts = placedPts.map((p) => {
   const cxLabel = (best.box[0] + best.box[2]) / 2;
   const cyLabel = (best.box[1] + best.box[3]) / 2;
   const needLeader = Math.hypot(cxLabel - p.x, cyLabel - p.y) > 15;
+  const leaderY2 = cyLabel < p.y ? best.box[3] + 1 : best.box[1] - 1;
   const selected = (qtyBySku[p.it.skuId] ?? 0) > 0;
-  return { ...p, shortTitle, labelX: best.lx, labelY: best.ly, anchor: best.anchor, needLeader, selected };
+  return { ...p, shortTitle, labelX: best.lx, labelY: best.ly, anchor: best.anchor, needLeader, leaderX2: cxLabel, leaderY2, selected };
 });
 const matchedCount = pts.filter((p) => p.matched).length;
 const budgetLineX = Math.min(plotRight, Math.max(plotLeft, plotLeft + Math.round((priceCap / maxPrice) * (plotRight - plotLeft))));
@@ -449,9 +454,14 @@ syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
 <Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
-  <Box direction="row" align="center" justify="between">
-    <Text size="md" weight="semibold">价格 × 甜度分布象限</Text>
-    <Text size="xs" tone="accent" tabular>命中 {matchedCount} / {pts.length} 款</Text>
+  <Box gap="xs">
+    <Box direction="row" align="center" justify="between">
+      <Text size="md" weight="semibold">价格 × 甜度分布象限</Text>
+      <Text size="xs" tone="accent" tabular>命中 {matchedCount} / {pts.length} 款</Text>
+    </Box>
+    {sameSugarTier && pts.length > 0 && (
+      <Text size="xs" tone="secondary">当前 {pts.length} 款均为{commonSugarLabel}（甜度 {commonSugarScore} 分），横轴按单价排布</Text>
+    )}
   </Box>
 
   <Box display="grid" columns={2} gap="lg">
@@ -459,27 +469,27 @@ syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined);
     <Slider label="甜度上限" min={0} max={100} step={5} value={sugarCap} unit="分" onChange={setSugarCap} />
   </Box>
 
-  <Svg viewBox="0 0 420 260" maxW={580} ariaLabel="商品价格与甜度二维分布象限">
-    <SvgText x="46" y="16" fontSize="9.5" fill="var(--g-muted)">↑ 甜度指数（越低越清爽）</SvgText>
-    <Rect x="46" y="28" width="356" height="184" rx="10" fill="#fafbfa" stroke="rgba(15,23,42,0.08)" strokeWidth="1" />
-    <SvgText x="54" y="41" fontSize="8.5" fill="var(--g-muted)" opacity="0.72">实惠偏甜</SvgText>
-    <SvgText x="394" y="41" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.72">高价偏甜</SvgText>
-    <SvgText x="54" y="205" fontSize="8.5" fill="var(--g-muted)" opacity="0.72">实惠清爽</SvgText>
-    <SvgText x="394" y="205" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.72">高价清爽</SvgText>
-    <Line x1="224" y1="48" x2="224" y2="194" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
-    <Line x1="54" y1="121" x2="394" y2="121" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
-    <Line x1={budgetLineX} y1="48" x2={budgetLineX} y2="194" stroke="var(--g-accent)" strokeWidth="1.5" strokeDasharray="4 4" />
-    <Line x1="54" y1={sugarLineY} x2="394" y2={sugarLineY} stroke="#0d0d0d" strokeWidth="1" strokeDasharray="3 4" opacity="0.35" />
-    <SvgText x="38" y="60" textAnchor="end" fontSize="9" fill="var(--g-muted)">高</SvgText>
-    <SvgText x="38" y="188" textAnchor="end" fontSize="9" fill="var(--g-muted)">低</SvgText>
-    <SvgText x="64" y="226" fontSize="8.5" fill="var(--g-muted)">¥0</SvgText>
-    <SvgText x="224" y="226" textAnchor="middle" fontSize="8.5" fill="var(--g-muted)">¥{Math.round(maxPrice / 2)}</SvgText>
-    <SvgText x="384" y="226" textAnchor="end" fontSize="8.5" fill="var(--g-muted)">¥{maxPrice}</SvgText>
-    <SvgText x="224" y="246" textAnchor="middle" fontSize="9.5" fill="var(--g-muted)">单价（元，越靠左越实惠）</SvgText>
+  <Svg viewBox="0 0 420 256" maxW={580} ariaLabel="商品价格与甜度二维分布象限">
+    <SvgText x="48" y="18" fontSize="9.5" fill="var(--g-muted)">↑ 甜度指数（越低越清爽）</SvgText>
+    <SvgText x="52" y="37" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">实惠偏甜</SvgText>
+    <SvgText x="368" y="37" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">高价偏甜</SvgText>
+    <Rect x="48" y="44" width="324" height="160" rx="10" fill="#fafbfa" stroke="rgba(15,23,42,0.08)" strokeWidth="1" />
+    <Line x1="210" y1="44" x2="210" y2="204" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
+    <Line x1="48" y1="124" x2="372" y2="124" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
+    <Line x1={budgetLineX} y1="44" x2={budgetLineX} y2="204" stroke="var(--g-accent)" strokeWidth="1.5" strokeDasharray="4 4" />
+    <Line x1="48" y1={sugarLineY} x2="372" y2={sugarLineY} stroke="#0d0d0d" strokeWidth="1" strokeDasharray="3 4" opacity="0.35" />
+    <SvgText x="40" y="60" textAnchor="end" fontSize="9" fill="var(--g-muted)">高</SvgText>
+    <SvgText x="40" y="195" textAnchor="end" fontSize="9" fill="var(--g-muted)">低</SvgText>
+    <SvgText x="52" y="218" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">实惠清爽</SvgText>
+    <SvgText x="210" y="218" textAnchor="middle" fontSize="8.5" fill="var(--g-muted)">¥{Math.round(maxPrice / 2)}</SvgText>
+    <SvgText x="368" y="218" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">高价清爽</SvgText>
+    <SvgText x="60" y="232" fontSize="8.5" fill="var(--g-muted)">¥0</SvgText>
+    <SvgText x="360" y="232" textAnchor="end" fontSize="8.5" fill="var(--g-muted)">¥{maxPrice}</SvgText>
+    <SvgText x="210" y="242" textAnchor="middle" fontSize="9.5" fill="var(--g-muted)">单价（元，越靠左越实惠）</SvgText>
     {pts.map((p) => (
       <G key={p.it.skuId} onClick={() => toggleSku(p.it.skuId)}>
         {p.needLeader && (
-          <Line x1={p.x} y1={p.y} x2={p.labelX} y2={p.labelY - 3} stroke="rgba(15,23,42,0.22)" strokeWidth="0.9" strokeDasharray="2 2" />
+          <Line x1={p.x} y1={p.y} x2={p.leaderX2} y2={p.leaderY2} stroke="rgba(15,23,42,0.24)" strokeWidth="0.9" strokeDasharray="2 2" />
         )}
         <Circle cx={p.x} cy={p.y} r={p.selected ? 7.5 : 5.5} fill={p.matched ? "var(--g-accent)" : "#cbd5e1"} stroke={p.selected ? "var(--g-ink)" : "none"} strokeWidth={p.selected ? "1.5" : "0"} opacity={p.matched ? 0.94 : 0.45} />
         <SvgText x={p.labelX} y={p.labelY} textAnchor={p.anchor} fontSize="9" fontWeight={p.selected ? "600" : "400"} fill={p.matched ? "var(--g-ink)" : "var(--g-muted)"}>{p.shortTitle}</SvgText>
@@ -691,11 +701,11 @@ def build_intelligent_ui_prompt(
             "## 零信任权威数据 & 反文不对货铁律",
             "- 严禁编造商品名称、价格、库存、门店名或图片 URL！商品数据必须从冻结只读全局对象 `__CATALOG__.items` 读取。",
             "- **初始选中项与件数 100% 对齐锁定草稿**：所有交互工作台的初始状态必须从 `__CATALOG__.defaultSkuIds` 与 `__CATALOG__.proposalQuantities` 初始化（严禁硬编码只选 `items[0]` 且 `quantity: 1`），确保首屏卡片总价 === 底部加购栏总价 === 锁定方案总价 === 正文总价。",
-            "- **所有价格必须带 `¥` 符号**：使用 `it.priceLabel` 或 `` `¥${(it.priceCent / 100).toFixed(2)}` ``，严禁输出裸数字 `it.priceYuan`！",
+            "- **所有价格必须带 `¥` 符号且多件商品清晰展示行小计**：使用 `it.priceLabel` 或 `` `¥${(it.priceCent / 100).toFixed(2)}` ``，严禁输出裸数字 `it.priceYuan`；在采购清单行内，当某件商品数量 `q > 1` 时，主价位必须加粗显示行小计 `¥{((it.priceCent * q) / 100).toFixed(2)}` 并在下方附浅色小字 `¥{(it.priceCent / 100).toFixed(2)} × {q}`（`q <= 1` 时直接显示单价 `¥{(it.priceCent / 100).toFixed(2)}`）。",
             "- **超预算视觉诚实与零冗余指标**：若存在预算上限，必须明确标出 `本轮预算 ¥XX`（绝不说 `今日预算`）；占比使用未截断的真实 `rawPct = Math.round((totalCent / budgetCent) * 100)`（仅把圆环/进度条弧长封顶到 100%，文字如实显示如 `227%`）；圆环内部第三行只放简短 `占用 {rawPct}%`（≤8 字符，绝不撞圆环边线），将 `本轮预算 ¥XX` 放在顶栏状态词；一旦 `over`（`totalCent > budgetCent`），状态词、圆环/进度条以及 `人均花费` `<Metric>` 必须**全部**切为 `tone=\"danger\"`（严禁超预算时仍显示健康绿色 `accent`）；不要在同一张卡里重复堆砌圆环 + `<Progress>` + `已选件数` KPI。",
-            "- **零英文 UI 标签与零工程术语**：界面和正文严禁出现 `BUDGET USED`、`SCORE`、`MySQL`、`skuId`、`priceCent`、`quoteVersion`、`sugarLevel=sugar_free`、`caffeine=none`、`服务端权威字段` 等英文/内部字段，统一用自然中文（`预算已用`、`综合分`、`本轮预算`、`无糖`、`无咖啡因`、`校内实时报价`）。",
-            "- **严禁重复展示同一商品 & 杜绝全 `-` 表格列**：对比类问题（`side_by_side_compare`）必须用 2 列并排卡 + 紧凑 `<Table>` 做真实横评，**严禁在并排对比卡顶部再加一个大型预算圆环**（避免整卡过高遮挡对比表）；绝不能在顶部 Hero 放一次第 1 款又在下面列表第一行重复放一遍；`<Table>` 仅当至少一款商品存在非空 `it.unitPriceLabel` 时才渲染 `折合单价` 列，评分列统一命名为 `综合分`（如 `88分`）。",
-            "- **防碰撞 SVG 象限铁律**：绘制 `<Svg>` 象限图时，**严禁**对中文文本使用 `transform=\"rotate(-90 ...)\"`；Y 轴标题必须水平放置在图框左上角上方（如 `↑ 甜度指数（越低越清爽）`）；象限四角名称放入独立留白角条，确保动态虚线绝不穿过象限标题；必须在 `:::js` 中实现确定性二维防碰撞分道排布与标签避让（必要时画细虚线牵引线），即使所有饮品都是 `sugarScore === 0` 也绝不能点字重叠。",
+            "- **零英文 UI 标签与零工程术语**：界面和正文严禁出现 `BUDGET USED`、`SCORE`、`MySQL`、`skuId`、`priceCent`、`quoteVersion`、`sugarLevel=sugar_free`、`caffeine=none`、`服务端权威字段` 等英文/内部字段，统一用自然中文（`预算已用`、`本轮预算`、`无糖`、`无咖啡因`、`低咖啡因`、`中咖啡因`、`高咖啡因`、`校内实时报价`）。",
+            "- **严禁黑盒合成评分 & 杜绝重复展示与全 `-` 表格列**：对比类问题（`side_by_side_compare`）必须用 2 列并排卡 + 紧凑 `<Table>` 做真实横评，**严禁在并排对比卡顶部再加一个大型预算圆环**（避免整卡过高遮挡对比表）；**严禁杜撰不透明的 `综合分` / `评分`（如 `82分`）或随意加权得分条**，排序仅使用透明事实维度（`折合单价优先` / `单价优先` / `低咖啡因优先`）；绝不能在顶部 Hero 放一次第 1 款又在下面列表第一行重复放一遍；`<Table>` 仅展示真实字段列 `[\"商品\", \"规格\", \"单价\", \"折合单价\", \"甜度\", \"咖啡因\", \"库存\"]`（仅当至少一款商品存在非空 `it.unitPriceLabel` 时才渲染 `折合单价` 列）。",
+            "- **真实坐标 + 防碰撞 SVG 象限铁律**：绘制 `<Svg>` 象限图时，**严禁**对中文文本使用 `transform=\"rotate(-90 ...)\"`；Y 轴标题必须水平放置在图框左上角上方（如 `↑ 甜度指数（越低越清爽）`）；**每个圆点的 Y 坐标必须 100% 严格等于其真实甜度值（`plotBottom - Math.round((sugar / 100) * (plotBottom - plotTop))`），严禁沿 Y 轴虚假上移散点**；仅当多款商品具有完全相同的 `(price, sugar)` 时才允许施加极小的水平 X 微调（`±7px`）且保持 Y 坐标真实不变；当全部商品处于同一甜度档位时必须展示诚实副标题说明（如 `当前 N 款均为无糖（甜度 0 分），横轴按单价排布`）；4 个象限角落标签（`实惠偏甜`/`高价偏甜`/`实惠清爽`/`高价清爽`）必须放在图框纵轴虚线跨度（`y1=\"44\"` 至 `y2=\"204\"`）的上下外部，数学上杜绝绿色价格阈值虚线穿过文字；文字标签通过全网格避让算法向上扇形排布并用细虚线牵引线（`strokeDasharray=\"2 2\"`）指向真实圆点。",
             "- **三段式真流式结构**：先输出 1 句简洁中文开场白 → 再输出 `:::js ... :::` + **唯一一张** `<Box surface=\"card\" ...>` 工作台（严格闭合 `</Box>`）→ 最后在 `</Box>` 之后用简洁纯净的 Markdown 补充对比总结与一句贴心选购建议。",
             "- **直接读取预计算商品字段**：`it.unitPriceLabel`（如 `¥0.90/100ml`）、`it.sugarLabel`、`it.sugarScore`、`it.caffeineLabel`、`it.caffeineScore`、`it.nonSpicy`。不要自己写正则算单价或估测糖度。",
             "- **所有可见数量、负数金额与派生指标必须与底部加购栏 100% 一致**：从 `__CATALOG__.selectableSkuIds`（若存在）过滤可勾选商品，并在列表副标题展示 `{it.specKey}`；负数差额/超预算必须格式化为 `-¥X.XX`（严禁输出 `¥-X.XX`）；调用 `syncProposalDraft(items, { budgetCent })`（有预算时务必传入第 2 参数 `{ budgetCent }` 以便宿主底部栏同步实时预算上限）。",
@@ -1012,8 +1022,15 @@ def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str,
         unit_label = str(raw.get("unitPriceLabel") or "")
         sugar_raw = str(attrs.get("sugarLevel") or "").lower()
         sugar_label, sugar_score = ("无糖", 0) if "free" in sugar_raw else (("低糖", 25) if "low" in sugar_raw else ("常规", 50))
-        caffeine_raw = str(attrs.get("caffeine") or "").lower()
-        caffeine_label, caffeine_score = ("无咖啡因", 0) if caffeine_raw in ("", "none", "zero") else ("含咖啡因", 60)
+        caffeine_raw = str(attrs.get("caffeine") or "").strip().lower()
+        if caffeine_raw in ("", "none", "zero", "caffeine_free"):
+            caffeine_label, caffeine_score = ("无咖啡因", 0)
+        elif caffeine_raw == "low":
+            caffeine_label, caffeine_score = ("低咖啡因", 25)
+        elif caffeine_raw == "high":
+            caffeine_label, caffeine_score = ("高咖啡因", 85)
+        else:
+            caffeine_label, caffeine_score = ("中咖啡因", 55)
         flavor_raw = str(attrs.get("flavor") or "").lower()
         store_name = str(raw.get("merchantName") or raw.get("storeName") or "校内门店")
         items.append({

@@ -584,6 +584,11 @@ export function isOrderInquiryAnswer(question?: string, answer?: string): boolea
   return qHit || aHit;
 }
 
+const FOLLOWUP_REFUSAL_ANSWER_RE = /(不对外提供|无法发送|内部资料|权限|已拦截|安全护栏|不对外展示)/;
+const FOLLOWUP_REFUSAL_QUESTION_RE = /(内部|风控|底价|成本红线)/;
+const FOLLOWUP_POLICY_QA_RE = /(自提点|营业时间|几点关门|售后|退款|核销|规则)/;
+const FOLLOWUP_OOS_REPLACEMENT_RE = /(没货|缺货|无货|售罄|替代|库存)/;
+
 /**
  * 结合当前回答与提案上下文生成 3–4 个零打字快捷追问胶囊。
  */
@@ -603,9 +608,20 @@ export function buildFollowUpChips(options: {
     budgetCent,
     isOrderInquiry,
     lastQuestion,
+    lastAnswer,
     itemTitles,
     variant = 'default',
   } = options;
+  const questionText = String(lastQuestion || '').trim();
+  const answerText = String(lastAnswer || '').trim();
+
+  if (
+    FOLLOWUP_REFUSAL_ANSWER_RE.test(answerText) ||
+    FOLLOWUP_REFUSAL_QUESTION_RE.test(questionText)
+  ) {
+    return [];
+  }
+
   if (hasProposal) {
     const uniqueTitles = [
       ...new Set(
@@ -614,7 +630,10 @@ export function buildFollowUpChips(options: {
           .filter(Boolean),
       ),
     ];
-    const cleanQuestion = String(lastQuestion || '')
+    if (uniqueTitles.length === 1 && FOLLOWUP_OOS_REPLACEMENT_RE.test(questionText)) {
+      return [];
+    }
+    const cleanQuestion = questionText
       .replace(/（[^）]*）/g, '')
       .trim()
       .slice(0, 36);
@@ -699,41 +718,29 @@ export function buildFollowUpChips(options: {
     return chips.slice(0, 4);
   }
 
-  if (isOrderInquiry) {
-    return [
-      {
-        label: '自提几点关门？',
-        icon: 'clock',
-        query: '校内自提点一般营业到几点，超时未取怎么处理？',
-      },
-      {
-        label: '20元内顺手带点零食',
-        icon: 'sparkles',
-        query: '顺便帮我推荐 20 元以内到店自提的热门零食或饮品',
-      },
-      {
-        label: '怎么申请售后退款？',
-        icon: 'shield',
-        query: '未取货或商品有问题的话，怎么申请退款售后？',
-      },
-    ];
+  if (
+    !isOrderInquiry ||
+    FOLLOWUP_POLICY_QA_RE.test(questionText) ||
+    FOLLOWUP_POLICY_QA_RE.test(answerText)
+  ) {
+    return [];
   }
 
   return [
     {
-      label: '30元内熬夜夜宵',
-      icon: 'flame',
-      query: '预算30元以内，帮我配一套熬夜复习夜宵，优先同一家自提点现货',
-    },
-    {
-      label: '20元内无糖提神',
+      label: '自提几点关门？',
       icon: 'clock',
-      query: '预算20元以内推荐无糖乌龙茶或美式咖啡',
+      query: '校内自提点一般营业到几点，超时未取怎么处理？',
     },
     {
-      label: '宿舍常备补给',
-      icon: 'cart',
-      query: '推荐宿舍常备抽纸和纯牛奶，预算40元以内',
+      label: '20元内顺手带点零食',
+      icon: 'sparkles',
+      query: '顺便帮我推荐 20 元以内到店自提的热门零食或饮品',
+    },
+    {
+      label: '怎么申请售后退款？',
+      icon: 'shield',
+      query: '未取货或商品有问题的话，怎么申请退款售后？',
     },
   ];
 }
