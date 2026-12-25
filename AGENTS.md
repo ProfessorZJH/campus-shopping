@@ -1,12 +1,13 @@
 # 校园智能导购及商品交易平台 · 工程入口
 
-## v4 第一性原理终态基线与核心不变量
+## 主线基线（main / v4 + Agent v5）与核心不变量
 
-- 本仓库当前以 `refactor/first-principles-v4` 为唯一主线终态基线（分支统一与归档决议见 [BRANCH-CONSOLIDATION-20261217.md](docs/architecture/BRANCH-CONSOLIDATION-20261217.md)），架构规则以 **[ADR-025](docs/architecture/decisions.md#adr-025第一性原理极简架构收敛与-v4-终态基线2026-12-16accepted)**、**[ADR-026](docs/architecture/decisions.md#adr-026wave-2-双运行模式向量架构exact--milvus轻量版本补偿一致性与单-redis-安全收敛2026-12-16accepted)** 及 **[ADR-027](docs/architecture/decisions.md#adr-027wave-4-严守小傅哥-ddd-七模块架构不变收口-http-状态码与统一业务错误码协议2026-12-16accepted)** 为唯一权威：
+- 本仓库当前以 `main` 为唯一主线基线（v4 第一性原理收敛已在 PR #141 合入 `main`，历史分支统一与归档决议见 [BRANCH-CONSOLIDATION-20261217.md](docs/architecture/BRANCH-CONSOLIDATION-20261217.md)）。架构规则以 **[ADR-025](docs/architecture/decisions.md#adr-025第一性原理极简架构收敛与-v4-终态基线2026-12-16accepted)**、**[ADR-026](docs/architecture/decisions.md#adr-026wave-2-双运行模式向量架构exact--milvus轻量版本补偿一致性与单-redis-安全收敛2026-12-16accepted)**、**[ADR-027](docs/architecture/decisions.md#adr-027wave-4-严守小傅哥-ddd-七模块架构不变收口-http-状态码与统一业务错误码协议2026-12-16accepted)** 及 **[ADR-028](docs/architecture/decisions.md#adr-028campus-buyer-agent-v5-控制流反转真相先锁双轨记忆与-intelligent-ui-权威绑定2026-12-24accepted)** 为权威：
   - **Wave 1（ADR-025）**：移除自研 AI Provider 控制面（`/admin/ai-providers`、`domain/aiprovider`、`AdminAiProviderCaseImpl`、`provider_router.py`、`ai_provider*` / `ai_route_*` 等）与僵尸表 `ai_run` / `ai_run_invocation`，回归标准 OpenAI 兼容环境变量配置；前端 7 套皮肤按需拆包懒加载，静态构建产物移出 Git；
   - **Wave 2（ADR-026）**：落地 `VECTOR_BACKEND=exact|milvus` 双运行模式向量检索、MySQL 权威向量/切片表与 `campus_ai_ro` 只读投影、轻量版本状态机补偿器（`VectorSyncCompensator`）及单 Redis 安全收敛；移除 Python 进程内 SQLite、`async_outbox_task`、`ai_sync_checkpoint` 与 `ProductVectorSyncJob`；
   - **Wave 3（ADR-025）**：落地商品/SKU 两级受控结构化属性（`ProductAttributesVO` / `SkuSpecAttributesVO`）、Python 神经符号 v2 导购与首页双冷启动混合推荐对照实验；
-  - **Wave 4（ADR-027）**：正式废止原 ADR-025“七模块合一”及引入 Flyway / `springdoc-openapi` / `vue-router` + `pinia` 条款，严守小傅哥 DDD 七模块架构与既有技术栈不变；收口标准 HTTP 2xx/4xx/5xx、唯一 `@RestControllerAdvice`（`GlobalApiExceptionHandler`）、统一业务错误码（含全链路 `traceId`）与 SSE 两阶段异常隔离（施工蓝图见 [WAVE4-HTTP-ERROR-CONTRACT-PLAN.md](docs/architecture/WAVE4-HTTP-ERROR-CONTRACT-PLAN.md)）。
+  - **Wave 4（ADR-027）**：正式废止原 ADR-025“七模块合一”及引入 Flyway / `springdoc-openapi` / `vue-router` + `pinia` 条款，严守小傅哥 DDD 七模块架构与既有技术栈不变；收口标准 HTTP 2xx/4xx/5xx、唯一 `@RestControllerAdvice`（`GlobalApiExceptionHandler`）、统一业务错误码（含全链路 `traceId`）与 SSE 两阶段异常隔离（施工蓝图见 [WAVE4-HTTP-ERROR-CONTRACT-PLAN.md](docs/architecture/WAVE4-HTTP-ERROR-CONTRACT-PLAN.md)）；
+  - **Agent v5（ADR-028，`b83fc779`，OpenSpec 已归档至 `openspec/changes/archive/2026-12-24-campus-buyer-agent-v5`）**：落地原生 6-Tool Agent 循环（`agent_loop.py` + `AgentInternalToolEndpoint`）、真相先锁（Draft-First, Narrate-Second）、引文级多轮与白名单跨会话偏好记忆（`/api/v1/ai/memory`）、SSE v3 透明思考流（6 事件协议）及 Intelligent UI（QuickJS-NG WASM）锁定快照绑定；移除旧 `genui-v2`、`genui-omega-v1` 及正则拦截管道。
 - **严禁破坏的核心不变量**：
   - 严守小傅哥 DDD 七模块结构、依赖倒置与既有技术栈边界（`types` / `api` 保持零 Spring 依赖、17 个 `I*Api` 契约与架构门禁不变）；
   - 交易强一致与确定性锁序（幂等下单、15 分钟超时关单、自提核销防重）；
@@ -16,8 +17,8 @@
 
 ## 项目事实
 
-- **后端栈与模块**：Java 17 / Spring Boot 3.4.3 / MyBatis 3.0.4，严守小傅哥 DDD 七模块结构——`campus-shopping-types`（公共错误与类型，零 Spring）、`campus-shopping-api`（17 个 `I*Api` 接口与 DTO，零 Spring）、`campus-shopping-domain`（聚合规则与 Port）、`campus-shopping-case`（跨域事务与补偿编排）、`campus-shopping-infrastructure`（数据库/Redis/对象存储/AI 远程适配）、`campus-shopping-trigger`（17 个 Controller 共 119 条 OpenAPI 路由 + 4 个独立协议 Endpoint + 唯一 `GlobalApiExceptionHandler`）与 `campus-shopping-app`（启动配置）。
-- **数据与缓存基础设施**：MySQL 8.0（46 张权威表 / 27 份不可变迁移）为交易与向量唯一权威事实库；单 Redis 实例（`maxmemory 256mb` + `volatile-lfu` + 键基数/TTL 上限 + 75% 内存水位缓存写熔断）通过 Redis/Redisson 提供共享会话、限流、自提核销、展示缓存与任务协调。
+- **后端栈与模块**：Java 17 / Spring Boot 3.4.3 / MyBatis 3.0.4，严守小傅哥 DDD 七模块结构——`campus-shopping-types`（公共错误与类型，零 Spring）、`campus-shopping-api`（17 个 `I*Api` 接口与 DTO，零 Spring）、`campus-shopping-domain`（聚合规则与 Port）、`campus-shopping-case`（跨域事务与补偿编排）、`campus-shopping-infrastructure`（数据库/Redis/对象存储/AI 远程适配）、`campus-shopping-trigger`（17 个 Controller 共 122 条 OpenAPI 路由 + 5 个独立协议 Endpoint + 唯一 `GlobalApiExceptionHandler`）与 `campus-shopping-app`（启动配置）。
+- **数据与缓存基础设施**：MySQL 8.0（47 张权威表 / 28 份不可变迁移）为交易与向量唯一权威事实库；单 Redis 实例（`maxmemory 256mb` + `volatile-lfu` + 键基数/TTL 上限 + 75% 内存水位缓存写熔断）通过 Redis/Redisson 提供共享会话、限流、自提核销、展示缓存与任务协调。
 - **前端与 AI 服务**：`frontend/` 为 Vue 3（唯一前端源在 `frontend/src/`，7 套皮肤按需拆包懒加载，零静态构建副本入 Git）；`ai-service/` 为完全无状态 Python 3.11 FastAPI 服务（零进程内 SQLite、`VECTOR_BACKEND=exact|milvus` 双模式向量检索 + `campus_ai_ro` 只读 MySQL 投影）。构建使用 Node 22.16.0、Python 3.11、Maven Wrapper 3.9.9 和仓库锁文件。
 - **扩展与验证边界**：支持多 Java 实例与多无状态 Python 实例连接同一 MySQL 8.0 / 单 Redis（已解除单 Python 进程状态限制）；支付均为模拟。生产部署、多副本高并发、真实 Milvus 规模压测与真实外部 AI 的验证范围以对应报告为准。
 
