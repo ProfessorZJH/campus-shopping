@@ -2,12 +2,12 @@ name: Campus Shopping - Real Acceptance
 
 on:
   push:
-    branches: [main, refactor/first-principles-v4]
+    branches: [main]
   # 必需检查必须覆盖所有PR，AGENTS/模板等改动也不能因路径过滤永久Pending。
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   schedule:
-    - cron: '0 19 * * *'
+    - cron: '0 19 * * 0'
   workflow_dispatch:
     inputs:
       external_ai:
@@ -26,8 +26,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-scope:
+    name: Detect CI scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.scope.outputs.full }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+      python: ${{ steps.scope.outputs.python }}
+      java: ${{ steps.scope.outputs.java }}
+      browser: ${{ steps.scope.outputs.browser }}
+      delivery_images: ${{ steps.scope.outputs.delivery_images }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Compute fail-closed CI shards
+        id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python scripts/detect-ci-scope.py
+
   frontend-ci:
     name: Frontend CI
+    needs: [detect-scope]
+    if: needs.detect-scope.outputs.frontend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -58,6 +85,8 @@ jobs:
 
   python-ci:
     name: Python CI
+    needs: [detect-scope]
+    if: needs.detect-scope.outputs.python == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -90,6 +119,8 @@ jobs:
 
   java-unit-and-contract:
     name: Java Unit & Contract
+    needs: [detect-scope]
+    if: needs.detect-scope.outputs.java == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -172,24 +203,64 @@ jobs:
 
   quick-quality:
     name: Quick quality gates
-    needs: [frontend-ci, python-ci, java-unit-and-contract]
+    needs:
+      - detect-scope
+      - frontend-ci
+      - python-ci
+      - java-unit-and-contract
+      - java-mysql-redis-integration
+      - browser-contract
+      - delivery-images
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      IS_DRAFT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == true }}
+      SCOPE_RESULT: ${{ needs.detect-scope.result }}
+      NEED_FRONTEND: ${{ needs.detect-scope.outputs.frontend }}
+      RES_FRONTEND: ${{ needs.frontend-ci.result }}
+      NEED_PYTHON: ${{ needs.detect-scope.outputs.python }}
+      RES_PYTHON: ${{ needs.python-ci.result }}
+      NEED_JAVA: ${{ needs.detect-scope.outputs.java }}
+      RES_JAVA: ${{ needs.java-unit-and-contract.result }}
+      RES_JAVA_IT: ${{ needs.java-mysql-redis-integration.result }}
+      NEED_BROWSER: ${{ needs.detect-scope.outputs.browser }}
+      RES_BROWSER: ${{ needs.browser-contract.result }}
+      NEED_IMAGES: ${{ needs.detect-scope.outputs.delivery_images }}
+      RES_IMAGES: ${{ needs.delivery-images.result }}
     steps:
-      - name: Verify parallel quick quality jobs passed
+      - name: Verify fail-closed CI shards passed
         shell: bash
         run: |
           set -euo pipefail
-          echo "frontend-ci=${{ needs.frontend-ci.result }}"
-          echo "python-ci=${{ needs.python-ci.result }}"
-          echo "java-unit-and-contract=${{ needs.java-unit-and-contract.result }}"
-          test "${{ needs.frontend-ci.result }}" = "success"
-          test "${{ needs.python-ci.result }}" = "success"
-          test "${{ needs.java-unit-and-contract.result }}" = "success"
+          echo "detect-scope=$SCOPE_RESULT is_draft=$IS_DRAFT_PR"
+          test "$SCOPE_RESULT" = "success"
+          check_shard() {
+            local name="$1" need="$2" res="$3" skip_on_draft="$4"
+            echo "$name need=$need result=$res"
+            if [ "$res" = "failure" ] || [ "$res" = "cancelled" ]; then
+              echo "::error::$name ended with $res"
+              exit 1
+            fi
+            if [ "$need" = "true" ]; then
+              if [ "$skip_on_draft" = "true" ] && [ "$IS_DRAFT_PR" = "true" ]; then
+                if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then exit 1; fi
+              elif [ "$res" != "success" ]; then
+                echo "::error::Required shard $name did not succeed (result=$res)"
+                exit 1
+              fi
+            fi
+          }
+          check_shard "frontend-ci" "$NEED_FRONTEND" "$RES_FRONTEND" "false"
+          check_shard "python-ci" "$NEED_PYTHON" "$RES_PYTHON" "false"
+          check_shard "java-unit-and-contract" "$NEED_JAVA" "$RES_JAVA" "false"
+          check_shard "java-mysql-redis-integration" "$NEED_JAVA" "$RES_JAVA_IT" "true"
+          check_shard "browser-contract" "$NEED_BROWSER" "$RES_BROWSER" "true"
+          check_shard "delivery-images" "$NEED_IMAGES" "$RES_IMAGES" "true"
 
   java-mysql-redis-integration:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [detect-scope]
+    if: needs.detect-scope.outputs.java == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     name: Java MySQL & Single Redis Integration
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -235,6 +306,7 @@ jobs:
             echo 'MYSQL_TEST_URL=jdbc:mysql://127.0.0.1:3307/campus_shopping_it?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC'
             echo 'MYSQL_TEST_USERNAME=campus_it'
             echo "MYSQL_TEST_PASSWORD=$PASSWORD"
+            echo "MYSQL_ROOT_PASSWORD=$ROOT_PASSWORD"
             echo "DB_PASSWORD=$PASSWORD"
             echo "AI_MYSQL_RO_PASSWORD=$AI_RO_PASSWORD"
             echo 'ADMIN_USERNAME=ci_admin'
@@ -364,57 +436,46 @@ jobs:
           python ai-service/evaluate.py --dataset campus-shopping-v1 --split smoke --profile controlled --adapter java-mysql --experiments P-L,P-D,P-H,P-H-R,P-TERMS --java-results var/evaluation/java-results.json
           python ai-service/evaluate.py --dataset campus-shopping-v2 --split smoke --profile controlled --adapter java-mysql --experiments P-L,P-D,P-H,P-H-R,P-TERMS --java-results var/evaluation/java-results-v2.json
           python ai-service/evaluate.py --safety-results var/evaluation/safety
-      - name: Start independent real MySQL / Spring / stateless FastAPI
+      - name: Start independent Spring / stateless FastAPI on isolated campus_shopping DB
         shell: bash
         run: |
           set -euo pipefail
-          E2E_ROOT_PASSWORD=$(openssl rand -hex 32)
-          echo "::add-mask::$E2E_ROOT_PASSWORD"
-          docker run -d --name campus-mysql-e2e -p 127.0.0.1:3308:3306 \
-            -e MYSQL_ROOT_PASSWORD="$E2E_ROOT_PASSWORD" -e MYSQL_DATABASE=campus_shopping \
-            -e MYSQL_USER=campus_app -e MYSQL_PASSWORD="$DB_PASSWORD" \
-            mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
-          READY=0
-          for attempt in $(seq 1 90); do
-            if docker exec -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -ucampus_app \
-              -e 'SELECT 1' campus_shopping >/dev/null 2>&1; then READY=1; break; fi
-            sleep 2
-          done
-          test "$READY" = 1 || { echo 'MySQL E2E did not become ready'; exit 1; }
-          docker exec -i -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -ucampus_app \
+          docker exec -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" campus-mysql-it mysql -uroot -e \
+            "CREATE DATABASE IF NOT EXISTS campus_shopping CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS 'campus_app'@'%' IDENTIFIED BY '${DB_PASSWORD}'; ALTER USER 'campus_app'@'%' IDENTIFIED BY '${DB_PASSWORD}'; GRANT ALL ON campus_shopping.* TO 'campus_app'@'%'; FLUSH PRIVILEGES;"
+          docker exec -i -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-it mysql -ucampus_app \
             campus_shopping < campus-shopping-app/src/main/resources/schema.sql
-          docker exec -i -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -ucampus_app \
+          docker exec -i -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-it mysql -ucampus_app \
             campus_shopping < campus-shopping-app/src/main/resources/data.sql
-          docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -uroot -e \
+          docker exec -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" campus-mysql-it mysql -uroot -e \
             "CREATE USER IF NOT EXISTS 'campus_ai_ro'@'%' IDENTIFIED BY '${AI_MYSQL_RO_PASSWORD}'; REVOKE ALL PRIVILEGES, GRANT OPTION FROM 'campus_ai_ro'@'%';"
           for ai_tbl in ai_product_vector ai_knowledge_chunk ai_vector_index_meta; do
-            if [ "$(docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -N -s -uroot \
+            if [ "$(docker exec -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" campus-mysql-it mysql -N -s -uroot \
               -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='campus_shopping' AND table_name='${ai_tbl}'")" = "1" ]; then
-              docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -uroot -e \
+              docker exec -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" campus-mysql-it mysql -uroot -e \
                 "GRANT SELECT ON campus_shopping.${ai_tbl} TO 'campus_ai_ro'@'%';"
             fi
           done
-          docker exec -e MYSQL_PWD="$E2E_ROOT_PASSWORD" campus-mysql-e2e mysql -uroot -e "FLUSH PRIVILEGES;"
+          docker exec -e MYSQL_PWD="$MYSQL_ROOT_PASSWORD" campus-mysql-it mysql -uroot -e "FLUSH PRIVILEGES;"
           mkdir -p var/ci docs/testing/evidence
           (
             cd ai-service
             VECTOR_BACKEND=exact \
               AI_MYSQL_RO_HOST=127.0.0.1 \
-              AI_MYSQL_RO_PORT=3308 \
+              AI_MYSQL_RO_PORT=3307 \
               AI_MYSQL_RO_DB=campus_shopping \
               AI_MYSQL_RO_USER=campus_ai_ro \
               AI_MYSQL_RO_SSL_MODE=DISABLED \
               python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8100
           ) >var/ci/ai.log 2>&1 &
           echo $! >var/ci/ai.pid
-          DB_URL='jdbc:mysql://127.0.0.1:3308/campus_shopping?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC' \
+          DB_URL='jdbc:mysql://127.0.0.1:3307/campus_shopping?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC' \
             DB_USERNAME=campus_app BOOTSTRAP_ADMIN=true SESSION_COOKIE_SECURE=false \
             java -jar campus-shopping-app/target/campus-shopping-app.jar --spring.profiles.active=dev \
             >var/ci/app.log 2>&1 &
           echo $! >var/ci/app.pid
           for attempt in $(seq 1 120); do
             if curl -fsS http://127.0.0.1:8091/api/v1/categories | grep -q '"code":"0000"' \
-              && [ "$(docker exec -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-e2e mysql -N -s -ucampus_app \
+              && [ "$(docker exec -e MYSQL_PWD="$DB_PASSWORD" campus-mysql-it mysql -N -s -ucampus_app \
                 -e "SELECT COUNT(*) FROM iam_user u JOIN iam_platform_role r ON r.user_id=u.id WHERE u.username='ci_admin' AND r.role='PLATFORM_ADMIN'" campus_shopping)" = "1" ]; then
               exit 0
             fi
@@ -427,7 +488,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DB_URL='jdbc:mysql://127.0.0.1:3308/campus_shopping?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC' \
+          DB_URL='jdbc:mysql://127.0.0.1:3307/campus_shopping?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC' \
             DB_USERNAME=campus_app BOOTSTRAP_ADMIN=false SESSION_COOKIE_SECURE=false PORT=8092 \
             java -jar campus-shopping-app/target/campus-shopping-app.jar --spring.profiles.active=dev \
             >var/ci/app-secondary.log 2>&1 &
@@ -473,10 +534,11 @@ jobs:
           for file in var/ci/app-secondary.pid var/ci/app.pid var/ci/ai.pid; do
             if [ -f "$file" ]; then kill "$(cat "$file")" || true; fi
           done
-          docker rm -f campus-mysql-it campus-mysql-e2e campus-redis-it || true
+          docker rm -f campus-mysql-it campus-redis-it || true
 
   browser-contract:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [detect-scope]
+    if: needs.detect-scope.outputs.browser == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     name: Chromium browser contracts
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -517,7 +579,8 @@ jobs:
           path: docs/testing/evidence/**
 
   delivery-images:
-    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    needs: [detect-scope]
+    if: needs.detect-scope.outputs.delivery_images == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     name: Actual delivery images / isolated Compose transaction chain
     runs-on: ubuntu-24.04
     timeout-minutes: 40
