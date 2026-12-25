@@ -461,14 +461,15 @@ class _ProviderCore:
     ):
         """原生多轮 Agent v5 流式调用：直接透传 reasoning_content、content 并增量组装 tool_calls。"""
         s = self.settings
+        clean_messages = minimized(messages)
         yield from self._run_llm_stream(
             audit_op="agent.stream",
-            audit_count=len(messages),
-            audit_payload={"messagesCount": len(messages), "toolsCount": len(tools or [])},
+            audit_count=len(clean_messages),
+            audit_payload=clean_messages,
             open_fn=lambda url, headers, want_usage, deadline, on_attempt: open_agent_chat_stream_with_usage_fallback(
                 http_client_fn=lambda rem: self._http_client("llm", read_timeout=rem),
                 is_real_client_fn=lambda c: isinstance(c, _REAL_HTTPX_CLIENT) and _is_real_httpx_client(),
-                url=url, headers=headers, model=s.llm_model, messages=messages, tools=tools, tool_choice=tool_choice,
+                url=url, headers=headers, model=s.llm_model, messages=clean_messages, tools=tools, tool_choice=tool_choice,
                 want_usage=want_usage, deadline=deadline,
                 max_retries=self._MAX_RETRIES, base_delay=self._RETRY_DELAY_SECONDS, max_delay=self._RETRY_MAX_DELAY_SECONDS,
                 max_response_bytes=MAX_STREAM_RESPONSE_BYTES, clock=self._clock, sleeper=time.sleep,

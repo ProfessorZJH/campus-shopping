@@ -79,6 +79,14 @@ public class AgentToolGateway {
     private static final int MAX_DRAFT_CACHE_ENTRIES = 512;
     private static final String INTERNAL_REDACTED_NOTICE = "该资料为校内内部文档，原文禁止外发远端模型；请仅提示用户查看下方授权引用卡或联系校内管理员。";
     private static final Pattern TOKEN_RE = Pattern.compile("[\\u3400-\\u9fff]{2,}|[A-Za-z0-9_-]{2,20}");
+    private static final Pattern SPEC_VOLUME_RE = Pattern.compile(
+        "(?i)(?<![A-Za-z0-9.])(?:(\\d+)\\s*[×xX*＊]\\s*)?(\\d+(?:\\.\\d+)?)\\s*(ml|毫升|l|升)(?![A-Za-z])(?:\\s*[×xX*＊]\\s*(\\d+))?"
+    );
+    private static final Pattern SPEC_WEIGHT_RE = Pattern.compile(
+        "(?i)(?<![A-Za-z0-9.])(?:(\\d+)\\s*[×xX*＊]\\s*)?(\\d+(?:\\.\\d+)?)\\s*(kg|千克|公斤|g|克)(?![A-Za-z])(?:\\s*[×xX*＊]\\s*(\\d+))?"
+    );
+    private static final Pattern SPEC_PACK_UNIT_RE = Pattern.compile("(?<![A-Za-z0-9.])(\\d+)\\s*(支|瓶|罐|听|包|袋|盒|桶|杯|片|枚|根|条|卷|个|本|双)(?:装)?");
+    private static final Pattern SPEC_TRAILING_PACK_RE = Pattern.compile("(?<![A-Za-z0-9.])(\\d+)\\s*(?:支|瓶|罐|听|包|袋|盒|桶|杯|片|枚|根|条|卷|个|本|双)装");
 
     private final ICatalogCandidateQuery catalog;
     private final IInventoryService inventory;
@@ -98,8 +106,13 @@ public class AgentToolGateway {
         LockedDraftSnapshot snapshot,
         List<ProposalItemVO> proposalItems,
         List<AiCitationVO> verifiedCitations,
-        Instant expiresAt
-    ) {}
+        Instant expiresAt,
+        Instant createdAt
+    ) {
+        public CachedLockedDraft(LockedDraftSnapshot snapshot, List<ProposalItemVO> proposalItems, List<AiCitationVO> verifiedCitations, Instant expiresAt) {
+            this(snapshot, proposalItems, verifiedCitations, expiresAt, Instant.EPOCH);
+        }
+    }
 
     @Autowired
     public AgentToolGateway(
@@ -632,8 +645,8 @@ public class AgentToolGateway {
                         new AiCitationVO(
                             doc.id(),
                             cId,
-                            doc.title(),
-                            "PUBLIC".equals(doc.visibility()) ? snippet : "内部资料来源，原文片段不公开展示",
+                            externalAllowed ? doc.title() : "校内内部资料",
+                            externalAllowed ? snippet : "内部资料来源，原文片段不公开展示",
                             1.0,
                             doc.rootId(),
                             doc.version(),
@@ -703,7 +716,7 @@ public class AgentToolGateway {
         String planTitle = ArtifactDraftAssembler.sanitizeTitle(request.planTitle(), "校内实时核验推荐方案");
         String renderMode = "intelligent_ui".equals(request.renderMode()) ? "intelligent_ui" : "native";
         List<String> compareDims = ArtifactDraftAssembler.sanitizeCompareDims(request.compareDims());
-        String signedPayload = signLockedDraft(claims, draftId, outcome.draftHash(), proposalItems);
+        String signedPayload = signLockedDraft(claims, draftId, outcome.draftHash(), outcome.totalCent(), outcome.budgetCent(), proposalItems);
 
         LockedDraftSnapshot snapshot = new LockedDraftSnapshot(
             draftId,
@@ -720,7 +733,11 @@ public class AgentToolGateway {
             List.copyOf(safeCitations),
             signedPayload
         );
-        cacheLockedDraft(claims, draftId, new CachedLockedDraft(snapshot, List.copyOf(proposalItems), List.copyOf(verifiedCitations), claims.expiresAt()));
+        cacheLockedDraft(
+            claims,
+            draftId,
+            new CachedLockedDraft(snapshot, List.copyOf(proposalItems), List.copyOf(verifiedCitations), claims.expiresAt(), clock.instant())
+        );
         return new CommitDraftResponse("LOCKED", snapshot, List.of(), null);
     }
 
@@ -758,7 +775,7 @@ public class AgentToolGateway {
                 )
             )
             .toList();
-        String expected = signLockedDraft(claims, snapshot.draftId(), snapshot.draftHash(), items);
+        String expected = signLockedDraft(claims, snapshot.draftId(), snapshot.draftHash(), snapshot.totalCent(), snapshot.budgetCent(), items);
         return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), snapshot.signedPayload().getBytes(StandardCharsets.UTF_8));
     }
 
@@ -773,12 +790,84 @@ public class AgentToolGateway {
         );
     }
 
+    /** 跨实例或缓存淘汰场景下，基于全字段条目级 HMAC 签名载荷安全恢复已锁定的草稿条目（绝不信任未签名/篡改载荷）。 */
+    @SuppressWarnings("unchecked")
+    public Optional<CachedLockedDraft> verifyAndRecoverSignedDraft(TurnCapabilityTokenService.Claims claims, Map<String, Object> rawLockedDraft) {
+        if (claims == null || rawLockedDraft == null) return Optional.empty();
+        if (!(rawLockedDraft.get("draftId") instanceof String draftId) || draftId.isBlank()) return Optional.empty();
+        if (!(rawLockedDraft.get("draftHash") instanceof String draftHash) || draftHash.isBlank()) return Optional.empty();
+        if (!(rawLockedDraft.get("signedPayload") instanceof String signedPayload) || signedPayload.isBlank()) return Optional.empty();
+        if (!(rawLockedDraft.get("items") instanceof List<?> rawItems) || rawItems.isEmpty()) return Optional.empty();
+
+        List<ProposalItemVO> items = new ArrayList<>(rawItems.size());
+        long computedTotalCent = 0L;
+        for (Object entry : rawItems) {
+            if (!(entry instanceof Map<?, ?> m)) return Optional.empty();
+            String skuId = m.get("skuId") instanceof String s ? s.trim() : "";
+            String merchantId = m.get("merchantId") instanceof String s ? s.trim() : "";
+            String title = m.get("title") instanceof String s ? s : "";
+            String specKey = m.get("specKey") instanceof String s ? s : "";
+            long priceCent = m.get("priceCent") instanceof Number n ? n.longValue() : -1L;
+            long quoteVersion = m.get("quoteVersion") instanceof Number n ? n.longValue() : 0L;
+            int quantity = m.get("quantity") instanceof Number n ? n.intValue() : 0;
+            String imageUrl = m.get("imageUrl") instanceof String s ? s : "";
+            String productId = m.get("productId") instanceof String s ? s : "";
+            String reason = m.get("reason") instanceof String s ? s : "";
+            if (skuId.isEmpty() || merchantId.isEmpty() || priceCent <= 0L || quantity < 1 || quantity > 99) return Optional.empty();
+            try {
+                computedTotalCent = Math.addExact(computedTotalCent, Math.multiplyExact(priceCent, (long) quantity));
+            } catch (ArithmeticException ex) {
+                return Optional.empty();
+            }
+            items.add(new ProposalItemVO(skuId, merchantId, title, specKey, priceCent, quoteVersion, quantity, imageUrl, productId, reason));
+        }
+
+        Long budgetCent = rawLockedDraft.get("budgetCent") instanceof Number n ? n.longValue() : null;
+        long totalCent = rawLockedDraft.get("totalCent") instanceof Number n ? n.longValue() : -1L;
+        if (totalCent != computedTotalCent) {
+            return Optional.empty();
+        }
+        String expected = signLockedDraft(claims, draftId, draftHash, totalCent, budgetCent, items);
+        if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), signedPayload.getBytes(StandardCharsets.UTF_8))) {
+            return Optional.empty();
+        }
+        LockedDraftSnapshot recoveredSnapshot = new LockedDraftSnapshot(
+            draftId,
+            draftHash,
+            rawLockedDraft.get("planTitle") instanceof String s ? s : "校内实时核验推荐方案",
+            rawLockedDraft.get("renderMode") instanceof String s ? s : "native",
+            totalCent,
+            ArtifactDraftAssembler.formatYuan(totalCent),
+            budgetCent,
+            budgetCent == null ? null : budgetCent - totalCent,
+            Boolean.TRUE.equals(rawLockedDraft.get("sameStore")),
+            List.of(),
+            List.of(),
+            List.of(),
+            signedPayload
+        );
+        return Optional.of(new CachedLockedDraft(recoveredSnapshot, List.copyOf(items), List.of(), claims.expiresAt(), clock.instant()));
+    }
+
     private void cacheLockedDraft(TurnCapabilityTokenService.Claims claims, String draftId, CachedLockedDraft entry) {
         if (draftCache.size() >= MAX_DRAFT_CACHE_ENTRIES) {
             Instant now = clock.instant();
             draftCache.entrySet().removeIf(e -> e.getValue().expiresAt().isBefore(now));
             if (draftCache.size() >= MAX_DRAFT_CACHE_ENTRIES) {
-                draftCache.clear();
+                // 仅按最老创建时间/最早到期时间淘汰约 10% 槽位，绝不 clear() 误杀全站其他用户活跃草稿
+                int toEvict = Math.max(1, MAX_DRAFT_CACHE_ENTRIES / 10);
+                draftCache
+                    .entrySet()
+                    .stream()
+                    .sorted(
+                        Comparator.<Map.Entry<String, CachedLockedDraft>, Instant>comparing(e -> e.getValue().createdAt()).thenComparing(e ->
+                            e.getValue().expiresAt()
+                        )
+                    )
+                    .limit(toEvict)
+                    .map(Map.Entry::getKey)
+                    .toList()
+                    .forEach(draftCache::remove);
             }
         }
         draftCache.put(cacheKey(claims, draftId), entry);
@@ -788,8 +877,15 @@ public class AgentToolGateway {
         return claims.conversationId() + ":" + claims.turnToken() + ":" + draftId;
     }
 
-    private String signLockedDraft(TurnCapabilityTokenService.Claims claims, String draftId, String draftHash, List<ProposalItemVO> items) {
-        StringBuilder sb = new StringBuilder("drf-sig-v1|")
+    private String signLockedDraft(
+        TurnCapabilityTokenService.Claims claims,
+        String draftId,
+        String draftHash,
+        long totalCent,
+        Long budgetCent,
+        List<ProposalItemVO> items
+    ) {
+        StringBuilder sb = new StringBuilder("drf-sig-v2|")
             .append(claims.actor())
             .append('|')
             .append(claims.conversationId())
@@ -800,7 +896,25 @@ public class AgentToolGateway {
             .append('|')
             .append(draftHash)
             .append('|')
+            .append(totalCent)
+            .append('|')
+            .append(budgetCent == null ? "none" : budgetCent)
+            .append('|')
             .append(items.size());
+        for (ProposalItemVO it : items) {
+            sb.append('|')
+                .append(nullSafe(it.skuId()))
+                .append(':')
+                .append(nullSafe(it.productId()))
+                .append(':')
+                .append(nullSafe(it.merchantId()))
+                .append(':')
+                .append(it.priceCent())
+                .append(':')
+                .append(it.quoteVersion())
+                .append(':')
+                .append(it.quantity());
+        }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(draftSignKey, "HmacSHA256"));
@@ -899,18 +1013,97 @@ public class AgentToolGateway {
     }
 
     private static String formatUnitPrice(SkuOfferVO o) {
+        if (o == null || o.priceCent() <= 0L) return "";
         SkuSpecAttributesVO sa = o.skuSpecAttributes();
-        if (sa == null || o.priceCent() <= 0L) return "";
-        int pack = sa.packCount() != null && sa.packCount() > 0 ? sa.packCount() : 1;
-        if (sa.netVolumeMl() != null && sa.netVolumeMl() > 0) {
-            double per100ml = o.priceCent() / 100.0 / ((sa.netVolumeMl() * (double) pack) / 100.0);
-            return String.format("¥%.2f/100ml", per100ml);
+        int saPack = sa != null && sa.packCount() != null && sa.packCount() > 0 ? sa.packCount() : 1;
+        if (sa != null && sa.netVolumeMl() != null && sa.netVolumeMl() > 0) {
+            double per100ml = o.priceCent() / 100.0 / ((sa.netVolumeMl() * (double) saPack) / 100.0);
+            return String.format(Locale.ROOT, "¥%.2f/100ml", per100ml);
         }
-        if (sa.netWeightG() != null && sa.netWeightG() > 0) {
-            double per100g = o.priceCent() / 100.0 / ((sa.netWeightG() * (double) pack) / 100.0);
-            return String.format("¥%.2f/100g", per100g);
+        if (sa != null && sa.netWeightG() != null && sa.netWeightG() > 0) {
+            double per100g = o.priceCent() / 100.0 / ((sa.netWeightG() * (double) saPack) / 100.0);
+            return String.format(Locale.ROOT, "¥%.2f/100g", per100g);
+        }
+        String spec = o.specKey();
+        if (spec != null && !spec.isBlank()) {
+            Matcher vol = SPEC_VOLUME_RE.matcher(spec);
+            if (vol.find()) {
+                double amount = parsePositiveDouble(vol.group(2));
+                if (amount > 0.0d) {
+                    String unit = vol.group(3).toLowerCase(Locale.ROOT);
+                    double ml = "l".equals(unit) || "升".equals(unit) ? amount * 1000.0d : amount;
+                    int pack = resolveSpecPack(vol.group(1), vol.group(4), spec, vol.end(), saPack);
+                    double totalMl = ml * pack;
+                    if (totalMl > 0.0d && totalMl <= 1_000_000_000.0d) {
+                        double per100ml = o.priceCent() / 100.0 / (totalMl / 100.0);
+                        return String.format(Locale.ROOT, "¥%.2f/100ml", per100ml);
+                    }
+                }
+            }
+            Matcher wt = SPEC_WEIGHT_RE.matcher(spec);
+            if (wt.find()) {
+                double amount = parsePositiveDouble(wt.group(2));
+                if (amount > 0.0d) {
+                    String unit = wt.group(3).toLowerCase(Locale.ROOT);
+                    double grams = "kg".equals(unit) || "千克".equals(unit) || "公斤".equals(unit) ? amount * 1000.0d : amount;
+                    int pack = resolveSpecPack(wt.group(1), wt.group(4), spec, wt.end(), saPack);
+                    double totalG = grams * pack;
+                    if (totalG > 0.0d && totalG <= 1_000_000_000.0d) {
+                        double per100g = o.priceCent() / 100.0 / (totalG / 100.0);
+                        return String.format(Locale.ROOT, "¥%.2f/100g", per100g);
+                    }
+                }
+            }
+            Matcher packUnit = SPEC_PACK_UNIT_RE.matcher(spec);
+            if (packUnit.find()) {
+                int count = parsePositiveInt(packUnit.group(1));
+                if (count >= 2 && count <= SkuSpecAttributesVO.MAX_PACK_COUNT) {
+                    double perUnit = o.priceCent() / 100.0 / count;
+                    return String.format(Locale.ROOT, "¥%.2f/%s", perUnit, packUnit.group(2));
+                }
+            }
+        }
+        if (sa != null && sa.packCount() != null && sa.packCount() >= 2) {
+            String unitLabel = sa.unitLabel() != null && !sa.unitLabel().isBlank() ? sa.unitLabel().trim() : "件";
+            double perUnit = o.priceCent() / 100.0 / sa.packCount();
+            return String.format(Locale.ROOT, "¥%.2f/%s", perUnit, unitLabel);
         }
         return "";
+    }
+
+    private static double parsePositiveDouble(String raw) {
+        if (raw == null || raw.isBlank()) return -1.0d;
+        try {
+            double v = Double.parseDouble(raw);
+            return Double.isFinite(v) && v > 0.0d ? v : -1.0d;
+        } catch (NumberFormatException ignored) {
+            return -1.0d;
+        }
+    }
+
+    private static int parsePositiveInt(String raw) {
+        if (raw == null || raw.isBlank()) return -1;
+        try {
+            int v = Integer.parseInt(raw);
+            return v > 0 ? v : -1;
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    private static int resolveSpecPack(String prefixMul, String suffixMul, String spec, int matchEnd, int saPack) {
+        int mul = parsePositiveInt(suffixMul);
+        if (mul < 1) mul = parsePositiveInt(prefixMul);
+        if (mul >= 1 && mul <= SkuSpecAttributesVO.MAX_PACK_COUNT) return mul;
+        if (saPack > 1) return saPack;
+        if (matchEnd >= 0 && matchEnd < spec.length()) {
+            Matcher trailing = SPEC_TRAILING_PACK_RE.matcher(spec.substring(matchEnd));
+            if (trailing.find()) {
+                int t = parsePositiveInt(trailing.group(1));
+                if (t >= 2 && t <= SkuSpecAttributesVO.MAX_PACK_COUNT) return t;
+            }
+        }
+        return 1;
     }
 
     private static boolean matchesRequiredAttributes(Map<String, String> flat, Map<String, List<String>> required) {

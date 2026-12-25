@@ -69,6 +69,7 @@ const sendDisabled = computed(
 );
 
 const charCount = computed(() => props.modelValue.length);
+const showCharCount = computed(() => charCount.value >= Math.floor(props.maxLength * 0.7));
 const nearLimit = computed(() => charCount.value >= Math.floor(props.maxLength * 0.9));
 
 function resizeInput() {
@@ -296,7 +297,7 @@ defineExpose({ focus });
 
         <div class="composer-toolbar-right">
           <span
-            v-if="charCount > 0"
+            v-if="showCharCount"
             class="composer-char-count"
             :class="{ 'is-near-limit': nearLimit }"
             aria-live="polite"

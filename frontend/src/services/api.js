@@ -229,7 +229,7 @@ export async function stream(
   } catch (err) {
     requireIdentity(stamp, expectedActor);
     if (err.name === 'AbortError') throw err;
-    throw fail('服务连接失败，请确认 Java 后端已启动', 'NETWORK', 0);
+    throw fail('服务连接失败，请检查网络后重试', 'NETWORK', 0);
   }
   if (!response.ok) {
     let payload = null;
@@ -399,7 +399,7 @@ async function request(
   } catch (err) {
     requireIdentity(stamp, initialActor);
     if (err.name === 'AbortError') throw err;
-    throw fail('服务连接失败，请确认 Java 后端已启动', 'NETWORK', 0);
+    throw fail('服务连接失败，请检查网络后重试', 'NETWORK', 0);
   }
   if (r.status === 204) {
     requireIdentity(stamp, initialActor);

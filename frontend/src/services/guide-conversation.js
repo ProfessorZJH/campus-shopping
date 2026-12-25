@@ -522,6 +522,7 @@ export function createGuideConversationTransport({
     onThoughtDelta,
     onToolCall,
     onToolResult,
+    onArtifactDelta,
     onArtifactLocked,
     onCompleted,
     onCancelled,
@@ -834,6 +835,18 @@ export function createGuideConversationTransport({
                     : undefined,
                 status: String(safeData?.status ?? safePayload.status ?? 'ok'),
               });
+            }
+          } else if (event === 'artifact_delta') {
+            if (isCurrent() && !signal?.aborted) {
+              const deltaEvent = {
+                draftId: safeData?.draftId ?? safePayload.draftId ?? null,
+                artifactType: String(safeData?.artifactType ?? safePayload.artifactType ?? ''),
+                payload:
+                  (safeData?.payload && typeof safeData.payload === 'object'
+                    ? safeData.payload
+                    : safePayload.payload) || {},
+              };
+              onArtifactDelta?.(deltaEvent);
             }
           } else if (event === 'artifact_locked') {
             if (isCurrent() && !signal?.aborted) {

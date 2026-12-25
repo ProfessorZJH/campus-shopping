@@ -75,11 +75,12 @@ html:has(.consumer-page-ai) {
 }
 .application:has(.consumer-page-ai) > .toast,
 .consumer-page-ai .toast {
-  top: auto;
-  bottom: 96px;
-  right: 24px;
-  left: auto;
-  transform: none;
+  top: 64px;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  z-index: 60;
 }
 .guide-chatgpt-shell * {
   scrollbar-width: thin;
@@ -138,10 +139,10 @@ html:has(.consumer-page-ai) {
 .guide-composer-toolbar-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow: hidden;
-  padding-right: 10px;
-  margin-right: 4px;
+  padding-right: 4px;
+  margin-right: 2px;
 }
 .guide-composer-toolbar-left .composer-attach-btn {
   flex: none;
@@ -152,9 +153,9 @@ html:has(.consumer-page-ai) {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  padding-right: 26px;
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  padding-right: 4px;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 .guide-composer-toolbar-left .guide-constraint-bar::-webkit-scrollbar {
   display: none;
@@ -1192,15 +1193,17 @@ details.citation-chip > summary::-webkit-details-marker {
 }
 .guide-scroll-bottom-bar {
   position: absolute;
-  right: var(--ai-dock-px);
+  right: 16px;
   left: auto;
-  top: -44px;
+  top: -18px;
   transform: none;
   z-index: 15;
   pointer-events: none;
 }
 .guide-scroll-bottom-btn {
   pointer-events: auto;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
 }
 .guide-chatgpt-shell .chat-composer {
@@ -1236,16 +1239,16 @@ details.citation-chip > summary::-webkit-details-marker {
 .guide-constraint-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .guide-constraint-chip,
 .guide-constraint-apply-btn {
   flex: none;
-  height: var(--ai-chip-h);
-  padding: 0 12px;
-  font-size: 13px;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12.5px;
 }
 .guide-constraint-apply-btn {
   border-color: var(--ai-accent-border);
@@ -1941,6 +1944,7 @@ details.citation-chip > summary::-webkit-details-marker {
   grid-column: prose-start / prose-end;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   font-size: 13.5px;
 }
@@ -2056,6 +2060,13 @@ details.citation-chip > summary::-webkit-details-marker {
 .guide-chatgpt-shell .recommendation-panel {
   border-radius: 16px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 24px;
+}
+.guide-chatgpt-shell .chat-line,
+.guide-chatgpt-shell [data-testid='intelligent-ui-block'] {
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 24px;
 }
 .genui-canvas-expand-btn,
 .genui-mini-btn,
@@ -2342,21 +2353,41 @@ details.citation-chip > summary::-webkit-details-marker {
 
 /* Unified 52px Footer & Inline Budget Track */
 .guide-chatgpt-shell .proposal-footer {
-  gap: 12px;
+  gap: 10px 12px;
   min-height: 52px;
   padding-top: 10px;
 }
 .guide-chatgpt-shell .proposal-total {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ai-ink-secondary);
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ai-ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 .guide-chatgpt-shell .proposal-total strong,
 .canvas-footer-total strong {
   font: 700 17px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   color: var(--ai-ink-primary);
+}
+.guide-chatgpt-shell .proposal-total strong.is-over-budget {
+  color: var(--ai-danger);
+}
+.proposal-over-budget-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ai-danger-soft);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  color: var(--ai-danger);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .proposal-budget-track {
   flex: 1 1 160px;
@@ -2393,8 +2424,20 @@ details.citation-chip > summary::-webkit-details-marker {
 .ghost-decline,
 .ghost-confirmed,
 .guide-suggestion-pill {
-  height: var(--ai-btn-h);
-  font-size: 14px;
+  height: 34px;
+  font-size: 13px;
+}
+.guide-chatgpt-shell .proposal-actions .confirm-button {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.guide-chatgpt-shell .proposal-actions .ghost-decline {
+  padding: 0 14px;
+  border-color: var(--ai-border-strong);
+  font-weight: 600;
 }
 
 /* ---------- 6. Compare, Boarding-Pass Order, Citations, Clarify & Skeletons ---------- */
@@ -2980,22 +3023,27 @@ details.citation-chip > summary::-webkit-details-marker {
 .canvas-qty-stepper {
   display: inline-flex;
   align-items: center;
-  height: var(--ai-qty-h);
-  border-radius: 999px;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 9999px;
   overflow: hidden;
 }
 .canvas-qty-stepper button {
-  width: var(--ai-qty-h);
-  height: var(--ai-qty-h);
+  width: 22px;
+  height: 22px;
   border: 0;
+  border-radius: 9999px;
   background: transparent;
   color: var(--ai-ink-primary);
   font: 600 14px/1 var(--font-sans);
 }
 .canvas-qty-stepper span {
   min-width: 22px;
+  padding: 0 4px;
   text-align: center;
-  font: 600 12.5px/1 var(--font-sans);
+  font: 600 13px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 .canvas-sticky-footer {
   padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
@@ -3133,15 +3181,27 @@ details.citation-chip > summary::-webkit-details-marker {
   color: var(--ai-danger);
 }
 .guide-canvas-pane .pickup-bag-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
   border: 1px solid var(--ai-border-strong);
-  border-radius: 999px;
+  border-radius: 9999px;
   background: var(--ai-bg-canvas);
 }
 .guide-canvas-pane .pickup-bag-stepper button {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
   background: transparent;
   color: var(--ai-ink-primary);
 }
 .guide-canvas-pane .pickup-bag-stepper span {
+  min-width: 22px;
+  padding: 0 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
   color: var(--ai-ink-primary);
 }
 .guide-canvas-pane .pickup-bag-summary {
@@ -3575,15 +3635,25 @@ details.citation-chip > summary::-webkit-details-marker {
   }
 }
 @media (max-width: 640px) {
+  .guide-scroll-bottom-bar {
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+    margin: 0 0 6px;
+    pointer-events: auto;
+  }
   .guide-chatgpt-shell .composer-bottom-row {
     align-items: center;
     gap: 6px;
   }
   .application:has(.consumer-page-ai) > .toast,
   .consumer-page-ai .toast {
-    bottom: 126px;
-    right: 12px;
-    left: 12px;
+    top: 64px;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
     text-align: center;
   }
   .composer-toolbar-left,
@@ -3596,7 +3666,7 @@ details.citation-chip > summary::-webkit-details-marker {
     overflow: hidden;
     flex-wrap: nowrap;
     gap: 4px;
-    padding-right: 6px;
+    padding-right: 4px;
   }
   .guide-composer-toolbar-left .guide-constraint-bar {
     flex: 1 1 0%;
@@ -3604,9 +3674,9 @@ details.citation-chip > summary::-webkit-details-marker {
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
-    padding-right: 22px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
-    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
+    padding-right: 16px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 14px), transparent 100%);
   }
   .composer-toolbar-left::-webkit-scrollbar,
   .guide-composer-toolbar-left::-webkit-scrollbar,

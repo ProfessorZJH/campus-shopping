@@ -71,6 +71,11 @@ public interface IConversationService {
     ConversationTurnStatusVO turnStatus(String actor, String conversation);
     ConversationTurnStatusVO requestTurnCancel(String actor, String conversation);
 
+    /** 实时校验指定 turn_token 是否仍为该会话当前 RUNNING 且未过期的活跃租约令牌（绝不暴露令牌原文）。 */
+    default boolean isTurnTokenActive(String actor, String conversation, String turnToken) {
+        return false;
+    }
+
     /** 重命名本人导购会话标题；校验 1..60 字且禁止控制字符，仅会话归属人可操作。 */
     default ConversationVO renameConversation(String actor, String conversation, String title) {
         throw new cn.bugstack.ai.types.exception.AppException(cn.bugstack.ai.types.enums.ResponseCode.UN_ERROR);

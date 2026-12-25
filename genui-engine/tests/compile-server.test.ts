@@ -145,4 +145,128 @@ describe('Phase 02 Server-side SSE Compile Service', () => {
       expect(src).not.toMatch(/from\s+['"].*reference\/compiler/);
     }
   });
+
+  it('guarantees server NEVER imports or executes QuickJsSandboxHost and enforces X-Service-Key auth', async () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/index.ts'), 'utf8');
+    expect(serverSrc).not.toContain('QuickJsSandboxHost');
+    expect(serverSrc).not.toContain('quickjsSandbox');
+
+    const authSrv = await startCompileServer(0, '127.0.0.1', { serviceKey: 'secret-compiler-key-32' });
+    try {
+      // Unauthenticated compile call -> 401
+      const unauth = await fetch(`${authSrv.url}/api/compile/session/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: 's-1', chunk: '<Text>hi</Text>', isFinal: true }),
+      });
+      expect(unauth.status).toBe(401);
+
+      // Authenticated push + static AST verify catches undeclared identifier WITHOUT executing model JS
+      const badPush = await fetch(`${authSrv.url}/api/compile/session/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Service-Key': 'secret-compiler-key-32' },
+        body: JSON.stringify({
+          sessionId: 's-bad',
+          chunk: '<Box><Text>{undeclaredGhostVar}</Text></Box>',
+          isFinal: true,
+        }),
+      });
+      expect(badPush.status).toBe(200);
+      const badBody = (await badPush.json()) as { staticVerify: { ok: boolean; errorCode: string; executesModelJs: boolean } };
+      expect(badBody.staticVerify.executesModelJs).toBe(false);
+      expect(badBody.staticVerify.ok).toBe(false);
+      expect(badBody.staticVerify.errorCode).toBe('UNDECLARED_IDENTIFIER');
+
+      // Valid program passes static verify in < 5ms
+      const okPush = await fetch(`${authSrv.url}/api/compile/session/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Service-Key': 'secret-compiler-key-32' },
+        body: JSON.stringify({
+          sessionId: 's-ok',
+          chunk: ':::js\nconst [n, setN] = useState(1);\n:::\n<Box><Text>{n}</Text></Box>',
+          isFinal: true,
+        }),
+      });
+      expect(okPush.status).toBe(200);
+      const okBody = (await okPush.json()) as { staticVerify: { ok: boolean; executesModelJs: boolean } };
+      expect(okBody.staticVerify.executesModelJs).toBe(false);
+      expect(okBody.staticVerify.ok).toBe(true);
+
+      // Prototype pollution escape attempt is rejected purely statically
+      const protoPush = await fetch(`${authSrv.url}/api/compile/session/push`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Service-Key': 'secret-compiler-key-32' },
+        body: JSON.stringify({
+          sessionId: 's-proto',
+          chunk: ':::js\nconst evil = ({}).constructor;\n:::\n<Box><Text>{String(evil)}</Text></Box>',
+          isFinal: true,
+        }),
+      });
+      expect(protoPush.status).toBe(200);
+      const protoBody = (await protoPush.json()) as { staticVerify: { ok: boolean; errorCode: string } };
+      expect(protoBody.staticVerify.ok).toBe(false);
+      expect(protoBody.staticVerify.errorCode).toBe('FORBIDDEN_PROTOTYPE_ACCESS');
+
+      // Zero wildcard CORS headers across compile server and generationService
+      const genSvcSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/generationService.ts'), 'utf8');
+      expect(serverSrc).not.toContain("'Access-Control-Allow-Origin': '*'");
+      expect(genSvcSrc).not.toContain("'Access-Control-Allow-Origin': '*'");
+    } finally {
+      await authSrv.close();
+    }
+  });
+
+  it('compiles and statically verifies every Python Golden Exemplar (including Circle strokeLinecap) with zero errors/warnings', async () => {
+    const pyPath = path.resolve(process.cwd(), '../ai-service/app/intelligent_ui.py');
+    const pySrc = fs.readFileSync(pyPath, 'utf8');
+    const matches = [...pySrc.matchAll(/id="([^"]+)"[\s\S]*?snippet="""([\s\S]*?)"""/g)];
+    expect(matches.length).toBeGreaterThanOrEqual(5);
+
+    const authSrv = await startCompileServer(0, '127.0.0.1', { serviceKey: 'exemplar-test-key' });
+    try {
+      let checked = 0;
+      for (const [, id, snippet] of matches) {
+        if (!snippet.includes(':::js') && !snippet.includes('<Box')) continue;
+        checked += 1;
+        const resp = await fetch(`${authSrv.url}/api/compile/session/push`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Service-Key': 'exemplar-test-key' },
+          body: JSON.stringify({ sessionId: `ex-${id}`, chunk: snippet, isFinal: true }),
+        });
+        expect(resp.status).toBe(200);
+        const body = (await resp.json()) as {
+          diagnostics: Array<{ severity: string; message: string }>;
+          staticVerify: { ok: boolean; issues: Array<{ severity: string; code: string; message: string }> };
+        };
+        const compileErrors = body.diagnostics.filter((d) => d.severity === 'error');
+        expect(compileErrors, `exemplar ${id} compile errors`).toEqual([]);
+        expect(body.staticVerify.ok, `exemplar ${id} staticVerify failed: ${JSON.stringify(body.staticVerify.issues)}`).toBe(true);
+        expect(body.staticVerify.issues, `exemplar ${id} unexpected warnings`).toEqual([]);
+      }
+      expect(checked).toBeGreaterThanOrEqual(5);
+    } finally {
+      await authSrv.close();
+    }
+  });
+
+  it('blocks adversarial AST sandbox escapes (template/concat/destructured proto, dynamic import, computed/spread props, Object.defineProperty/setPrototypeOf)', async () => {
+    const { staticVerifyCompiledProgram } = await import('../compiler/staticVerify.ts');
+    const wrap = (body: string) => `function __render(__h, __push, useState, __CATALOG__) { ${body} }`;
+    const attacks: Array<[string, string, string]> = [
+      ['template_proto', wrap('const c = ({})[`constructor`]; __push(__h("Text", "t1", {}, String(c)));'), 'FORBIDDEN_PROTOTYPE_ACCESS'],
+      ['destructure_proto', wrap('const { constructor: C } = {}; __push(__h("Text", "t1", {}, String(C)));'), 'FORBIDDEN_PROTOTYPE_ACCESS'],
+      ['concat_proto', wrap('const c = ({})["con" + "structor"]; __push(__h("Text", "t1", {}, String(c)));'), 'FORBIDDEN_PROTOTYPE_ACCESS'],
+      ['dynamic_import', wrap('const p = import("fs"); __push(__h("Text", "t1", {}, String(p)));'), 'FORBIDDEN_DYNAMIC_IMPORT'],
+      ['computed_prop', wrap('__push(__h("Box", "b1", { ["dangerouslySetInnerHTML"]: "<img onerror=1>" }));'), 'DISALLOWED_PROP'],
+      ['spread_prop', wrap('const p = { dangerouslySetInnerHTML: "x" }; __push(__h("Box", "b1", { ...p }));'), 'DISALLOWED_PROP_SPREAD'],
+      ['define_proto', wrap('Object.defineProperty({}, "__proto__", { value: 1 }); __push(__h("Text", "t1", {}, "ok"));'), 'FORBIDDEN_PROTOTYPE_ACCESS'],
+      ['set_proto', wrap('Object.setPrototypeOf({}, {}); __push(__h("Text", "t1", {}, "ok"));'), 'FORBIDDEN_PROTOTYPE_ACCESS'],
+    ];
+    for (const [name, code, expectedCode] of attacks) {
+      const res = staticVerifyCompiledProgram(code);
+      expect(res.ok, `${name} must be rejected`).toBe(false);
+      expect(res.executesModelJs).toBe(false);
+      expect(res.errorCode, `${name} errorCode`).toBe(expectedCode);
+    }
+  });
 });

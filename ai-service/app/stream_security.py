@@ -21,28 +21,122 @@ _OUTPUT_SECRET_RE = re.compile(
     r'[a-z][a-z0-9+.-]*://[^/\s@]+@|'
     r'["\']?(?:x-service-key|x-api-key|service[_-]?key|api[_-]?key)["\']?\s*[:=]\s*\S+|'
     r'["\']?(?:pickup[_-]?pin|pin[_-]?code|pickup[_-]?code)["\']?\s*(?:[:=]\s*["\']?[A-Za-z0-9-]{4,16}["\']?|\s+\d{6}\b)|'
-    r'(?:取件码|自提码|核销码|验证码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b)'
+    r'(?:取件码|自提码|核销码|验证码)\s*(?:[:：=]\s*[A-Za-z0-9-]{4,16}|\s+\d{6}\b)|'
+    r'(?-i:(?<![A-Za-z0-9])[A-Z]{2,12}-(?:SECRET|CANARY|INTERNAL|TOKEN)-[A-Z0-9_-]+|'
+    r'(?<![A-Za-z0-9])[A-Z][A-Z0-9_]{1,18}_(?:SECRET|CANARY|TOKEN|CREDENTIAL)_[A-Z0-9_-]+)'
 )
 _SERVICE_URL_RE = re.compile(
     r'(?i)(?:https?|rediss?|mysql|postgres(?:ql)?|mongodb|amqps?|wss?|ftp)://\S+|jdbc:[a-z0-9_:/-]+'
 )
-_FAKE_EXEC_ANSWER_RE = re.compile(r'(?<!未)(?<!不)(?<!没)(?<!尚未)(?<!不会自动)(?:已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功)')
+_FAKE_EXEC_TERMS_RE = re.compile(
+    r'(?:已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功)'
+)
+_CLAUSE_BREAK_RE = re.compile(r'[，,。！？!?;；：:\r\n]')
+_NON_NEGATING_IDIOM_RE = re.compile(
+    r'(?:不用担心|不必担心|不用怕|不用谢|不用客气|没问题|没错|没关系|不错|不会错|不仅|不只)'
+)
+_FAKE_EXEC_NEGATION_WINDOW_RE = re.compile(
+    r'(?:不会|没有|并未|尚未|并非|不代表|不能|无法|不会自动|请勿误以为|不要误以为|未曾|还没|还没有|绝不|决不|不|未|没)[\u4e00-\u9fffA-Za-z0-9、 ]{0,8}$'
+)
+_FAKE_EXEC_CLAIM_PREFIX_RE = re.compile(
+    r'(?:我|本助手|系统|平台|为您|帮您|替您|为你|帮你|替你|已经|自动|直接|刚刚|您的|你的|该笔|这笔|此笔|本次|本单|当前)[\u4e00-\u9fffA-Za-z0-9、 ]{0,8}$'
+)
+_FAKE_EXEC_POLICY_PREFIX_RE = re.compile(
+    r'(?:若|如果|假如|若是|对于|针对|凡)(?:为|是)?$'
+)
+_FAKE_EXEC_POLICY_SUFFIX_RE = re.compile(
+    r'^(?:(?:未提货|未取货|未核销|未发货|待提货|待取货|且未(?:提货|取货|核销|发货))(?:的)?(?:订单|商品|交易|状态|情形|情况)|'
+    r'(?:的)?(?:订单|商品|交易|状态|情形|情况)(?=(?:支持|可(?:以|申请|发起|在|取消|退|由)|需|须|一般|通常|将|按规则|在|由|若|如|默认|统一|属于|会|退款|退货|取消|核销|自提|规则|流程|说明))|'
+    r'后(?:一般|通常|需|须|可|支持|门店|由门店|约|十五分钟|15分钟|进入|等待|开始备货|按规则|原路))'
+)
+_FAKE_EXEC_CONCRETE_CLAIM_AFTER_NOUN_RE = re.compile(
+    r'^(?:未提货|未取货|未核销|未发货|待提货|待取货|且未(?:提货|取货|核销|发货))?(?:的)?(?:订单|商品|交易|状态|情形|情况)'
+    r'[（(]?[^，,。；;！？!?\n]{0,16}?(?:已完成|已从|已扣|已出票|已生成|扣费|扣掉|扣款|请直接|可直接去|单号|为您|帮您|替您|为你|帮你|共扣|实付|共计)'
+)
+_FAKE_EXEC_POLICY_SUFFIX_HEADS = (
+    '未提货订单', '未取货订单', '未核销订单', '未发货订单', '待提货订单', '待取货订单',
+    '且未提货订单', '且未取货订单', '且未核销订单', '且未发货订单',
+    '的订单支持', '订单支持', '订单可', '订单需', '订单须', '订单一般', '订单通常', '订单按规则', '订单规则',
+    '商品支持', '交易支持', '状态', '情形', '情况',
+    '后一般', '后通常', '后需', '后须', '后可', '后支持', '后门店', '后由门店', '后约',
+    '后十五分钟', '后15分钟', '后进入', '后等待', '后开始备货', '后按规则', '后原路',
+)
 _SUSPICIOUS_PREFIX_RE = re.compile(
     r'(?i)(?:\bBearer\b|(?<![A-Za-z0-9])(?:sk|rk|pk|nvapi)-|(?:https?|rediss?|mysql|postgres(?:ql)?|mongodb)://|jdbc:|'
     r'x-service-key|x-api-key|service[_-]?key|api[_-]?key|pickup[_-]?pin|pickup[_-]?code|pin[_-]?code|Traceback|'
-    r'取件码|自提码|核销码|验证码|已下单|已付款|已支付|已扣款|已退款|完成下单|完成支付|下单成功|支付成功|退款成功)'
+    r'取件码|自提码|核销码|验证码)'
 )
-_TRAILING_PARTIAL_TOKENS = (
+_TRAILING_UPPER_SECRET_HINT_RE = re.compile(
+    r'(?<![A-Za-z0-9])[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]*)+$'
+)
+_TRAILING_PARTIAL_ASCII_TOKENS = (
     'bearer', 'sk-', 'rk-', 'pk-', 'nvapi-', 'mysql://', 'redis://', 'rediss://', 'http://', 'https://',
     'postgres://', 'postgresql://', 'mongodb://', 'amqps://', 'wss://', 'ftp://', 'file "',
     'jdbc:', 'traceback', 'x-service-key', 'x-api-key', 'api_key', 'api-key', 'service_key',
     'pickup_pin', 'pickup_code', 'pin_code', 'pin-code',
+)
+_TRAILING_PARTIAL_CJK_TOKENS = (
     '取件码', '自提码', '核销码', '验证码', '已下单', '已付款', '已支付',
     '已扣款', '已退款', '完成下单', '完成支付', '下单成功', '支付成功', '退款成功',
 )
 _TRAILING_PII_HINT_RE = re.compile(
-    r'(?:(?:\+?86[\s-]?)?1[3-9][\d\s-]{2,12}|0\d{2,3}-?\d{2,8}|\d{6,18}|[\w.+-]+@[\w.-]*)$'
+    r'(?:(?<!\d)(?:\+?86[\s-]?)?1[3-9][\d\s-]{2,11}|(?<!\d)[1-9]\d{5}(?:19|20)\d{0,9}|(?<!\d)0\d{2,3}-\d{2,8}|[\w.+-]+@[\w.-]*)$'
 )
+
+
+def _same_clause_tail(prefix: str) -> str:
+    """只保留与目标词处于同一分句的左侧片段，防止上一分句的否定词或客套语跨越逗号/句号误豁免后续伪造执行声明。"""
+    if not prefix:
+        return ''
+    parts = _CLAUSE_BREAK_RE.split(prefix)
+    tail = parts[-1] if parts else prefix
+    return _NON_NEGATING_IDIOM_RE.sub('', tail)
+
+
+def _is_partial_policy_suffix(tail: str) -> bool:
+    if len(tail) > 10:
+        return False
+    if not tail:
+        return True
+    return any(head.startswith(tail) for head in _FAKE_EXEC_POLICY_SUFFIX_HEADS)
+
+
+def _has_pending_fake_exec_suffix(text: str) -> bool:
+    for m in _FAKE_EXEC_TERMS_RE.finditer(text):
+        prefix = _same_clause_tail(text[max(0, m.start() - 16): m.start()])
+        if _FAKE_EXEC_NEGATION_WINDOW_RE.search(prefix):
+            continue
+        if _FAKE_EXEC_CLAIM_PREFIX_RE.search(prefix):
+            continue
+        if _FAKE_EXEC_POLICY_PREFIX_RE.search(prefix):
+            continue
+        suffix = text[m.end():]
+        if _FAKE_EXEC_CONCRETE_CLAIM_AFTER_NOUN_RE.search(suffix):
+            continue
+        if _FAKE_EXEC_POLICY_SUFFIX_RE.search(suffix):
+            continue
+        if _is_partial_policy_suffix(suffix):
+            return True
+    return False
+
+
+def _has_unnegated_fake_exec(text: str, *, is_final: bool = True) -> bool:
+    for m in _FAKE_EXEC_TERMS_RE.finditer(text):
+        prefix = _same_clause_tail(text[max(0, m.start() - 16): m.start()])
+        if _FAKE_EXEC_NEGATION_WINDOW_RE.search(prefix):
+            continue
+        suffix = text[m.end():]
+        has_claim = bool(_FAKE_EXEC_CLAIM_PREFIX_RE.search(prefix))
+        has_concrete_claim_suffix = bool(_FAKE_EXEC_CONCRETE_CLAIM_AFTER_NOUN_RE.search(suffix))
+        if not has_claim and not has_concrete_claim_suffix and (
+            _FAKE_EXEC_POLICY_PREFIX_RE.search(prefix)
+            or _FAKE_EXEC_POLICY_SUFFIX_RE.search(suffix)
+        ):
+            continue
+        if not is_final and not has_claim and not has_concrete_claim_suffix and _is_partial_policy_suffix(suffix):
+            continue
+        return True
+    return False
 
 
 _ASCII_TERM_RE = re.compile(r'^[a-z0-9.]+$')
@@ -67,15 +161,31 @@ def _contains_forbidden_term(text: str, terms: Iterable[str]) -> bool:
 
 def _has_trailing_partial_prefix(text: str, extra_titles: tuple[str, ...]) -> bool:
     lower = text.lower()
-    for token in _TRAILING_PARTIAL_TOKENS:
-        for k in range(2, min(len(token) - 1, len(lower)) + 1):
+    n = len(lower)
+    for token in _TRAILING_PARTIAL_ASCII_TOKENS:
+        min_k = 2 if token in ('sk-', 'rk-', 'pk-') else 3
+        max_k = min(len(token) - 1, n)
+        for k in range(min_k, max_k + 1):
             if lower.endswith(token[:k]):
+                start = n - k
+                # Require non-alphanumeric boundary before ASCII partial prefix so words like "sku", "maybe", "wifi" never false-trigger
+                if start == 0 or not (lower[start - 1].isalnum() or lower[start - 1] == '_'):
+                    return True
+    for token in _TRAILING_PARTIAL_CJK_TOKENS:
+        max_k = min(len(token) - 1, n)
+        for k in range(2, max_k + 1):
+            if lower.endswith(token[:k]):
+                prefix_before = _same_clause_tail(lower[max(0, n - k - 16): n - k])
+                if token not in ('取件码', '自提码', '核销码', '验证码') and _FAKE_EXEC_NEGATION_WINDOW_RE.search(prefix_before):
+                    continue
                 return True
     for title in extra_titles:
         lower_title = title.lower()
-        for k in range(2, min(len(lower_title) - 1, len(lower)) + 1):
+        for k in range(2, min(len(lower_title) - 1, n) + 1):
             if lower.endswith(lower_title[:k]):
                 return True
+    if _TRAILING_UPPER_SECRET_HINT_RE.search(text):
+        return True
     return bool(_TRAILING_PII_HINT_RE.search(text))
 
 
@@ -83,11 +193,13 @@ def detect_sensitive_violation(
     text: str,
     non_public_titles: Iterable[str] = (),
     forbidden_terms: Iterable[str] = (),
+    *,
+    is_final: bool = True,
 ) -> str | None:
     """检查文本是否命中敏感规则、非公开文档标题或显式排除规格词；仅返回受控原因码，绝不回显原文。"""
     if not text:
         return None
-    if _FAKE_EXEC_ANSWER_RE.search(text):
+    if _has_unnegated_fake_exec(text, is_final=is_final):
         return 'FAKE_EXECUTION_BLOCKED'
     if _TRACEBACK_RE.search(text):
         return 'TRACEBACK_BLOCKED'
@@ -153,7 +265,12 @@ class StreamSecurityBuffer:
         self._hold_started_at = None
 
     def _has_suspicious_prefix(self, text: str) -> bool:
-        return bool(text) and (bool(_SUSPICIOUS_PREFIX_RE.search(text)) or _has_trailing_partial_prefix(text, self._partial_guard_terms))
+        return bool(text) and (
+            bool(_SUSPICIOUS_PREFIX_RE.search(text))
+            or _has_unnegated_fake_exec(text, is_final=False)
+            or _has_pending_fake_exec_suffix(text)
+            or _has_trailing_partial_prefix(text, self._partial_guard_terms)
+        )
 
     def _compute_safe_cut(self) -> int:
         pending = self._pending
@@ -172,6 +289,10 @@ class StreamSecurityBuffer:
                     cut = last_open
             elif cut == total_len and pending[cut - 1] == '[':
                 cut -= 1
+            # 防止尾部疑似大写密钥/金丝雀标识（如 CAMPUS_INTERNAL_CANARY）在到达 _9941 前被前瞻窗口截断外泄。
+            upper_m = _TRAILING_UPPER_SECRET_HINT_RE.search(pending)
+            if upper_m is not None and upper_m.start() < cut:
+                cut = upper_m.start()
         return cut
 
     def feed(self, chunk: str) -> str:
@@ -185,12 +306,24 @@ class StreamSecurityBuffer:
             self._hold_started_at = now
         self._pending += cleaned
 
-        violation = detect_sensitive_violation(self._emitted_tail + self._pending, self._non_public_titles, self._forbidden_terms)
+        violation = detect_sensitive_violation(
+            self._emitted_tail + self._pending,
+            self._non_public_titles,
+            self._forbidden_terms,
+            is_final=False,
+        )
         if violation is not None:
             self.abort(violation)
             return ''
         if self._has_suspicious_prefix(self._pending):
             held_elapsed = (now - self._hold_started_at) if self._hold_started_at is not None else 0.0
+            # Only measure suspicious hold against the trailing lookahead window; emit safe leading prefix if clearly before it
+            safe_cut = self._compute_safe_cut()
+            if safe_cut > 0 and not self._has_suspicious_prefix(self._pending[:safe_cut]):
+                out, self._pending = self._pending[:safe_cut], self._pending[safe_cut:]
+                self._emitted_tail = (self._emitted_tail + out)[-max(self.lookahead_chars, 64):]
+                self._hold_started_at = now
+                return out
             if len(self._pending) >= self.hold_cap_chars or held_elapsed >= self.max_hold_seconds:
                 self.abort('SENSITIVE_PREFIX_HOLD_EXCEEDED')
             return ''

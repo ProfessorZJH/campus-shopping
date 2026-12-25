@@ -12,6 +12,11 @@
     "isolatedModules": true,
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
+    "baseUrl": ".",
+    "paths": {
+      "@iui/protocol/*": ["../genui-engine/protocol/*"],
+      "@iui/runtime/*": ["../genui-engine/runtime/*"]
+    },
     "types": ["vite/client"]
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "src/**/*.vue"]

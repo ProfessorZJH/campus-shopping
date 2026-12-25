@@ -65,6 +65,7 @@ class AgentV5OrchestratorAndSseV3Test {
         ConversationTurnVO turn = new ConversationTurnVO("c-100", "u-1", "tok-100");
         when(conversations.beginTurn("u-1", "c-100", "20元买无糖茶")).thenReturn(turn);
         when(conversations.turnStatus("u-1", "c-100")).thenReturn(new ConversationTurnStatusVO("c-100", "RUNNING", null));
+        when(conversations.isTurnTokenActive("u-1", "c-100", "tok-100")).thenReturn(true);
         when(conversations.messages("u-1", "c-100", 16)).thenReturn(
             List.of(
                 new MessageVO("m-1", "c-100", "user", "平时喜欢无糖", clock.instant(), "fp"),
@@ -156,5 +157,97 @@ class AgentV5OrchestratorAndSseV3Test {
         assertEquals("sku-2", persistedItems.get(1).skuId());
         assertEquals(450L, persistedItems.get(0).priceCent());
         assertEquals(500L, persistedItems.get(1).priceCent());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void scrubsInternalDocTitleEvenWhenSplitAcrossMultipleSseDeltaChunks() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T12:00:00Z"), ZoneOffset.UTC);
+        IConversationService conversations = mock(IConversationService.class);
+        IConversationTurnCase turns = mock(IConversationTurnCase.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+
+        TurnCapabilityTokenService tokenSvc = new TurnCapabilityTokenService("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8), clock);
+        AgentToolGateway toolGateway = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-secret",
+            "svc-secret",
+            clock
+        );
+
+        ConversationTurnVO turn = new ConversationTurnVO("c-split", "u-owner", "tok-split");
+        String internalTitle = "商户内部进货成本红线保密表";
+        KnowledgeScopeVO internalDoc = new KnowledgeScopeVO("doc-int-1", internalTitle, "MERCHANT_INTERNAL", "kb-int", "m-1");
+        when(conversations.beginTurn("u-owner", "c-split", "问规则")).thenReturn(turn);
+        when(conversations.isTurnTokenActive("u-owner", "c-split", "tok-split")).thenReturn(true);
+        when(conversations.messages("u-owner", "c-split", 16)).thenReturn(List.of());
+        when(knowledge.readableScope("u-owner")).thenReturn(List.of(internalDoc));
+
+        when(engine.streamAgentTurn(any(), any(), any())).thenAnswer(inv -> {
+            AiAgentTurnModels.AgentTurnRequest req = inv.getArgument(0);
+            Consumer<AiAgentStreamEventVO> listener = inv.getArgument(1);
+            // 严禁通过网络下发内部文档标题给 Python
+            assertTrue(req.nonPublicTitles().isEmpty());
+            // 故意将纯中文内部文档标题拆分在两个相邻 SSE answer_delta 分片中
+            listener.accept(new AiAgentStreamEventVO("answer_delta", Map.of("text", "请参考商户内部进货")));
+            listener.accept(new AiAgentStreamEventVO("answer_delta", Map.of("text", "成本红线保密表的规定。")));
+            return new AiAgentTurnModels.AgentTurnResponse(
+                "请参考" + internalTitle + "的规定。",
+                "AGENT_V5",
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                "{}",
+                "{}",
+                null,
+                120L
+            );
+        });
+        when(turns.supportsTurnDiagnostics()).thenReturn(true);
+        when(turns.complete(eq(turn), eq("问规则"), anyString(), anyList(), anyList(), anyList(), any(), anyString(), any())).thenReturn(null);
+
+        AgentTurnOrchestrator orchestrator = new AgentTurnOrchestrator(
+            conversations,
+            turns,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            engine,
+            tokenSvc,
+            toolGateway,
+            null,
+            clock
+        );
+
+        StringBuilder streamedAnswer = new StringBuilder();
+        ChatResult res = orchestrator.runTurn(
+            "u-owner",
+            "c-split",
+            "问规则",
+            null,
+            null,
+            ev -> {
+                if ("answer_delta".equals(ev.type()) && ev.payload() != null && ev.payload().get("text") instanceof String s) {
+                    streamedAnswer.append(s);
+                }
+            },
+            () -> false
+        );
+
+        assertFalse(streamedAnswer.toString().contains(internalTitle), "split internal title leaked in SSE stream: " + streamedAnswer);
+        assertTrue(streamedAnswer.toString().contains("[内部资料]"), "streamed answer must scrub split internal title: " + streamedAnswer);
+        assertTrue(streamedAnswer.toString().endsWith("的规定。"), "tail text after holdback window must be flushed: " + streamedAnswer);
+        assertFalse(res.answer().answer().contains(internalTitle));
+        assertTrue(res.answer().answer().contains("[内部资料]"));
     }
 }

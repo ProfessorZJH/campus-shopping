@@ -158,6 +158,14 @@ public class ConversationServiceImpl implements IConversationService {
         return normalizeCancelTimestamp(repository.turnStatus(id, actor));
     }
 
+    @Override
+    public boolean isTurnTokenActive(String actor, String id, String turnToken) {
+        if (actor == null || actor.isBlank() || id == null || id.isBlank() || turnToken == null || turnToken.isBlank()) {
+            return false;
+        }
+        return repository.isTurnTokenActive(id.trim(), actor.trim(), turnToken.trim());
+    }
+
     public ConversationTurnStatusVO requestTurnCancel(String actor, String id) {
         conversation(actor, id, "取消会话轮次");
         repository.requestTurnCancel(id, actor);

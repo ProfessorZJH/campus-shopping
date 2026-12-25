@@ -628,20 +628,24 @@ export class GenerationSessionService {
     sessionId: string,
     res: http.ServerResponse,
     afterSeq = 0,
-    options?: { forceSnapshot?: boolean },
+    options?: { forceSnapshot?: boolean; origin?: string },
   ): boolean {
     const rec = this.sessions.get(sessionId);
     if (!rec) return false;
 
     const subId = crypto.randomUUID();
-    res.writeHead(200, {
+    const sseHeaders: Record<string, string> = {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
       'X-Accel-Buffering': 'no',
-    });
+    };
+    if (options?.origin && /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(options.origin)) {
+      sseHeaders['Access-Control-Allow-Origin'] = options.origin;
+      sseHeaders['Access-Control-Allow-Headers'] = 'Content-Type, X-Service-Key, Last-Event-ID';
+      sseHeaders['Vary'] = 'Origin';
+    }
+    res.writeHead(200, sseHeaders);
 
     if (afterSeq > 0) {
       rec.metrics.reconnects += 1;

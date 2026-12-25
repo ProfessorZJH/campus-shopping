@@ -33,6 +33,12 @@ await build({
   configFile: false,
   root,
   plugins: [vue()],
+  resolve: {
+    alias: {
+      '@iui/protocol': resolve(project, 'genui-engine/protocol'),
+      '@iui/runtime': resolve(project, 'genui-engine/runtime'),
+    },
+  },
   // 原生 ES Module 按路由拆包：首屏消费端只拉取 ui.bundle.js，后台/导购/详情按需加载独立 chunk。
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   worker: {
@@ -73,6 +79,8 @@ const inputs = [
   ...(await files(resolve(root, 'src'))),
   ...(await files(resolve(root, 'scripts'))),
   ...(await files(resolve(root, 'public'))),
+  ...(await files(resolve(project, 'genui-engine/protocol'))),
+  ...(await files(resolve(project, 'genui-engine/runtime'))),
 ];
 const sourceSha256 = await sourceFingerprint(root, inputs);
 await mkdir(out, { recursive: true });

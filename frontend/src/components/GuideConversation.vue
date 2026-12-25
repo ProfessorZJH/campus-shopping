@@ -782,7 +782,7 @@ function measureDistanceFromBottom(): number {
 }
 
 function updateNearBottom() {
-  isNearBottom.value = measureDistanceFromBottom() <= 120;
+  isNearBottom.value = measureDistanceFromBottom() <= 420;
 }
 
 function onThreadScroll() {

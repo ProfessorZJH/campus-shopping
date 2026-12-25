@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, type PropType } from 'vue';
-import type { SafePropValue, VNode } from '../../protocol/index.ts';
+import type { SafePropValue, VNode } from '@iui/protocol/index.ts';
 
 const props = defineProps({
   id: { type: String, default: undefined },
@@ -54,6 +54,7 @@ const SAFE_ATTR_KEYS = new Set([
   'strokeLinecap',
   'strokeLinejoin',
   'strokeDasharray',
+  'strokeDashoffset',
   'opacity',
   'transform',
   'fontSize',
@@ -67,6 +68,7 @@ const KEBAB_ATTR: Record<string, string> = {
   strokeLinecap: 'stroke-linecap',
   strokeLinejoin: 'stroke-linejoin',
   strokeDasharray: 'stroke-dasharray',
+  strokeDashoffset: 'stroke-dashoffset',
   fontSize: 'font-size',
   fontWeight: 'font-weight',
   textAnchor: 'text-anchor',

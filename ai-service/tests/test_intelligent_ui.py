@@ -47,6 +47,49 @@ def test_editorial_taste_prompt_removes_card_wrapper_mandate():
     assert "100% 输出纯净 Markdown" in prompt
 
 
+def test_exemplars_enforce_truth_lock_zero_english_overbudget_and_svg_collision_rules():
+    by_id = {ex.id: ex for ex in GOLDEN_EXEMPLARS}
+    # 1. Zero English leakage like "BUDGET USED" across all exemplars
+    for ex in GOLDEN_EXEMPLARS:
+        assert "BUDGET USED" not in ex.snippet
+        assert "今日预算" not in ex.snippet
+
+    # 2. All 5 interactive exemplars initialize from defaultSkuIds + proposalQuantities
+    for ex_id in (
+        "budget_bundle_optimizer",
+        "side_by_side_compare",
+        "svg_visual_explainer",
+        "prose_inline_scaler",
+        "compact_decision_wizard",
+    ):
+        snip = by_id[ex_id].snippet
+        assert "__CATALOG__.defaultSkuIds" in snip, f"{ex_id} must use defaultSkuIds"
+        assert "__CATALOG__.proposalQuantities" in snip, f"{ex_id} must use proposalQuantities"
+        assert "syncProposalDraft(" in snip
+
+    # 3. budget_bundle_optimizer removes redundant Progress & item-count KPI, uses uncapped rawPct & danger tone
+    budget_snip = by_id["budget_bundle_optimizer"].snippet
+    assert "预算已用" in budget_snip
+    assert "<Progress" not in budget_snip
+    assert "已选件数" not in budget_snip
+    assert "rawPct" in budget_snip
+    assert 'tone={over ? "danger" : "accent"}' in budget_snip
+    assert "{ budgetCent }" in budget_snip
+
+    # 4. side_by_side_compare hides unitPriceLabel column when all empty and uses 综合分
+    cmp_snip = by_id["side_by_side_compare"].snippet
+    assert "hasUnitPrice" in cmp_snip
+    assert "综合分" in cmp_snip
+    assert '"评分"' not in cmp_snip
+
+    # 5. svg_visual_explainer forbids rotated Chinese SVG text and uses 2D anti-collision layout
+    svg_snip = by_id["svg_visual_explainer"].snippet
+    assert "rotate(-90" not in svg_snip
+    assert 'viewBox="0 0 420 260"' in svg_snip
+    assert "↑ 甜度指数" in svg_snip
+    assert "labelBoxes" in svg_snip
+
+
 def test_has_interactive_markup():
     assert not has_interactive_markup("根据门店公开说明，自提点通常 08:00-22:00 营业，未核销可申请取消。")
     assert has_interactive_markup(":::js\nconst [n, setN] = useState(0);\n:::\n<Box />")

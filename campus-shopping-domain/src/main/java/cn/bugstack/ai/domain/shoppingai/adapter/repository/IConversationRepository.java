@@ -21,6 +21,11 @@ public interface IConversationRepository {
     ConversationTurnStatusVO turnStatus(String id, String actor);
     boolean requestTurnCancel(String id, String actor);
 
+    /** 校验指定 turn_token 是否仍为该会话当前处于 RUNNING 且未过期的活跃租约令牌（不向外暴露令牌原文）。 */
+    default boolean isTurnTokenActive(String id, String actor, String token) {
+        return false;
+    }
+
     /** 仅按归属人条件更新会话标题，不修改摘要或租约字段。 */
     default boolean renameConversation(String id, String actor, String title) {
         return false;

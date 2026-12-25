@@ -9,3 +9,7 @@ services:
   ai:
     environment:
       AI_MYSQL_RO_SSL_MODE: ${AI_MYSQL_RO_SSL_MODE:-DISABLED}
+      IUI_COMPILER_URL: http://genui:4192
+  genui:
+    ports:
+      - "127.0.0.1:4192:4192"

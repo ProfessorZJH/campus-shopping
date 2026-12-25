@@ -316,5 +316,163 @@ class AgentToolGatewayAndTruthLockTest {
         assertTrue(gw.consumeLockedDraft(claims, locked.draft().draftId()).isPresent());
         assertTrue(gw.consumeLockedDraft(claims, locked.draft().draftId()).isEmpty());
         assertTrue(gw.verifySignedDraftPayload(claims, locked.draft()));
+
+        // 验证超过 512 缓存容量时仅淘汰最老槽位，绝不 clear() 误杀其他并发活跃用户草稿
+        CommitDraftResponse recentDraft = null;
+        TurnCapabilityTokenService.Claims recentClaims = null;
+        for (int i = 0; i < 530; i++) {
+            TurnCapabilityTokenService.Claims cN = new TurnCapabilityTokenService.Claims("u-" + i, "c-" + i, "t-" + i, "fp-1", Instant.now().plusSeconds(300));
+            CommitDraftResponse r = gw.commitRecommendationDraft(
+                cN,
+                new CommitDraftRequest("并发草稿" + i, List.of(new DraftItemInput("sku-b", 1, null, "ok")), 2000L, List.of(), List.of(), "native")
+            );
+            assertEquals("LOCKED", r.status());
+            if (i == 510) {
+                recentDraft = r;
+                recentClaims = cN;
+            }
+        }
+        assertNotNull(recentDraft);
+        assertTrue(gw.consumeLockedDraft(recentClaims, recentDraft.draft().draftId()).isPresent(), "扩容淘汰不得误杀较新的并发活跃用户草稿");
+
+        // 红队验签：跨实例/缓存淘汰恢复必须绑定每一条 SKU 的价格、数量、商户、版本与预算，禁止篡改价格/SKU 绕过 HMAC
+        @SuppressWarnings("unchecked")
+        Map<String, Object> validWire = MAPPER.convertValue(locked.draft(), Map.class);
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, validWire).isPresent(), "未篡改的签名草稿应允许安全恢复");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tamperedPriceWire = MAPPER.convertValue(locked.draft(), Map.class);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> tamperedItems = (List<Map<String, Object>>) tamperedPriceWire.get("items");
+        tamperedItems.get(0).put("priceCent", 1L);
+        tamperedPriceWire.put("totalCent", 2L);
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, tamperedPriceWire).isEmpty(), "篡改 priceCent 必须被条目级 HMAC 拦截");
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tamperedSkuWire = MAPPER.convertValue(locked.draft(), Map.class);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> tamperedSkuItems = (List<Map<String, Object>>) tamperedSkuWire.get("items");
+        tamperedSkuItems.get(0).put("skuId", "sku-c");
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, tamperedSkuWire).isEmpty(), "篡改 skuId 必须被条目级 HMAC 拦截");
+    }
+
+    @Test
+    void searchCatalogComputesUnitPriceFromSpecAttributesAndSpecKeyFallback() {
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+
+        SkuOfferVO withAttr = new SkuOfferVO(
+            "sku-attr",
+            "prod-attr",
+            "m-east",
+            "store-m-east",
+            "结构化属性乌龙茶",
+            "999ml 干扰规格",
+            900L,
+            1L,
+            "PUBLISHED",
+            "ACTIVE",
+            "/img/a.png",
+            "desc",
+            "drink",
+            ProductAttributesVO.empty(),
+            new SkuSpecAttributesVO(500, null, 2, null, null, null, null, null)
+        );
+        SkuOfferVO specMl = specOnlyOffer("sku-ml", "无糖茉莉茶", "500ml 单瓶", 450L);
+        SkuOfferVO specLargeMl = specOnlyOffer("sku-lml", "大瓶乌龙茶", "900ml 大瓶", 600L);
+        SkuOfferVO specLiter = specOnlyOffer("sku-l", "分享装苏打水", "1.25L 分享装", 500L);
+        SkuOfferVO specMultiTimes = specOnlyOffer("sku-mx", "提装矿泉水", "550ml×6 提装", 1320L);
+        SkuOfferVO specMultiStar = specOnlyOffer("sku-ms", "整提气泡水", "550ml*6", 1650L);
+        SkuOfferVO specGram = specOnlyOffer("sku-g", "坚果小包", "150g 独立小包", 600L);
+        SkuOfferVO specKg = specOnlyOffer("sku-kg", "大袋燕麦", "1.5kg", 3000L);
+        SkuOfferVO specCount = specOnlyOffer("sku-cnt", "中性笔套装", "4支装", 1200L);
+        SkuOfferVO specBottles = specOnlyOffer("sku-btl", "酸奶整排", "6瓶装", 1800L);
+        SkuOfferVO specPlain = specOnlyOffer("sku-plain", "笔记本", "标准装", 500L);
+
+        List<SkuOfferVO> allOffers = List.of(
+            withAttr,
+            specMl,
+            specLargeMl,
+            specLiter,
+            specMultiTimes,
+            specMultiStar,
+            specGram,
+            specKg,
+            specCount,
+            specBottles,
+            specPlain
+        );
+        when(catalog.candidateRecall(anyList(), eq(200))).thenReturn(
+            allOffers
+                .stream()
+                .map(o -> new ProductCandidateSnapshot(o.productId(), List.of(o.skuId())))
+                .toList()
+        );
+        when(catalog.availableOffers(anyList())).thenReturn(allOffers);
+        when(inventory.stocks(anyList())).thenReturn(
+            allOffers
+                .stream()
+                .map(o -> new StockVO("m-east", "store-m-east", o.skuId(), 10, 0, 1L))
+                .toList()
+        );
+        when(merchants.findAll(anyList())).thenReturn(
+            List.of(new MerchantVO("m-east", "app-1", "东区便利店", "food", "ACTIVE", "store-m-east", "东区", "东区1楼", "", "08:00-22:00", ""))
+        );
+
+        AgentToolGateway gw = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            merchants,
+            "cap-sec",
+            "svc-sec"
+        );
+        TurnCapabilityTokenService.Claims claims = new TurnCapabilityTokenService.Claims("u-1", "c-1", "t-1", "fp-1", Instant.now().plusSeconds(300));
+
+        SearchCatalogResponse res = gw.searchCatalog(
+            claims,
+            new SearchCatalogRequest("", null, null, null, Map.of(), Map.of(), List.of(), List.of(), "price_asc", 20)
+        );
+        Map<String, String> bySku = new java.util.HashMap<>();
+        for (CatalogItemView item : res.items()) {
+            bySku.put(item.skuId(), item.unitPriceLabel());
+        }
+        assertEquals("¥0.90/100ml", bySku.get("sku-attr"), "skuSpecAttributes 优先于 specKey");
+        assertEquals("¥0.90/100ml", bySku.get("sku-ml"));
+        assertEquals("¥0.67/100ml", bySku.get("sku-lml"));
+        assertEquals("¥0.40/100ml", bySku.get("sku-l"));
+        assertEquals("¥0.40/100ml", bySku.get("sku-mx"));
+        assertEquals("¥0.50/100ml", bySku.get("sku-ms"));
+        assertEquals("¥4.00/100g", bySku.get("sku-g"));
+        assertEquals("¥2.00/100g", bySku.get("sku-kg"));
+        assertEquals("¥3.00/支", bySku.get("sku-cnt"));
+        assertEquals("¥3.00/瓶", bySku.get("sku-btl"));
+        assertEquals("", bySku.get("sku-plain"));
+    }
+
+    private static SkuOfferVO specOnlyOffer(String skuId, String title, String specKey, long priceCent) {
+        return new SkuOfferVO(
+            skuId,
+            "prod-" + skuId,
+            "m-east",
+            "store-m-east",
+            title,
+            specKey,
+            priceCent,
+            1L,
+            "PUBLISHED",
+            "ACTIVE",
+            "/img/" + skuId + ".png",
+            title + "描述",
+            "drink",
+            ProductAttributesVO.empty(),
+            null
+        );
     }
 }

@@ -71,9 +71,9 @@ const SPACE_MAP: Record<string, string> = {
   none: '0px',
   xs: '4px',
   sm: '8px',
-  md: '12px',
-  lg: '16px',
-  xl: '24px',
+  md: '11px',
+  lg: '14px',
+  xl: '18px',
 };
 
 const MAX_W_MAP: Record<string, string> = {

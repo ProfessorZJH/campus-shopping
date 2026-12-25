@@ -88,6 +88,10 @@ class Settings:
     llm_key: str = ""
     llm_model: str = ""
     llm_proxy: str = ""
+    iui_llm_provider: str = ""
+    iui_llm_url: str = ""
+    iui_llm_key: str = ""
+    iui_llm_model: str = ""
     milvus_uri: str = ""
     milvus_token: str = ""
     milvus_transport: str = "auto"
@@ -224,17 +228,27 @@ class Settings:
             or ""
         ).strip()
 
-        iui_provider = os.getenv("IUI_LLM_PROVIDER", "").strip().lower()
-        openai_key = os.getenv("OPENAI_API_KEY", "").strip()
-        openai_url = (os.getenv("OPENAI_BASE_URL", "").strip() or "https://api.openai.com/v1").rstrip("/")
-        openai_model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-4.1"
         llm_url = os.getenv("LLM_BASE_URL", "").rstrip("/")
         llm_key = os.getenv("LLM_API_KEY", "")
         llm_model = os.getenv("LLM_MODEL", "")
-        if openai_key and (iui_provider == "openai" or not llm_key):
-            llm_url = openai_url
-            llm_key = openai_key
-            llm_model = openai_model
+
+        iui_llm_provider = os.getenv("IUI_LLM_PROVIDER", "").strip().lower()
+        iui_llm_url = ""
+        iui_llm_key = ""
+        iui_llm_model = ""
+        if iui_llm_provider:
+            if iui_llm_provider == "openai":
+                iui_llm_url = (
+                    os.getenv("IUI_LLM_BASE_URL", "").strip()
+                    or os.getenv("OPENAI_BASE_URL", "").strip()
+                    or "https://api.openai.com/v1"
+                ).rstrip("/")
+                iui_llm_key = os.getenv("IUI_LLM_API_KEY", "").strip() or os.getenv("OPENAI_API_KEY", "").strip()
+                iui_llm_model = os.getenv("IUI_LLM_MODEL", "").strip() or os.getenv("OPENAI_MODEL", "").strip() or "gpt-4.1"
+            else:
+                iui_llm_url = os.getenv("IUI_LLM_BASE_URL", "").strip().rstrip("/")
+                iui_llm_key = os.getenv("IUI_LLM_API_KEY", "").strip()
+                iui_llm_model = os.getenv("IUI_LLM_MODEL", "").strip()
 
         return cls(
             api_key=os.getenv("AI_SERVICE_KEY", ""),
@@ -253,6 +267,10 @@ class Settings:
             llm_key=llm_key,
             llm_model=llm_model,
             llm_proxy=os.getenv("LLM_PROXY", "").strip(),
+            iui_llm_provider=iui_llm_provider,
+            iui_llm_url=iui_llm_url,
+            iui_llm_key=iui_llm_key,
+            iui_llm_model=iui_llm_model,
             milvus_uri=milvus_uri,
             milvus_token=milvus_token,
             milvus_transport=os.getenv("MILVUS_TRANSPORT", "auto").strip().lower() or "auto",

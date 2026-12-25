@@ -111,6 +111,9 @@ UPDATE ai_conversation SET turn_token=NULL,turn_expires_at=NULL,turn_status='IDL
 SELECT id AS conversation_id,CASE WHEN turn_token IS NULL OR turn_expires_at &lt;= CURRENT_TIMESTAMP(3) THEN 'IDLE' ELSE COALESCE(turn_status,'RUNNING') END AS status,
 CASE WHEN turn_token IS NULL OR turn_expires_at &lt;= CURRENT_TIMESTAMP(3) THEN NULL ELSE turn_cancel_requested_at END AS cancel_requested_at FROM ai_conversation WHERE id=#{id} AND user_id=#{actor}
     </select>
+    <select id="countActiveTurnToken" resultType="int">
+SELECT COUNT(1) FROM ai_conversation WHERE id=#{id} AND user_id=#{actor} AND turn_token=#{token} AND turn_status='RUNNING' AND turn_expires_at &gt; CURRENT_TIMESTAMP(3)
+    </select>
     <update id="requestTurnCancel">
 UPDATE ai_conversation SET turn_status='CANCEL_REQUESTED',turn_cancel_requested_at=CURRENT_TIMESTAMP(3)
 WHERE id=#{id} AND user_id=#{actor} AND turn_token IS NOT NULL AND turn_status='RUNNING' AND turn_expires_at &gt; CURRENT_TIMESTAMP(3)

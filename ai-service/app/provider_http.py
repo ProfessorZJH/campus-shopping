@@ -1175,7 +1175,7 @@ def build_chat_request_payload(
         or bool(_REASONING_TOKEN_PARAM_RE.match(clean_model))
         or clean_model.endswith("-reasoner")
     )
-    default_tokens = 4096 if is_reasoning_model else 2048
+    default_tokens = 4096 if (is_reasoning_model or not json_mode) else 2048
     eff_tokens = default_tokens if max_completion_tokens is None else max(64, min(4096, int(max_completion_tokens)))
     token_key = resolve_token_param_name(model, token_param)
     data: dict[str, Any] = {

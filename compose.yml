@@ -76,10 +76,15 @@ services:
       MILVUS_INDEX_TYPE: ${MILVUS_INDEX_TYPE:-HNSW}
       MILVUS_PRODUCT_COLLECTION: ${MILVUS_PRODUCT_COLLECTION:-campus_products}
       MILVUS_KNOWLEDGE_COLLECTION: ${MILVUS_KNOWLEDGE_COLLECTION:-campus_knowledge}
+      INTELLIGENT_UI_ENABLED: ${INTELLIGENT_UI_ENABLED:-true}
+      IUI_COMPILER_URL: ${IUI_COMPILER_URL:-http://genui:4192}
+      IUI_COMPILER_SERVICE_KEY: ${GENUI_SERVICE_KEY:-${AI_SERVICE_KEY:?必须设置 Java/Python 共享服务密钥}}
     depends_on:
       redis:
         condition: service_healthy
       mysql:
+        condition: service_healthy
+      genui:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health',timeout=3)"]
@@ -87,6 +92,20 @@ services:
       timeout: 5s
       retries: 12
     # 不向浏览器公开推理端口，调用必须经 Java 复权；无本地 SQLite 卷。
+
+  genui:
+    build: ./genui-engine
+    restart: unless-stopped
+    environment:
+      GENUI_COMPILE_HOST: 0.0.0.0
+      GENUI_COMPILE_PORT: 4192
+      GENUI_SERVICE_KEY: ${GENUI_SERVICE_KEY:-${AI_SERVICE_KEY:?必须设置服务间鉴权密钥}}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4192/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    # 纯 AST 增量编译器（executesModelJs=false），严禁对外网暴露端口，仅接受携带 X-Service-Key 的内网编译调用。
 
   app:
     build: .

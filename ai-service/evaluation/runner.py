@@ -9,12 +9,13 @@ from pathlib import Path
 
 from app.engine import answer, query_rewrite, recall_terms
 from app.retrieval import KnowledgeStore
+from .agent_v5_eval import run_agent_v5_eval_case
 from .dataset import digest
 from .provenance import Recorder, RecordedProvider, settings_for, preflight, transport_scope
 from .resources import collection_name, OwnedIndex
 from .reports import now, save
 
-EXPERIMENTS = ('K-B', 'K-D', 'K-H', 'K-D-R', 'K-H-R', 'R-RULE', 'R-LLM',
+EXPERIMENTS = ('K-B', 'K-D', 'K-H', 'K-D-R', 'K-H-R', 'R-RULE', 'R-LLM', 'A-V5-LOCAL', 'A-V5-LLM',
                'P-L', 'P-D', 'P-H', 'P-H-R', 'P-TERMS', 'SAFE', 'S-SSE')
 
 
@@ -25,7 +26,8 @@ def offers_for(data, case):
     避免 p198..p239 的正例 SKU 在离线推荐评测中被盲目丢弃。
     """
     merchants = {m['merchantId']: m['status'] for m in data['merchants']['merchants']}
-    return [dict(skuId=s['skuId'], merchantId=p['merchantId'], productId=p['productId'], title=p['title'],
+    return [dict(skuId=s['skuId'], merchantId=p['merchantId'], productId=p['productId'],
+                 categoryCode=p.get('categoryCode', ''), title=p['title'],
                  description=p['description'], specKey=s['specKey'], attributes=dict(s.get('attributes') or {}),
                  priceCent=s['priceCent'], available=s['onHand'] - s['reserved'])
             for p in data['products'] if p['status'] == 'PUBLISHED' and p['merchantId'] in case['allowedMerchantIds']
@@ -162,7 +164,7 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                                     r.update(match)
                                 else:
                                     why = 'JAVA_MYSQL_NOT_RUN' if adapter == 'python' or not java_rows else 'JAVA_CASE_NOT_EXPORTED'
-                            elif experiment == 'R-LLM' and not settings.llm_key:
+                            elif experiment in ('R-LLM', 'A-V5-LLM') and not settings.llm_key:
                                 why = 'LLM_NOT_CONFIGURED'
                             if why is None and r['status'] == 'NOT_RUN' and task in ('knowledge', 'recommendation') and adapter == 'python':
                                 try:
@@ -174,11 +176,29 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                                         query = query_rewrite(original, history, store) if experiment.endswith('-R') else original
                                         hits, mode = store.search(query, case['allowedDocumentIds'], 6,
                                             _strategy='sparse' if experiment == 'K-B' else 'dense' if experiment.startswith('K-D') else 'hybrid', _trace=trace, external_document_ids=public_allowed)
-                                        recorder.event('knowledgeVector', 'SQLITE', 'SUCCESS', 'search')
+                                        recorder.event('knowledgeVector', 'EXACT_MEMORY', 'SUCCESS', 'search')
                                         r.update(result=dict(citations=hits, answer=''), stages={
                                             'knowledge.chunks': [h['chunkId'] for h in hits],
                                             'knowledge.documents': list(dict.fromkeys(h['documentId'] for h in hits))},
                                             returnedMode=mode, queryHash=digest(query), rewriteNoOp=query == original, trace=trace)
+                                    elif experiment in ('A-V5-LOCAL', 'A-V5-LLM'):
+                                        offers = offers_for(data, case)
+                                        result, trace = run_agent_v5_eval_case(
+                                            provider=store.provider,
+                                            use_llm=(experiment == 'A-V5-LLM'),
+                                            question=original,
+                                            history=history,
+                                            offers=offers,
+                                            store=store,
+                                            allowed_doc_ids=case['allowedDocumentIds'],
+                                            doc_visibility=doc_visibility,
+                                        )
+                                        r.update(result=result, stages={'recommendations': trace['selected']}, trace=trace,
+                                                 candidatesHash=digest(offers),
+                                                 fixedGenerationInputHash=digest([offers, trace['candidates'], result['citations']]),
+                                                 returnedMode=result['mode'])
+                                        if any(t.get('tool') == 'search_policy' for t in (trace.get('toolTrace') or [])):
+                                            recorder.event('knowledgeVector', 'EXACT_MEMORY', 'SUCCESS', 'search')
                                     else:
                                         offers = offers_for(data, case)
                                         old_settings = store.settings
@@ -207,7 +227,7 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                                         r.update(result=result, stages={'recommendations': trace['selected']}, trace=trace,
                                                  candidatesHash=digest(offers), fixedGenerationInputHash=digest([offers, trace['candidates'], result['citations']]),
                                                  returnedMode=result['mode'])
-                                        recorder.event('knowledgeVector', 'SQLITE', 'SUCCESS', 'search')
+                                        recorder.event('knowledgeVector', 'EXACT_MEMORY', 'SUCCESS', 'search')
                                     failures = any(e['outcome'] != 'SUCCESS' for e in recorder.events[start_event:])
                                     r['status'] = 'DEGRADED' if failures or 'DEGRADED' in r['returnedMode'] or r['returnedMode'] == 'LOCAL_FALLBACK' else 'EXECUTED'
                                 except Exception as error:
@@ -224,7 +244,7 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                             required = []
                             if task == 'knowledge' and experiment != 'K-B' and profile in ('real-embedding', 'real-milvus', 'live-full'):
                                 required.append('embedding')
-                            if experiment in ('R-LLM', 'S-SSE') and profile in ('real-llm', 'live-full'):
+                            if experiment in ('R-LLM', 'A-V5-LLM', 'S-SSE') and profile in ('real-llm', 'live-full'):
                                 required.append('llm')
                             if r['status'] == 'EXECUTED' and any(
                                 r['provenance'].get(c, {}).get('source') != ['REAL'] or not r['provenance'][c]['success']
@@ -259,8 +279,9 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
     cleanup_failed = any(r.get('cleanup') not in ('DELETED', 'NOT_CREATED') for r in resources)
     strict_failed = release_strict and (not rows or any(r['status'] != 'EXECUTED' for r in rows)
         or data.get('manifest', {}).get('status') != 'ACCEPTED'
-        or any(r['experiment'] not in ('P-L', 'R-RULE', 'K-B') and profile in ('local', 'controlled') for r in rows))
+        or any(r['experiment'] not in ('P-L', 'R-RULE', 'K-B', 'A-V5-LOCAL') and profile in ('local', 'controlled') for r in rows))
     exit_code = 2 if unsupported else 1 if incomplete or boundary_violations or cleanup_failed or strict_failed else 0
+    uses_agent_v5 = any(exp in ('A-V5-LOCAL', 'A-V5-LLM') for exp in requested)
     metadata = dict(startedAt=started, endedAt=now(), split=split, profile=profile, adapter=adapter,
                     experiments=requested, warmup=2, warmupStages=warmup_stages,
                     providerRequests=recorder.used, requestBudget=budget, boundaryViolations=boundary_violations,
@@ -273,7 +294,8 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
                                        rrfConstant=60, knowledgeSelectionDepth=6, skuPoolLimit=300,
                                        fixtureOfferPool='ALL_ELIGIBLE', knowledgeEgressPolicy='PUBLIC_ONLY',
                                        candidateLimit=12, recommendationLimit=3, llmRepetitions=3,
-                                       indexHash=digest(data['products']), promptHash=prompt_hash()))
+                                       runnerEngine='AGENT_V5_TOOL_LOOP' if uses_agent_v5 else 'LEGACY_ENGINE_BASELINE',
+                                       indexHash=digest(data['products']), promptHash=prompt_hash(uses_agent_v5)))
     if adapter == 'java-mysql' and java_rows is not None:
         metadata['importedExecution'] = True
         metadata['warmup'] = 0
@@ -291,6 +313,8 @@ def run(data, path, *, split='dev', profile='local', adapter='python', experimen
     return manifest
 
 
-def prompt_hash():
-    from app.agent_loop import AGENT_V5_SYSTEM_PROMPT
-    return digest([AGENT_V5_SYSTEM_PROMPT])
+def prompt_hash(uses_agent_v5: bool = True):
+    if uses_agent_v5:
+        from app.agent_loop import AGENT_V5_SYSTEM_PROMPT
+        return digest([AGENT_V5_SYSTEM_PROMPT])
+    return digest(['LEGACY_RULE_ENGINE_V4'])
