@@ -110,18 +110,27 @@ def main(out: Path | None = None):
     for p in poms:ET.parse(p)
     for p in files:
         if p.suffix == '.py':ast.parse(p.read_text(encoding='utf-8'),filename=str(p))
+    thesis_doc_warnings=[]
     for p in (p for p in files if p.suffix == '.md'):
         text=p.read_text(encoding='utf-8')
+        rel_posix=p.relative_to(ROOT).as_posix()
         need(sum(1 for line in text.splitlines() if line.startswith('```'))%2==0,str(p)+' 代码围栏不配对')
         # 历史测试报告按 AGENTS.md 严格只追加不改写，允许其中保留已收敛删除源码的历史相对链接。
-        is_historical_report = 'docs/testing/' in p.relative_to(ROOT).as_posix() and bool(re.search(r'-\d{8}\.md$', p.name))
+        is_historical_report = 'docs/testing/' in rel_posix and bool(re.search(r'-\d{8}\.md$', p.name))
+        # 论文草稿不参与代码发布阻断门禁，失效相对链接仅记录非阻断提示。
+        is_thesis_draft = rel_posix.startswith('docs/thesis/')
         for link in re.findall(r'\[[^\]]*\]\(([^)]+)\)',text):
             if link.startswith(('https:','http:','mailto:','#','file:')):continue
             dest=link.split('#')[0]
             if dest:
                 if is_historical_report and any(seg in dest for seg in ('campus-shopping-', 'ai-service/', 'frontend/')):
                     continue
-                need((p.parent/dest).exists(),str(p)+' 文档链接缺失 '+dest)
+                if not (p.parent/dest).exists():
+                    msg=str(p)+' 文档链接缺失 '+dest
+                    if is_thesis_draft:
+                        thesis_doc_warnings.append(msg)
+                    else:
+                        errors.append(msg)
     advice_files = [
         p.relative_to(ROOT).as_posix()
         for p in files
@@ -135,7 +144,7 @@ def main(out: Path | None = None):
     )
     need(not any(p.name == 'ApiProtocolExceptionResolver.java' for p in files), 'ApiProtocolExceptionResolver 应已退役删除')
     need(not any(p.name == 'IPasswordHasherPort.java' for p in files),'密码本地处理被错误定义为远程Port')
-    report={'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),'type':'STATIC_SOURCE_AND_CONTRACT_ONLY','status':'PASS' if not errors else 'FAIL','counts':counts,'errors':errors,'mavenCompiled':False,'springMySqlTested':False}
+    report={'timestamp':datetime.datetime.now(datetime.timezone.utc).isoformat(),'type':'STATIC_SOURCE_AND_CONTRACT_ONLY','status':'PASS' if not errors else 'FAIL','counts':counts,'errors':errors,'warnings':thesis_doc_warnings,'mavenCompiled':False,'springMySqlTested':False}
     out = out or (ROOT/'var/verify/static-release.json')
     out.parent.mkdir(parents=True,exist_ok=True);out.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps(report,ensure_ascii=False,indent=2))
