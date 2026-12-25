@@ -346,7 +346,7 @@ OPENAI_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                             "additionalProperties": False,
                             "properties": {
                                 "skuId": {"type": "string"},
-                                "quantity": {"type": "integer", "minimum": 1, "maximum": 99},
+                                "quantity": {"type": "integer", "minimum": 1, "maximum": 99, "description": "购买件数；仅当用户明确指定多件数量时才填大于1，未指定数量时固定填1"},
                                 "badge": {"type": "string", "description": "2-8字亮点徽章"},
                                 "reason": {"type": "string", "description": "简洁推荐理由（<=120字，严禁宣称已下单/付款）"},
                             },

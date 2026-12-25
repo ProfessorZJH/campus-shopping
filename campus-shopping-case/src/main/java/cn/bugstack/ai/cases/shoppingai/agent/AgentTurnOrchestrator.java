@@ -34,11 +34,15 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -57,6 +61,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AgentTurnOrchestrator {
 
     private static final int HISTORY_LIMIT = 16;
+    private static final Pattern CONTROL_CHARS_RE = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]");
+    private static final String REDACTED_INTERNAL_HISTORY = "[已按权限边界脱敏的历史内部资料回复]";
 
     private final IConversationService conversations;
     private final IConversationTurnCase turns;
@@ -120,20 +126,22 @@ public class AgentTurnOrchestrator {
 
             List<KnowledgeScopeVO> scope = Optional.ofNullable(knowledge.readableScope(actor)).orElse(List.of());
             String fingerprint = AgentToolGateway.computeScopeFingerprint(scope);
-            List<String> nonPublicTitles = scope
+            // 内部文档标题仅驻留 Java 内存用于本机历史清洗与输出兜底，严禁通过网络下发给 Python / 外部模型
+            List<String> localNonPublicTitles = scope
                 .stream()
                 .filter(s -> !egress.allows(s.visibility(), s.baseId(), s.merchantId()))
                 .map(KnowledgeScopeVO::title)
                 .filter(t -> t != null && !t.isBlank())
                 .distinct()
                 .toList();
+            Set<String> publicDocIds = scope
+                .stream()
+                .filter(s -> egress.allows(s.visibility(), s.baseId(), s.merchantId()))
+                .map(KnowledgeScopeVO::id)
+                .collect(Collectors.toSet());
 
             List<MessageVO> rawHistory = Optional.ofNullable(conversations.messages(actor, turn.conversationId(), HISTORY_LIMIT)).orElse(List.of());
-            List<AiAgentTurnModels.HistoryMessage> historyMsgs = new ArrayList<>(rawHistory.size());
-            for (MessageVO m : rawHistory) {
-                if (m == null || (!"user".equals(m.role()) && !"assistant".equals(m.role()))) continue;
-                historyMsgs.add(new AiAgentTurnModels.HistoryMessage(m.role(), m.content(), null));
-            }
+            List<AiAgentTurnModels.HistoryMessage> historyMsgs = sanitizeHistoryForEgress(rawHistory, fingerprint, publicDocIds, localNonPublicTitles);
 
             UserPreferenceMemoryVO memory = memoryService == null ? UserPreferenceMemoryVO.empty(actor) : memoryService.get(actor);
             Map<String, Object> prefHints = memory == null || memory.isEmpty() ? Map.of() : memory.toAgentHintMap();
@@ -150,22 +158,30 @@ public class AgentTurnOrchestrator {
                 canvasState,
                 javaToolBaseUrl,
                 capToken,
-                nonPublicTitles,
+                List.of(),
                 true
             );
 
+            LocalStreamTitleScrubber streamScrubber =
+                streamEventListener != null && !localNonPublicTitles.isEmpty() ? new LocalStreamTitleScrubber(localNonPublicTitles, streamEventListener) : null;
+            Consumer<AiAgentStreamEventVO> guardedStreamListener =
+                streamEventListener == null ? null : streamScrubber != null ? streamScrubber::accept : streamEventListener;
+
             AiAgentTurnModels.AgentTurnResponse resp;
             try {
-                resp = streamEventListener != null ? engine.streamAgentTurn(req, streamEventListener, externalCancelled) : engine.runAgentTurn(req);
+                resp = guardedStreamListener != null ? engine.streamAgentTurn(req, guardedStreamListener, externalCancelled) : engine.runAgentTurn(req);
             } catch (CancellationException cancelled) {
                 throw new AiTurnCancelledException();
             }
+            if (streamScrubber != null) {
+                streamScrubber.flushAll();
+            }
             require(resp != null, ResponseCode.AI_UNAVAILABLE);
 
-            // 终态落库前再次复核知识权限快照与轮次活性
+            // 终态落库前再次复核知识权限快照与活跃 turn_token 活性
             List<KnowledgeScopeVO> latestScope = Optional.ofNullable(knowledge.readableScope(actor)).orElse(List.of());
             require(fingerprint.equals(AgentToolGateway.computeScopeFingerprint(latestScope)), ResponseCode.KNOWLEDGE_NOT_READY);
-            ensureTurnActive(actor, turn.conversationId(), externalCancelled);
+            ensureTurnActive(actor, turn.conversationId(), turn.token(), externalCancelled);
 
             // 真相锁定提取：所有提案商品均只能源自本轮 Java 权威签发的 LockedDraftSnapshot，绝不信任未锁定的文本或列表
             List<ProposalItemVO> lockedProposalItems = List.of();
@@ -173,6 +189,9 @@ public class AgentTurnOrchestrator {
             Long budgetMaxCent = null;
             if (resp.lockedDraft() != null && resp.lockedDraft().get("draftId") instanceof String draftId && !draftId.isBlank()) {
                 Optional<AgentToolGateway.CachedLockedDraft> cached = toolGateway.consumeLockedDraft(claims, draftId);
+                if (cached.isEmpty()) {
+                    cached = toolGateway.verifyAndRecoverSignedDraft(claims, resp.lockedDraft());
+                }
                 if (cached.isPresent()) {
                     lockedProposalItems = cached.get().proposalItems();
                     verifiedCitations = cached.get().verifiedCitations();
@@ -183,11 +202,12 @@ public class AgentTurnOrchestrator {
                 verifiedCitations = verifyReturnedCitations(actor, resp.citations(), latestScope);
             }
 
-            List<MessageBlockVO> blocks = buildArtifactBlocks(resp.answer(), resp.artifacts());
+            String safeFinalAnswer = scrubTextLocally(resp.answer(), localNonPublicTitles);
+            List<MessageBlockVO> blocks = buildArtifactBlocks(safeFinalAnswer, resp.artifacts());
             Instant expiresAt = clock.instant().plus(Duration.ofMinutes(Math.max(1L, proposalMinutes)));
             ProposalVO proposal = turns.supportsTurnDiagnostics()
-                ? turns.complete(turn, question, resp.answer(), lockedProposalItems, verifiedCitations, blocks, expiresAt, fingerprint, resp.diagnostics())
-                : turns.complete(turn, question, resp.answer(), lockedProposalItems, verifiedCitations, blocks, expiresAt, fingerprint);
+                ? turns.complete(turn, question, safeFinalAnswer, lockedProposalItems, verifiedCitations, blocks, expiresAt, fingerprint, resp.diagnostics())
+                : turns.complete(turn, question, safeFinalAnswer, lockedProposalItems, verifiedCitations, blocks, expiresAt, fingerprint);
             completed = true;
 
             List<AiRecommendationVO> recs = lockedProposalItems
@@ -195,7 +215,7 @@ public class AgentTurnOrchestrator {
                 .map(it -> new AiRecommendationVO(it.skuId(), it.quantity(), it.reason()))
                 .toList();
             AiAnswerVO answerVo = new AiAnswerVO(
-                resp.answer(),
+                safeFinalAnswer,
                 resp.mode(),
                 "AGENT_V5_TOOL_LOOP",
                 question,
@@ -224,13 +244,360 @@ public class AgentTurnOrchestrator {
         return conversations.beginTurn(actor, conversationId, question);
     }
 
-    private void ensureTurnActive(String actor, String conversationId, BooleanSupplier externalCancelled) {
+    private void ensureTurnActive(String actor, String conversationId, String turnToken, BooleanSupplier externalCancelled) {
         if (externalCancelled != null && externalCancelled.getAsBoolean()) {
             throw new AiTurnCancelledException();
         }
-        ConversationTurnStatusVO status = conversations.turnStatus(actor, conversationId);
-        if (status == null || !"RUNNING".equals(status.status())) {
+        if (!conversations.isTurnTokenActive(actor, conversationId, turnToken)) {
             throw new AiTurnCancelledException();
+        }
+    }
+
+    /** 清洗历史消息再出境：物理过滤不可见引用、权限变化后的旧引用、非公开文档引用及含内部标题的历史正文。 */
+    private List<AiAgentTurnModels.HistoryMessage> sanitizeHistoryForEgress(
+        List<MessageVO> rawHistory,
+        String currentFingerprint,
+        Set<String> publicDocIds,
+        List<String> localNonPublicTitles
+    ) {
+        List<AiAgentTurnModels.HistoryMessage> out = new ArrayList<>(rawHistory.size());
+        for (MessageVO m : rawHistory) {
+            if (m == null || (!"user".equals(m.role()) && !"assistant".equals(m.role()))) continue;
+            String rawContent = m.content() == null ? "" : CONTROL_CHARS_RE.matcher(m.content()).replaceAll("").trim();
+            if (rawContent.isEmpty()) continue;
+
+            boolean hasNonPublicCitation =
+                m.citations() != null &&
+                m
+                    .citations()
+                    .stream()
+                    .anyMatch(c -> c != null && c.documentId() != null && !publicDocIds.contains(c.documentId()));
+            boolean scopeRevoked =
+                "assistant".equals(m.role()) &&
+                m.citationsRecorded() &&
+                m.citations() != null &&
+                !m.citations().isEmpty() &&
+                m.accessFingerprint() != null &&
+                !m.accessFingerprint().isBlank() &&
+                !currentFingerprint.equals(m.accessFingerprint());
+            boolean containsInternalTitle = containsAnyTitle(rawContent, localNonPublicTitles);
+
+            if (!m.citationsVisible() || hasNonPublicCitation || scopeRevoked || containsInternalTitle) {
+                // 含内部文档内容/标题或权限已变更的历史回复严禁原文外发，仅保留占位摘要维持对话轮次对齐
+                out.add(new AiAgentTurnModels.HistoryMessage(m.role(), REDACTED_INTERNAL_HISTORY, null));
+                continue;
+            }
+            Map<String, Object> safeSummary = parseSafeTurnSummary(m.turnSummaryJson(), publicDocIds, localNonPublicTitles);
+            out.add(new AiAgentTurnModels.HistoryMessage(m.role(), rawContent, safeSummary));
+        }
+        return out;
+    }
+
+    private static boolean containsAnyTitle(String text, List<String> titles) {
+        if (text == null || text.isEmpty() || titles == null || titles.isEmpty()) return false;
+        String lower = text.toLowerCase(Locale.ROOT);
+        for (String title : titles) {
+            if (title != null && title.length() >= 2 && lower.contains(title.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String scrubTextLocally(String text, List<String> nonPublicTitles) {
+        if (text == null || text.isEmpty() || nonPublicTitles == null || nonPublicTitles.isEmpty()) {
+            return text == null ? "" : text;
+        }
+        String result = text;
+        for (String title : nonPublicTitles) {
+            if (title != null && title.length() >= 2 && result.toLowerCase(Locale.ROOT).contains(title.toLowerCase(Locale.ROOT))) {
+                result = result.replaceAll("(?i)" + Pattern.quote(title), "[内部资料]");
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Java 侧跨分片流式内部标题脱敏器：
+     * Python 与外部模型永不接收内部文档标题，因此 Java 仅在分片尾部命中非公开标题前缀时按需保留最小前缀窗口，
+     * 正常正文零拆分零延迟透传，同时防止纯中文内部文档标题跨 SSE delta 拆分泄漏。
+     */
+    private static final class LocalStreamTitleScrubber {
+
+        private final List<String> titles;
+        private final List<String> lowerTitles;
+        private final Consumer<AiAgentStreamEventVO> downstream;
+        private final StringBuilder thoughtBuf = new StringBuilder();
+        private final StringBuilder answerBuf = new StringBuilder();
+
+        LocalStreamTitleScrubber(List<String> nonPublicTitles, Consumer<AiAgentStreamEventVO> downstream) {
+            this.titles = nonPublicTitles
+                .stream()
+                .filter(t -> t != null && t.length() >= 2)
+                .toList();
+            this.lowerTitles = this.titles
+                .stream()
+                .map(t -> t.toLowerCase(Locale.ROOT))
+                .toList();
+            this.downstream = downstream;
+        }
+
+        void accept(AiAgentStreamEventVO ev) {
+            if (ev == null) return;
+            if (
+                ("thought_delta".equals(ev.type()) || "answer_delta".equals(ev.type())) &&
+                ev.payload() != null &&
+                ev.payload().get("text") instanceof String text
+            ) {
+                StringBuilder buf = "thought_delta".equals(ev.type()) ? thoughtBuf : answerBuf;
+                buf.append(text);
+                emitSafePrefix(ev.type(), buf, ev.payload(), false);
+                return;
+            }
+            flushAll();
+            downstream.accept(ev);
+        }
+
+        void flushAll() {
+            if (!thoughtBuf.isEmpty()) {
+                emitSafePrefix("thought_delta", thoughtBuf, Map.of(), true);
+            }
+            if (!answerBuf.isEmpty()) {
+                emitSafePrefix("answer_delta", answerBuf, Map.of(), true);
+            }
+        }
+
+        private void emitSafePrefix(String type, StringBuilder buf, Map<String, Object> basePayload, boolean flushAll) {
+            if (buf.isEmpty()) return;
+            String scrubbed = scrubTextLocally(buf.toString(), titles);
+            buf.setLength(0);
+            if (flushAll) {
+                if (!scrubbed.isEmpty()) {
+                    emitText(type, basePayload, scrubbed);
+                }
+                return;
+            }
+            int hold = computePartialPrefixHold(scrubbed);
+            if (hold <= 0) {
+                if (!scrubbed.isEmpty()) {
+                    emitText(type, basePayload, scrubbed);
+                }
+                return;
+            }
+            if (scrubbed.length() <= hold) {
+                buf.append(scrubbed);
+                return;
+            }
+            int cut = scrubbed.length() - hold;
+            String safeOut = scrubbed.substring(0, cut);
+            buf.append(scrubbed.substring(cut));
+            if (!safeOut.isEmpty()) {
+                emitText(type, basePayload, safeOut);
+            }
+        }
+
+        private int computePartialPrefixHold(String text) {
+            if (text.isEmpty() || lowerTitles.isEmpty()) return 0;
+            String lower = text.toLowerCase(Locale.ROOT);
+            int maxHold = 0;
+            for (String lt : lowerTitles) {
+                int maxK = Math.min(lt.length() - 1, lower.length());
+                for (int k = maxK; k >= 1; k--) {
+                    if (lower.endsWith(lt.substring(0, k))) {
+                        if (k > maxHold) maxHold = k;
+                        break;
+                    }
+                }
+            }
+            return maxHold;
+        }
+
+        private void emitText(String type, Map<String, Object> basePayload, String text) {
+            Map<String, Object> patched = new LinkedHashMap<>(basePayload);
+            patched.put("text", text);
+            downstream.accept(new AiAgentStreamEventVO(type, patched));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> parseSafeTurnSummary(String json, Set<String> publicDocIds, List<String> localNonPublicTitles) {
+        if (json == null || json.isBlank() || json.length() > 8192) return null;
+        try {
+            Object raw = new MiniJsonReader(json).parse();
+            if (!(raw instanceof Map<?, ?> parsed) || parsed.isEmpty()) return null;
+            Map<String, Object> safe = new LinkedHashMap<>();
+            if (parsed.get("draftId") instanceof String s && !s.isBlank()) safe.put("draftId", s);
+            if (parsed.get("totalCent") instanceof Number n) safe.put("totalCent", n.longValue());
+            if (parsed.get("totalYuan") instanceof String s && !s.isBlank()) safe.put("totalYuan", s);
+            if (parsed.get("lockedSlots") instanceof List<?> slots && !slots.isEmpty()) {
+                List<Map<String, Object>> safeSlots = new ArrayList<>();
+                for (Object slotObj : slots) {
+                    if (!(slotObj instanceof Map<?, ?> sm)) continue;
+                    Map<String, Object> cleanSlot = new LinkedHashMap<>();
+                    if (sm.get("slot") instanceof Number n) cleanSlot.put("slot", n.intValue());
+                    if (sm.get("skuId") instanceof String s) cleanSlot.put("skuId", s);
+                    if (sm.get("title") instanceof String s && !containsAnyTitle(s, localNonPublicTitles)) cleanSlot.put("title", s);
+                    if (sm.get("priceYuan") instanceof String s) cleanSlot.put("priceYuan", s);
+                    if (sm.get("quantity") instanceof Number n) cleanSlot.put("quantity", n.intValue());
+                    if (!cleanSlot.isEmpty()) safeSlots.add(cleanSlot);
+                }
+                if (!safeSlots.isEmpty()) safe.put("lockedSlots", safeSlots);
+            }
+            if (parsed.get("citationDocumentIds") instanceof List<?> ids) {
+                List<String> safeDocIds = ids
+                    .stream()
+                    .filter(x -> x instanceof String s && publicDocIds.contains(s))
+                    .map(String::valueOf)
+                    .toList();
+                if (!safeDocIds.isEmpty()) safe.put("citationDocumentIds", safeDocIds);
+            }
+            return safe.isEmpty() ? null : safe;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /** 零外部依赖轻量只读 JSON 解析器，保持 campus-shopping-case 严守 DDD 零 Jackson 边界。 */
+    private static final class MiniJsonReader {
+
+        private final String s;
+        private int pos;
+
+        MiniJsonReader(String s) {
+            this.s = s;
+        }
+
+        Object parse() {
+            skipWs();
+            Object v = readValue(0);
+            skipWs();
+            return pos == s.length() ? v : null;
+        }
+
+        private Object readValue(int depth) {
+            if (depth > 16) throw new IllegalArgumentException("depth");
+            skipWs();
+            if (pos >= s.length()) throw new IllegalArgumentException("eof");
+            char c = s.charAt(pos);
+            return switch (c) {
+                case '{' -> readObject(depth + 1);
+                case '[' -> readArray(depth + 1);
+                case '"' -> readString();
+                case 't' -> expect("true", Boolean.TRUE);
+                case 'f' -> expect("false", Boolean.FALSE);
+                case 'n' -> expect("null", null);
+                default -> readNumber();
+            };
+        }
+
+        private Map<String, Object> readObject(int depth) {
+            pos++;
+            Map<String, Object> map = new LinkedHashMap<>();
+            skipWs();
+            if (pos < s.length() && s.charAt(pos) == '}') {
+                pos++;
+                return map;
+            }
+            while (pos < s.length()) {
+                skipWs();
+                String key = readString();
+                skipWs();
+                if (pos >= s.length() || s.charAt(pos++) != ':') throw new IllegalArgumentException("colon");
+                map.put(key, readValue(depth));
+                skipWs();
+                if (pos < s.length() && s.charAt(pos) == ',') {
+                    pos++;
+                    continue;
+                }
+                if (pos < s.length() && s.charAt(pos) == '}') {
+                    pos++;
+                    return map;
+                }
+                throw new IllegalArgumentException("obj");
+            }
+            throw new IllegalArgumentException("eof");
+        }
+
+        private List<Object> readArray(int depth) {
+            pos++;
+            List<Object> list = new ArrayList<>();
+            skipWs();
+            if (pos < s.length() && s.charAt(pos) == ']') {
+                pos++;
+                return list;
+            }
+            while (pos < s.length()) {
+                list.add(readValue(depth));
+                skipWs();
+                if (pos < s.length() && s.charAt(pos) == ',') {
+                    pos++;
+                    continue;
+                }
+                if (pos < s.length() && s.charAt(pos) == ']') {
+                    pos++;
+                    return list;
+                }
+                throw new IllegalArgumentException("arr");
+            }
+            throw new IllegalArgumentException("eof");
+        }
+
+        private String readString() {
+            if (s.charAt(pos++) != '"') throw new IllegalArgumentException("str");
+            StringBuilder sb = new StringBuilder();
+            while (pos < s.length()) {
+                char c = s.charAt(pos++);
+                if (c == '"') return sb.toString();
+                if (c == '\\' && pos < s.length()) {
+                    char esc = s.charAt(pos++);
+                    switch (esc) {
+                        case '"', '\\', '/' -> sb.append(esc);
+                        case 'b' -> sb.append('\b');
+                        case 'f' -> sb.append('\f');
+                        case 'n' -> sb.append('\n');
+                        case 'r' -> sb.append('\r');
+                        case 't' -> sb.append('\t');
+                        case 'u' -> {
+                            sb.append((char) Integer.parseInt(s.substring(pos, pos + 4), 16));
+                            pos += 4;
+                        }
+                        default -> throw new IllegalArgumentException("esc");
+                    }
+                } else {
+                    sb.append(c);
+                }
+            }
+            throw new IllegalArgumentException("str-eof");
+        }
+
+        private Number readNumber() {
+            int start = pos;
+            if (s.charAt(pos) == '-') pos++;
+            while (pos < s.length() && Character.isDigit(s.charAt(pos))) pos++;
+            boolean dbl = false;
+            if (pos < s.length() && s.charAt(pos) == '.') {
+                dbl = true;
+                pos++;
+                while (pos < s.length() && Character.isDigit(s.charAt(pos))) pos++;
+            }
+            if (pos < s.length() && (s.charAt(pos) == 'e' || s.charAt(pos) == 'E')) {
+                dbl = true;
+                pos++;
+                if (pos < s.length() && (s.charAt(pos) == '+' || s.charAt(pos) == '-')) pos++;
+                while (pos < s.length() && Character.isDigit(s.charAt(pos))) pos++;
+            }
+            String num = s.substring(start, pos);
+            return dbl ? Double.parseDouble(num) : Long.parseLong(num);
+        }
+
+        private Object expect(String lit, Object val) {
+            if (!s.startsWith(lit, pos)) throw new IllegalArgumentException(lit);
+            pos += lit.length();
+            return val;
+        }
+
+        private void skipWs() {
+            while (pos < s.length() && s.charAt(pos) <= ' ') pos++;
         }
     }
 
@@ -308,10 +675,11 @@ public class AgentTurnOrchestrator {
         );
         List<AiCitationVO> out = new ArrayList<>(docs.size());
         for (var doc : docs) {
-            boolean pub = "PUBLIC".equals(doc.visibility());
+            boolean pub = "PUBLIC".equals(doc.visibility()) && egress.allows(doc.visibility(), doc.baseId(), doc.merchantId());
             String content = doc.content() == null ? "" : doc.content().replace("\u0000", "").trim();
+            String safeTitle = pub ? doc.title() : "校内内部资料";
             String snippet = !pub ? "内部资料来源，原文片段不公开展示" : content.length() <= 300 ? content : content.substring(0, 300);
-            out.add(new AiCitationVO(doc.id(), doc.id() + ":0", doc.title(), snippet, 1.0, doc.rootId(), doc.version(), 0, ""));
+            out.add(new AiCitationVO(doc.id(), doc.id() + ":0", safeTitle, snippet, 1.0, doc.rootId(), doc.version(), 0, ""));
         }
         return List.copyOf(out);
     }

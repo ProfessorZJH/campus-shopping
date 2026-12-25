@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { inject, onBeforeUnmount, onErrorCaptured, onMounted, onUpdated, ref } from 'vue';
-import type { SafePropValue, VNode } from '../protocol/index.ts';
+import type { SafePropValue, VNode } from '@iui/protocol/index.ts';
 import { RENDER_METRICS_KEY } from './renderMetrics.ts';
 import IuiBox from './primitives/IuiBox.vue';
 import IuiProse from './primitives/IuiProse.vue';
@@ -11,7 +11,6 @@ import IuiText from './primitives/IuiText.vue';
 import IuiHeading from './primitives/IuiHeading.vue';
 import IuiSvg from './primitives/IuiSvg.vue';
 import IuiMedia from './primitives/IuiMedia.vue';
-import IuiHtmlSandbox from './primitives/IuiHtmlSandbox.vue';
 import IuiButton from './primitives/IuiButton.vue';
 import IuiSlider from './primitives/IuiSlider.vue';
 import IuiInput from './primitives/IuiInput.vue';
@@ -104,12 +103,6 @@ function forwardDispatch(eventId: string, payload?: SafePropValue) {
     :id="String(node.props.id ?? node.id)"
     :event-id="node.events?.onClick"
     @dispatch="forwardDispatch"
-  />
-
-  <IuiHtmlSandbox
-    v-else-if="node.component === 'HtmlSandbox'"
-    v-bind="node.props"
-    :id="String(node.props.id ?? node.id)"
   />
 
   <IuiStack

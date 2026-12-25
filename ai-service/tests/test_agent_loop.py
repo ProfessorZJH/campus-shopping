@@ -173,6 +173,30 @@ def test_parallel_shopping_and_policy_with_out_of_stock_self_heal_and_truth_lock
     assert res.locked_draft is not None and res.locked_draft["draftId"] == "drf_locked_01"
     assert res.diagnostics["toolCallsCount"] == 4
     assert "确认后仅加入购物车" in res.answer
+    # 验证 phaseTimingsMs 细粒度分阶段耗时与 phase_timings 事件
+    pt = res.diagnostics.get("phaseTimingsMs")
+    assert isinstance(pt, dict)
+    for k in (
+        "llmFirstRoundMs",
+        "toolDbMs",
+        "truthLockMs",
+        "iuiCompileFirstFrameMs",
+        "iuiCompileTotalMs",
+        "finalProseMs",
+        "agentTotalMs",
+    ):
+        assert k in pt
+    assert isinstance(pt["llmFirstRoundMs"], int) and pt["llmFirstRoundMs"] >= 0
+    assert isinstance(pt["toolDbMs"], int) and pt["toolDbMs"] >= 0
+    assert isinstance(pt["truthLockMs"], int) and pt["truthLockMs"] >= 0
+    assert isinstance(pt["finalProseMs"], int) and pt["finalProseMs"] >= 0
+    assert isinstance(pt["agentTotalMs"], int) and pt["agentTotalMs"] >= 0
+    assert any(ev == "phase_timings" and isinstance(p.get("phaseTimingsMs"), dict) for ev, p in events)
+    # 原生模式回传给模型的锁定槽位提示应明确禁止提及滑块/步进器
+    tool_msgs = [m for m in provider.received_messages[-1] if m.get("role") == "tool"]
+    locked_tool_msg = json.loads(tool_msgs[-1]["content"])
+    assert locked_tool_msg["renderMode"] == "native"
+    assert "严禁提及拖动滑块" in locked_tool_msg["instruction"]
 
 
 def test_loop_round_cap_and_cancellation():

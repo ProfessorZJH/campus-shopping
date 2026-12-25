@@ -75,11 +75,12 @@ html:has(.consumer-page-ai) {
 }
 .application:has(.consumer-page-ai) > .toast,
 .consumer-page-ai .toast {
-  top: auto;
-  bottom: 96px;
-  right: 24px;
-  left: auto;
-  transform: none;
+  top: 64px;
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  z-index: 60;
 }
 .guide-chatgpt-shell * {
   scrollbar-width: thin;
@@ -138,10 +139,10 @@ html:has(.consumer-page-ai) {
 .guide-composer-toolbar-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow: hidden;
-  padding-right: 10px;
-  margin-right: 4px;
+  padding-right: 4px;
+  margin-right: 2px;
 }
 .guide-composer-toolbar-left .composer-attach-btn {
   flex: none;
@@ -152,9 +153,9 @@ html:has(.consumer-page-ai) {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  padding-right: 26px;
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
-  mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 26px), transparent 100%);
+  padding-right: 4px;
+  -webkit-mask-image: none;
+  mask-image: none;
 }
 .guide-composer-toolbar-left .guide-constraint-bar::-webkit-scrollbar {
   display: none;
@@ -477,7 +478,6 @@ html:has(.consumer-page-ai) {
   white-space: nowrap;
 }
 .guide-topbar-live-pill,
-.rec-same-store-ok,
 .genui-widget-badge.is-live,
 .genui-tag.is-best,
 .genui-tag.is-stock,
@@ -487,6 +487,11 @@ html:has(.consumer-page-ai) {
 .canvas-stock-pill {
   background: var(--ai-accent-soft);
   color: var(--ai-accent);
+}
+.rec-same-store-ok {
+  background: #f4f5f7;
+  color: #334155;
+  border: 1px solid rgba(15, 23, 42, 0.08);
 }
 .genui-tag.is-winner,
 .canvas-winner-pill {
@@ -501,9 +506,9 @@ html:has(.consumer-page-ai) {
 .rec-tradeoff-badge,
 .rec-tradeoff-inline,
 .genui-tag.is-tradeoff {
-  background: rgba(16, 163, 127, 0.09);
-  color: #0f766e;
-  border: 1px solid rgba(16, 163, 127, 0.2);
+  background: #f4f5f7;
+  color: #0d0d0d;
+  border: 1px solid rgba(15, 23, 42, 0.12);
   border-radius: 999px;
   font-size: 11px;
   font-weight: 600;
@@ -1192,15 +1197,17 @@ details.citation-chip > summary::-webkit-details-marker {
 }
 .guide-scroll-bottom-bar {
   position: absolute;
-  right: var(--ai-dock-px);
+  right: 16px;
   left: auto;
-  top: -44px;
+  top: -18px;
   transform: none;
   z-index: 15;
   pointer-events: none;
 }
 .guide-scroll-bottom-btn {
   pointer-events: auto;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
 }
 .guide-chatgpt-shell .chat-composer {
@@ -1236,16 +1243,16 @@ details.citation-chip > summary::-webkit-details-marker {
 .guide-constraint-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 .guide-constraint-chip,
 .guide-constraint-apply-btn {
   flex: none;
-  height: var(--ai-chip-h);
-  padding: 0 12px;
-  font-size: 13px;
+  height: 28px;
+  padding: 0 9px;
+  font-size: 12.5px;
 }
 .guide-constraint-apply-btn {
   border-color: var(--ai-accent-border);
@@ -1941,6 +1948,7 @@ details.citation-chip > summary::-webkit-details-marker {
   grid-column: prose-start / prose-end;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   font-size: 13.5px;
 }
@@ -2054,8 +2062,20 @@ details.citation-chip > summary::-webkit-details-marker {
 
 /* ---------- 5. Breakout Carousel, Editorial Tiles & Unified 52px Footer ---------- */
 .guide-chatgpt-shell .recommendation-panel {
+  margin-top: 8px;
   border-radius: 16px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background: #ffffff;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 6px 20px -10px rgba(15, 23, 42, 0.06);
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 24px;
+}
+.guide-chatgpt-shell .chat-line,
+.guide-chatgpt-shell [data-testid='intelligent-ui-block'] {
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 24px;
 }
 .genui-canvas-expand-btn,
 .genui-mini-btn,
@@ -2085,31 +2105,33 @@ details.citation-chip > summary::-webkit-details-marker {
   position: relative;
   flex: 0 0 var(--ai-card-w);
   scroll-snap-align: start;
-  border: 1px solid var(--ai-border);
+  border: 1px solid rgba(15, 23, 42, 0.09);
   border-radius: 14px;
   background: var(--ai-bg-canvas);
   overflow: hidden;
   transition: 0.16s ease;
 }
 .guide-chatgpt-shell .rec-item:hover {
-  border-color: var(--ai-border-strong);
+  border-color: rgba(15, 23, 42, 0.16);
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.07);
 }
-.guide-chatgpt-shell .rec-item.is-checked,
+.guide-chatgpt-shell .rec-item.is-checked {
+  border-color: rgba(15, 23, 42, 0.24);
+}
 .canvas-item-card.is-checked {
-  border-color: rgba(16, 163, 127, 0.42);
+  border-color: rgba(15, 23, 42, 0.24);
 }
 .guide-chatgpt-shell .rec-item.is-highlighted,
 .canvas-item-card.is-highlighted {
   border-color: var(--ai-cta-bg);
-  box-shadow: 0 0 0 2px rgba(23, 23, 23, 0.12);
+  box-shadow: 0 0 0 2px rgba(23, 23, 42, 0.12);
 }
 .rec-card-media-wrap,
 .canvas-detail-hero,
 .ai-product-media {
   position: relative;
   overflow: hidden;
-  background: var(--ai-bg-sidebar);
+  background: #f7f8fa;
 }
 .rec-card-media-wrap {
   height: 118px;
@@ -2131,9 +2153,15 @@ details.citation-chip > summary::-webkit-details-marker {
   border: 0;
   background: transparent;
 }
-.guide-chatgpt-shell .rec-photo img,
 .ai-product-media > img {
   object-fit: cover;
+}
+.guide-chatgpt-shell .rec-photo img {
+  box-sizing: border-box;
+  object-fit: contain;
+  object-position: center;
+  padding: 6px;
+  background: #f7f8fa;
 }
 .guide-chatgpt-shell .rec-check,
 .canvas-item-check {
@@ -2156,8 +2184,8 @@ details.citation-chip > summary::-webkit-details-marker {
 }
 .guide-chatgpt-shell .rec-check.checked,
 .canvas-item-check.checked {
-  border-color: var(--ai-accent);
-  background: var(--ai-accent);
+  border-color: #0d0d0d;
+  background: #0d0d0d;
   color: #ffffff;
 }
 .rec-tradeoff-badge {
@@ -2168,7 +2196,7 @@ details.citation-chip > summary::-webkit-details-marker {
   z-index: 3;
   max-width: calc(100% - 58px);
   max-height: 24px;
-  background: rgba(236, 253, 245, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(6px);
 }
 .canvas-tradeoff-badge.is-floating {
@@ -2342,21 +2370,41 @@ details.citation-chip > summary::-webkit-details-marker {
 
 /* Unified 52px Footer & Inline Budget Track */
 .guide-chatgpt-shell .proposal-footer {
-  gap: 12px;
+  gap: 10px 12px;
   min-height: 52px;
   padding-top: 10px;
 }
 .guide-chatgpt-shell .proposal-total {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ai-ink-secondary);
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ai-ink-muted);
+  font-variant-numeric: tabular-nums;
 }
 .guide-chatgpt-shell .proposal-total strong,
 .canvas-footer-total strong {
   font: 700 17px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   color: var(--ai-ink-primary);
+}
+.guide-chatgpt-shell .proposal-total strong.is-over-budget {
+  color: var(--ai-danger);
+}
+.proposal-over-budget-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ai-danger-soft);
+  border: 1px solid rgba(220, 38, 38, 0.28);
+  color: var(--ai-danger);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .proposal-budget-track {
   flex: 1 1 160px;
@@ -2393,8 +2441,20 @@ details.citation-chip > summary::-webkit-details-marker {
 .ghost-decline,
 .ghost-confirmed,
 .guide-suggestion-pill {
-  height: var(--ai-btn-h);
-  font-size: 14px;
+  height: 34px;
+  font-size: 13px;
+}
+.guide-chatgpt-shell .proposal-actions .confirm-button {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.guide-chatgpt-shell .proposal-actions .ghost-decline {
+  padding: 0 14px;
+  border-color: var(--ai-border-strong);
+  font-weight: 600;
 }
 
 /* ---------- 6. Compare, Boarding-Pass Order, Citations, Clarify & Skeletons ---------- */
@@ -2980,22 +3040,27 @@ details.citation-chip > summary::-webkit-details-marker {
 .canvas-qty-stepper {
   display: inline-flex;
   align-items: center;
-  height: var(--ai-qty-h);
-  border-radius: 999px;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
+  border-radius: 9999px;
   overflow: hidden;
 }
 .canvas-qty-stepper button {
-  width: var(--ai-qty-h);
-  height: var(--ai-qty-h);
+  width: 22px;
+  height: 22px;
   border: 0;
+  border-radius: 9999px;
   background: transparent;
   color: var(--ai-ink-primary);
   font: 600 14px/1 var(--font-sans);
 }
 .canvas-qty-stepper span {
   min-width: 22px;
+  padding: 0 4px;
   text-align: center;
-  font: 600 12.5px/1 var(--font-sans);
+  font: 600 13px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
 }
 .canvas-sticky-footer {
   padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
@@ -3133,15 +3198,27 @@ details.citation-chip > summary::-webkit-details-marker {
   color: var(--ai-danger);
 }
 .guide-canvas-pane .pickup-bag-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 2px;
   border: 1px solid var(--ai-border-strong);
-  border-radius: 999px;
+  border-radius: 9999px;
   background: var(--ai-bg-canvas);
 }
 .guide-canvas-pane .pickup-bag-stepper button {
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
   background: transparent;
   color: var(--ai-ink-primary);
 }
 .guide-canvas-pane .pickup-bag-stepper span {
+  min-width: 22px;
+  padding: 0 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
   color: var(--ai-ink-primary);
 }
 .guide-canvas-pane .pickup-bag-summary {
@@ -3575,15 +3652,25 @@ details.citation-chip > summary::-webkit-details-marker {
   }
 }
 @media (max-width: 640px) {
+  .guide-scroll-bottom-bar {
+    position: static;
+    display: flex;
+    justify-content: flex-end;
+    margin: 0 0 6px;
+    pointer-events: auto;
+  }
   .guide-chatgpt-shell .composer-bottom-row {
     align-items: center;
     gap: 6px;
   }
   .application:has(.consumer-page-ai) > .toast,
   .consumer-page-ai .toast {
-    bottom: 126px;
-    right: 12px;
-    left: 12px;
+    top: 64px;
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
     text-align: center;
   }
   .composer-toolbar-left,
@@ -3596,7 +3683,7 @@ details.citation-chip > summary::-webkit-details-marker {
     overflow: hidden;
     flex-wrap: nowrap;
     gap: 4px;
-    padding-right: 6px;
+    padding-right: 4px;
   }
   .guide-composer-toolbar-left .guide-constraint-bar {
     flex: 1 1 0%;
@@ -3604,9 +3691,9 @@ details.citation-chip > summary::-webkit-details-marker {
     overflow-x: auto;
     overflow-y: hidden;
     scrollbar-width: none;
-    padding-right: 22px;
-    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
-    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 24px), transparent 100%);
+    padding-right: 16px;
+    -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(90deg, #000 0%, #000 calc(100% - 14px), transparent 100%);
   }
   .composer-toolbar-left::-webkit-scrollbar,
   .guide-composer-toolbar-left::-webkit-scrollbar,
@@ -3638,20 +3725,25 @@ details.citation-chip > summary::-webkit-details-marker {
 }
 
 /* ==========================================================================
-   V9 AI 导购旗舰视觉打磨（严守零高饱和橙硬编码，保持翡翠绿/深岩灰克制质感）
+   V9 AI 导购旗舰视觉打磨（对齐 IntelligentUiBlock 极简中性工作台美学）
    ========================================================================== */
 .guide-chatgpt-shell .guide-inline-proposal-wrap > section,
 .guide-chatgpt-shell .rec-panel {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  margin-top: 8px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.09);
   border-radius: 16px;
-  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.045);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.03),
+    0 6px 20px -10px rgba(15, 23, 42, 0.06);
+  scroll-margin-top: 24px;
+  scroll-margin-bottom: 24px;
 }
 
 .guide-chatgpt-shell .rec-item {
   background: #ffffff;
-  border-color: #e6ebf2;
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+  border-color: rgba(15, 23, 42, 0.09);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   transition:
     transform 0.16s var(--ease-out-expo),
     box-shadow 0.18s var(--ease-out-expo),
@@ -3660,19 +3752,77 @@ details.citation-chip > summary::-webkit-details-marker {
 
 .guide-chatgpt-shell .rec-item:hover {
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.16);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.07);
+}
+
+.guide-chatgpt-shell .rec-item.is-checked {
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
+.guide-chatgpt-shell .rec-cards.is-single-item {
+  display: block;
+  overflow: visible;
+  padding: 2px 0;
+}
+
+.guide-chatgpt-shell .rec-item.is-single-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 auto;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+}
+
+.guide-chatgpt-shell .rec-item.is-single-item .rec-card-media-wrap {
+  flex: 0 0 96px;
+  width: 96px;
+  height: 96px;
+  min-height: 96px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.07);
+  background: #f7f8fa;
+}
+
+.guide-chatgpt-shell .rec-item.is-single-item .rec-check {
+  top: 6px;
+  right: 6px;
+  width: 20px;
+  height: 20px;
+}
+
+.guide-chatgpt-shell .rec-item.is-single-item .rec-card-content {
+  flex: 1 1 0%;
+  min-width: 0;
+  padding: 0;
+  gap: 4px;
+}
+
+.guide-chatgpt-shell .rec-item.is-single-item .rec-item-title {
+  -webkit-line-clamp: 2;
+  font-size: 14.5px;
+}
+
+.guide-chatgpt-shell .rec-item.is-single-item .rec-price-row {
+  margin-top: 6px;
 }
 
 .guide-chatgpt-shell .confirm-button {
-  background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+  background: #0d0d0d;
   color: #ffffff;
-  box-shadow: 0 4px 12px rgba(5, 150, 105, 0.26);
-  font-weight: 700;
+  border: 1px solid #0d0d0d;
+  border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+  font-weight: 600;
 }
 
 .guide-chatgpt-shell .confirm-button:hover:not(:disabled) {
-  background: linear-gradient(135deg, #059669 0%, #047857 100%);
-  box-shadow: 0 6px 16px rgba(4, 120, 87, 0.32);
+  background: #262626;
+  border-color: #262626;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
 }
 
 .guide-chatgpt-shell .confirm-button:disabled {
@@ -3683,6 +3833,17 @@ details.citation-chip > summary::-webkit-details-marker {
   box-shadow: none;
 }
 
+html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button {
+  background: #f5f5f5;
+  border-color: #f5f5f5;
+  color: #0d0d0d;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button:hover:not(:disabled) {
+  background: #e5e5e5;
+  border-color: #e5e5e5;
+}
+
 html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button:disabled {
   background: #1e293b;
   border: 1px solid rgba(148, 163, 184, 0.28);
@@ -3690,13 +3851,21 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button:disabled {
 }
 
 .guide-chatgpt-shell .rec-detail-link {
-  color: #047857;
+  color: #0d0d0d;
   font-weight: 600;
 }
 
 .guide-chatgpt-shell .rec-detail-link:hover {
-  color: #065f46;
+  color: #404040;
   text-decoration: underline;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-detail-link {
+  color: #e2e8f0;
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-detail-link:hover {
+  color: #ffffff;
 }
 
 .guide-chatgpt-shell .rec-price,
@@ -3714,7 +3883,11 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button:disabled {
 }
 
 .guide-chatgpt-shell .rec-photo img {
-  object-position: center 22%;
+  box-sizing: border-box;
+  object-fit: contain;
+  object-position: center;
+  padding: 6px;
+  background: #f7f8fa;
 }
 
 .guide-chatgpt-shell .guide-topbar-title {
@@ -3742,6 +3915,7 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .confirm-button:disabled {
 }
 
 html[data-color-mode='dark'] .guide-chatgpt-shell .guide-inline-proposal-wrap > section,
+html[data-color-mode='dark'] .guide-chatgpt-shell .recommendation-panel,
 html[data-color-mode='dark'] .guide-chatgpt-shell .rec-panel {
   background: #141c2c;
   border-color: rgba(148, 163, 184, 0.2);
@@ -3750,6 +3924,11 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .rec-panel {
 html[data-color-mode='dark'] .guide-chatgpt-shell .rec-item {
   background: #1b2538;
   border-color: rgba(148, 163, 184, 0.18);
+}
+
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-photo img,
+html[data-color-mode='dark'] .guide-chatgpt-shell .rec-item.is-single-item .rec-card-media-wrap {
+  background: #0f172a;
 }
 
 @media (max-width: 768px) {

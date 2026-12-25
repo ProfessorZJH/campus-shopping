@@ -1,5 +1,5 @@
 """OpenAI Intelligent UI–parity prompt contract, 6 elevated editorial Golden Exemplars,
-QuickJS dry-run preflight verifier, and incremental compile bridge.
+pure static AST preflight verifier (`executesModelJs: false`), and incremental compile bridge.
 
 Core invariants:
 - Follows OpenAI Intelligent UI's exact 5-layer editorial composition:
@@ -11,9 +11,9 @@ Core invariants:
   4) Warm personalized closing recommendation
 - All prices, unit prices (`unitPriceLabel`), sugar/caffeine levels, stock, and images come
   strictly from Java/MySQL precomputed `__CATALOG__.items`.
-- Every generated `ProgramUpdate` can be dry-run verified inside ephemeral QuickJS-NG WASM
-  (`/api/compile/session/verify`) BEFORE reaching the browser so typos like `x is not defined`
-  trigger bounded 1-shot Self-Repair instead of showing degraded errors to the user.
+- Every generated `ProgramUpdate` is statically verified via Babel AST & lexical scope analysis
+  (`/api/compile/session/verify`, `executesModelJs: false`, zero server JS execution) BEFORE
+  reaching the browser so typos like `x is not defined` trigger bounded 1-shot Self-Repair.
 """
 from __future__ import annotations
 
@@ -21,11 +21,14 @@ from dataclasses import dataclass
 import json
 import os
 import re
-from typing import Any
+import threading
+import time
+from typing import Any, Callable
 from urllib import request as urllib_request
 from urllib.error import URLError
 
 _DEFAULT_COMPILER_URL = "http://127.0.0.1:4192"
+_UNIT_PRICE_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
 _JSX_OR_JS_MARKER_RE = re.compile(
     r"(?:^|\n)\s*:::js\b|<(?:Box|Prose|Svg|Media|Segmented|Stepper|Slider|Switch|Checkbox|Tabs|Button|Pill|Grid|Row|Stack|Table|BarChart|LineChart|DonutChart|Metric|Divider|Alert|Timer|SegmentedProgress|box|prose|svg|media|segmented|stepper|slider|switch|checkbox|button|pill)\b",
     re.MULTILINE,
@@ -39,6 +42,18 @@ def is_intelligent_ui_enabled() -> bool:
 
 def compiler_base_url() -> str:
     return (os.getenv("IUI_COMPILER_URL", _DEFAULT_COMPILER_URL) or _DEFAULT_COMPILER_URL).rstrip("/")
+
+
+def compiler_service_key(explicit: str | None = None, *, fallback: str | None = None) -> str:
+    if explicit and explicit.strip():
+        return explicit.strip()
+    return (
+        os.getenv("IUI_COMPILER_SERVICE_KEY")
+        or os.getenv("GENUI_SERVICE_KEY")
+        or (fallback or "")
+        or os.getenv("AI_SERVICE_KEY")
+        or ""
+    ).strip()
 
 
 def compiler_available(timeout_sec: float = 0.6) -> bool:
@@ -62,18 +77,23 @@ def verify_program_in_quickjs(
     authority: dict[str, Any] | None = None,
     *,
     base_url: str | None = None,
+    service_key: str | None = None,
     timeout_sec: float = 4.0,
 ) -> dict[str, Any]:
-    """Dry-run compiled ProgramUpdate inside an ephemeral QuickJS-NG WASM isolate on 4192."""
+    """Static AST & lexical scope verification on 4192 (`executesModelJs: false`, zero server JS exec)."""
     url = f"{(base_url or compiler_base_url()).rstrip('/')}/api/compile/session/verify"
-    payload = {"program": program}
+    payload: dict[str, Any] = {"program": program}
     if authority is not None:
         payload["authority"] = authority
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    sk = compiler_service_key(service_key)
+    if sk:
+        headers["X-Service-Key"] = sk
     req = urllib_request.Request(
         url,
         data=body,
-        headers={"Content-Type": "application/json"},
+        headers=headers,
         method="POST",
     )
     try:
@@ -97,72 +117,73 @@ GOLDEN_EXEMPLARS: tuple[GoldenExemplar, ...] = (
         id="budget_bundle_optimizer",
         archetype="OpenAI 级多约束预算工作台",
         tags=("预算", "凑单", "元", "买", "搭配", "不要辣", "同店", "自提", "零食", "饮料", "看球", "宿舍"),
-        description="单张 elevated 白底工作台：顶栏标题+静默状态 → 居中预算进度圆环 Hero → 紧凑胶囊设置 → 分段计划条 + 无框 Metric → 极细表格商品清单 → 卡外推荐组合说明。",
+        description="单张 elevated 白底工作台：静默顶栏 → 居中预算圆环 Hero（真实未截断占比 + 明确预算上限）→ 紧凑滑杆/控件 → 2 格无框 Metric（人均花费 + 预算余量，超预算全链路转 danger）→ 极细横线商品清单。",
         snippet="""给你搭了一个可直接调参的宿舍采购工作台，预算上限、人数、同店筛选和每件数量都会实时联动底部加购栏。
 
 :::js
 const allItems = (__CATALOG__.items || []).filter((it) => it && it.tradable);
-const defaultIds = __CATALOG__.defaultSkuIds || [];
+const defaultIds = (__CATALOG__.defaultSkuIds && __CATALOG__.defaultSkuIds.length)
+  ? __CATALOG__.defaultSkuIds
+  : allItems.map((it) => it.skuId);
 const defaultQtyMap = __CATALOG__.proposalQuantities || {};
-const initBudget = __CATALOG__.budgetMaxCent ? Math.round(__CATALOG__.budgetMaxCent / 100) : 120;
+const initBudget = __CATALOG__.budgetMaxCent ? Math.max(10, Math.round(__CATALOG__.budgetMaxCent / 100)) : 50;
+const maxSliderBudget = Math.max(initBudget + 40, 120);
 const [budget, setBudget] = useState(initBudget);
-const [people, setPeople] = useState(6);
+const [people, setPeople] = useState(2);
 const [sameStore, setSameStore] = useState(false);
 const [qtyBySku, setQtyBySku] = useState(() => {
   const m = {};
   for (const it of allItems) {
-    m[it.skuId] = defaultIds.includes(it.skuId) ? (defaultQtyMap[it.skuId] || 1) : 0;
+    m[it.skuId] = defaultIds.includes(it.skuId) ? (defaultQtyMap[it.skuId] ?? 1) : 0;
   }
   return m;
 });
-  const topStore = (allItems[0] && allItems[0].merchantId) || "";
-  const selectableSet = new Set(__CATALOG__.selectableSkuIds || allItems.map((it) => it.skuId));
-  const visible = (sameStore && topStore ? allItems.filter((it) => it.merchantId === topStore) : allItems).filter((it) => selectableSet.has(it.skuId));
-const chosen = visible.filter((it) => (qtyBySku[it.skuId] || 0) > 0).map((it) => ({ skuId: it.skuId, quantity: qtyBySku[it.skuId], it }));
+const topStore = (allItems[0] && allItems[0].merchantId) || "";
+const selectableSet = new Set(__CATALOG__.selectableSkuIds || allItems.map((it) => it.skuId));
+const visible = (sameStore && topStore ? allItems.filter((it) => it.merchantId === topStore) : allItems).filter((it) => selectableSet.has(it.skuId));
+const chosen = visible.filter((it) => (qtyBySku[it.skuId] ?? 0) > 0).map((it) => ({ skuId: it.skuId, quantity: qtyBySku[it.skuId], it }));
 const totalCent = chosen.reduce((s, r) => s + r.it.priceCent * r.quantity, 0);
 const budgetCent = budget * 100;
-const pct = budgetCent > 0 ? Math.min(100, Math.round((totalCent / budgetCent) * 100)) : 0;
-const over = totalCent > budgetCent;
+const rawPct = budgetCent > 0 ? Math.round((totalCent / budgetCent) * 100) : 0;
+const arcPct = Math.min(100, rawPct);
+const over = budgetCent > 0 && totalCent > budgetCent;
 const remainYuan = ((budgetCent - totalCent) / 100).toFixed(2);
 const perPerson = (totalCent / 100 / Math.max(1, people)).toFixed(2);
-const totalQty = chosen.reduce((s, r) => s + r.quantity, 0);
-const ringR = 56;
+const ringR = 58;
 const ringC = 2 * Math.PI * ringR;
-const ringDash = Math.round((Math.min(100, pct) / 100) * ringC);
+const ringDash = Math.round((arcPct / 100) * ringC);
 const setItemQty = (skuId, q) => {
   setQtyBySku((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(20, q)) }));
 };
-syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })));
+syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), { budgetCent });
 :::
 
 <Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
   <Box direction="row" align="center" justify="between">
-    <Text size="md" weight="semibold">宿舍采购工作台</Text>
-    <Text size="xs" tone={over ? "danger" : "tertiary"}>{over ? "已超预算" : "预算内"}</Text>
+    <Text size="md" weight="semibold">校园采购工作台</Text>
+    <Text size="xs" tone={over ? "danger" : "tertiary"}>{over ? `本轮预算 ¥${budget} · 超支 ${rawPct}%` : `本轮预算 ¥${budget} · 预算内`}</Text>
   </Box>
 
-  <Box align="center" gap="xs" py="sm">
-    <Svg viewBox="0 0 160 160" maxW={160} ariaLabel="预算使用圆环">
-      <Circle cx="80" cy="80" r={ringR} fill="none" stroke="rgba(15,23,42,0.08)" strokeWidth="9" />
-      <Circle cx="80" cy="80" r={ringR} fill="none" stroke={over ? "#dc2626" : "var(--g-accent)"} strokeWidth="9" strokeLinecap="round" strokeDasharray={`${ringDash} ${Math.round(ringC)}`} transform="rotate(-90 80 80)" />
-      <SvgText x="80" y="64" textAnchor="middle" fontSize="9.5" fill="var(--g-muted)">BUDGET USED</SvgText>
-      <SvgText x="80" y="88" textAnchor="middle" fontSize="24" fontWeight="700" fill="var(--g-ink)">¥{(totalCent / 100).toFixed(0)}</SvgText>
-      <SvgText x="80" y="106" textAnchor="middle" fontSize="10.5" fill="var(--g-muted)">已用 {pct}% · 剩余 ¥{remainYuan}</SvgText>
+  <Box align="center" gap="xs" py="xs">
+    <Svg viewBox="0 0 168 168" maxW={144} ariaLabel="预算使用圆环">
+      <Circle cx="84" cy="84" r={ringR} fill="none" stroke="rgba(15,23,42,0.08)" strokeWidth="8.5" />
+      <Circle cx="84" cy="84" r={ringR} fill="none" stroke={over ? "#dc2626" : "var(--g-accent)"} strokeWidth="8.5" strokeLinecap="round" strokeDasharray={`${ringDash} ${Math.round(ringC)}`} transform="rotate(-90 84 84)" />
+      <SvgText x="84" y="64" textAnchor="middle" fontSize="9.5" fill={over ? "#dc2626" : "var(--g-muted)"}>预算已用</SvgText>
+      <SvgText x="84" y="89" textAnchor="middle" fontSize="21" fontWeight="700" fill={over ? "#dc2626" : "var(--g-ink)"}>¥{(totalCent / 100).toFixed(2)}</SvgText>
+      <SvgText x="84" y="108" textAnchor="middle" fontSize="10" fill={over ? "#dc2626" : "var(--g-muted)"}>占用 {rawPct}%</SvgText>
     </Svg>
   </Box>
 
-  <Box display="grid" columns={3} gap="md" border="top" py="md">
-    <Select label="同行人数" value={String(people)} onChange={(v) => setPeople(Number(v) || 6)} options={[{ label: "2 人", value: "2" }, { label: "4 人", value: "4" }, { label: "6 人", value: "6" }, { label: "8 人", value: "8" }]} />
-    <Select label="预算上限" value={String(budget)} onChange={(v) => setBudget(Number(v) || initBudget)} options={[{ label: "60 元", value: "60" }, { label: "100 元", value: "100" }, { label: "120 元", value: "120" }, { label: "160 元", value: "160" }]} />
+  <Slider label="本轮预算上限" min={10} max={maxSliderBudget} step={5} value={budget} unit="元" onChange={setBudget} />
+
+  <Box display="grid" columns={2} gap="md" border="top" py="md">
+    <Select label="同行人数" value={String(people)} onChange={(v) => setPeople(Number(v) || 2)} options={[{ label: "1 人", value: "1" }, { label: "2 人", value: "2" }, { label: "4 人", value: "4" }, { label: "6 人", value: "6" }]} />
     <Switch label="仅同店自提" checked={sameStore} onChange={setSameStore} />
   </Box>
 
-  <Progress label="预算占用进度" value={pct} max={100} tone={over ? "danger" : "accent"} />
-
-  <Box display="grid" columns={3} gap="md">
-    <Metric label="人均花费" value={`¥${perPerson}`} tone="accent" />
-    <Metric label="已选件数" value={`${totalQty} 件`} />
-    <Metric label="剩余额度" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "default"} />
+  <Box display="grid" columns={2} gap="md">
+    <Metric label="人均花费" value={`¥${perPerson}`} tone={over ? "danger" : "accent"} />
+    <Metric label="预算余量" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "default"} />
   </Box>
 
   <Box border="top">
@@ -178,8 +199,13 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })))
             </Box>
           </Box>
           <Box direction="row" align="center" gap="md">
-            <Text size="sm" weight="semibold" tabular>¥{(it.priceCent / 100).toFixed(2)}</Text>
-            <Stepper size="sm" value={q} min={0} max={Math.min(20, it.available || 10)} onChange={(val) => setItemQty(it.skuId, val)} />
+            <Box align="end" gap="none">
+              <Text size="sm" weight="semibold" tabular>¥{((q > 1 ? it.priceCent * q : it.priceCent) / 100).toFixed(2)}</Text>
+              {q > 1 && (
+                <Text size="xs" tone="tertiary" tabular>¥{(it.priceCent / 100).toFixed(2)} × {q}</Text>
+              )}
+            </Box>
+            <Stepper size="sm" value={q} min={0} max={Math.min(20, it.available ?? 10)} onChange={(val) => setItemQty(it.skuId, val)} />
           </Box>
         </Box>
       );
@@ -193,160 +219,340 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })))
         id="side_by_side_compare",
         archetype="OpenAI 级并排视觉裁决工作台",
         tags=("对比", "比较", "区别", "哪个", "提神", "低糖", "熬夜", "性价比", "饮品", "咖啡", "奶茶"),
-        description="elevated 白底对比工作台：偏好分段器 → 2列并排裁决卡（绝不重复展示同一款 Hero+列表；含 ¥ 价格、预计算单升价、糖度/咖啡因徽章）→ 极细横排对比表 → 一键改选加购，工作台外可附 Markdown 总结建议。",
-        snippet="""已基于校内现货的真实报价与预计算糖度/咖啡因标签整理好并排对比，切换侧重点可实时重排。
+        description="elevated 白底对比工作台：初始保留全部锁定条目与件数，支持步进器调量与透明事实排序（折合单价优先/单价优先/低咖啡因优先）；表格仅列真实属性与库存，零黑盒综合分。",
+        snippet="""已基于校内现货的真实报价与糖度/咖啡因属性整理好并排对比，切换排序维度可实时重排，并可直接调整每款件数。
 
 :::js
-const items = (__CATALOG__.items || []).filter((it) => it && it.tradable).slice(0, 4);
-const [priority, setPriority] = useState("balanced");
-const [pickedSku, setPickedSku] = useState(items[0] ? items[0].skuId : "");
-const scored = items.map((it) => {
+const items = (__CATALOG__.items || []).filter((it) => it && it.tradable).slice(0, 6);
+const defaultIds = (__CATALOG__.defaultSkuIds && __CATALOG__.defaultSkuIds.length)
+  ? __CATALOG__.defaultSkuIds
+  : items.map((it) => it.skuId);
+const defaultQtyMap = __CATALOG__.proposalQuantities || {};
+const budgetCent = __CATALOG__.budgetMaxCent || 0;
+const hasUnitPrice = items.some((it) => Boolean(it.unitPriceLabel));
+const [priority, setPriority] = useState(hasUnitPrice ? "unit_price" : "price");
+const [qtyBySku, setQtyBySku] = useState(() => {
+  const m = {};
+  for (const it of items) {
+    m[it.skuId] = defaultIds.includes(it.skuId) ? (defaultQtyMap[it.skuId] ?? 1) : 0;
+  }
+  return m;
+});
+const setItemQty = (skuId, q) => {
+  setQtyBySku((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(20, q)) }));
+};
+const ranked = items.map((it) => {
   const yuan = it.priceCent / 100;
-  const priceScore = Math.max(25, Math.min(100, Math.round(110 - yuan * 4.5)));
-  const lowSugarScore = 100 - (it.sugarScore || 50);
-  const caffScore = it.caffeineScore || 0;
-  const score = priority === "price" ? priceScore : priority === "sugar" ? lowSugarScore : Math.round(priceScore * 0.4 + lowSugarScore * 0.35 + caffScore * 0.25);
-  return { it, yuan, priceLabel: it.priceLabel || `¥${yuan.toFixed(2)}`, priceScore, lowSugarScore, caffScore, score };
-}).sort((a, b) => (b.score - a.score) || ((a.it.unitPriceCent || a.it.priceCent) - (b.it.unitPriceCent || b.it.priceCent)));
-if (pickedSku) syncProposalDraft([{ skuId: pickedSku, quantity: 1 }]);
+  return {
+    it,
+    yuan,
+    priceLabel: it.priceLabel || `¥${yuan.toFixed(2)}`,
+    unitPriceCent: it.unitPriceCent ?? it.priceCent,
+    caffeineScore: it.caffeineScore ?? 0,
+    sugarScore: it.sugarScore ?? 50,
+  };
+}).sort((a, b) => {
+  if (priority === "price") {
+    return (a.it.priceCent - b.it.priceCent) || (a.unitPriceCent - b.unitPriceCent);
+  }
+  if (priority === "caffeine") {
+    return (a.caffeineScore - b.caffeineScore) || (a.sugarScore - b.sugarScore) || (a.it.priceCent - b.it.priceCent);
+  }
+  return (a.unitPriceCent - b.unitPriceCent) || (a.it.priceCent - b.it.priceCent);
+});
+const chosen = items.filter((it) => (qtyBySku[it.skuId] ?? 0) > 0).map((it) => ({ skuId: it.skuId, quantity: qtyBySku[it.skuId], it }));
+const totalCent = chosen.reduce((s, r) => s + r.it.priceCent * r.quantity, 0);
+const over = budgetCent > 0 && totalCent > budgetCent;
+const topPillLabel = priority === "caffeine" ? "咖啡因更低" : priority === "price" ? "单价更低" : "折合更划算";
+const tableColumns = hasUnitPrice
+  ? ["商品", "规格", "单价", "折合单价", "甜度", "咖啡因", "库存"]
+  : ["商品", "规格", "单价", "甜度", "咖啡因", "库存"];
+const tableRows = ranked.map((r) => (
+  hasUnitPrice
+    ? [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.unitPriceLabel || "-", r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
+    : [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
+));
+syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
 <Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
   <Box direction="row" align="center" justify="between" wrap gap="sm">
-    <Text size="md" weight="semibold">饮品权衡工作台</Text>
-    <Segmented size="sm" value={priority} onChange={setPriority} options={[{ label: "综合权衡", value: "balanced" }, { label: "性价比优先", value: "price" }, { label: "控糖优先", value: "sugar" }]} />
+    <Box gap="none">
+      <Text size="md" weight="semibold">饮品权衡工作台</Text>
+      {budgetCent > 0 && (
+        <Text size="xs" tone={over ? "danger" : "tertiary"}>
+          本轮预算 ¥{(budgetCent / 100).toFixed(2)} · 当前合计 ¥{(totalCent / 100).toFixed(2)}{over ? "（已超预算）" : ""}
+        </Text>
+      )}
+    </Box>
+    <Segmented size="sm" value={priority} onChange={setPriority} options={[{ label: "折合单价优先", value: "unit_price" }, { label: "单价优先", value: "price" }, { label: "低咖啡因优先", value: "caffeine" }]} />
   </Box>
 
   <Box display="grid" columns={2} gap="md">
-    {scored.slice(0, 2).map((row, idx) => (
-      <Box key={row.it.skuId} surface={idx === 0 ? "accent-soft" : "subtle"} radius="lg" p="lg" gap="sm">
-        <Box direction="row" align="center" gap="md">
-          <Media skuId={row.it.skuId} size="md" radius="md" />
-          <Box gap="xs" flex="1">
-            <Box direction="row" align="center" justify="between" gap="xs">
-              <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
-              {idx === 0 && <Pill tone="accent" label="当前首选" />}
-            </Box>
-            <Text size="xs" tone="tertiary">{row.it.specKey}</Text>
-            <Box direction="row" align="baseline" gap="sm">
-              <Text size="lg" weight="bold" tabular>{row.priceLabel}</Text>
-              {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
+    {ranked.slice(0, 2).map((row, idx) => {
+      const q = qtyBySku[row.it.skuId] || 0;
+      return (
+        <Box key={row.it.skuId} surface={idx === 0 ? "accent-soft" : "subtle"} radius="lg" p="lg" gap="sm">
+          <Box direction="row" align="center" gap="md">
+            <Media skuId={row.it.skuId} size="md" radius="md" />
+            <Box gap="xs" flex="1">
+              <Box direction="row" align="center" justify="between" gap="xs">
+                <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
+                {idx === 0 && <Pill tone="accent" label={topPillLabel} />}
+              </Box>
+              <Text size="xs" tone="tertiary">{row.it.specKey ? `${row.it.specKey} · ` : ""}库存 {row.it.available} 件</Text>
+              <Box direction="row" align="baseline" gap="sm">
+                <Text size="lg" weight="bold" tabular>{row.priceLabel}</Text>
+                {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
+              </Box>
             </Box>
           </Box>
-        </Box>
-        <Svg viewBox="0 0 220 12" ariaLabel="综合匹配得分条">
-          <Rect x="0" y="3" width="220" height="6" rx="3" fill="rgba(15,23,42,0.08)" />
-          <Rect x="0" y="3" width={Math.max(16, Math.round(row.score * 2.2))} height="6" rx="3" fill={idx === 0 ? "var(--g-accent)" : "var(--g-ink)"} />
-        </Svg>
-        <Box direction="row" align="center" justify="between" gap="xs" wrap>
-          <Box direction="row" align="center" gap="xs" wrap>
-            <Pill label={row.it.sugarLabel || "常规"} />
-            <Pill label={row.it.caffeineLabel || "无咖啡因"} />
+          <Box direction="row" align="center" justify="between" gap="xs" wrap>
+            <Box direction="row" align="center" gap="xs" wrap>
+              <Pill label={row.it.sugarLabel || "常规"} />
+              <Pill label={row.it.caffeineLabel || "无咖啡因"} />
+            </Box>
+            <Stepper size="sm" value={q} min={0} max={Math.min(20, row.it.available ?? 10)} onChange={(val) => setItemQty(row.it.skuId, val)} />
           </Box>
-          <Button size="sm" variant={row.it.skuId === pickedSku ? "primary" : "ghost"} label={row.it.skuId === pickedSku ? "已选中" : "选这款"} onClick={() => setPickedSku(row.it.skuId)} />
         </Box>
-      </Box>
-    ))}
+      );
+    })}
   </Box>
 
-  <Table
-    title="全部候选参数一览"
-    columns={["商品", "规格", "单价", "折合单价", "甜度", "咖啡因", "评分"]}
-    rows={scored.map((r) => [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.unitPriceLabel || "-", r.it.sugarLabel || "-", r.it.caffeineLabel || "-", String(r.score)])}
-  />
+  <Table title="全部候选参数一览" columns={tableColumns} rows={tableRows} />
 
-  <Text size="xs" tone="tertiary">折合单价基于规格自动计算，确认加购时会再次核验实时库存与价格。</Text>
+  <Text size="xs" tone="tertiary">折合单价基于商品规格自动折算，确认加购时会再次核验实时库存与价格。</Text>
 </Box>
 
 ### 选购小结
 
-- **性价比优先**：看表格里的“折合单价”列，大规格/整提装通常每升更划算。
-- **控糖熬夜**：优先选标有“无糖/0糖”的款式，确认加入购物车前可随时点击卡片右上角切换。""",
+- **性价比优先**：大规格或整提装通常单位容量更划算，可直接用步进器微调件数。
+- **控糖熬夜**：优先选标有“无糖/低糖”的款式，确认加入购物车前可随时调整数量。""",
     ),
     GoldenExemplar(
         id="svg_visual_explainer",
-        archetype="OpenAI 级 SVG 象限示意图工作台",
+        archetype="OpenAI 级防重叠 SVG 象限示意图工作台",
         tags=("图", "示意", "比例", "分布", "坐标", "象限", "咖啡因", "糖度", "自提", "距离", "步行", "构成", "结构", "预算占比"),
-        description="elevated 白底象限图工作台：单价/甜度双滑杆在上方且初始覆盖全部最大值 → 居中高清 <Svg> 散点象限（含真实标注与阈值虚线）→ 无框命中统计 → 点击圆点切换推荐。",
-        snippet="""用二维价格 × 甜度象限把校内现货拉开，拖动上方任一滑杆即可实时框选出你心里的理想区间。
+        description="elevated 白底防碰撞象限图工作台：水平 Y 轴顶标（绝不旋转中文）→ 框外象限标签（虚线绝不穿字）→ 100% 真实 Y 轴坐标（绝不虚假上移圆点，仅对完全重合点做 ±7px 水平微调）→ 全网格避让扇形牵引线标签 → 初始同步全部锁定项。",
+        snippet="""用二维价格 × 甜度象限把校内现货拉开，拖动上方任一滑杆即可实时框选理想区间，点击圆点可切换加购项。
 
 :::js
 const items = (__CATALOG__.items || []).filter((it) => it && it.tradable).slice(0, 8);
+const defaultIds = (__CATALOG__.defaultSkuIds && __CATALOG__.defaultSkuIds.length)
+  ? __CATALOG__.defaultSkuIds
+  : items.map((it) => it.skuId);
+const defaultQtyMap = __CATALOG__.proposalQuantities || {};
+const budgetCent = __CATALOG__.budgetMaxCent || 0;
 const maxPrice = Math.max(15, ...items.map((it) => Math.ceil(it.priceCent / 100)));
 const [priceCap, setPriceCap] = useState(maxPrice);
 const [sugarCap, setSugarCap] = useState(100);
-const [pickedSku, setPickedSku] = useState(items[0] ? items[0].skuId : "");
-const pts = items.map((it) => {
+const [qtyBySku, setQtyBySku] = useState(() => {
+  const m = {};
+  for (const it of items) {
+    m[it.skuId] = defaultIds.includes(it.skuId) ? (defaultQtyMap[it.skuId] ?? 1) : 0;
+  }
+  return m;
+});
+const toggleSku = (skuId) => {
+  setQtyBySku((prev) => ({ ...prev, [skuId]: (prev[skuId] ?? 0) > 0 ? 0 : 1 }));
+};
+const plotLeft = 60;
+const plotRight = 360;
+const plotTop = 56;
+const plotBottom = 192;
+const rawPts = items.map((it) => {
   const yuan = it.priceCent / 100;
-  const sugar = it.sugarScore || 42;
-  const x = 48 + Math.round((yuan / maxPrice) * 310);
-  const y = 178 - Math.round((sugar / 100) * 140);
-  const matched = yuan <= priceCap && sugar <= sugarCap;
-  return { it, yuan, sugar, x, y, matched };
+  const sugar = it.sugarScore ?? 42;
+  const rx = plotLeft + Math.round((yuan / maxPrice) * (plotRight - plotLeft));
+  const ry = plotBottom - Math.round((sugar / 100) * (plotBottom - plotTop));
+  return { it, yuan, sugar, rx, ry, matched: yuan <= priceCap && sugar <= sugarCap };
+}).sort((a, b) => (a.rx - b.rx) || (a.ry - b.ry) || a.it.skuId.localeCompare(b.it.skuId));
+
+const sameBucketCounts = {};
+for (const p of rawPts) {
+  const k = `${p.rx}_${p.ry}`;
+  sameBucketCounts[k] = (sameBucketCounts[k] || 0) + 1;
+}
+const sameBucketIndex = {};
+const placedPts = rawPts.map((p) => {
+  const k = `${p.rx}_${p.ry}`;
+  const count = sameBucketCounts[k] || 1;
+  const idx = sameBucketIndex[k] || 0;
+  sameBucketIndex[k] = idx + 1;
+  const jitterX = count > 1 ? Math.round((idx - (count - 1) / 2) * 14) : 0;
+  const x = Math.max(plotLeft + 4, Math.min(plotRight - 4, p.rx + jitterX));
+  return { ...p, x, y: p.ry };
+});
+
+const sameSugarTier = new Set(items.map((it) => it.sugarScore ?? 42)).size <= 1;
+const commonSugarLabel = (placedPts[0] && placedPts[0].it.sugarLabel) || "无糖";
+const commonSugarScore = placedPts[0] ? placedPts[0].sugar : 0;
+
+const titlePrefixCount = {};
+for (const p of placedPts) {
+  const k = p.it.title.slice(0, 4);
+  titlePrefixCount[k] = (titlePrefixCount[k] || 0) + 1;
+}
+const labelBoxes = [];
+const pts = placedPts.map((p) => {
+  const prefix = p.it.title.slice(0, 4);
+  const specShort = p.it.specKey ? String(p.it.specKey).trim().split(" ")[0].slice(0, 6) : "";
+  const shortTitle = (titlePrefixCount[prefix] > 1 && specShort)
+    ? `${prefix}·${specShort}`
+    : (p.it.title.length > 5 ? `${p.it.title.slice(0, 5)}…` : p.it.title);
+  const w = Math.max(48, shortTitle.length * 10.2 + 10);
+  const cands = [];
+  for (let ly = plotTop + 6; ly <= plotBottom - 12; ly += 18) {
+    cands.push({ lx: p.x, ly, anchor: "middle" });
+    cands.push({ lx: p.x + 14, ly, anchor: "start" });
+    cands.push({ lx: p.x - 14, ly, anchor: "end" });
+    cands.push({ lx: p.x + 42, ly, anchor: "start" });
+    cands.push({ lx: p.x - 42, ly, anchor: "end" });
+  }
+  cands.sort((a, b) => Math.hypot(a.lx - p.x, a.ly - p.y) - Math.hypot(b.lx - p.x, b.ly - p.y));
+  let best = { lx: p.x, ly: Math.max(plotTop + 6, p.y - 18), anchor: "middle", box: [p.x - w / 2, p.y - 29, p.x + w / 2, p.y - 14] };
+  let bestPenalty = 1e9;
+  for (const c of cands) {
+    let lx = c.lx;
+    const ly = c.ly;
+    let x1 = c.anchor === "start" ? lx : (c.anchor === "end" ? lx - w : lx - w / 2);
+    let x2 = x1 + w;
+    if (x1 < 52) { x1 = 52; x2 = x1 + w; lx = c.anchor === "start" ? x1 : (c.anchor === "end" ? x2 : x1 + w / 2); }
+    if (x2 > 368) { x2 = 368; x1 = x2 - w; lx = c.anchor === "start" ? x1 : (c.anchor === "end" ? x2 : x1 + w / 2); }
+    const y1 = ly - 11;
+    const y2 = ly + 4;
+    let penalty = Math.hypot((x1 + x2) / 2 - p.x, (y1 + y2) / 2 - p.y) * 0.08;
+    for (const b of labelBoxes) {
+      const ox = Math.max(0, Math.min(x2 + 4, b[2]) - Math.max(x1 - 4, b[0]));
+      const oy = Math.max(0, Math.min(y2 + 3, b[3]) - Math.max(y1 - 3, b[1]));
+      if (ox > 0 && oy > 0) penalty += 600 + ox * oy;
+    }
+    for (const other of placedPts) {
+      if (other.x >= x1 - 11 && other.x <= x2 + 11 && other.y >= y1 - 11 && other.y <= y2 + 11) {
+        penalty += 500;
+      }
+    }
+    if (penalty < bestPenalty) {
+      bestPenalty = penalty;
+      best = { lx, ly, anchor: c.anchor, box: [x1, y1, x2, y2] };
+      if (penalty < 6) break;
+    }
+  }
+  labelBoxes.push(best.box);
+  const cxLabel = (best.box[0] + best.box[2]) / 2;
+  const cyLabel = (best.box[1] + best.box[3]) / 2;
+  const needLeader = Math.hypot(cxLabel - p.x, cyLabel - p.y) > 15;
+  const leaderY2 = cyLabel < p.y ? best.box[3] + 1 : best.box[1] - 1;
+  const selected = (qtyBySku[p.it.skuId] ?? 0) > 0;
+  return { ...p, shortTitle, labelX: best.lx, labelY: best.ly, anchor: best.anchor, needLeader, leaderX2: cxLabel, leaderY2, selected };
 });
 const matchedCount = pts.filter((p) => p.matched).length;
-const budgetLineX = Math.min(358, Math.max(48, 48 + Math.round((priceCap / maxPrice) * 310)));
-const sugarLineY = Math.min(178, Math.max(38, 178 - Math.round((sugarCap / 100) * 140)));
-if (pickedSku) syncProposalDraft([{ skuId: pickedSku, quantity: 1 }]);
+const budgetLineX = Math.min(plotRight, Math.max(plotLeft, plotLeft + Math.round((priceCap / maxPrice) * (plotRight - plotLeft))));
+const sugarLineY = Math.min(plotBottom, Math.max(plotTop, plotBottom - Math.round((sugarCap / 100) * (plotBottom - plotTop))));
+const chosen = items.filter((it) => (qtyBySku[it.skuId] ?? 0) > 0).map((it) => ({ skuId: it.skuId, quantity: qtyBySku[it.skuId] }));
+syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
 <Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
-  <Box direction="row" align="center" justify="between">
-    <Text size="md" weight="semibold">价格 × 甜度分布象限</Text>
-    <Text size="xs" tone="accent" tabular>命中 {matchedCount} / {pts.length} 款</Text>
+  <Box gap="xs">
+    <Box direction="row" align="center" justify="between">
+      <Text size="md" weight="semibold">价格 × 甜度分布象限</Text>
+      <Text size="xs" tone="accent" tabular>命中 {matchedCount} / {pts.length} 款</Text>
+    </Box>
+    {sameSugarTier && pts.length > 0 && (
+      <Text size="xs" tone="secondary">当前 {pts.length} 款均为{commonSugarLabel}（甜度 {commonSugarScore} 分），横轴按单价排布</Text>
+    )}
   </Box>
 
   <Box display="grid" columns={2} gap="lg">
     <Slider label="单价上限" min={2} max={maxPrice} step={1} value={priceCap} unit="元" onChange={setPriceCap} />
-    <Slider label="甜度上限" min={20} max={100} step={5} value={sugarCap} unit="分" onChange={setSugarCap} />
+    <Slider label="甜度上限" min={0} max={100} step={5} value={sugarCap} unit="分" onChange={setSugarCap} />
   </Box>
 
-  <Svg viewBox="0 0 400 215" maxW={560} ariaLabel="商品价格与甜度二维分布象限">
-    <Rect x="48" y="34" width="310" height="144" rx="10" fill="#fafbfa" stroke="rgba(15,23,42,0.08)" strokeWidth="1" />
-    <Line x1="203" y1="34" x2="203" y2="178" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
-    <Line x1="48" y1="106" x2="358" y2="106" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
-    <Line x1={budgetLineX} y1="34" x2={budgetLineX} y2="178" stroke="var(--g-accent)" strokeWidth="1.5" strokeDasharray="4 4" />
-    <Line x1="48" y1={sugarLineY} x2="358" y2={sugarLineY} stroke="#0d0d0d" strokeWidth="1" strokeDasharray="3 4" opacity="0.35" />
-    <SvgText x="58" y="168" fontSize="9.5" fill="var(--g-muted)">实惠清爽</SvgText>
-    <SvgText x="348" y="168" textAnchor="end" fontSize="9.5" fill="var(--g-muted)">高价清爽</SvgText>
-    <SvgText x="58" y="48" fontSize="9.5" fill="var(--g-muted)">实惠偏甜</SvgText>
-    <SvgText x="348" y="48" textAnchor="end" fontSize="9.5" fill="var(--g-muted)">高价偏甜</SvgText>
-    <SvgText x="203" y="200" textAnchor="middle" fontSize="10" fill="var(--g-muted)">单价（元，越靠左越实惠）</SvgText>
-    <SvgText x="18" y="106" textAnchor="middle" fontSize="10" fill="var(--g-muted)" transform="rotate(-90 18 106)">甜度指数</SvgText>
+  <Svg viewBox="0 0 420 256" maxW={580} ariaLabel="商品价格与甜度二维分布象限">
+    <SvgText x="48" y="18" fontSize="9.5" fill="var(--g-muted)">↑ 甜度指数（越低越清爽）</SvgText>
+    <SvgText x="52" y="37" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">实惠偏甜</SvgText>
+    <SvgText x="368" y="37" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">高价偏甜</SvgText>
+    <Rect x="48" y="44" width="324" height="160" rx="10" fill="#fafbfa" stroke="rgba(15,23,42,0.08)" strokeWidth="1" />
+    <Line x1="210" y1="44" x2="210" y2="204" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
+    <Line x1="48" y1="124" x2="372" y2="124" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
+    <Line x1={budgetLineX} y1="44" x2={budgetLineX} y2="204" stroke="var(--g-accent)" strokeWidth="1.5" strokeDasharray="4 4" />
+    <Line x1="48" y1={sugarLineY} x2="372" y2={sugarLineY} stroke="#0d0d0d" strokeWidth="1" strokeDasharray="3 4" opacity="0.35" />
+    <SvgText x="40" y="60" textAnchor="end" fontSize="9" fill="var(--g-muted)">高</SvgText>
+    <SvgText x="40" y="195" textAnchor="end" fontSize="9" fill="var(--g-muted)">低</SvgText>
+    <SvgText x="52" y="218" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">实惠清爽</SvgText>
+    <SvgText x="210" y="218" textAnchor="middle" fontSize="8.5" fill="var(--g-muted)">¥{Math.round(maxPrice / 2)}</SvgText>
+    <SvgText x="368" y="218" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">高价清爽</SvgText>
+    <SvgText x="60" y="232" fontSize="8.5" fill="var(--g-muted)">¥0</SvgText>
+    <SvgText x="360" y="232" textAnchor="end" fontSize="8.5" fill="var(--g-muted)">¥{maxPrice}</SvgText>
+    <SvgText x="210" y="242" textAnchor="middle" fontSize="9.5" fill="var(--g-muted)">单价（元，越靠左越实惠）</SvgText>
     {pts.map((p) => (
-      <G key={p.it.skuId} onClick={() => setPickedSku(p.it.skuId)}>
-        <Circle cx={p.x} cy={p.y} r={p.it.skuId === pickedSku ? 9 : 6.5} fill={p.matched ? "var(--g-accent)" : "#cbd5e1"} opacity={p.matched ? 0.92 : 0.45} />
-        <SvgText x={p.x} y={p.y - 12} textAnchor="middle" fontSize="9" fill={p.matched ? "var(--g-ink)" : "var(--g-muted)"}>{p.it.title.slice(0, 5)}</SvgText>
+      <G key={p.it.skuId} onClick={() => toggleSku(p.it.skuId)}>
+        {p.needLeader && (
+          <Line x1={p.x} y1={p.y} x2={p.leaderX2} y2={p.leaderY2} stroke="rgba(15,23,42,0.24)" strokeWidth="0.9" strokeDasharray="2 2" />
+        )}
+        <Circle cx={p.x} cy={p.y} r={p.selected ? 7.5 : 5.5} fill={p.matched ? "var(--g-accent)" : "#cbd5e1"} stroke={p.selected ? "var(--g-ink)" : "none"} strokeWidth={p.selected ? "1.5" : "0"} opacity={p.matched ? 0.94 : 0.45} />
+        <SvgText x={p.labelX} y={p.labelY} textAnchor={p.anchor} fontSize="9" fontWeight={p.selected ? "600" : "400"} fill={p.matched ? "var(--g-ink)" : "var(--g-muted)"}>{p.shortTitle}</SvgText>
       </G>
     ))}
   </Svg>
 
-  <Text size="xs" tone="tertiary">点击图中圆点可直接选为加购项；价格来自校内实时报价，甜度基于规格属性估算。</Text>
+  <Text size="xs" tone="tertiary">点击图中圆点可切换选中状态并同步加购栏；价格来自校内实时报价，甜度基于商品属性展示。</Text>
 </Box>""",
     ),
     GoldenExemplar(
         id="prose_inline_scaler",
         archetype="散文行内参数缩放型",
         tags=("人数", "聚会", "人均", "AA", "几个人", "缩放", "清单", "份量", "食谱"),
-        description="拖动人数时，正文句子和采购清单里的件数、人均金额直接在阅读流中实时跳变。",
+        description="初始件数严格对齐锁定清单；拖动人数滑块时件数、总价、预算占用与人均金额实时缩放，超预算时整卡状态与人均花费均诚实切为 danger。",
         snippet=""":::js
-const items = (__CATALOG__.items || []).filter((it) => it && it.tradable).slice(0, 4);
-const [people, setPeople] = useState(6);
-const scale = Math.max(1, Math.round(people / 3));
-const scaled = items.map((it) => ({
-  it,
-  qty: Math.min(it.available || 10, Math.max(1, scale)),
-}));
+const allItems = (__CATALOG__.items || []).filter((it) => it && it.tradable);
+const defaultIds = (__CATALOG__.defaultSkuIds && __CATALOG__.defaultSkuIds.length)
+  ? __CATALOG__.defaultSkuIds
+  : allItems.map((it) => it.skuId);
+const defaultQtyMap = __CATALOG__.proposalQuantities || {};
+const budgetCent = __CATALOG__.budgetMaxCent || 0;
+const baseItems = allItems.filter((it) => defaultIds.includes(it.skuId));
+const activeList = (baseItems.length ? baseItems : allItems).slice(0, 6);
+const initPeople = 4;
+const [people, setPeople] = useState(initPeople);
+const scaled = activeList.map((it) => {
+  const baseQty = defaultQtyMap[it.skuId] ?? 1;
+  const qty = people === initPeople
+    ? baseQty
+    : Math.min(it.available ?? 20, Math.max(1, Math.round((baseQty * people) / initPeople)));
+  return { it, qty };
+});
 const totalCent = scaled.reduce((s, r) => s + r.it.priceCent * r.qty, 0);
+const rawPct = budgetCent > 0 ? Math.round((totalCent / budgetCent) * 100) : 0;
+const over = budgetCent > 0 && totalCent > budgetCent;
+const remainYuan = budgetCent > 0 ? ((budgetCent - totalCent) / 100).toFixed(2) : "0.00";
 const perPerson = (totalCent / 100 / Math.max(1, people)).toFixed(2);
-syncProposalDraft(scaled.map((r) => ({ skuId: r.it.skuId, quantity: r.qty })));
+syncProposalDraft(scaled.map((r) => ({ skuId: r.it.skuId, quantity: r.qty })), budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
 <Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
+  <Box direction="row" align="center" justify="between">
+    <Text size="md" weight="semibold">多人聚会份量工作台</Text>
+    {budgetCent > 0 && (
+      <Text size="xs" tone={over ? "danger" : "tertiary"}>
+        {over ? `已超预算 · 占用 ${rawPct}%` : `本轮预算 ¥${(budgetCent / 100).toFixed(2)} · 占用 ${rawPct}%`}
+      </Text>
+    )}
+  </Box>
   <Slider label="同行人数" min={2} max={12} step={1} value={people} unit="人" onChange={setPeople} />
   <Prose>
-    按 <Text inline weight="semibold">{people} 人</Text> 估算，当前清单合计 <Text inline weight="bold" tabular>¥{(totalCent / 100).toFixed(2)}</Text>，折合每人 <Text inline tone="accent" weight="bold" tabular>¥{perPerson}</Text>。
+    按 <Text inline weight="semibold">{people} 人</Text> 估算，当前清单合计 <Text inline weight="bold" tone={over ? "danger" : "default"} tabular>¥{(totalCent / 100).toFixed(2)}</Text>，折合每人 <Text inline tone={over ? "danger" : "accent"} weight="bold" tabular>¥{perPerson}</Text>
+    {budgetCent > 0 && (
+      <Text inline tone={over ? "danger" : "secondary"}>
+        {over ? `（超出本轮预算 ¥${Math.abs(Number(remainYuan)).toFixed(2)}）` : `（预算余量 ¥${remainYuan}）`}
+      </Text>
+    )}。
   </Prose>
+  <Box display="grid" columns={2} gap="md">
+    <Metric label="人均花费" value={`¥${perPerson}`} tone={over ? "danger" : "accent"} />
+    <Metric label={budgetCent > 0 ? "预算余量" : "清单合计"} value={budgetCent > 0 ? (over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`) : `¥${(totalCent / 100).toFixed(2)}`} tone={over ? "danger" : "default"} />
+  </Box>
   <Box border="top">
     {scaled.map((r) => (
       <Box key={r.it.skuId} direction="row" align="center" justify="between" py="sm" border="bottom" gap="sm">
@@ -354,7 +560,7 @@ syncProposalDraft(scaled.map((r) => ({ skuId: r.it.skuId, quantity: r.qty })));
           <Media skuId={r.it.skuId} size="xs" radius="sm" />
           <Text size="sm" weight="medium" clamp={1}>{r.it.title}</Text>
         </Box>
-        <Text size="sm" weight="semibold" tabular>{r.qty} 件</Text>
+        <Text size="sm" weight="semibold" tabular>{r.qty} 件 · ¥{((r.it.priceCent * r.qty) / 100).toFixed(2)}</Text>
       </Box>
     ))}
   </Box>
@@ -364,35 +570,53 @@ syncProposalDraft(scaled.map((r) => ({ skuId: r.it.skuId, quantity: r.qty })));
         id="compact_decision_wizard",
         archetype="紧凑交互决策向导型",
         tags=("不知道", "推荐", "怎么选", "挑", "适合", "场景", "礼物", "入门", "口味"),
-        description="轻量分段器与胶囊标签实时收窄推荐商品，避免臃肿问卷卡片。",
+        description="轻量分段器与胶囊标签实时收窄推荐商品，初始严格对齐全部锁定条目与件数，避免臃肿问卷卡片。",
         snippet=""":::js
 const items = (__CATALOG__.items || []).filter((it) => it && it.tradable);
+const defaultIds = (__CATALOG__.defaultSkuIds && __CATALOG__.defaultSkuIds.length)
+  ? __CATALOG__.defaultSkuIds
+  : items.map((it) => it.skuId);
+const defaultQtyMap = __CATALOG__.proposalQuantities || {};
+const budgetCent = __CATALOG__.budgetMaxCent || 0;
 const [scene, setScene] = useState("all");
+const [qtyBySku, setQtyBySku] = useState(() => {
+  const m = {};
+  for (const it of items) {
+    m[it.skuId] = defaultIds.includes(it.skuId) ? (defaultQtyMap[it.skuId] ?? 1) : 0;
+  }
+  return m;
+});
 const filtered = scene === "drink"
   ? items.filter((it) => it.categoryCode === "drink")
   : scene === "food"
     ? items.filter((it) => it.categoryCode === "food")
     : items;
-const list = (filtered.length ? filtered : items).slice(0, 4);
-const [pick, setPick] = useState(list[0] ? list[0].skuId : "");
-if (pick) syncProposalDraft([{ skuId: pick, quantity: 1 }]);
+const list = (filtered.length ? filtered : items).slice(0, 6);
+const togglePick = (skuId) => {
+  setQtyBySku((prev) => ({ ...prev, [skuId]: (prev[skuId] ?? 0) > 0 ? 0 : 1 }));
+};
+const chosen = items.filter((it) => (qtyBySku[it.skuId] ?? 0) > 0).map((it) => ({ skuId: it.skuId, quantity: qtyBySku[it.skuId] }));
+syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
 <Box surface="card" border="hairline" radius="xl" p="xl" gap="md" shadow="xs">
   <Segmented size="sm" value={scene} onChange={setScene} options={[{ label: "全部现货", value: "all" }, { label: "饮品解渴", value: "drink" }, { label: "零食夜宵", value: "food" }]} />
   <Box border="top">
-    {list.map((it) => (
-      <Box key={it.skuId} direction="row" align="center" justify="between" py="sm" border="bottom" gap="sm">
-        <Box direction="row" align="center" gap="sm" flex="1">
-          <Media skuId={it.skuId} size="sm" radius="md" />
-          <Box gap="none" flex="1">
-            <Text size="sm" weight="medium" clamp={1}>{it.title}</Text>
-            <Text size="xs" tone="tertiary">{it.storeName} · ¥{(it.priceCent / 100).toFixed(2)}</Text>
+    {list.map((it) => {
+      const active = (qtyBySku[it.skuId] ?? 0) > 0;
+      return (
+        <Box key={it.skuId} direction="row" align="center" justify="between" py="sm" border="bottom" gap="sm">
+          <Box direction="row" align="center" gap="sm" flex="1">
+            <Media skuId={it.skuId} size="sm" radius="md" />
+            <Box gap="none" flex="1">
+              <Text size="sm" weight="medium" clamp={1}>{it.title}</Text>
+              <Text size="xs" tone="tertiary">{it.storeName} · ¥{(it.priceCent / 100).toFixed(2)}</Text>
+            </Box>
           </Box>
+          <Pill tone={active ? "accent" : "default"} active={active} label={active ? "已选中" : "加入方案"} onClick={() => togglePick(it.skuId)} />
         </Box>
-        <Pill tone={pick === it.skuId ? "accent" : "default"} active={pick === it.skuId} label={pick === it.skuId ? "已选中" : "选这款"} onClick={() => setPick(it.skuId)} />
-      </Box>
-    ))}
+      );
+    })}
   </Box>
 </Box>""",
     ),
@@ -476,15 +700,18 @@ def build_intelligent_ui_prompt(
             "",
             "## 零信任权威数据 & 反文不对货铁律",
             "- 严禁编造商品名称、价格、库存、门店名或图片 URL！商品数据必须从冻结只读全局对象 `__CATALOG__.items` 读取。",
-            "- **所有价格必须带 `¥` 符号**：使用 `it.priceLabel` 或 `` `¥${(it.priceCent / 100).toFixed(2)}` ``，严禁输出裸数字 `it.priceYuan`！",
-            "- **严禁重复展示同一商品**：对比类问题必须用 2 列并排卡或 `<Table>` 做真实横评，绝不能在顶部 Hero 放一次第 1 款又在下面列表第一行重复放一遍。",
-            "- **三段式真流式结构**：先输出 1 句简洁中文开场白 → 再输出 `:::js ... :::` + **唯一一张** `<Box surface=\"card\" ...>` 工作台（严格闭合 `</Box>`）→ 最后在 `</Box>` 之后用简洁纯净的 Markdown 补充对比总结表与一句贴心选购建议。",
-            "- **直接读取预计算商品字段**：`it.unitPriceLabel`（如 `¥3.03/L`）、`it.sugarLabel`、`it.sugarScore`、`it.caffeineLabel`、`it.caffeineScore`、`it.nonSpicy`。不要自己写正则算单升价或估测糖度。",
-            "- **所有可见数量与总额必须和底部加购栏 100% 一致**：从 `__CATALOG__.selectableSkuIds`（若存在）过滤可勾选商品，并在列表副标题展示 `{it.specKey}`（区分同一商品的单瓶/提装不同规格）。",
-            "- **严禁向用户暴露内部工程术语**：不要在界面或正文中写 `MySQL`、`服务端权威字段`、`预计算`、`quoteVersion`、`价格版本`、`接口` 等词，统一用自然消费级语言（如“校内实时报价”、“基于规格折算”）。",
+            "- **初始选中项与件数 100% 对齐锁定草稿**：所有交互工作台的初始状态必须从 `__CATALOG__.defaultSkuIds` 与 `__CATALOG__.proposalQuantities` 初始化（严禁硬编码只选 `items[0]` 且 `quantity: 1`），确保首屏卡片总价 === 底部加购栏总价 === 锁定方案总价 === 正文总价。",
+            "- **所有价格必须带 `¥` 符号且多件商品清晰展示行小计**：使用 `it.priceLabel` 或 `` `¥${(it.priceCent / 100).toFixed(2)}` ``，严禁输出裸数字 `it.priceYuan`；在采购清单行内，当某件商品数量 `q > 1` 时，主价位必须加粗显示行小计 `¥{((it.priceCent * q) / 100).toFixed(2)}` 并在下方附浅色小字 `¥{(it.priceCent / 100).toFixed(2)} × {q}`（`q <= 1` 时直接显示单价 `¥{(it.priceCent / 100).toFixed(2)}`）。",
+            "- **超预算视觉诚实与零冗余指标**：若存在预算上限，必须明确标出 `本轮预算 ¥XX`（绝不说 `今日预算`）；占比使用未截断的真实 `rawPct = Math.round((totalCent / budgetCent) * 100)`（仅把圆环/进度条弧长封顶到 100%，文字如实显示如 `227%`）；圆环内部第三行只放简短 `占用 {rawPct}%`（≤8 字符，绝不撞圆环边线），将 `本轮预算 ¥XX` 放在顶栏状态词；一旦 `over`（`totalCent > budgetCent`），状态词、圆环/进度条以及 `人均花费` `<Metric>` 必须**全部**切为 `tone=\"danger\"`（严禁超预算时仍显示健康绿色 `accent`）；不要在同一张卡里重复堆砌圆环 + `<Progress>` + `已选件数` KPI。",
+            "- **零英文 UI 标签与零工程术语**：界面和正文严禁出现 `BUDGET USED`、`SCORE`、`MySQL`、`skuId`、`priceCent`、`quoteVersion`、`sugarLevel=sugar_free`、`caffeine=none`、`服务端权威字段` 等英文/内部字段，统一用自然中文（`预算已用`、`本轮预算`、`无糖`、`无咖啡因`、`低咖啡因`、`中咖啡因`、`高咖啡因`、`校内实时报价`）。",
+            "- **严禁黑盒合成评分 & 杜绝重复展示与全 `-` 表格列**：对比类问题（`side_by_side_compare`）必须用 2 列并排卡 + 紧凑 `<Table>` 做真实横评，**严禁在并排对比卡顶部再加一个大型预算圆环**（避免整卡过高遮挡对比表）；**严禁杜撰不透明的 `综合分` / `评分`（如 `82分`）或随意加权得分条**，排序仅使用透明事实维度（`折合单价优先` / `单价优先` / `低咖啡因优先`）；绝不能在顶部 Hero 放一次第 1 款又在下面列表第一行重复放一遍；`<Table>` 仅展示真实字段列 `[\"商品\", \"规格\", \"单价\", \"折合单价\", \"甜度\", \"咖啡因\", \"库存\"]`（仅当至少一款商品存在非空 `it.unitPriceLabel` 时才渲染 `折合单价` 列）。",
+            "- **真实坐标 + 防碰撞 SVG 象限铁律**：绘制 `<Svg>` 象限图时，**严禁**对中文文本使用 `transform=\"rotate(-90 ...)\"`；Y 轴标题必须水平放置在图框左上角上方（如 `↑ 甜度指数（越低越清爽）`）；**每个圆点的 Y 坐标必须 100% 严格等于其真实甜度值（`plotBottom - Math.round((sugar / 100) * (plotBottom - plotTop))`），严禁沿 Y 轴虚假上移散点**；仅当多款商品具有完全相同的 `(price, sugar)` 时才允许施加极小的水平 X 微调（`±7px`）且保持 Y 坐标真实不变；当全部商品处于同一甜度档位时必须展示诚实副标题说明（如 `当前 N 款均为无糖（甜度 0 分），横轴按单价排布`）；4 个象限角落标签（`实惠偏甜`/`高价偏甜`/`实惠清爽`/`高价清爽`）必须放在图框纵轴虚线跨度（`y1=\"44\"` 至 `y2=\"204\"`）的上下外部，数学上杜绝绿色价格阈值虚线穿过文字；文字标签通过全网格避让算法向上扇形排布并用细虚线牵引线（`strokeDasharray=\"2 2\"`）指向真实圆点。",
+            "- **三段式真流式结构**：先输出 1 句简洁中文开场白 → 再输出 `:::js ... :::` + **唯一一张** `<Box surface=\"card\" ...>` 工作台（严格闭合 `</Box>`）→ 最后在 `</Box>` 之后用简洁纯净的 Markdown 补充对比总结与一句贴心选购建议。",
+            "- **直接读取预计算商品字段**：`it.unitPriceLabel`（如 `¥0.90/100ml`）、`it.sugarLabel`、`it.sugarScore`、`it.caffeineLabel`、`it.caffeineScore`、`it.nonSpicy`。不要自己写正则算单价或估测糖度。",
+            "- **所有可见数量、负数金额与派生指标必须与底部加购栏 100% 一致**：从 `__CATALOG__.selectableSkuIds`（若存在）过滤可勾选商品，并在列表副标题展示 `{it.specKey}`；负数差额/超预算必须格式化为 `-¥X.XX`（严禁输出 `¥-X.XX`）；调用 `syncProposalDraft(items, { budgetCent })`（有预算时务必传入第 2 参数 `{ budgetCent }` 以便宿主底部栏同步实时预算上限）。",
             "- **严禁静态正文与动态 UI 文不对货**：静态开场白不要提前写死某一款可能未被默认选中的商品名或价格。",
-            "- 商品图只允许 `<Media skuId={it.skuId} size=\"sm\" radius=\"md\" />`；允许勾选/调整数量时必须调用 `syncProposalDraft([{ skuId, quantity }, ...])`。",
-            "- 语法铁律：逻辑与 `useState` 写在 `:::js` 与 `:::` 之间（禁用 ```js）；列表必须带 `key={it.skuId}`；**每个 JSX 变量必须先定义再使用**（否则会被服务端 QuickJS 预检拦截）；**所有 JSX 标签严格成对闭合**。",
+            "- 商品图只允许 `<Media skuId={it.skuId} size=\"sm\" radius=\"md\" />`；允许勾选/调整数量时必须调用 `syncProposalDraft([{ skuId, quantity }, ...], { budgetCent })`。",
+            "- 语法铁律：逻辑与 `useState` 写在 `:::js` 与 `:::` 之间（禁用 ```js）；列表必须带 `key={it.skuId}`；**每个 JSX 变量必须先定义再使用**（否则会被服务端静态 AST 预检拦截）；**所有 JSX 标签严格成对闭合**。",
             "",
             "## 可用组件白名单",
             "- `<Box>`: display, direction, columns, span, flex, wrap, align, justify, gap, p/px/py, w, maxW, minW, surface(`none|subtle|card|tinted|accent-soft|inverse`), border(`none|hairline|top|bottom|left|strong`), radius(`none|sm|md|lg|xl|full`), shadow(`none|xs|float`)",
@@ -504,7 +731,7 @@ def build_intelligent_ui_prompt(
 def build_repair_prompt(question: str, previous_output: str, error_code: str, error_message: str) -> str:
     return "\n".join(
         [
-            "你上一次输出的 `genui-mdx/1.0` 代码在服务端 QuickJS-NG WASM 预检时报错了，请做最小修复后输出**完整修正版**。",
+            "你上一次输出的 `genui-mdx/1.0` 代码在服务端纯静态 AST 预检时报错了，请做最小修复后输出**完整修正版**。",
             f"用户问题：{question}",
             f"报错类型：{error_code}",
             f"报错详情：{error_message}",
@@ -512,7 +739,7 @@ def build_repair_prompt(question: str, previous_output: str, error_code: str, er
             "上一次输出：",
             previous_output[:6000],
             "",
-            "修复要求：只修复报错原因（例如补定义未声明变量、修正属性名、闭合标签），保持 OpenAI 级精致卡片结构、权威 `__CATALOG__.items` 引用与 `syncProposalDraft`，直接输出修正后的完整回答。",
+            "修复要求：只修复报错原因（例如补定义未声明变量、修正属性名、闭合标签、禁止原型链访问），保持 OpenAI 级精致卡片结构、权威 `__CATALOG__.items` 引用与 `syncProposalDraft`，直接输出修正后的完整回答。",
         ]
     )
 
@@ -707,7 +934,14 @@ class IuiStreamSplitter:
 class IncrementalCompileClient:
     """Thin HTTP client calling the local Node AST incremental compiler (`executesModelJs: false`)."""
 
-    def __init__(self, session_id: str, conversation_id: str, message_id: str, base_url: str | None = None):
+    def __init__(
+        self,
+        session_id: str,
+        conversation_id: str,
+        message_id: str,
+        base_url: str | None = None,
+        service_key: str | None = None,
+    ):
         self.session_id = re.sub(r"[^A-Za-z0-9._:-]", "_", session_id)[:96] or "iui-session"
         self.identity = {
             "conversationId": re.sub(r"[^A-Za-z0-9._:-]", "_", conversation_id)[:96] or "guide",
@@ -716,7 +950,14 @@ class IncrementalCompileClient:
             "stateNamespace": f"{conversation_id}::{message_id}::iui-1"[:280],
         }
         self.base_url = (base_url or compiler_base_url()).rstrip("/")
+        self._service_key = compiler_service_key(service_key)
         self._revision = 0
+
+    def _headers(self) -> dict[str, str]:
+        h = {"Content-Type": "application/json"}
+        if self._service_key:
+            h["X-Service-Key"] = self._service_key
+        return h
 
     def push_chunk(self, chunk: str, *, is_final: bool = False) -> dict[str, Any]:
         self._revision += 1
@@ -733,7 +974,7 @@ class IncrementalCompileClient:
         req = urllib_request.Request(
             f"{self.base_url}/api/compile/session/push",
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers=self._headers(),
             method="POST",
         )
         try:
@@ -748,7 +989,7 @@ class IncrementalCompileClient:
             req = urllib_request.Request(
                 f"{self.base_url}/api/compile/session/dispose",
                 data=body,
-                headers={"Content-Type": "application/json"},
+                headers=self._headers(),
                 method="POST",
             )
             with urllib_request.urlopen(req, timeout=2.0):
@@ -757,8 +998,19 @@ class IncrementalCompileClient:
             pass
 
 
+def _parse_unit_price_cent(unit_price_label: str, fallback_cent: int) -> int:
+    if unit_price_label:
+        m = _UNIT_PRICE_NUM_RE.search(unit_price_label)
+        if m:
+            try:
+                return max(1, round(float(m.group(1)) * 100))
+            except ValueError:
+                pass
+    return fallback_cent
+
+
 def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str, Any]:
-    """将 Java 签发的不可变 LockedDraftSnapshot 1:1 映射为 Intelligent UI 权威只读 __CATALOG__，杜绝自造价格或排序漂移。"""
+    """将 Java 签发的不可变 LockedDraftSnapshot 1:1 映射为 Intelligent UI 权威只读 __CATALOG__，完整暴露所有受控字段，杜绝缺失字段或假值漂移。"""
     raw_items = locked_draft.get("items") if isinstance(locked_draft, dict) else []
     items: list[dict[str, Any]] = []
     for raw in raw_items or []:
@@ -766,22 +1018,38 @@ def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str,
             continue
         attrs = raw.get("attributes") if isinstance(raw.get("attributes"), dict) else {}
         price_cent = int(raw.get("priceCent") or 0)
+        available = int(raw.get("available") or 0)
+        unit_label = str(raw.get("unitPriceLabel") or "")
         sugar_raw = str(attrs.get("sugarLevel") or "").lower()
         sugar_label, sugar_score = ("无糖", 0) if "free" in sugar_raw else (("低糖", 25) if "low" in sugar_raw else ("常规", 50))
-        caffeine_raw = str(attrs.get("caffeine") or "").lower()
-        caffeine_label, caffeine_score = ("无咖啡因", 0) if caffeine_raw in ("", "none", "zero") else ("含咖啡因", 60)
+        caffeine_raw = str(attrs.get("caffeine") or "").strip().lower()
+        if caffeine_raw in ("", "none", "zero", "caffeine_free"):
+            caffeine_label, caffeine_score = ("无咖啡因", 0)
+        elif caffeine_raw == "low":
+            caffeine_label, caffeine_score = ("低咖啡因", 25)
+        elif caffeine_raw == "high":
+            caffeine_label, caffeine_score = ("高咖啡因", 85)
+        else:
+            caffeine_label, caffeine_score = ("中咖啡因", 55)
         flavor_raw = str(attrs.get("flavor") or "").lower()
+        store_name = str(raw.get("merchantName") or raw.get("storeName") or "校内门店")
         items.append({
             "slot": int(raw.get("slot") or (len(items) + 1)),
             "skuId": str(raw["skuId"]),
+            "productId": str(raw.get("productId") or ""),
+            "merchantId": str(raw.get("merchantId") or ""),
+            "categoryCode": str(raw.get("categoryCode") or ""),
             "title": str(raw.get("title") or ""),
             "specKey": str(raw.get("specKey") or ""),
             "priceCent": price_cent,
             "priceLabel": str(raw.get("priceYuan") or f"¥{price_cent / 100:.2f}"),
-            "available": int(raw.get("available") or 0),
-            "storeName": str(raw.get("merchantName") or "校内门店"),
-            "tradable": bool(price_cent > 0 and int(raw.get("available") or 0) > 0),
-            "unitPriceLabel": str(raw.get("unitPriceLabel") or ""),
+            "unitPriceCent": _parse_unit_price_cent(unit_label, price_cent),
+            "unitPriceLabel": unit_label,
+            "available": available,
+            "quoteVersion": int(raw.get("quoteVersion") or 1),
+            "storeName": store_name,
+            "merchantName": store_name,
+            "tradable": bool(price_cent > 0 and available > 0),
             "imageUrl": str(raw.get("imageUrl") or ""),
             "badge": str(raw.get("badge") or ""),
             "reason": str(raw.get("reason") or ""),
@@ -790,6 +1058,7 @@ def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str,
             "caffeineLabel": caffeine_label,
             "caffeineScore": caffeine_score,
             "nonSpicy": "spicy" not in flavor_raw,
+            "attributes": dict(attrs),
         })
     sku_ids = [it["skuId"] for it in items]
     qty_map = {str(raw["skuId"]): int(raw.get("quantity") or 1) for raw in (raw_items or []) if isinstance(raw, dict) and raw.get("skuId")}
@@ -807,14 +1076,139 @@ def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str,
     }
 
 
+def _stream_compile_pass(
+    *,
+    provider: Any,
+    prompt: str,
+    payload: dict[str, Any],
+    session_id: str,
+    conversation_id: str,
+    msg_id: str,
+    authority: dict[str, Any],
+    emit_delta: Callable[[dict[str, Any]], None] | None,
+    cancel_event: threading.Event | None,
+    service_key: str | None,
+    allow_progressive_emit: bool,
+    started_mono: float,
+) -> tuple[dict[str, Any] | None, str, dict[str, Any] | None, dict[str, Any]]:
+    """真 token 级增量流式编译：边消费模型 token 边推 4192 编译并实时发射 artifact_delta，绝不 ''.join 死等整段。"""
+    client = IncrementalCompileClient(session_id, conversation_id, msg_id, service_key=service_key)
+    splitter = IuiStreamSplitter()
+    raw_parts: list[str] = []
+    pending_ui_chunks: list[str] = []
+    last_push_mono = time.perf_counter()
+    last_emitted_ver = 0
+    latest_program: dict[str, Any] | None = None
+    static_verify: dict[str, Any] | None = None
+    ttfp_ms: int | None = None
+    stream_frames = 0
+    ui_seen = False
+
+    def _check_cancel() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            from .agent_loop import AgentTurnCancelled
+            raise AgentTurnCancelled("Intelligent UI stream cancelled")
+
+    def _flush_to_compiler(is_final: bool) -> None:
+        nonlocal last_push_mono, last_emitted_ver, latest_program, static_verify, ttfp_ms, stream_frames
+        chunk_text = "".join(pending_ui_chunks)
+        pending_ui_chunks.clear()
+        if not chunk_text and not is_final:
+            return
+        if is_final and not ui_seen and not chunk_text:
+            return
+        compiled = client.push_chunk(chunk_text, is_final=is_final)
+        last_push_mono = time.perf_counter()
+        if not isinstance(compiled, dict):
+            return
+        prog = compiled.get("program")
+        if is_final and isinstance(compiled.get("staticVerify"), dict):
+            static_verify = compiled["staticVerify"]
+        if isinstance(prog, dict) and prog.get("code"):
+            latest_program = prog
+            ver = int(prog.get("programVersion") or 0)
+            if allow_progressive_emit and emit_delta is not None and not is_final and ver > last_emitted_ver:
+                last_emitted_ver = ver
+                stream_frames += 1
+                if ttfp_ms is None:
+                    ttfp_ms = round((time.perf_counter() - started_mono) * 1000)
+                emit_delta({
+                    "draftId": authority["draftId"],
+                    "artifactType": "intelligent_ui",
+                    "payload": {
+                        "protocolVersion": "genui-iui-v1",
+                        "messageId": msg_id,
+                        "conversationId": conversation_id,
+                        "draftId": authority["draftId"],
+                        "draftHash": authority["draftHash"],
+                        "authority": authority,
+                        "program": prog,
+                        "streaming": True,
+                    },
+                })
+
+    stream_iter = None
+    try:
+        stream_iter = provider.stream_complete(prompt, payload, json_mode=False)
+        for token in stream_iter:
+            _check_cancel()
+            if not token:
+                continue
+            raw_parts.append(token)
+            for kind, piece in splitter.feed(token):
+                if kind == "ui_chunk" and piece:
+                    ui_seen = True
+                    pending_ui_chunks.append(piece)
+                    now = time.perf_counter()
+                    if not splitter._in_js and splitter._jsx_seen and (now - last_push_mono >= 0.09 or len(pending_ui_chunks) >= 3):
+                        _flush_to_compiler(is_final=False)
+                elif kind == "ui_end":
+                    _flush_to_compiler(is_final=False)
+        for kind, piece in splitter.finalize():
+            if kind == "ui_chunk" and piece:
+                ui_seen = True
+                pending_ui_chunks.append(piece)
+        raw_src = "".join(raw_parts).strip()
+        if not ui_seen and has_interactive_markup(raw_src):
+            ui_seen = True
+            pending_ui_chunks.append(raw_src)
+        if ui_seen:
+            _flush_to_compiler(is_final=True)
+            if latest_program is not None and static_verify is None:
+                if service_key:
+                    try:
+                        static_verify = verify_program_in_quickjs(latest_program, authority, service_key=service_key)
+                    except TypeError:
+                        static_verify = verify_program_in_quickjs(latest_program, authority)
+                else:
+                    static_verify = verify_program_in_quickjs(latest_program, authority)
+        metrics = {
+            "ttfpMs": ttfp_ms if ttfp_ms is not None else round((time.perf_counter() - started_mono) * 1000),
+            "streamFrames": stream_frames,
+            "maxEmittedVersion": last_emitted_ver,
+            "totalMs": round((time.perf_counter() - started_mono) * 1000),
+        }
+        return latest_program, raw_src, static_verify, metrics
+    finally:
+        if stream_iter is not None and hasattr(stream_iter, "close"):
+            try:
+                stream_iter.close()
+            except Exception:
+                pass
+        client.dispose()
+
+
 def build_locked_intelligent_ui_program(
     provider: Any,
     locked_draft: dict[str, Any],
     question: str,
     *,
     conversation_id: str = "guide",
+    emit_delta: Callable[[dict[str, Any]], None] | None = None,
+    cancel_event: threading.Event | None = None,
+    service_key: str | None = None,
 ) -> dict[str, Any] | None:
-    """严格基于已锁定的 LockedDraftSnapshot 生成、编译并在 QuickJS-NG WASM 干跑预检交互画布（至多 1 次自修）；失败返回 None 以触发零闪烁原生 Artifact 回退。"""
+    """真 token 级流式编译 + 纯静态 AST 预检（4192 executesModelJs=false）+ 至多 1 次有界自修；失败返回 None 触发零闪烁原生 Artifact 回退。"""
     if not compiler_available():
         return None
     authority = build_authority_from_locked_draft(locked_draft)
@@ -828,45 +1222,69 @@ def build_locked_intelligent_ui_program(
         "planTitle": authority["planTitle"],
         "budgetMaxCent": authority["budgetMaxCent"],
         "__CATALOG_HINT__": authority["items"],
-        "instruction": "严格使用 __CATALOG__.items 的锁定槽位顺序与价格构建交互工作台，禁止编造 SKU 或价格。",
+        "instruction": "严格使用 __CATALOG__.items 的锁定槽位顺序与价格构建交互工作台，数字字段(sugarScore/caffeineScore)使用 ?? 而非 ||，禁止编造 SKU 或价格。",
     }
-    client = IncrementalCompileClient(msg_id, conversation_id, msg_id)
+    started_mono = time.perf_counter()
+    repaired = False
+    first_compile_ok = False
     try:
-        raw_src = "".join(provider.stream_complete(prompt, payload, json_mode=False)).strip()
-        if not raw_src or not has_interactive_markup(raw_src):
+        program, raw_src, v_res, metrics = _stream_compile_pass(
+            provider=provider,
+            prompt=prompt,
+            payload=payload,
+            session_id=msg_id,
+            conversation_id=conversation_id,
+            msg_id=msg_id,
+            authority=authority,
+            emit_delta=emit_delta,
+            cancel_event=cancel_event,
+            service_key=service_key,
+            allow_progressive_emit=True,
+            started_mono=started_mono,
+        )
+        if not raw_src or not has_interactive_markup(raw_src) or not isinstance(program, dict) or not program.get("code"):
             return None
-        compiled = client.push_chunk(raw_src, is_final=True)
-        program = compiled.get("program") if isinstance(compiled, dict) else None
-        if not isinstance(program, dict) or not program.get("code"):
-            return None
-        v_res = verify_program_in_quickjs(program, authority)
-        if not v_res.get("ok"):
-            if v_res.get("errorCode") == "VERIFY_UNREACHABLE":
+
+        if isinstance(v_res, dict) and v_res.get("ok"):
+            first_compile_ok = True
+        else:
+            if isinstance(v_res, dict) and v_res.get("errorCode") == "VERIFY_UNREACHABLE":
                 return None
-            # 最多 1 次有界 Self-Repair
             repair_req = build_repair_prompt(
                 question,
                 raw_src,
-                str(v_res.get("errorCode") or "RUNTIME_ERROR"),
-                str(v_res.get("message") or "runtime error"),
+                str((v_res or {}).get("errorCode") or "STATIC_VERIFY_ERROR"),
+                str((v_res or {}).get("message") or "static verification error"),
             )
-            repaired_src = "".join(
-                provider.stream_complete(prompt, {"repairRequest": repair_req, "__CATALOG_HINT__": authority["items"]}, json_mode=False)
-            ).strip()
-            if not repaired_src or not has_interactive_markup(repaired_src):
+            r_prog, r_src, v2, r_metrics = _stream_compile_pass(
+                provider=provider,
+                prompt=prompt,
+                payload={"repairRequest": repair_req, "__CATALOG_HINT__": authority["items"]},
+                session_id=f"{msg_id}-r1",
+                conversation_id=conversation_id,
+                msg_id=msg_id,
+                authority=authority,
+                emit_delta=None,
+                cancel_event=cancel_event,
+                service_key=service_key,
+                allow_progressive_emit=False,
+                started_mono=started_mono,
+            )
+            if not r_src or not has_interactive_markup(r_src) or not isinstance(r_prog, dict) or not r_prog.get("code"):
                 return None
-            r_client = IncrementalCompileClient(f"{msg_id}-r1", conversation_id, msg_id)
-            try:
-                r_compiled = r_client.push_chunk(repaired_src, is_final=True)
-                r_prog = r_compiled.get("program") if isinstance(r_compiled, dict) else None
-                if not isinstance(r_prog, dict) or not r_prog.get("code"):
-                    return None
-                v2 = verify_program_in_quickjs(r_prog, authority)
-                if not v2.get("ok"):
-                    return None
-                program = r_prog
-            finally:
-                r_client.dispose()
+            if not (isinstance(v2, dict) and v2.get("ok")):
+                return None
+            # 保障自修后 programVersion 严格单调递增，高于第一轮已下发给客户端沙箱的最高版本，绝不触发 VERSION_REGRESSION / VERSION_CONTENT_CONFLICT
+            pass1_high_ver = max(
+                int(metrics.get("maxEmittedVersion") or 0),
+                int(program.get("programVersion") or 0) if isinstance(program, dict) else 0,
+            )
+            repaired_prog = dict(r_prog)
+            repaired_prog["programVersion"] = max(int(repaired_prog.get("programVersion") or 1), pass1_high_ver + 1)
+            program = repaired_prog
+            repaired = True
+            metrics["totalMs"] = r_metrics["totalMs"]
+
         return {
             "protocolVersion": "genui-iui-v1",
             "messageId": msg_id,
@@ -876,8 +1294,17 @@ def build_locked_intelligent_ui_program(
             "authority": authority,
             "program": program,
             "streaming": False,
+            "telemetry": {
+                "ttfpMs": metrics["ttfpMs"],
+                "totalMs": metrics["totalMs"],
+                "streamFrames": metrics["streamFrames"],
+                "firstCompileOk": first_compile_ok,
+                "repaired": repaired,
+                "executesModelJs": False,
+            },
         }
-    except Exception:
+    except Exception as exc:
+        from .agent_loop import AgentTurnCancelled
+        if isinstance(exc, AgentTurnCancelled):
+            raise
         return None
-    finally:
-        client.dispose()

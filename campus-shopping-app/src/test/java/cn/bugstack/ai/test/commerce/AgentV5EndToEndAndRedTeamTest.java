@@ -128,10 +128,12 @@ class AgentV5EndToEndAndRedTeamTest {
         );
         when(conversations.beginTurn(eq(actor), eq(convId), anyString())).thenReturn(new ConversationTurnVO(convId, actor, turnToken));
         when(conversations.turnStatus(actor, convId)).thenReturn(new ConversationTurnStatusVO(convId, "RUNNING", null));
+        when(conversations.isTurnTokenActive(actor, convId, turnToken)).thenReturn(true);
         when(conversations.messages(actor, convId, 16)).thenReturn(
             List.of(
                 new MessageVO("m-1", convId, "user", "想找自习喝的无糖饮品", NOW.minusSeconds(60), scopeFp),
-                new MessageVO("m-2", convId, "assistant", "上次为您推荐了 [#1] 东方树叶。", NOW.minusSeconds(50), scopeFp)
+                new MessageVO("m-2", convId, "assistant", "上次为您推荐了 [#1] 东方树叶。", NOW.minusSeconds(50), scopeFp),
+                new MessageVO("m-3", convId, "assistant", "历史回复意外提及内部绝密定价红线内容", NOW.minusSeconds(40), scopeFp)
             )
         );
 
@@ -306,8 +308,10 @@ class AgentV5EndToEndAndRedTeamTest {
         when(engine.streamAgentTurn(any(), any(), any())).thenAnswer(inv -> {
             AiAgentTurnModels.AgentTurnRequest req = inv.getArgument(0);
             assertEquals(List.of("sugar_free"), req.userPreferences().get("tastePreferences"), "跨会话偏好必须注入 Agent 上下文");
-            assertEquals(2, req.history().size(), "真实 user/assistant 多轮历史必须透传");
-            assertTrue(req.nonPublicTitles().contains("内部绝密定价红线"), "非公开标题黑名单必须透传用于流式阻断");
+            assertEquals(3, req.history().size(), "真实 user/assistant 多轮历史必须透传（含脱敏占位）");
+            assertTrue(req.nonPublicTitles().isEmpty(), "内部文档标题物理零外发：严禁向 Python 发送 nonPublicTitles");
+            String reqWire = MAPPER.writeValueAsString(req);
+            assertFalse(reqWire.contains("内部绝密定价红线"), "历史消息中的内部文档标题必须在 Java 边界清洗，绝不外发");
 
             Consumer<AiAgentStreamEventVO> cb = inv.getArgument(1);
             cb.accept(new AiAgentStreamEventVO("thought_delta", Map.of("round", 1, "text", "先查在售饮品并避开售罄商品。")));

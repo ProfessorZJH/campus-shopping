@@ -69,13 +69,17 @@ class TurnCapabilityTokenAndAuthFilterTest {
         TurnCapabilityTokenService later = new TurnCapabilityTokenService(KEY, Clock.fixed(base.plusSeconds(61), ZoneOffset.UTC));
         assertEquals(ResponseCode.AUTH_UNAUTHENTICATED.getCode(), assertThrows(AppException.class, () -> later.verify(token)).getCode());
 
-        // 4. 轮次已取消或空闲拒绝
+        // 4. 轮次已取消、空闲或 turn_token 失配（旧轮令牌重放）均必须拒绝
         IConversationService conversations = mock(IConversationService.class);
-        when(conversations.turnStatus("u-1", "c-1")).thenReturn(new ConversationTurnStatusVO("c-1", "CANCEL_REQUESTED", base));
+        when(conversations.isTurnTokenActive("u-1", "c-1", "t-1")).thenReturn(false);
         assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), assertThrows(AppException.class, () -> issuer.verifyActiveTurn(token, conversations)).getCode());
 
-        when(conversations.turnStatus("u-1", "c-1")).thenReturn(new ConversationTurnStatusVO("c-1", "RUNNING", null));
-        assertEquals("u-1", issuer.verifyActiveTurn(token, conversations).actor());
+        // 即使会话正在 RUNNING 新轮次 t-2，旧轮次 t-1 的令牌仍必须被拒绝
+        String turn2Token = issuer.issue("u-1", "c-1", "t-2", "fp-abc", Duration.ofSeconds(60));
+        when(conversations.isTurnTokenActive("u-1", "c-1", "t-2")).thenReturn(true);
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), assertThrows(AppException.class, () -> issuer.verifyActiveTurn(token, conversations)).getCode());
+        assertEquals("u-1", issuer.verifyActiveTurn(turn2Token, conversations).actor());
+        assertEquals("t-2", issuer.verifyActiveTurn(turn2Token, conversations).turnToken());
     }
 
     @Test
@@ -83,7 +87,7 @@ class TurnCapabilityTokenAndAuthFilterTest {
         Clock clock = Clock.fixed(Instant.parse("2026-12-24T10:00:00Z"), ZoneOffset.UTC);
         TurnCapabilityTokenService svc = new TurnCapabilityTokenService(KEY, clock);
         IConversationService conversations = mock(IConversationService.class);
-        when(conversations.turnStatus("u-42", "c-9")).thenReturn(new ConversationTurnStatusVO("c-9", "RUNNING", null));
+        when(conversations.isTurnTokenActive("u-42", "c-9", "t-9")).thenReturn(true);
         String validCap = svc.issue("u-42", "c-9", "t-9", "fp-1");
 
         AgentInternalToolAuthFilter filter = new AgentInternalToolAuthFilter("svc-secret-123", svc, conversations, new ObjectMapper());

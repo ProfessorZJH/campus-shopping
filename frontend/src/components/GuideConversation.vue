@@ -247,9 +247,11 @@ const activeOrderInquiry = computed(
 
 const followUpChips = computed(() => {
   if (props.thinking || !lastAssistantMessage.value) return [];
-  const itemTitles = (props.displayItems || [])
-    .map((item) => String(item?.title || '').trim())
-    .filter(Boolean);
+  const sourceItems =
+    props.displayItems && props.displayItems.length
+      ? props.displayItems
+      : lastAssistantMessage.value.proposalSnapshot?.items || [];
+  const itemTitles = sourceItems.map((item) => String(item?.title || '').trim()).filter(Boolean);
   return buildFollowUpChips({
     lastQuestion: lastUserQuestion.value,
     lastAnswer: lastAssistantMessage.value.content,
@@ -277,6 +279,30 @@ function messageVisibleText(message: Message): string {
     return message.displayedContent;
   }
   return message.content;
+}
+
+function showCancelledPill(message: Message): boolean {
+  if (!message.cancelled) return false;
+  if (hasStructuredBlocks(message)) {
+    const mdText = (message.blocks || [])
+      .filter((b) => b && b.kind === 'markdown' && b.status !== 'dropped')
+      .map((b) => String(b.text || '').trim())
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+    const hasUi = (message.blocks || []).some(
+      (b) => b && b.kind === 'ui' && b.status !== 'dropped',
+    );
+    if (!hasUi && (!mdText || /^已停止生成[。.!！]*$/.test(mdText))) {
+      return false;
+    }
+    return true;
+  }
+  const visible = String(messageVisibleText(message) || '').trim();
+  if (!visible || /^已停止生成[。.!！]*$/.test(visible)) {
+    return false;
+  }
+  return true;
 }
 
 const activeProposalOwnerIndex = computed(() => {
@@ -782,7 +808,7 @@ function measureDistanceFromBottom(): number {
 }
 
 function updateNearBottom() {
-  isNearBottom.value = measureDistanceFromBottom() <= 120;
+  isNearBottom.value = measureDistanceFromBottom() <= 420;
 }
 
 function onThreadScroll() {
@@ -1463,7 +1489,7 @@ watch(
             >
               <Icon name="thumbDown" :size="14" :stroke="1.75" />
             </button>
-            <span v-if="message.cancelled" class="chat-cancelled-pill">已停止生成</span>
+            <span v-if="showCancelledPill(message)" class="chat-cancelled-pill">已停止生成</span>
             <span class="chat-action-time" :title="message.time || '刚刚'">
               {{ message.time || '刚刚' }}<template v-if="message.demo"> · 示例</template>
             </span>

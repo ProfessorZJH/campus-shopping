@@ -22,8 +22,8 @@ import {
 import {
   compileCompleteSource,
   IncrementalCompilerSession,
+  staticVerifyCompiledProgram,
 } from '../compiler/index.ts';
-import { QuickJsSandboxHost } from '../runtime/quickjsSandbox.ts';
 import { PHASE02_STREAMING_EXAMPLES } from '../examples/streaming.ts';
 import { GenerationSessionService } from './generationService.ts';
 import { ProviderStreamError } from './providers.ts';
@@ -34,7 +34,22 @@ const DIST_DIR = path.resolve(__dirname, '../dist');
 
 const MAX_BODY_BYTES = 128 * 1024;
 const MAX_CONCURRENT_SESSIONS = 64;
+const MAX_INFLIGHT_COMPILES = 32;
 const SESSION_TIMEOUT_MS = 120_000;
+
+function isLoopbackOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  return /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(origin);
+}
+
+function verifyServiceKey(expected: string, supplied: string | string[] | undefined): boolean {
+  if (!expected) return true;
+  if (typeof supplied !== 'string' || !supplied.trim()) return false;
+  const a = Buffer.from(expected, 'utf-8');
+  const b = Buffer.from(supplied.trim(), 'utf-8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export interface CompileStreamRequest {
   identity?: StateIdentity;
@@ -67,15 +82,20 @@ const MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
 };
 
-function sendJson(res: http.ServerResponse, status: number, payload: unknown): void {
+function sendJson(res: http.ServerResponse, status: number, payload: unknown, origin?: string): void {
   const body = JSON.stringify(payload);
-  res.writeHead(status, {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
     'Cache-Control': 'no-store',
-  });
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (isLoopbackOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin!;
+    headers['Access-Control-Allow-Headers'] = 'Content-Type, X-Service-Key, Last-Event-ID';
+    headers['Access-Control-Allow-Methods'] = 'GET,POST,OPTIONS';
+    headers['Vary'] = 'Origin';
+  }
+  res.writeHead(status, headers);
   res.end(body);
 }
 
@@ -180,16 +200,26 @@ export interface CompileServerHandle {
   close: () => Promise<void>;
 }
 
-export function createCompileServer(options?: { generationService?: GenerationSessionService }): {
+export function createCompileServer(options?: {
+  generationService?: GenerationSessionService;
+  serviceKey?: string;
+}): {
   server: http.Server;
   generationService: GenerationSessionService;
-  getStats: () => { activeSessions: number; totalCreated: number; totalDisposed: number };
+  getStats: () => { activeSessions: number; totalCreated: number; totalDisposed: number; inflightCompiles: number };
   cleanupAll: () => void;
 } {
   const activeSessions = new Map<string, ActiveSessionEntry>();
   const generationService = options?.generationService ?? new GenerationSessionService();
+  const expectedServiceKey = (
+    options?.serviceKey ??
+    process.env.GENUI_SERVICE_KEY ??
+    process.env.IUI_COMPILER_SERVICE_KEY ??
+    ''
+  ).trim();
   let totalCreated = 0;
   let totalDisposed = 0;
+  let inflightCompiles = 0;
 
   function disposeSession(entry: ActiveSessionEntry): void {
     if (entry.closed) return;
@@ -234,14 +264,54 @@ export function createCompileServer(options?: { generationService?: GenerationSe
   const server = http.createServer(async (req, res) => {
     const method = req.method ?? 'GET';
     const urlPath = (req.url ?? '/').split('?')[0];
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined;
 
     if (method === 'OPTIONS') {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'Content-Type, Last-Event-ID',
-        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-      });
+      const corsHeaders: Record<string, string> = {};
+      if (isLoopbackOrigin(origin)) {
+        corsHeaders['Access-Control-Allow-Origin'] = origin!;
+        corsHeaders['Access-Control-Allow-Headers'] = 'Content-Type, X-Service-Key, Last-Event-ID';
+        corsHeaders['Access-Control-Allow-Methods'] = 'GET,POST,OPTIONS';
+        corsHeaders['Vary'] = 'Origin';
+      }
+      res.writeHead(204, corsHeaders);
       res.end();
+      return;
+    }
+
+    if (method === 'GET' && urlPath === '/api/health') {
+      sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          service: 'genui-incremental-compiler',
+          executesModelJs: false,
+          authEnabled: Boolean(expectedServiceKey),
+          activeSessions: activeSessions.size,
+          inflightCompiles,
+          totalCreatedSessions: totalCreated,
+          totalDisposedSessions: totalDisposed,
+        },
+        origin,
+      );
+      return;
+    }
+
+    if (
+      (urlPath.startsWith('/api/compile/') || urlPath.startsWith('/api/generate/')) &&
+      !verifyServiceKey(expectedServiceKey, req.headers['x-service-key'])
+    ) {
+      sendJson(
+        res,
+        401,
+        {
+          ok: false,
+          errorCode: 'UNAUTHORIZED',
+          message: 'Missing or invalid X-Service-Key.',
+        },
+        origin,
+      );
       return;
     }
 
@@ -286,7 +356,10 @@ export function createCompileServer(options?: { generationService?: GenerationSe
         Number.isFinite(headerLastId) ? Math.floor(headerLastId) : 0,
       );
       const forceSnapshot = fullUrl.searchParams.get('resync') === '1';
-      const attached = generationService.attachSubscriber(genStreamMatch[1], res, afterSeq, { forceSnapshot });
+      const attached = generationService.attachSubscriber(genStreamMatch[1], res, afterSeq, {
+        forceSnapshot,
+        origin,
+      });
       if (!attached) {
         sendJson(res, 404, { ok: false, errorCode: 'SESSION_NOT_FOUND', message: 'Generation session not found.' });
       }
@@ -315,24 +388,17 @@ export function createCompileServer(options?: { generationService?: GenerationSe
       return;
     }
 
-    if (method === 'GET' && urlPath === '/api/health') {
-      sendJson(res, 200, {
-        ok: true,
-        service: 'genui-incremental-compiler',
-        executesModelJs: false,
-        activeSessions: activeSessions.size,
-        totalCreatedSessions: totalCreated,
-        totalDisposedSessions: totalDisposed,
-      });
-      return;
-    }
-
     if (method === 'GET' && urlPath === '/api/examples') {
-      sendJson(res, 200, { examples: PHASE02_STREAMING_EXAMPLES });
+      sendJson(res, 200, { examples: PHASE02_STREAMING_EXAMPLES }, origin);
       return;
     }
 
     if (method === 'POST' && urlPath === '/api/compile/session/push') {
+      if (inflightCompiles >= MAX_INFLIGHT_COMPILES) {
+        sendJson(res, 429, { errorCode: 'COMPILER_BUSY', message: 'Compiler concurrency limit reached.' }, origin);
+        return;
+      }
+      inflightCompiles += 1;
       try {
         const body = (await readJsonBody(req)) as {
           sessionId?: string;
@@ -347,14 +413,14 @@ export function createCompileServer(options?: { generationService?: GenerationSe
         let entry = activeSessions.get(rawSessionId);
         if (!entry) {
           if (activeSessions.size >= MAX_CONCURRENT_SESSIONS) {
-            sendJson(res, 429, { errorCode: 'MAX_SESSIONS_EXCEEDED', message: `Active session cap (${MAX_CONCURRENT_SESSIONS}) reached.` });
+            sendJson(res, 429, { errorCode: 'MAX_SESSIONS_EXCEEDED', message: `Active session cap (${MAX_CONCURRENT_SESSIONS}) reached.` }, origin);
             return;
           }
           const identityCheck = body.identity
             ? validateStateIdentity(body.identity)
             : { ok: true as const, value: createStateIdentity({ conversationId: 'guide', messageId: `msg-${crypto.randomUUID().slice(0, 8)}`, instanceId: 'iui-1' }) };
           if (!identityCheck.ok) {
-            sendJson(res, 400, { errorCode: identityCheck.code, message: identityCheck.reason });
+            sendJson(res, 400, { errorCode: identityCheck.code, message: identityCheck.reason }, origin);
             return;
           }
           const abortController = new AbortController();
@@ -377,20 +443,28 @@ export function createCompileServer(options?: { generationService?: GenerationSe
         const chunk = typeof body.chunk === 'string' ? body.chunk : '';
         const isFinal = Boolean(body.isFinal);
         const result = entry.compiler.pushChunk(chunk, isFinal, body.sourceRevision);
+        const staticVerify =
+          isFinal && result.program?.code
+            ? staticVerifyCompiledProgram(result.program.code)
+            : null;
         const payload = {
           sessionId: entry.id,
           program: result.program,
+          delta: result.delta,
           diagnostics: result.diagnostics,
           preservedLastValid: result.preservedLastValid,
           completed: isFinal,
+          staticVerify,
         };
         if (isFinal) {
           disposeSession(entry);
         }
-        sendJson(res, 200, payload);
+        sendJson(res, 200, payload, origin);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        sendJson(res, 400, { errorCode: 'COMPILE_ERROR', message: msg });
+        sendJson(res, 400, { errorCode: 'COMPILE_ERROR', message: msg }, origin);
+      } finally {
+        inflightCompiles = Math.max(0, inflightCompiles - 1);
       }
       return;
     }
@@ -401,60 +475,72 @@ export function createCompileServer(options?: { generationService?: GenerationSe
         const sid = typeof body.sessionId === 'string' ? body.sessionId : '';
         const entry = activeSessions.get(sid);
         if (entry) disposeSession(entry);
-        sendJson(res, 200, { ok: true, sessionId: sid });
+        sendJson(res, 200, { ok: true, sessionId: sid }, origin);
       } catch (err) {
-        sendJson(res, 400, { ok: false, message: err instanceof Error ? err.message : String(err) });
+        sendJson(res, 400, { ok: false, message: err instanceof Error ? err.message : String(err) }, origin);
       }
       return;
     }
 
     if (method === 'POST' && urlPath === '/api/compile/session/verify') {
-      let host: QuickJsSandboxHost | null = null;
+      if (inflightCompiles >= MAX_INFLIGHT_COMPILES) {
+        sendJson(res, 429, { ok: false, errorCode: 'COMPILER_BUSY', message: 'Compiler concurrency limit reached.' }, origin);
+        return;
+      }
+      inflightCompiles += 1;
       try {
         const body = (await readJsonBody(req)) as {
-          program?: Record<string, unknown>;
-          authority?: Record<string, unknown>;
+          program?: { code?: unknown };
         };
-        if (!body.program || typeof body.program !== 'object') {
-          sendJson(res, 400, { ok: false, errorCode: 'INVALID_PROTOCOL_ENVELOPE', message: 'program is required' });
+        if (!body.program || typeof body.program !== 'object' || typeof body.program.code !== 'string') {
+          sendJson(res, 400, { ok: false, errorCode: 'INVALID_PROTOCOL_ENVELOPE', message: 'program.code is required' }, origin);
           return;
         }
-        host = await QuickJsSandboxHost.create();
-        const progWithAuth = body.authority
-          ? { ...body.program, authority: body.authority }
-          : body.program;
-        const result = host.loadProgram(progWithAuth as unknown as Parameters<QuickJsSandboxHost['loadProgram']>[0]);
-        if (result.ok) {
-          sendJson(res, 200, {
-            ok: true,
-            nodeCount: result.value.reconcileStats.totalNodes,
-            warnings: result.value.warnings,
-            executionMs: result.value.executionMs,
-          });
-        } else {
-          sendJson(res, 200, {
-            ok: false,
-            errorCode: result.error.errorCode,
-            message: result.error.message,
-          });
-        }
+        // Pure static AST & lexical scope verification (ZERO server-side JS execution; executesModelJs=false)
+        const verify = staticVerifyCompiledProgram(body.program.code);
+        sendJson(
+          res,
+          200,
+          {
+            ok: verify.ok,
+            errorCode: verify.errorCode,
+            message: verify.message,
+            nodeCount: verify.nodeCallCount,
+            warnings: verify.issues.filter((i) => i.severity === 'warning').map((i) => i.message),
+            issues: verify.issues,
+            executionMs: verify.executionMs,
+            executesModelJs: false,
+          },
+          origin,
+        );
       } catch (err) {
-        sendJson(res, 200, {
-          ok: false,
-          errorCode: 'VERIFY_CRASH',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        sendJson(
+          res,
+          200,
+          {
+            ok: false,
+            errorCode: 'VERIFY_CRASH',
+            message: err instanceof Error ? err.message : String(err),
+            executesModelJs: false,
+          },
+          origin,
+        );
       } finally {
-        host?.disposeAll();
+        inflightCompiles = Math.max(0, inflightCompiles - 1);
       }
       return;
     }
 
     if (method === 'POST' && urlPath === '/api/compile/once') {
+      if (inflightCompiles >= MAX_INFLIGHT_COMPILES) {
+        sendJson(res, 429, { errorCode: 'COMPILER_BUSY', message: 'Compiler concurrency limit reached.' }, origin);
+        return;
+      }
+      inflightCompiles += 1;
       try {
         const body = (await readJsonBody(req)) as Partial<CompileStreamRequest>;
         if (typeof body.source !== 'string') {
-          sendJson(res, 400, { errorCode: 'INVALID_PROTOCOL_ENVELOPE', message: 'source must be a string' });
+          sendJson(res, 400, { errorCode: 'INVALID_PROTOCOL_ENVELOPE', message: 'source must be a string' }, origin);
           return;
         }
         const identity = body.identity
@@ -478,10 +564,12 @@ export function createCompileServer(options?: { generationService?: GenerationSe
           delta: result.delta,
           diagnostics: result.diagnostics,
           preservedLastValid: result.preservedLastValid,
-        });
+        }, origin);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        sendJson(res, 400, { errorCode: 'COMPILE_ERROR', message: msg });
+        sendJson(res, 400, { errorCode: 'COMPILE_ERROR', message: msg }, origin);
+      } finally {
+        inflightCompiles = Math.max(0, inflightCompiles - 1);
       }
       return;
     }
@@ -574,13 +662,17 @@ export function createCompileServer(options?: { generationService?: GenerationSe
       activeSessions.set(sessionId, entry);
       totalCreated += 1;
 
-      res.writeHead(200, {
+      const sseHeaders: Record<string, string> = {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
         'X-Accel-Buffering': 'no',
-      });
+      };
+      if (isLoopbackOrigin(origin)) {
+        sseHeaders['Access-Control-Allow-Origin'] = origin!;
+        sseHeaders['Vary'] = 'Origin';
+      }
+      res.writeHead(200, sseHeaders);
 
       res.on('close', () => {
         disposeSession(entry);
@@ -720,13 +812,17 @@ export function createCompileServer(options?: { generationService?: GenerationSe
   return {
     server,
     generationService,
-    getStats: () => ({ activeSessions: activeSessions.size, totalCreated, totalDisposed }),
+    getStats: () => ({ activeSessions: activeSessions.size, totalCreated, totalDisposed, inflightCompiles }),
     cleanupAll,
   };
 }
 
-export async function startCompileServer(port = 4192, host = '127.0.0.1'): Promise<CompileServerHandle> {
-  const { server, getStats, cleanupAll } = createCompileServer();
+export async function startCompileServer(
+  port = 4192,
+  host = '127.0.0.1',
+  options?: { serviceKey?: string },
+): Promise<CompileServerHandle> {
+  const { server, getStats, cleanupAll } = createCompileServer(options);
   await new Promise<void>((resolve) => {
     server.listen(port, host, () => resolve());
   });

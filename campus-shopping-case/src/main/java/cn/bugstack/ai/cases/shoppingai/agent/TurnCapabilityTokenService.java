@@ -128,14 +128,13 @@ public class TurnCapabilityTokenService {
         return new Claims(actor, conversationId, turnToken, fingerprint, expiresAt);
     }
 
-    /** 除校验 HMAC 与有效期外，实时校验会话轮次仍处于 RUNNING 状态（已取消或已结束立即拒止）。 */
+    /** 除校验 HMAC 与有效期外，实时校验会话轮次处于 RUNNING 且活跃 turn_token 严格一致（跨轮重放/已取消/已过期立即拒止）。 */
     public Claims verifyActiveTurn(String rawToken, IConversationService conversations) {
         Claims claims = verify(rawToken);
         if (conversations == null) {
             throw new AppException(ResponseCode.AUTH_FORBIDDEN);
         }
-        ConversationTurnStatusVO status = conversations.turnStatus(claims.actor(), claims.conversationId());
-        if (status == null || !"RUNNING".equals(status.status())) {
+        if (!conversations.isTurnTokenActive(claims.actor(), claims.conversationId(), claims.turnToken())) {
             throw new AppException(ResponseCode.AUTH_FORBIDDEN);
         }
         return claims;

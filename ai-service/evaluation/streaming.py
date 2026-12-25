@@ -505,7 +505,7 @@ class StreamingBenchmarkSession:
                 "result": completed_payload or {},
                 "stages": {},
             }
-        self.recorder.event("knowledgeVector", "SQLITE", "SUCCESS", "search")
+        self.recorder.event("knowledgeVector", "EXACT_MEMORY", "SUCCESS", "search")
         returned_mode = completed_payload.get("mode", "")
         failures = any(e["outcome"] != "SUCCESS" for e in self.recorder.events[start_event:])
         degraded = failures or "DEGRADED" in returned_mode or returned_mode == "LOCAL_FALLBACK"

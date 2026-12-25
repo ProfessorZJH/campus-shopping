@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue';
-import type { SafePropValue } from '../../protocol/index.ts';
+import type { SafePropValue } from '@iui/protocol/index.ts';
 import { IUI_AUTHORITY_KEY } from '../context.ts';
 
 const props = withDefaults(

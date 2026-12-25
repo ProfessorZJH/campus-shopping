@@ -116,6 +116,7 @@ const SANDBOX_BOOTSTRAP_JS = `
   var __resources = Object.create(null);
   var __authority = Object.freeze({ itemsBySku: Object.freeze({}), items: Object.freeze([]), citationsByDocId: Object.freeze({}), defaultSkuIds: Object.freeze([]), selectableSkuIds: Object.freeze([]), proposalQuantities: Object.freeze({}), budgetMaxCent: null, headcount: null, proposalId: null, proposalStatus: "PENDING" });
   var __proposalDraft = null;
+  var __proposalBudgetCent;
   var __handlers = Object.create(null);
   var __activeEventIds = [];
   var __activeVersion = 0;
@@ -283,6 +284,17 @@ const SANDBOX_BOOTSTRAP_JS = `
     return out;
   }
 
+  function __normalizeProposalBudgetCent(opts) {
+    if (!opts || typeof opts !== "object") return undefined;
+    if (!__hasOwn.call(opts, "budgetCent")) return undefined;
+    var raw = opts.budgetCent;
+    if (raw === null) return null;
+    if (typeof raw !== "number" || !Number.isFinite(raw)) return undefined;
+    var intVal = Math.floor(raw);
+    if (intVal !== raw || intVal <= 0) return undefined;
+    return intVal;
+  }
+
   function __makeRuntimeForPass(targetVersion, targetHandlers, targetEventIds, targetWarnings) {
     function __evt(nodeId, eventName, handler) {
       if (typeof handler !== "function") return "";
@@ -358,8 +370,12 @@ const SANDBOX_BOOTSTRAP_JS = `
         : null;
     }
 
-    function syncProposalDraft(items) {
+    function syncProposalDraft(items, opts) {
       __proposalDraft = __normalizeProposalDraft(items);
+      var normalizedBudget = __normalizeProposalBudgetCent(opts);
+      if (normalizedBudget !== undefined) {
+        __proposalBudgetCent = normalizedBudget;
+      }
       return __proposalDraft;
     }
 
@@ -421,13 +437,17 @@ const SANDBOX_BOOTSTRAP_JS = `
           }
         }
       }
-      var snapshot = __jsonStringify({
+      var snapshotPayload = {
         tree: tree,
         activeEventIds: nextEventIds,
         stateKeys: __objectKeys(__state),
         warnings: nextWarnings,
         proposalDraft: __proposalDraft
-      });
+      };
+      if (__proposalBudgetCent !== undefined) {
+        snapshotPayload.proposalBudgetCent = __proposalBudgetCent;
+      }
+      var snapshot = __jsonStringify(snapshotPayload);
       __staged = {
         version: targetVersion,
         completed: shouldPrune,
@@ -559,6 +579,7 @@ interface RawSandboxSnapshot {
   stateKeys: string[];
   warnings: string[];
   proposalDraft?: Array<{ skuId: string; quantity: number }> | null;
+  proposalBudgetCent?: number | null;
 }
 
 interface AppliedResourceRecord {
@@ -845,6 +866,16 @@ export class QuickJsSandboxHost {
           .slice(0, 20)
           .map((d) => ({ skuId: d.skuId.trim(), quantity: Math.max(1, Math.min(99, Math.floor(Number(d.quantity)))) }))
       : null;
+    const rawBudgetCent = parsed.proposalBudgetCent;
+    const proposalBudgetCent =
+      rawBudgetCent === null
+        ? null
+        : typeof rawBudgetCent === 'number' &&
+            Number.isFinite(rawBudgetCent) &&
+            Number.isInteger(rawBudgetCent) &&
+            rawBudgetCent > 0
+          ? rawBudgetCent
+          : undefined;
     const baseTree = isolate.lastTree;
     const baseRenderSequence = isolate.renderSequence;
     const baseTreeHash = isolate.lastTreeHash;
@@ -887,6 +918,7 @@ export class QuickJsSandboxHost {
       stateKeys: Array.isArray(parsed.stateKeys) ? parsed.stateKeys : [],
       warnings: [...(Array.isArray(parsed.warnings) ? parsed.warnings : []), ...extraWarnings],
       proposalDraft,
+      ...(proposalBudgetCent !== undefined ? { proposalBudgetCent } : {}),
     };
     isolate.lastCommittedInstruction = instruction;
     return { ok: true, value: instruction };

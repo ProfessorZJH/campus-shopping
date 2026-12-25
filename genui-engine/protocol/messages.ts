@@ -203,6 +203,8 @@ export interface RenderInstruction {
   executionStats?: ExecutionStats;
   /** Optional controlled proposal draft intent emitted by sandboxed code (zero direct DB write). */
   proposalDraft?: ProposalDraftItem[] | null;
+  /** Optional sandbox-reported active budget ceiling in cents (positive integer, or null to clear). */
+  proposalBudgetCent?: number | null;
   stateKeys: string[];
   warnings: string[];
 }
@@ -232,6 +234,10 @@ export interface RenderPatchEnvelope {
   reconcileStats: ReconcileStats;
   executionMs: number;
   executionStats?: ExecutionStats;
+  /** Optional controlled proposal draft intent emitted by sandboxed code. */
+  proposalDraft?: ProposalDraftItem[] | null;
+  /** Optional sandbox-reported active budget ceiling in cents (positive integer, or null to clear). */
+  proposalBudgetCent?: number | null;
   stateKeys: string[];
   warnings: string[];
 }

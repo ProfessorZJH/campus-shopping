@@ -817,6 +817,10 @@ export function buildPatchEnvelope(
     reconcileStats: instruction.reconcileStats,
     executionMs: instruction.executionMs,
     ...(instruction.executionStats ? { executionStats: instruction.executionStats } : {}),
+    ...(instruction.proposalDraft !== undefined ? { proposalDraft: instruction.proposalDraft } : {}),
+    ...(instruction.proposalBudgetCent !== undefined
+      ? { proposalBudgetCent: instruction.proposalBudgetCent }
+      : {}),
     stateKeys: instruction.stateKeys,
     warnings: instruction.warnings,
   };

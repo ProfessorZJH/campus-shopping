@@ -160,3 +160,133 @@ def test_provider_redacts_content_and_logs_only_metadata(tmp_path, monkeypatch, 
         assert value not in caplog.text
     assert 'ai_egress provider=llm.test' in caplog.text
     assert minimized({'skuId': 'stable-id'})['skuId'] == 'stable-id'
+
+
+def test_stream_agent_messages_minimizes_pii_without_truncating_system_or_tool_json(monkeypatch, caplog):
+    from contextlib import nullcontext
+    from app.provider import Provider
+    from app.provider_stream import AgentStreamChunk
+
+    provider = Provider(Settings(KEY, llm_url='https://llm.test', llm_key='test-llm-key', llm_model='deepseek-chat'))
+    captured = {}
+
+    def fake_open(**kwargs):
+        captured['messages'] = kwargs['messages']
+        return nullcontext(), object()
+
+    def fake_iter(response, **kwargs):
+        yield AgentStreamChunk(kind='content', text='好的')
+        yield AgentStreamChunk(kind='done', finish_reason='stop')
+
+    monkeypatch.setattr('app.provider.open_agent_chat_stream_with_usage_fallback', fake_open)
+    monkeypatch.setattr('app.provider.iter_openai_agent_stream', fake_iter)
+
+    long_system = ('规则说明' * 700) + ' 联系13812345678'  # > 2800 chars
+    catalog_items = [
+        {
+            'skuId': '13800138000',  # pure ID key must not be redacted
+            'merchantId': 'm-east-01',
+            'title': f'无糖乌龙茶{i}',
+            'note': '售后邮箱 buyer@campus.edu.cn' if i == 0 else '校内现货',
+        }
+        for i in range(90)
+    ]
+    long_tool_json = json.dumps({'items': catalog_items}, ensure_ascii=False)
+    assert len(long_tool_json) > 6000
+    long_args = json.dumps({'planTitle': '测试' + ('方案' * 1200), 'note': '手机13900001111'}, ensure_ascii=False)
+    assert len(long_args) > 2400
+
+    messages = [
+        {'role': 'system', 'content': long_system},
+        {'role': 'user', 'content': '我手机号13812345678邮箱a@example.com ' + ('买无糖茶' * 600)},
+        {
+            'role': 'assistant',
+            'content': '',
+            'tool_calls': [
+                {
+                    'id': 'call_13800138000',
+                    'type': 'function',
+                    'function': {'name': 'commit_recommendation_draft', 'arguments': long_args},
+                }
+            ],
+        },
+        {'role': 'tool', 'tool_call_id': 'call_13800138000', 'content': long_tool_json},
+    ]
+
+    with caplog.at_level('INFO', logger='uvicorn.error'):
+        chunks = list(provider.stream_agent_messages(messages, tools=[]))
+    assert len(chunks) == 2
+
+    sent = captured['messages']
+    sent_wire = json.dumps(sent, ensure_ascii=False)
+    for secret in ('13812345678', '13900001111', 'a@example.com', 'buyer@campus.edu.cn'):
+        assert secret not in sent_wire
+        assert secret not in caplog.text
+    assert 'ai_egress provider=llm.test purpose=agent.stream' in caplog.text
+
+    # System prompt (>2500 chars) & tool JSON (>6000 chars) & arguments (>2400 chars) must stay intact (not sliced at 2000)
+    assert len(sent[0]['content']) > 2500
+    assert '[已脱敏]' in sent[0]['content']
+    parsed_tool = json.loads(sent[3]['content'])
+    assert len(parsed_tool['items']) == 90
+    assert '[已脱敏]' in parsed_tool['items'][0]['note']
+    parsed_args = json.loads(sent[2]['tool_calls'][0]['function']['arguments'])
+    assert len(parsed_args['planTitle']) > 2000
+    assert '[已脱敏]' in parsed_args['note']
+    # Pure ID keys are preserved untouched
+    assert sent[2]['tool_calls'][0]['id'] == 'call_13800138000'
+    assert sent[3]['tool_call_id'] == 'call_13800138000'
+    assert minimized({'id': '13812345678', 'tool_call_id': '13812345678'}) == {
+        'id': '13812345678',
+        'tool_call_id': '13812345678',
+    }
+    # Normal user message remains capped at 2000 chars
+    assert len(sent[1]['content']) == 2000
+
+
+def test_settings_from_env_decouples_iui_llm_provider_from_main_llm(monkeypatch):
+    for var in (
+        'LLM_BASE_URL', 'LLM_API_KEY', 'LLM_MODEL',
+        'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_MODEL',
+        'IUI_LLM_PROVIDER', 'IUI_LLM_BASE_URL', 'IUI_LLM_API_KEY', 'IUI_LLM_MODEL',
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    monkeypatch.setenv('AI_SERVICE_KEY', KEY)
+    monkeypatch.setenv('LLM_BASE_URL', 'https://api.deepseek.com/v1')
+    monkeypatch.setenv('LLM_API_KEY', 'sk-main-deepseek-test')
+    monkeypatch.setenv('LLM_MODEL', 'deepseek-chat')
+    monkeypatch.setenv('OPENAI_API_KEY', 'sk-openai-should-not-hijack')
+    monkeypatch.setenv('OPENAI_MODEL', 'gpt-4.1')
+
+    # Case 1: IUI_LLM_PROVIDER unset -> main llm_* strictly from LLM_*, iui_llm_* empty
+    s1 = Settings.from_env()
+    assert s1.llm_url == 'https://api.deepseek.com/v1'
+    assert s1.llm_key == 'sk-main-deepseek-test'
+    assert s1.llm_model == 'deepseek-chat'
+    assert s1.iui_llm_provider == ''
+    assert s1.iui_llm_url == ''
+    assert s1.iui_llm_key == ''
+    assert s1.iui_llm_model == ''
+
+    # Case 2: IUI_LLM_PROVIDER=openai -> main llm_* STILL strictly from LLM_*, iui_llm_* populated separately
+    monkeypatch.setenv('IUI_LLM_PROVIDER', 'openai')
+    s2 = Settings.from_env()
+    assert s2.llm_url == 'https://api.deepseek.com/v1'
+    assert s2.llm_key == 'sk-main-deepseek-test'
+    assert s2.llm_model == 'deepseek-chat'
+    assert s2.iui_llm_provider == 'openai'
+    assert s2.iui_llm_url == 'https://api.openai.com/v1'
+    assert s2.iui_llm_key == 'sk-openai-should-not-hijack'
+    assert s2.iui_llm_model == 'gpt-4.1'
+
+    # Case 3: LLM_API_KEY empty + OPENAI_API_KEY set -> OPENAI_API_KEY still must NOT hijack main llm_*
+    monkeypatch.delenv('LLM_BASE_URL', raising=False)
+    monkeypatch.delenv('LLM_API_KEY', raising=False)
+    monkeypatch.delenv('LLM_MODEL', raising=False)
+    s3 = Settings.from_env()
+    assert s3.llm_url == ''
+    assert s3.llm_key == ''
+    assert s3.llm_model == ''
+    assert s3.iui_llm_provider == 'openai'
+    assert s3.iui_llm_key == 'sk-openai-should-not-hijack'

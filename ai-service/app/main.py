@@ -1309,11 +1309,30 @@ def create_app(settings: Settings | None = None):
                 capability_token=request.capabilityToken,
             )
 
+            def _build_semantic_filters(args: dict[str, Any]) -> dict[str, Any] | None:
+                sem_filters: dict[str, Any] = {}
+                cat = args.get("categoryCode")
+                if isinstance(cat, str) and cat.strip():
+                    sem_filters["categoryCodes"] = [cat.strip()]
+                if isinstance(args.get("priceMinCent"), int):
+                    sem_filters["minPriceCent"] = args["priceMinCent"]
+                if isinstance(args.get("priceMaxCent"), int):
+                    sem_filters["maxPriceCent"] = args["priceMaxCent"]
+                if isinstance(args.get("attributes"), dict) and args["attributes"]:
+                    sem_filters["attributes"] = args["attributes"]
+                if isinstance(args.get("excludedAttributes"), dict) and args["excludedAttributes"]:
+                    sem_filters["excludedAttributes"] = args["excludedAttributes"]
+                return sem_filters or None
+
             def _exec_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
                 payload = dict(args)
                 if tool_name == "search_catalog":
                     try:
-                        sem = products.search(str(args.get("query") or ""), limit=24)
+                        sem = products.search(
+                            str(args.get("query") or ""),
+                            limit=24,
+                            filters=_build_semantic_filters(args),
+                        )
                         if isinstance(sem, dict) and isinstance(sem.get("productIds"), list) and sem["productIds"]:
                             payload["semanticProductIds"] = [str(pid) for pid in sem["productIds"] if pid]
                     except Exception:
@@ -1322,11 +1341,15 @@ def create_app(settings: Settings | None = None):
                     payload["uiCanvasState"] = request.uiCanvasState
                 return rpc.call_tool(tool_name, payload)
 
-            iui_fn = (
-                (lambda draft, q: build_locked_intelligent_ui_program(store.provider, draft, q))
-                if request.enableIntelligentUi
-                else None
-            )
+            def _invoke_iui_sync(draft: dict[str, Any], q: str) -> dict[str, Any] | None:
+                from .intelligent_ui import compiler_service_key
+                iui_key = compiler_service_key(fallback=settings.api_key)
+                try:
+                    return build_locked_intelligent_ui_program(store.provider, draft, q, service_key=iui_key)
+                except TypeError:
+                    return build_locked_intelligent_ui_program(store.provider, draft, q)
+
+            iui_fn = _invoke_iui_sync if request.enableIntelligentUi else None
             res = run_agent_turn(
                 provider=store.provider,
                 tool_executor=_exec_tool,
@@ -1335,7 +1358,7 @@ def create_app(settings: Settings | None = None):
                 rolling_summary=request.rollingSummary,
                 user_preferences=request.userPreferences,
                 ui_canvas_state=request.uiCanvasState,
-                non_public_titles=set(request.nonPublicTitles),
+                non_public_titles=set(),
                 iui_builder=iui_fn,
             )
             return {
@@ -1411,11 +1434,30 @@ def create_app(settings: Settings | None = None):
                         capability_token=request.capabilityToken,
                     )
 
+                    def _build_semantic_filters_stream(args: dict[str, Any]) -> dict[str, Any] | None:
+                        sem_filters: dict[str, Any] = {}
+                        cat = args.get("categoryCode")
+                        if isinstance(cat, str) and cat.strip():
+                            sem_filters["categoryCodes"] = [cat.strip()]
+                        if isinstance(args.get("priceMinCent"), int):
+                            sem_filters["minPriceCent"] = args["priceMinCent"]
+                        if isinstance(args.get("priceMaxCent"), int):
+                            sem_filters["maxPriceCent"] = args["priceMaxCent"]
+                        if isinstance(args.get("attributes"), dict) and args["attributes"]:
+                            sem_filters["attributes"] = args["attributes"]
+                        if isinstance(args.get("excludedAttributes"), dict) and args["excludedAttributes"]:
+                            sem_filters["excludedAttributes"] = args["excludedAttributes"]
+                        return sem_filters or None
+
                     def _exec_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
                         payload = dict(args)
                         if tool_name == "search_catalog":
                             try:
-                                sem = products.search(str(args.get("query") or ""), limit=24)
+                                sem = products.search(
+                                    str(args.get("query") or ""),
+                                    limit=24,
+                                    filters=_build_semantic_filters_stream(args),
+                                )
                                 if isinstance(sem, dict) and isinstance(sem.get("productIds"), list) and sem["productIds"]:
                                     payload["semanticProductIds"] = [str(pid) for pid in sem["productIds"] if pid]
                             except Exception:
@@ -1424,11 +1466,22 @@ def create_app(settings: Settings | None = None):
                             payload["uiCanvasState"] = request.uiCanvasState
                         return rpc.call_tool(tool_name, payload)
 
-                    iui_fn = (
-                        (lambda draft, q: build_locked_intelligent_ui_program(store.provider, draft, q))
-                        if request.enableIntelligentUi
-                        else None
-                    )
+                    def _invoke_iui_stream(draft: dict[str, Any], q: str) -> dict[str, Any] | None:
+                        from .intelligent_ui import compiler_service_key
+                        iui_key = compiler_service_key(fallback=settings.api_key)
+                        try:
+                            return build_locked_intelligent_ui_program(
+                                store.provider,
+                                draft,
+                                q,
+                                emit_delta=lambda delta_ev: publish("artifact_delta", delta_ev),
+                                cancel_event=stopped,
+                                service_key=iui_key,
+                            )
+                        except TypeError:
+                            return build_locked_intelligent_ui_program(store.provider, draft, q)
+
+                    iui_fn = _invoke_iui_stream if request.enableIntelligentUi else None
                     res = run_agent_turn(
                         provider=store.provider,
                         tool_executor=_exec_tool,
@@ -1437,7 +1490,7 @@ def create_app(settings: Settings | None = None):
                         rolling_summary=request.rollingSummary,
                         user_preferences=request.userPreferences,
                         ui_canvas_state=request.uiCanvasState,
-                        non_public_titles=set(request.nonPublicTitles),
+                        non_public_titles=set(),
                         emit_event=publish,
                         cancel_event=stopped,
                         iui_builder=iui_fn,

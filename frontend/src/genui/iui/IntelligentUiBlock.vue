@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, provide, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
 import type { GenUiBlock } from '../../components/genui/types';
 import {
   createStateIdentity,
@@ -12,10 +12,16 @@ import {
   type SafePropValue,
   type StateIdentity,
   type VNode,
-} from './protocol/index.ts';
-import { getSharedSandboxClient } from './runtime/sharedClient.ts';
+} from '@iui/protocol/index.ts';
+import {
+  acquireSharedSandboxClient,
+  cancelScheduledIsolateDispose,
+  releaseSharedSandboxClient,
+  scheduleIsolateDispose,
+} from './sharedClient.ts';
 import GenUiNodeRenderer from './renderer/GenUiNodeRenderer.vue';
 import { IUI_AUTHORITY_KEY } from './renderer/context.ts';
+import './intelligent-ui.css';
 
 const props = withDefaults(
   defineProps<{
@@ -69,10 +75,12 @@ const emit = defineEmits<{
   'inspect-sku': [skuId: string, label: string];
 }>();
 
-const client = getSharedSandboxClient();
+const client = acquireSharedSandboxClient();
 const rootTree = shallowRef<VNode | null>(null);
 const runtimeError = ref<string | null>(null);
 const draftItems = ref<ProposalDraftItem[] | null>(null);
+const reportedBudgetCent = ref<number | null>(null);
+const overBudgetArmed = ref(false);
 const lastLoadedVersion = ref(0);
 const lastLoadedHash = ref('');
 const lastAuthoritySig = ref('');
@@ -82,6 +90,8 @@ let reconcilerKey = '';
 let eventSeq = 0;
 let syncInFlight = false;
 let syncQueued = false;
+let isUnmounted = false;
+let activeTrackedIdentity: StateIdentity | null = null;
 
 function extractErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof Error && err.message) return err.message;
@@ -118,36 +128,88 @@ const resolvedIdentity = computed<StateIdentity>(() => {
   });
 });
 
-// Build immutable authoritative catalog snapshot from Java hydration + live props
+// Build immutable authoritative catalog snapshot by merging Java hydration + LIVE price/inventory updates
 const effectiveAuthority = computed<AuthoritySnapshot>(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
   const rawAuth = (bp.authority || {}) as Partial<AuthoritySnapshot>;
-  const itemsBySku: Record<string, any> = { ...(rawAuth.itemsBySku || {}) };
-  if (Object.keys(itemsBySku).length === 0 && Array.isArray(props.knownItems)) {
-    for (const it of props.knownItems) {
-      if (!it || !it.skuId) continue;
-      itemsBySku[it.skuId] = {
-        skuId: it.skuId,
+  const itemsBySku: Record<string, any> = {};
+  for (const [k, v] of Object.entries(rawAuth.itemsBySku || {})) {
+    if (v && typeof v === 'object') {
+      itemsBySku[k] = { ...v };
+    }
+  }
+  // Overlay live truth from active displayItems / knownItems so price/inventory changes never drift in canvas
+  const liveSources = [
+    ...(Array.isArray(props.knownItems) ? props.knownItems : []),
+    ...(Array.isArray(props.displayItems) ? props.displayItems : []),
+  ];
+  for (const it of liveSources) {
+    if (!it || !it.skuId) continue;
+    const skuId = String(it.skuId);
+    const existing = itemsBySku[skuId];
+    const priceCent =
+      typeof it.priceCent === 'number' && Number.isFinite(it.priceCent)
+        ? Math.trunc(it.priceCent)
+        : Number(existing?.priceCent || 0);
+    const available =
+      typeof it.available === 'number' && Number.isFinite(it.available)
+        ? Math.max(0, Math.trunc(it.available))
+        : Number(existing?.available || 0);
+    const quoteVersion =
+      typeof it.quoteVersion === 'number' && Number.isFinite(it.quoteVersion)
+        ? Math.trunc(it.quoteVersion)
+        : Number(existing?.quoteVersion || 1);
+    const tradable = priceCent > 0 && available > 0;
+    if (existing) {
+      itemsBySku[skuId] = {
+        ...existing,
+        priceCent,
+        priceLabel: `¥${(priceCent / 100).toFixed(2)}`,
+        available,
+        quoteVersion,
+        tradable,
+        imageUrl: it.imageUrl || existing.imageUrl || '',
+        merchantId: it.merchantId || existing.merchantId || '',
+        merchantName:
+          it.merchantName ||
+          it.storeName ||
+          existing.merchantName ||
+          existing.storeName ||
+          '校内严选店',
+        storeName:
+          it.storeName ||
+          it.merchantName ||
+          existing.storeName ||
+          existing.merchantName ||
+          '校内严选店',
+      };
+    } else if (Object.keys(rawAuth.itemsBySku || {}).length === 0) {
+      itemsBySku[skuId] = {
+        skuId,
         productId: it.productId || '',
         merchantId: it.merchantId || '',
+        categoryCode: it.categoryCode || '',
         merchantName: it.merchantName || it.storeName || '校内严选店',
         storeName: it.storeName || it.merchantName || '校内严选店',
-        title: it.title || it.skuId,
+        title: it.title || skuId,
         specKey: it.specKey || '',
         imageUrl: it.imageUrl || '',
-        priceCent: Number(it.priceCent || 0),
-        available: Number(it.available || 0),
-        quoteVersion: Number(it.quoteVersion || 1),
-        tradable: Number(it.priceCent || 0) > 0 && Number(it.available || 0) > 0,
+        priceCent,
+        priceLabel: `¥${(priceCent / 100).toFixed(2)}`,
+        available,
+        quoteVersion,
+        tradable,
         attributes: it.attributes || {},
       };
     }
   }
   const items = Object.values(itemsBySku);
-  const selectableSkuIds =
+  const baseSelectable =
     Array.isArray(rawAuth.selectableSkuIds) && rawAuth.selectableSkuIds.length
       ? rawAuth.selectableSkuIds
       : Object.keys(itemsBySku);
+  // Keep selectableSkuIds synchronized with live tradable truth
+  const selectableSkuIds = baseSelectable.filter((id) => itemsBySku[id]?.tradable !== false);
   return {
     itemsBySku,
     items,
@@ -161,12 +223,34 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
     proposalRevision: rawAuth.proposalRevision ?? null,
     proposalStatus: rawAuth.proposalStatus || props.proposalStatus || 'PENDING',
     expiresAt: rawAuth.expiresAt ?? props.expiresAt ?? null,
-    commitReady: Boolean(rawAuth.commitReady ?? bp.commitReady),
+    commitReady: Boolean(rawAuth.commitReady ?? bp.commitReady ?? props.activeProposalId),
     sameStoreUnavailable: Boolean(rawAuth.sameStoreUnavailable),
   };
 });
 
 provide(IUI_AUTHORITY_KEY, effectiveAuthority);
+
+const isStreamingProgram = computed(() => {
+  const bp = (props.block.props || {}) as Record<string, any>;
+  return Boolean(props.streaming || bp.streaming || (bp.program && bp.program.completed === false));
+});
+
+const authoritySignature = computed(() => {
+  const auth = effectiveAuthority.value;
+  const itemSigs = Object.keys(auth.itemsBySku || {})
+    .sort()
+    .map((id) => {
+      const it = auth.itemsBySku[id];
+      return `${id}:${it.priceCent}:${it.available}:${it.tradable ? 1 : 0}:${it.quoteVersion ?? 0}`;
+    });
+  return JSON.stringify({
+    p: auth.proposalId,
+    s: auth.proposalStatus,
+    r: auth.proposalRevision,
+    b: auth.budgetMaxCent,
+    items: itemSigs,
+  });
+});
 
 const statusLabel = computed(() => {
   const st = String(effectiveAuthority.value.proposalStatus || 'PENDING').toUpperCase();
@@ -215,6 +299,26 @@ const totalQty = computed(() =>
   activeDraftSelection.value.reduce((sum, it) => sum + Math.max(1, it.quantity), 0),
 );
 
+const activeBudgetCent = computed<number | null>(
+  () => reportedBudgetCent.value ?? effectiveAuthority.value.budgetMaxCent ?? null,
+);
+
+const overBudgetCent = computed<number>(() => {
+  const ceiling = activeBudgetCent.value;
+  if (ceiling && ceiling > 0 && authoritativeTotalCent.value > ceiling) {
+    return authoritativeTotalCent.value - ceiling;
+  }
+  return 0;
+});
+
+const draftSelectionSignature = computed(() =>
+  activeDraftSelection.value.map((it) => `${it.skuId}:${it.quantity}`).join(','),
+);
+
+watch([authoritativeTotalCent, activeBudgetCent, draftSelectionSignature], () => {
+  overBudgetArmed.value = false;
+});
+
 function formatYuan(cent: number): string {
   return (cent / 100).toFixed(2);
 }
@@ -249,6 +353,7 @@ function ensureReconciler(identity: StateIdentity): HostReconciler {
 }
 
 function applyInstruction(inst: RenderInstruction) {
+  if (isUnmounted) return;
   const rec = ensureReconciler(resolvedIdentity.value);
   const applied = rec.applyInstruction(inst);
   if (applied.ok) {
@@ -256,6 +361,16 @@ function applyInstruction(inst: RenderInstruction) {
     runtimeError.value = null;
   } else {
     rootTree.value = inst.tree;
+  }
+  if (
+    typeof inst.proposalBudgetCent === 'number' &&
+    Number.isFinite(inst.proposalBudgetCent) &&
+    Number.isInteger(inst.proposalBudgetCent) &&
+    inst.proposalBudgetCent > 0
+  ) {
+    reportedBudgetCent.value = inst.proposalBudgetCent;
+  } else if (inst.proposalBudgetCent === null) {
+    reportedBudgetCent.value = null;
   }
   if (inst.proposalDraft !== undefined && inst.proposalDraft !== null) {
     syncDraftToHost(inst.proposalDraft);
@@ -267,6 +382,7 @@ function toPlainJson<T>(value: T): T {
 }
 
 async function syncProgramAndAuthority() {
+  if (isUnmounted) return;
   if (syncInFlight) {
     syncQueued = true;
     return;
@@ -275,39 +391,36 @@ async function syncProgramAndAuthority() {
   try {
     do {
       syncQueued = false;
+      if (isUnmounted) return;
       await runSyncProgramOnce();
-    } while (syncQueued);
+    } while (syncQueued && !isUnmounted);
   } finally {
     syncInFlight = false;
   }
 }
 
 async function runSyncProgramOnce() {
+  if (isUnmounted) return;
   const bp = (props.block.props || {}) as Record<string, any>;
   const rawProgram = bp.program as ProgramUpdate | undefined;
   if (!rawProgram || typeof rawProgram.code !== 'string' || !rawProgram.code.trim()) {
     return;
   }
   const identity = toPlainJson(resolvedIdentity.value);
+  cancelScheduledIsolateDispose(identity);
   const plainAuthority = toPlainJson(effectiveAuthority.value);
   const normalizedProgram: ProgramUpdate = toPlainJson({
     ...rawProgram,
     identity,
     authority: plainAuthority,
   });
-  const authSig = JSON.stringify({
-    p: plainAuthority.proposalId,
-    s: plainAuthority.proposalStatus,
-    r: plainAuthority.proposalRevision,
-    n: Object.keys(plainAuthority.itemsBySku || {}).length,
-    b: plainAuthority.budgetMaxCent,
-  });
+  const authSig = authoritySignature.value;
 
-  const version = Number(normalizedProgram.programVersion || 1);
+  const rawVersion = Number(normalizedProgram.programVersion || 1);
   const hash = String(normalizedProgram.codeHash || '');
   const isStreamingFrame = Boolean(bp.streaming || !normalizedProgram.completed);
 
-  if (version === lastLoadedVersion.value && hash === lastLoadedHash.value) {
+  if (rawVersion === lastLoadedVersion.value && hash === lastLoadedHash.value) {
     if (authSig !== lastAuthoritySig.value) {
       lastAuthoritySig.value = authSig;
       try {
@@ -315,6 +428,7 @@ async function runSyncProgramOnce() {
           identity,
           plainAuthority as unknown as Record<string, unknown>,
         );
+        if (isUnmounted) return;
         if (updated && 'tree' in updated) {
           applyInstruction(updated as RenderInstruction);
         }
@@ -324,18 +438,28 @@ async function runSyncProgramOnce() {
     }
     return;
   }
-  // 流式帧允许版本乱序跳过，但已完成终态帧只要 codeHash 不同就必须重新加载，避免中途失败锁死版本
-  if (version < lastLoadedVersion.value && isStreamingFrame) return;
+  // 流式帧允许版本乱序跳过；已完成终态帧（含自修第二轮新编译会话）若 codeHash 变更则保证版本号严格单调递增，避免沙箱 VERSION_REGRESSION / VERSION_CONTENT_CONFLICT
+  if (rawVersion < lastLoadedVersion.value && isStreamingFrame) return;
+  const effectiveVersion =
+    !isStreamingFrame && rawVersion <= lastLoadedVersion.value && hash !== lastLoadedHash.value
+      ? lastLoadedVersion.value + 1
+      : rawVersion;
+  const loadableProgram: ProgramUpdate =
+    effectiveVersion !== normalizedProgram.programVersion
+      ? { ...normalizedProgram, programVersion: effectiveVersion }
+      : normalizedProgram;
 
   try {
-    const inst = await client.loadProgram(normalizedProgram, undefined, {
-      lane: normalizedProgram.completed ? 'interactive' : 'streaming',
+    const inst = await client.loadProgram(loadableProgram, undefined, {
+      lane: loadableProgram.completed ? 'interactive' : 'streaming',
     });
-    lastLoadedVersion.value = Math.max(lastLoadedVersion.value, version);
+    if (isUnmounted) return;
+    lastLoadedVersion.value = Math.max(lastLoadedVersion.value, effectiveVersion);
     lastLoadedHash.value = hash;
     lastAuthoritySig.value = authSig;
     applyInstruction(inst);
   } catch (err) {
+    if (isUnmounted) return;
     // 流式中间态失败时不展示降级错误，保留上一帧有效界面或 shimmer 等待终态帧
     if (!isStreamingFrame && !rootTree.value) {
       runtimeError.value = extractErrorMessage(err, '交互模块渲染失败');
@@ -344,7 +468,7 @@ async function runSyncProgramOnce() {
 }
 
 async function handleDispatch(eventId: string, payload?: SafePropValue) {
-  if (!eventId) return;
+  if (isUnmounted || !eventId) return;
   const identity = toPlainJson(resolvedIdentity.value);
   eventSeq += 1;
   try {
@@ -357,8 +481,10 @@ async function handleDispatch(eventId: string, payload?: SafePropValue) {
       dispatchedAt: Date.now(),
       ...(payload !== undefined ? { payload: toPlainJson(payload) } : {}),
     });
+    if (isUnmounted) return;
     applyInstruction(inst);
   } catch (err) {
+    if (isUnmounted) return;
     if (!rootTree.value) {
       runtimeError.value = extractErrorMessage(err, '交互更新失败');
     }
@@ -366,7 +492,19 @@ async function handleDispatch(eventId: string, payload?: SafePropValue) {
 }
 
 function handleConfirmClick() {
-  if (!effectiveAuthority.value.commitReady || props.confirming) return;
+  if (
+    isUnmounted ||
+    !effectiveAuthority.value.commitReady ||
+    props.confirming ||
+    activeDraftSelection.value.length === 0
+  ) {
+    return;
+  }
+  if (overBudgetCent.value > 0 && !overBudgetArmed.value) {
+    overBudgetArmed.value = true;
+    return;
+  }
+  overBudgetArmed.value = false;
   const qtyMap: Record<string, number> = {};
   const ids: string[] = [];
   for (const it of activeDraftSelection.value) {
@@ -377,26 +515,84 @@ function handleConfirmClick() {
 }
 
 watch(
-  () => [
-    props.block.props,
-    effectiveAuthority.value.proposalStatus,
-    effectiveAuthority.value.proposalId,
-  ],
+  resolvedIdentity,
+  (nextIdentity) => {
+    if (isUnmounted) return;
+    const plainNext = toPlainJson(nextIdentity);
+    const nextKey = isolateKeyOf(plainNext);
+    cancelScheduledIsolateDispose(nextKey);
+    if (activeTrackedIdentity) {
+      const prevKey = isolateKeyOf(activeTrackedIdentity);
+      if (prevKey !== nextKey) {
+        scheduleIsolateDispose(activeTrackedIdentity);
+        reportedBudgetCent.value = null;
+        overBudgetArmed.value = false;
+        lastLoadedVersion.value = 0;
+        lastLoadedHash.value = '';
+        lastAuthoritySig.value = '';
+        eventSeq = 0;
+      }
+    }
+    activeTrackedIdentity = plainNext;
+  },
+  { immediate: true },
+);
+
+watch(
+  () => [props.block.props, authoritySignature.value],
   () => {
     void syncProgramAndAuthority();
   },
   { immediate: true, deep: false },
 );
+
+onBeforeUnmount(() => {
+  isUnmounted = true;
+  overBudgetArmed.value = false;
+  if (activeTrackedIdentity) {
+    scheduleIsolateDispose(activeTrackedIdentity);
+    activeTrackedIdentity = null;
+  }
+  releaseSharedSandboxClient();
+});
 </script>
 
 <template>
   <div class="iui-root" data-testid="intelligent-ui-block">
     <div v-if="rootTree" class="iui-canvas-flow">
+      <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
+        <span class="iui-streaming-dot" />
+        <span>实时构建交互界面</span>
+      </div>
       <GenUiNodeRenderer :node="rootTree" @dispatch="handleDispatch" />
     </div>
 
+    <div
+      v-else-if="runtimeError && effectiveAuthority.items?.length"
+      class="iui-fallback-card"
+      data-testid="iui-truth-fallback"
+    >
+      <div class="iui-fallback-head">
+        <span class="iui-fallback-title">校内实时核验方案</span>
+        <span class="iui-fallback-tag">实时报价</span>
+      </div>
+      <div class="iui-fallback-list">
+        <div v-for="item in effectiveAuthority.items" :key="item.skuId" class="iui-fallback-row">
+          <div class="iui-fallback-meta">
+            <span class="iui-fallback-name">{{ item.title }}</span>
+            <span class="iui-fallback-sub">
+              {{ item.storeName || '校内门店' }}
+              <template v-if="item.specKey"> · {{ item.specKey }}</template>
+              · {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
+            </span>
+          </div>
+          <span class="iui-fallback-price">¥{{ formatYuan(Number(item.priceCent || 0)) }}</span>
+        </div>
+      </div>
+    </div>
+
     <div v-else-if="runtimeError" class="iui-alert iui-alert-warning" role="note">
-      <span class="iui-alert-title">交互界面已降级</span>
+      <span class="iui-alert-title">交互界面已回退</span>
       <span class="iui-alert-text">{{ runtimeError }}</span>
     </div>
 
@@ -428,9 +624,27 @@ watch(
 
       <template v-else>
         <div class="iui-action-summary">
-          <span class="iui-action-total">¥{{ formatYuan(authoritativeTotalCent) }}</span>
-          <span class="iui-action-meta">
-            已选 {{ activeDraftSelection.length }} 款 · {{ totalQty }} 件
+          <div class="iui-action-price-row">
+            <span class="iui-action-total" :class="{ 'is-over-budget': overBudgetCent > 0 }">
+              ¥{{ formatYuan(authoritativeTotalCent) }}
+            </span>
+            <span class="iui-action-meta">
+              已选 {{ activeDraftSelection.length }} 款 · {{ totalQty }} 件
+            </span>
+            <span
+              v-if="overBudgetCent > 0"
+              class="iui-over-budget-badge"
+              data-testid="iui-over-budget-badge"
+            >
+              超预算 ¥{{ formatYuan(overBudgetCent) }}
+            </span>
+          </div>
+          <span
+            v-if="overBudgetCent > 0 && overBudgetArmed"
+            class="iui-over-budget-note"
+            data-testid="iui-over-budget-note"
+          >
+            当前超出预算 ¥{{ formatYuan(overBudgetCent) }}，请再次点击右侧按钮确认加购
           </span>
         </div>
         <div class="iui-action-btns">
@@ -444,12 +658,27 @@ watch(
           </button>
           <button
             type="button"
-            class="iui-btn iui-btn-primary iui-btn-sm"
+            class="iui-btn iui-btn-sm"
+            :class="
+              overBudgetCent > 0
+                ? overBudgetArmed
+                  ? 'iui-btn-danger is-armed'
+                  : 'iui-btn-danger'
+                : 'iui-btn-primary'
+            "
             data-testid="iui-confirm-cart-btn"
             :disabled="confirming || activeDraftSelection.length === 0"
             @click="handleConfirmClick"
           >
-            {{ confirming ? '加购中...' : '确认加入购物车' }}
+            {{
+              confirming
+                ? '加购中...'
+                : overBudgetCent > 0
+                  ? overBudgetArmed
+                    ? '再次点击确认超预算加购'
+                    : '超预算加购'
+                  : '确认加入购物车'
+            }}
           </button>
         </div>
       </template>

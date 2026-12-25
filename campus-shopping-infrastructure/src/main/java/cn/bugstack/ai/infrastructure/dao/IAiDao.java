@@ -64,6 +64,7 @@ public interface IAiDao {
     int finishTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
     int releaseTurn(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
     ConversationTurnStatusPO turnStatus(@Param("id") String id, @Param("actor") String actor);
+    int countActiveTurnToken(@Param("id") String id, @Param("actor") String actor, @Param("token") String token);
     int requestTurnCancel(@Param("id") String id, @Param("actor") String actor);
     int messageInsert(@Param("p") MessagePO p);
     int messageCitationsInsert(@Param("rows") List<MessageCitationPO> rows);

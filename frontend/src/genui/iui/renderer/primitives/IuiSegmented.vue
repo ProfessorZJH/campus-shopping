@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import type { SafePropValue } from '../../protocol/index.ts';
+import type { SafePropValue } from '@iui/protocol/index.ts';
 
 type SegOption = string | { label: string; value: string };
 

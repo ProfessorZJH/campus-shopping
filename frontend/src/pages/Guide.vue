@@ -256,20 +256,24 @@ export default {
     };
 
     const onRemoveMemoryItem = async ({ field, value }) => {
+      const prev = userMemory.value;
       try {
         const res = await conversationTransport.deleteUserMemoryItem?.(field, value);
         userMemory.value = res || null;
-      } catch {
-        // 静默兜底
+      } catch (err) {
+        userMemory.value = prev;
+        notify(formatErrorWithTrace(err, '删除偏好记忆失败，已恢复原状态'));
       }
     };
 
     const onClearMemory = async () => {
+      const prev = userMemory.value;
       try {
         const res = await conversationTransport.clearUserMemory?.();
         userMemory.value = res || null;
-      } catch {
-        // 静默兜底
+      } catch (err) {
+        userMemory.value = prev;
+        notify(formatErrorWithTrace(err, '清空偏好记忆失败，已恢复原状态'));
       }
     };
 
@@ -1603,15 +1607,53 @@ export default {
                 : step,
             );
           },
+          onArtifactDelta: (deltaEvent) => {
+            if (!isTurnCurrent(stamp, identity, actor)) return;
+            const payload = deltaEvent?.payload || {};
+            const authItems = payload.authority?.items;
+            if (
+              Array.isArray(authItems) &&
+              authItems.length > 0 &&
+              previewItems.value.length === 0
+            ) {
+              previewItems.value = authItems;
+              liveHasPendingProposalUi.value = true;
+            }
+            if (deltaEvent?.artifactType === 'intelligent_ui' && payload.program) {
+              liveHasPendingProposalUi.value = true;
+              liveBlockPacer.pushBlocks([
+                {
+                  id: `blk-iui-${deltaEvent.draftId || 'locked'}`,
+                  index: 0,
+                  kind: 'ui',
+                  component: 'intelligent_ui',
+                  status: 'hydrated',
+                  props: { ...payload, streaming: true },
+                },
+              ]);
+            }
+          },
           onArtifactLocked: (artEvent) => {
             if (!isTurnCurrent(stamp, identity, actor)) return;
             const payload = artEvent?.payload || {};
-            if (Array.isArray(payload.items) && payload.items.length > 0) {
-              previewItems.value = payload.items;
+            const lockedItems = Array.isArray(payload.lockedDraft?.items)
+              ? payload.lockedDraft.items
+              : Array.isArray(payload.items)
+                ? payload.items
+                : Array.isArray(payload.authority?.items)
+                  ? payload.authority.items
+                  : [];
+            if (lockedItems.length > 0) {
+              previewItems.value = lockedItems;
               liveHasPendingProposalUi.value = true;
             }
-            if (Array.isArray(payload.citations) && payload.citations.length > 0) {
-              previewCitations.value = payload.citations;
+            const lockedCitations = Array.isArray(payload.lockedDraft?.citations)
+              ? payload.lockedDraft.citations
+              : Array.isArray(payload.citations)
+                ? payload.citations
+                : [];
+            if (lockedCitations.length > 0) {
+              previewCitations.value = lockedCitations;
             }
             if (artEvent?.artifactType === 'intelligent_ui' && payload.program) {
               liveBlockPacer.pushBlocks([
@@ -1621,9 +1663,15 @@ export default {
                   kind: 'ui',
                   component: 'intelligent_ui',
                   status: 'hydrated',
-                  props: payload,
+                  props: { ...payload, streaming: false },
                 },
               ]);
+            } else if (
+              artEvent?.artifactType === 'recommendation' ||
+              artEvent?.artifactType === 'compare'
+            ) {
+              // 若前置流式编译触发降级回退到原生锁定快照，立即清除残留的流式 intelligent_ui 占位块
+              liveBlockPacer.reset([]);
             }
           },
           onConversationId: (id) => {
@@ -2208,12 +2256,17 @@ export default {
 
     function onSyncIntelligentDraft(payload) {
       if (!payload || !Array.isArray(payload.selectedSkuIds)) return;
-      selectedIds.value = [...new Set(payload.selectedSkuIds.filter(Boolean))];
+      const nextSelected = [...new Set(payload.selectedSkuIds.filter(Boolean))];
+      selectedIds.value = nextSelected;
       if (payload.itemQuantities && typeof payload.itemQuantities === 'object') {
-        const nextQty = { ...itemQuantities.value };
-        for (const [skuId, qty] of Object.entries(payload.itemQuantities)) {
-          const n = Math.max(1, Math.min(99, Math.floor(Number(qty) || 1)));
-          nextQty[skuId] = n;
+        const nextQty = {};
+        for (const skuId of nextSelected) {
+          const rawQty = payload.itemQuantities[skuId];
+          const item = displayItems.value.find((i) => i.skuId === skuId);
+          nextQty[skuId] = clampItemQuantity(
+            rawQty ?? itemQuantities.value[skuId] ?? 1,
+            item?.available,
+          );
         }
         itemQuantities.value = nextQty;
       }

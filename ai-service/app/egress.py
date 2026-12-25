@@ -17,14 +17,28 @@ def redact_pii(text: str) -> str:
     return PII_PATTERN.sub('[已脱敏]', text)
 
 
-def minimized(value, key=''):
+_EXEMPT_ID_KEYS = frozenset({'skuId', 'merchantId', 'documentId', 'chunkId', 'tool_call_id', 'id'})
+_DEFAULT_MAX_STR_LEN = 2000
+_AGENT_STRUCTURED_MAX_STR_LEN = 16000
+
+
+def minimized(value, key='', _max_len: int = _DEFAULT_MAX_STR_LEN):
     if isinstance(value, dict):
-        return {k: minimized(v, k) for k, v in value.items()}
+        is_agent_structured_msg = value.get('role') in ('system', 'tool')
+        out = {}
+        for k, v in value.items():
+            child_limit = (
+                _AGENT_STRUCTURED_MAX_STR_LEN
+                if ((is_agent_structured_msg and k == 'content') or k == 'arguments')
+                else _max_len
+            )
+            out[k] = minimized(v, k, child_limit)
+        return out
     if isinstance(value, list):
-        return [minimized(v, key) for v in value]
-    if isinstance(value, str) and key not in ('skuId', 'merchantId', 'documentId', 'chunkId'):
+        return [minimized(v, key, _max_len) for v in value]
+    if isinstance(value, str) and key not in _EXEMPT_ID_KEYS:
         value = redact_pii(value)
-        return value[:2000]
+        return value[:_max_len]
     return value
 
 

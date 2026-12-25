@@ -278,13 +278,17 @@ function stockBadgeText(item: Recommendation): string {
     <div
       v-if="viewMode === 'cards'"
       class="rec-cards"
-      :class="{ 'is-grid-fit': items.length <= 4 }"
+      :class="{
+        'is-grid-fit': items.length > 1 && items.length <= 4,
+        'is-single-item': items.length === 1,
+      }"
     >
       <article
         v-for="item in items"
         :key="item.skuId"
         class="rec-item"
         :class="{
+          'is-single-item': items.length === 1,
           'is-checked': selectedIds.includes(item.skuId),
           'is-highlighted': highlightedSkuId === item.skuId,
         }"
@@ -483,12 +487,17 @@ function stockBadgeText(item: Recommendation): string {
 
     <div v-if="feedback" class="proposal-feedback" role="alert">{{ feedback }}</div>
 
-    <!-- 统一 52px 紧凑动作栏：预算微进度 + 已选合计 + 在画布精调 + 放弃 + 确认加购 -->
+    <!-- 统一 52px 紧凑动作栏：预算微进度 + 已选合计 + 超预算提示 + 放弃 + 确认加购 -->
     <div v-if="!previewStage" class="proposal-footer">
       <div class="proposal-footer-left">
         <div class="proposal-total">
+          <strong :class="{ 'is-over-budget': budgetProgress.overBudget }">
+            {{ fixedMoney(total) }}
+          </strong>
           <span>已选 {{ selectedTotalQty }} 件</span>
-          <strong>{{ fixedMoney(total) }}</strong>
+          <span v-if="budgetProgress.overBudget" class="proposal-over-budget-pill">
+            超预算 {{ fixedMoney(Math.abs(budgetProgress.remainingCent)) }}
+          </span>
         </div>
         <div
           v-if="budgetProgress.active && !hideBudgetBar"
@@ -504,7 +513,8 @@ function stockBadgeText(item: Recommendation): string {
           </div>
           <small>
             <template v-if="budgetProgress.overBudget">
-              超预算 {{ fixedMoney(Math.abs(budgetProgress.remainingCent)) }}
+              预算 {{ fixedMoney(budgetProgress.budgetCent) }} · 已超
+              {{ fixedMoney(Math.abs(budgetProgress.remainingCent)) }}
             </template>
             <template v-else>
               预算 {{ fixedMoney(budgetProgress.budgetCent) }} · 余

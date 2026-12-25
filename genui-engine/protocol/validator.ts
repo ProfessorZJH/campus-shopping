@@ -315,7 +315,7 @@ export function validateRenderTree(raw: unknown): ValidationResult<VNode> {
           v,
           `${path}.props.${k}`,
           0,
-          component === 'HtmlSandbox' && k === 'html' ? 32768 : PROTOCOL_LIMITS.maxStringLen,
+          PROTOCOL_LIMITS.maxStringLen,
         );
         if (!valRes.ok) return valRes;
         if ((k === 'fill' || k === 'stroke') && typeof valRes.value === 'string' && UNSAFE_SVG_PAINT_RE.test(valRes.value)) {
@@ -535,14 +535,37 @@ export function validateRenderInstruction(
   if (!Array.isArray(rec.patches)) {
     return { ok: false, code: 'INVALID_PROTOCOL_ENVELOPE', reason: 'RenderInstruction.patches must be an array' };
   }
+  const budgetRes = validateOptionalProposalBudgetCent(
+    rec.proposalBudgetCent,
+    'RenderInstruction.proposalBudgetCent',
+  );
+  if (!budgetRes.ok) return budgetRes;
   return {
     ok: true,
     value: {
       ...(rec as unknown as RenderInstruction),
       identity: idRes.value,
       tree: treeRes.value,
+      ...(budgetRes.value !== undefined ? { proposalBudgetCent: budgetRes.value } : {}),
     },
   };
+}
+
+function validateOptionalProposalBudgetCent(
+  raw: unknown,
+  fieldPath: string,
+): ValidationResult<number | null | undefined> {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: raw };
+  }
+  if (typeof raw !== 'number' || !Number.isFinite(raw) || !Number.isInteger(raw) || raw <= 0) {
+    return {
+      ok: false,
+      code: 'INVALID_PROTOCOL_ENVELOPE',
+      reason: `${fieldPath} must be a positive integer or null`,
+    };
+  }
+  return { ok: true, value: raw };
 }
 
 const VALID_PATCH_OPS = new Set([
@@ -621,11 +644,17 @@ export function validateRenderPatchEnvelope(
     const pRes = validatePatchOp(rec.patches[i], `RenderPatchEnvelope.patches[${i}]`);
     if (!pRes.ok) return pRes;
   }
+  const budgetRes = validateOptionalProposalBudgetCent(
+    rec.proposalBudgetCent,
+    'RenderPatchEnvelope.proposalBudgetCent',
+  );
+  if (!budgetRes.ok) return budgetRes;
   return {
     ok: true,
     value: {
       ...(rec as unknown as RenderPatchEnvelope),
       identity: idRes.value,
+      ...(budgetRes.value !== undefined ? { proposalBudgetCent: budgetRes.value } : {}),
     },
   };
 }

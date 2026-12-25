@@ -142,6 +142,14 @@ public class ConversationRepository implements IConversationRepository {
         return status == null ? null : new ConversationTurnStatusVO(status.getConversationId(), status.getStatus(), status.getCancelRequestedAt());
     }
 
+    @Override
+    public boolean isTurnTokenActive(String id, String actor, String token) {
+        if (id == null || id.isBlank() || actor == null || actor.isBlank() || token == null || token.isBlank()) {
+            return false;
+        }
+        return dao.countActiveTurnToken(id, actor, token) == 1;
+    }
+
     public boolean requestTurnCancel(String id, String actor) {
         return dao.requestTurnCancel(id, actor) == 1;
     }
