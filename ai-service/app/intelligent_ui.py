@@ -832,13 +832,61 @@ def build_repair_prompt(question: str, previous_output: str, error_code: str, er
     )
 
 
+_CLOSING_ROOT_TAG_RE = re.compile(r"</(?:Box|Stack|Grid|Prose)>")
+
+
+def select_layout_archetype_guidance(question: str, *, item_count: int = 0) -> dict[str, str]:
+    """根据用户意图动态路由至 4 种经静态验证的排版模式，破除单一“白底卡片工作台”束缚且保持 100% 首编率。"""
+    q = (question or "").strip()
+    if any(k in q for k in ("柱状图", "环形图", "折线图", "象限", "趋势", "占比", "分布", "BarChart", "LineChart", "DonutChart")):
+        return {
+            "archetype": "chart_focus_canvas",
+            "title": "图表主角画布模式",
+            "guidance": (
+                "顶层使用轻量 `<Box surface=\"card\" border=\"hairline\" radius=\"xl\" p=\"lg\" gap=\"md\">`，"
+                "以 Chart.js 图表（`<BarChart>` / `<DonutChart>` / `<LineChart>`）为视觉主角，上方仅放 1 行轻量筛选控件（`<Segmented>`/`<Slider>`），严禁堆砌多余 KPI 卡。"
+            ),
+        }
+    if any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "怎么选")) and not any(k in q for k in ("预算滑块", "滑块", "凑单")):
+        return {
+            "archetype": "side_by_side_editorial",
+            "title": "无厚底卡并排对照模式",
+            "guidance": (
+                "无需外层厚白底大卡，顶层直接使用 `<Stack gap={12}>` 组合 `<Grid columns={2} gap={12}>` 轻量并排对照卡与极细横线 `<Table>`，"
+                "严禁在顶部叠加大型预算圆环，也严禁杜撰黑盒综合分。"
+            ),
+        }
+    if (
+        item_count <= 2
+        and not any(k in q for k in ("工作台", "滑块", "滑杆", "凑单", "预算", "人", "清单"))
+    ):
+        return {
+            "archetype": "inline_prose_calc",
+            "title": "散文内嵌轻量交互模式",
+            "guidance": (
+                "无需厚重白底工作台大卡，顶层使用 `<Stack gap={10}>` + `<Prose>` 散文段落内嵌动态 `<Text inline weight=\"semibold\" tabular>`，"
+                "仅配 1 个轻量 `<Stepper>` 或 `<Pill>` 切换规格/件数，保持克制与高阅读密度。"
+            ),
+        }
+    return {
+        "archetype": "budget_workbench_card",
+        "title": "elevated 预算工作台模式",
+        "guidance": (
+            "顶层使用 elevated 白底工作台 `<Box surface=\"card\" border=\"hairline\" radius=\"xl\" p=\"xl\" gap=\"lg\" shadow=\"xs\">`，"
+            "包含顶栏标题与静默状态词、参数调节区（`<Slider>`/`<Stepper>`/`<Segmented>`）与联动采购清单。"
+        ),
+    }
+
+
 def _format_exemplar_for_single_stream(snippet: str) -> str:
-    """将黄金范例中的 UI 块（`:::js ... </Box>`）包裹在强边界 `:::iui ... :::end` 内，供单流混合提示词示范。"""
+    """将黄金范例中的 UI 块（`:::js ... </Box|Stack|Grid|Prose>`）包裹在强边界 `:::iui ... :::end` 内，供单流混合提示词示范。"""
     js_idx = snippet.find(":::js")
-    box_close_idx = snippet.rfind("</Box>")
-    if js_idx == -1 or box_close_idx == -1 or box_close_idx < js_idx:
+    if js_idx == -1:
         return snippet
-    end_ui = box_close_idx + len("</Box>")
+    matches = list(_CLOSING_ROOT_TAG_RE.finditer(snippet, pos=js_idx))
+    if not matches:
+        return snippet
+    end_ui = matches[-1].end()
     lead = snippet[:js_idx].strip()
     ui_body = snippet[js_idx:end_ui].strip()
     tail = snippet[end_ui:].strip()
@@ -897,18 +945,22 @@ def build_single_stream_interleaved_prompt(
     }
     total_yuan = str(locked_draft.get("totalYuan") or f"¥{int(authority.get('totalCent') or 0) / 100:.2f}")
     slot_count = len(ordered_slots)
+    layout_route = select_layout_archetype_guidance(question, item_count=len(authority.get("items") or []))
     return "\n".join(
         [
-            "本轮推荐方案已完成 Java/MySQL 权威锁价与库存校验。你现在必须在 **单次流式回复** 中使用强边界 `:::iui` 与 `:::end` 一次性完成「开场导语 + 交互工作台 + 锁定清单收尾」三段式输出（不再调用任何工具）：",
+            "本轮推荐方案已完成 Java/MySQL 权威锁价与库存校验。你现在必须在 **单次流式回复** 中使用强边界 `:::iui` 与 `:::end` 一次性完成「开场导语 + 交互组件区 + 锁定清单收尾」三段式输出（不再调用任何工具）：",
+            "",
+            f"## 本轮推荐布局路由：{layout_route['title']}（`{layout_route['archetype']}`）",
+            f"- {layout_route['guidance']}",
             "",
             "## 强制三段式单流输出协议（缺一不可，严禁包裹 ```markdown 外层围栏）",
             "1. **第一段：开场导语（`lead_md`）**",
-            "   - 输出 1 句简洁自然的中文开场白，点明已锁定的方案方向与工作台可调参数；",
+            "   - 输出 1 句简洁自然的中文开场白，点明已锁定的方案方向与可调交互点；",
             "   - **严禁在开场白硬编码未入选备选商品的价格**，严禁输出任何英文内部字段名（如 `skuId`、`priceCent`、`sugarLevel`、`MySQL`、`BUDGET USED`）。",
-            "2. **第二段：交互工作台块（`:::iui` ... `:::end`）**",
+            "2. **第二段：交互组件块（`:::iui` ... `:::end`）**",
             "   - 单独另起一行顶格输出 `:::iui`；",
-            "   - 紧接着输出 `:::js` ... `:::` 状态与派生计算逻辑，随后输出**唯一一张** `<Box surface=\"card\" border=\"hairline\" radius=\"xl\" p=\"xl\" gap=\"lg\" shadow=\"xs\">...</Box>` 交互工作台；",
-            "   - 在 `</Box>` 闭合后，单独另起一行顶格输出 `:::end`！",
+            "   - 紧接着输出 `:::js` ... `:::` 状态与派生计算逻辑，随后按上方推荐布局路由自由组合合法顶层原语（`<Box>`、`<Stack>`、`<Grid>` 或 `<Prose>`，无需千篇一律套厚白底卡片）；",
+            "   - 在顶层 JSX 标签严格闭合后，单独另起一行顶格输出 `:::end`！",
             "   - **权威数据与一致性铁律**：所有商品必须从只读全局对象 `__CATALOG__.items` 读取；初始勾选与件数必须 100% 从 `__CATALOG__.defaultSkuIds` 与 `__CATALOG__.proposalQuantities` 初始化，并调用 `syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined)`；数字字段（`it.sugarScore`、`it.caffeineScore`）使用 `??` 而非 `||`；`q > 1` 时显示加粗行小计 `¥{((it.priceCent * q) / 100).toFixed(2)}` 及单价×数量；超预算时状态词、圆环与人均花费全部切为 `tone=\"danger\"` 且负数格式化为 `-¥X.XX`；对比表严禁杜撰黑盒 `综合分`；按用户请求的图表类型精确选用 `<BarChart>`、`<DonutChart>`、标准趋势 `<LineChart labels={...} series={...} />` 或二维散点 `<LineChart mode=\"quadrant\" points={...} />`；每个 JSX 变量必须先声明再使用，所有标签严格闭合。",
             "3. **第三段：锁定清单收尾正文（`tail_md`）**",
             f"   - 在 `:::end` 之后另起一行，用简洁中文逐一列出 `orderedSlots` 中的**全部 {slot_count} 款锁定商品（`[#1]`..`[#{slot_count}]`）**、各自规格/单价与件数，并明确写出与锁定方案 100% 一致的实算合计 **{total_yuan}**（不得遗漏任何一款，也不得编造未锁定商品）；",
@@ -946,7 +998,7 @@ def build_ui_block_only_repair_prompt(
             broken_ui_source[:6000],
             "",
             "修复要求：",
-            "1. 仅输出 `:::iui` 开头、`:::js ... :::` + `<Box surface=\"card\" ...>...</Box>` 主体、`:::end` 结尾的完整修正 UI 块，**绝不输出任何额外自然语言段落**；",
+            "1. 仅输出 `:::iui` 开头、`:::js ... :::` + 合法顶层原语（`<Box>` / `<Stack>` / `<Grid>` / `<Prose>`）主体、`:::end` 结尾的完整修正 UI 块，**绝不输出任何额外自然语言段落**；",
             "2. 精准修复上述报错（严格对照上方组件属性白名单，补齐未声明变量、删除未授权属性、闭合 JSX 标签、使用 `__CATALOG__.items` / `__CATALOG__.defaultSkuIds` / `__CATALOG__.proposalQuantities` 与 `syncProposalDraft`）。",
         ]
     )
