@@ -18,8 +18,24 @@ const CJK_SANS =
   "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Segoe UI', system-ui, sans-serif";
 const CODE_MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
-const CAMPUS_LIGHT_CHARTS = ['#10a37f', '#0d0d0d', '#0284c7', '#d97706', '#6366f1', '#64748b'];
-const CAMPUS_DARK_CHARTS = ['#34d399', '#f3f4f6', '#38bdf8', '#fbbf24', '#818cf8', '#94a3b8'];
+const CAMPUS_LIGHT_CHARTS = [
+  '#459B78',
+  '#D97745',
+  '#D4A43C',
+  '#8871B5',
+  '#98704D',
+  '#DF91A9',
+  '#929292',
+];
+const CAMPUS_DARK_CHARTS = [
+  '#5BB58E',
+  '#E69165',
+  '#E3BA5E',
+  '#A48ECF',
+  '#B58D6B',
+  '#EAACC0',
+  '#A3A3A3',
+];
 
 export const campusOpenUiLightTheme = createTheme({
   background: swatch('neutral', 50),
@@ -219,6 +235,12 @@ const CampusBudgetSliderSchema = z.object({
   step: z.number(),
   unit: z.string().describe('Unit suffix, e.g. 元 or 人'),
   value: reactive(z.number().describe('Reactive $variable bound to this slider')),
+});
+
+const CampusBudgetSummarySchema = z.object({
+  budgetYuan: z.number().describe('Current budget ceiling in yuan'),
+  totalYuan: z.number().describe('Current selected cart total in yuan'),
+  people: z.number().optional().describe('Optional headcount to show per-person cost'),
 });
 
 function CampusProductRowView({
@@ -422,9 +444,87 @@ function CampusBudgetSliderView({
   );
 }
 
+function CampusBudgetSummaryView({
+  props,
+}: ComponentRenderProps<z.infer<typeof CampusBudgetSummarySchema>>) {
+  const budget = Math.max(0, toNum(props.budgetYuan, 0));
+  const total = Math.max(0, toNum(props.totalYuan, 0));
+  const people = Math.max(0, Math.trunc(toNum(props.people, 0)));
+  const remain = Number((budget - total).toFixed(2));
+  const over = budget > 0 && total > budget;
+  const rawPct = budget > 0 ? Math.round((total / budget) * 100) : 0;
+  const fillPct = Math.max(0, Math.min(100, rawPct));
+  const perPerson = people > 1 ? total / people : 0;
+
+  return React.createElement(
+    'div',
+    { className: 'iui-dil-summary' },
+    React.createElement(
+      'div',
+      { className: 'iui-dil-summary__grid' },
+      React.createElement(
+        'div',
+        { className: 'iui-dil-summary__cell' },
+        React.createElement('span', { className: 'iui-dil-summary__label' }, '当前预算'),
+        React.createElement('span', { className: 'iui-dil-summary__val' }, `¥${budget.toFixed(2)}`),
+      ),
+      React.createElement(
+        'div',
+        { className: 'iui-dil-summary__cell' },
+        React.createElement(
+          'span',
+          { className: 'iui-dil-summary__label' },
+          people > 1 ? `商品合计 · 人均 ¥${perPerson.toFixed(2)}` : '商品合计',
+        ),
+        React.createElement(
+          'span',
+          { className: `iui-dil-summary__val${over ? ' is-danger' : ''}` },
+          `¥${total.toFixed(2)}`,
+        ),
+      ),
+      React.createElement(
+        'div',
+        { className: 'iui-dil-summary__cell' },
+        React.createElement(
+          'span',
+          { className: 'iui-dil-summary__label' },
+          over ? `超出预算 (${rawPct}%)` : `剩余预算 (${rawPct}%)`,
+        ),
+        React.createElement(
+          'span',
+          { className: `iui-dil-summary__val ${over ? 'is-danger' : 'is-success'}` },
+          over ? `-¥${Math.abs(remain).toFixed(2)}` : `¥${remain.toFixed(2)}`,
+        ),
+      ),
+    ),
+    React.createElement(
+      'div',
+      { className: 'iui-dil-summary__track', 'aria-hidden': 'true' },
+      React.createElement('div', {
+        className: `iui-dil-summary__fill${over ? ' is-danger' : ''}`,
+        style: { width: `${fillPct}%` },
+      }),
+    ),
+    over
+      ? React.createElement(
+          'div',
+          { className: 'iui-dil-summary__over', role: 'alert' },
+          `超出预算 ¥${Math.abs(remain).toFixed(2)}，可调减件数或点击下方预设回到预算内。`,
+        )
+      : null,
+  );
+}
+
 export const campusReactOpenUiLibrary = openuiLibrary.extend({
   components: {
     add: [
+      defineComponent({
+        name: 'CampusBudgetSummary',
+        description:
+          'OpenAI DIL minimalist borderless 3-column budget KPI + 3px progress bar + conditional borderless over-budget warning.',
+        props: CampusBudgetSummarySchema,
+        component: CampusBudgetSummaryView,
+      }),
       defineComponent({
         name: 'CampusProductRow',
         description:
