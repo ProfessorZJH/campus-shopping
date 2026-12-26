@@ -491,7 +491,8 @@ def test_openui_lang_single_stream_prompt_and_splitter():
     auth = build_authority_from_locked_draft(draft)
     prompt = build_openui_lang_single_stream_prompt("我有30元预算买泡面和无糖乌龙茶", draft, auth)
     assert "root = Stack([" in prompt
-    assert "ProductRow(" in prompt
+    assert "CampusProductRow(" in prompt
+    assert "HorizontalBarChart(" in prompt
     assert "@Yuan(" in prompt
     assert "sku-1" in prompt and "sku-2" in prompt
 

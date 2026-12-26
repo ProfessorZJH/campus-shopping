@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { provide, reactive, ref } from 'vue';
-import { Renderer, type OpenUIError } from '@openuidev/vue-lang';
-import { campusOpenUiLibrary } from './library.ts';
-import { OPENUI_CART_BRIDGE_KEY } from './schemas.ts';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import {
+  mountOpenUiReactIsland,
+  type OpenUiIslandHandle,
+  type ReactOpenUiBridge,
+} from './reactIsland.ts';
 
 const props = withDefaults(
   defineProps<{
@@ -24,25 +26,33 @@ const emit = defineEmits<{
   ): void;
 }>();
 
-const qtyBySku = reactive<Record<string, number>>({});
-const budgetCentRef = ref<number | undefined>(undefined);
-const lastEmittedSig = ref('');
+const containerRef = ref<HTMLElement | null>(null);
+const qtyBySku: Record<string, number> = {};
+let budgetCentVal: number | undefined;
+let lastEmittedSig = '';
+let islandHandle: OpenUiIslandHandle | null = null;
+let themeObserver: MutationObserver | null = null;
+
+function readColorMode(): 'light' | 'dark' {
+  if (typeof document === 'undefined') return 'light';
+  return document.documentElement.getAttribute('data-color-mode') === 'dark' ? 'dark' : 'light';
+}
 
 function flushDraftChange() {
   const items = Object.entries(qtyBySku)
     .filter(([, q]) => q > 0)
     .map(([skuId, quantity]) => ({ skuId, quantity }))
     .sort((a, b) => a.skuId.localeCompare(b.skuId));
-  const sig = JSON.stringify({ items, b: budgetCentRef.value ?? null });
-  if (sig === lastEmittedSig.value) return;
-  lastEmittedSig.value = sig;
+  const sig = JSON.stringify({ items, b: budgetCentVal ?? null });
+  if (sig === lastEmittedSig) return;
+  lastEmittedSig = sig;
   emit('draft-change', {
     items,
-    ...(budgetCentRef.value !== undefined ? { budgetCent: budgetCentRef.value } : {}),
+    ...(budgetCentVal !== undefined ? { budgetCent: budgetCentVal } : {}),
   });
 }
 
-provide(OPENUI_CART_BRIDGE_KEY, {
+const bridge: ReactOpenUiBridge = {
   reportSkuQty(skuId: string, qty: number) {
     if (!skuId) return;
     if (qtyBySku[skuId] !== qty) {
@@ -53,27 +63,56 @@ provide(OPENUI_CART_BRIDGE_KEY, {
   reportBudgetYuan(yuan: number) {
     if (!Number.isFinite(yuan) || yuan <= 0) return;
     const cent = Math.round(yuan * 100);
-    if (budgetCentRef.value !== cent) {
-      budgetCentRef.value = cent;
+    if (budgetCentVal !== cent) {
+      budgetCentVal = cent;
       flushDraftChange();
     }
   },
+};
+
+function syncIsland() {
+  if (!islandHandle) return;
+  islandHandle.update({
+    code: props.code,
+    streaming: Boolean(props.streaming),
+    mode: readColorMode(),
+    bridge,
+  });
+}
+
+onMounted(() => {
+  if (!containerRef.value) return;
+  islandHandle = mountOpenUiReactIsland(containerRef.value, {
+    code: props.code,
+    streaming: Boolean(props.streaming),
+    mode: readColorMode(),
+    bridge,
+  });
+  if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+    themeObserver = new MutationObserver(() => syncIsland());
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-color-mode'],
+    });
+  }
 });
 
-function handleErrors(errors: OpenUIError[]) {
-  if (errors.length > 0 && !props.streaming) {
-    console.warn('[OpenUI]', errors);
+watch([() => props.code, () => props.streaming], () => {
+  syncIsland();
+});
+
+onBeforeUnmount(() => {
+  if (themeObserver) {
+    themeObserver.disconnect();
+    themeObserver = null;
   }
-}
+  if (islandHandle) {
+    islandHandle.unmount();
+    islandHandle = null;
+  }
+});
 </script>
 
 <template>
-  <div class="iui-canvas-flow" data-testid="openui-renderer">
-    <Renderer
-      :response="code"
-      :library="campusOpenUiLibrary"
-      :is-streaming="streaming"
-      @error="handleErrors"
-    />
-  </div>
+  <div ref="containerRef" class="iui-canvas-flow" data-testid="openui-renderer" />
 </template>

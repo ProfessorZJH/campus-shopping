@@ -946,65 +946,74 @@ def _format_exemplar_for_single_stream(snippet: str) -> str:
 SINGLE_STREAM_COMPONENT_WHITELIST = build_component_whitelist_from_spec(include_chart_examples=True)
 
 
-OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（严禁 JSON，严禁 JSX，严禁命名参数冒号）
+OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（官方 `@openuidev/react-ui` 组件库，严禁 JSON/JSX/命名参数冒号）
 1. 每行一条语句：`identifier = Expression` 或状态声明 `$var = initialValue`；
 2. **第一行必须是 `root = Stack([...])`**（利用 OpenUI Lang 声明提升，让浏览器从第一行起即刻逐行边出边渲染！）；
-3. **所有参数必须是位置参数（Positional）**：写 `Card("标题", "预算内", "success", [kpiGrid])`，严禁写 `Card(title: "标题")`；
+3. **所有参数必须是位置参数（Positional）**：写 `Card([header, body], "card", "column", "m")`，严禁写 `Card(variant: "card")`；
 4. 所有字符串用双引号 `""`；除 `root` 和 `$var` 外，每个定义的变量必须被父节点引用；
-5. **双向响应式交互**：`$budget = 30`、`$q1 = 1`、`$q2 = 1` 等 `$变量` 直接传给 `Slider` / `ProductRow` / `CompareCard` / `Segmented`，用户拖动滑块或点击步进器时 Vue 3 会 0ms 原生重算全部 KPI、进度条、超支警示并同步底部加购栏；
-6. **一键预设按钮**：使用 `Button("方案名", "secondary", Action([@Set($q1, 1), @Set($q2, 1)]))` 实现 0ms 切换组合。
+5. **双向响应式交互**：`$budget = 30`、`$q1 = 1`、`$q2 = 1` 绑定给 `CampusBudgetSlider` 与 `CampusProductRow`，用户拖动滑块或点击步进器时 0ms 重算全部指标并同步底部权威加购栏；
+6. **一键预设按钮**：使用 `Buttons([Button("方案名", Action([@Set($q1, 1), @Set($q2, 1)]), "secondary", "normal", "small")])`。
 
-## 可用组件签名（严格按位置顺序传参，末尾 ? 可省略）
-- `Stack(children: any[], gap?: "sm"|"md"|"lg")` — 顶层 768px 全宽纵向容器（必须作 `root`）
-- `Card(title: string, status?: string, statusTone?: "default"|"success"|"danger"|"accent", children: any[])` — 极细描边白底卡片
-- `SubtleGroup(children: any[], gap?: "sm"|"md"|"lg")` — `#FCFCFC` 无边框浅灰分组容器（放滑块/控件）
-- `Grid(columns: 2|3, children: any[])` — 仅用于 KPI Metric、2×2 CompareCard 或预设按钮；**严禁把 Table 或 BarChart 放进 Grid！**
-- `Row(children: any[], justify?: "start"|"between"|"end")` — 横向换行容器（放预设按钮）
-- `Metric(label: string, value: string, tone?: "default"|"accent"|"success"|"warning"|"danger", hint?: string)` — KPI 指标
-- `Progress(label: string, value: number, max: number, tone?: "default"|"success"|"warning"|"danger")` — 3px 超细预算进度条
-- `Alert(text: string, tone?: "info"|"success"|"warning"|"danger")` — 无底色纯文字/图标状态警示
-- `Slider(label: string, min: number, max: number, step: number, unit: string, value: $binding<number>)` — 24px 胶囊滑块
-- `ProductRow(skuId: string, title: string, subtitle: string, priceYuan: number, maxStock: number, qty: $binding<number>)` — 校内商品行（自带行小计与无框步进器，自动同步底部加购栏）
-- `CompareCard(skuId: string, title: string, subtitle: string, priceLabel: string, unitPriceLabel?: string, badge?: string, maxStock: number, qty: $binding<number>)` — 2×2 对比短卡（仅第1名填 `badge`，自带步进器）
-- `Segmented(options: {label: string, value: string}[], value: $binding<string>)` — 无外槽分段控制器
-- `BarChart(title: string, items: {label: string, value: number}[], prefix?: string, unit?: string)` — 全宽单点高亮横向对比条（第1名自动标绿，其余冷静灰）
-- `DonutChart(title: string, items: {label: string, value: number}[], prefix?: string, centerLabel?: string)` — 莫兰迪环形图
-- `Table(title: string, columns: string[], rows: (string|number)[][])` — 全宽参数对比表（每行必须来自真实锁定商品，严禁手写 `—` 空行）
-- `Button(label: string, variant?: "secondary"|"primary", action?: ActionExpression)` — 胶囊预设按钮
-- `Text(text: string, tone?: "primary"|"secondary"|"tertiary"|"success"|"danger", size?: "xs"|"sm"|"md"|"lg")` — 辅助说明文案
+## 官方 `@openuidev/react-ui` 高颜值组件签名（严格按位置顺序传参，末尾 ? 可省略）
+### 布局与卡片
+- `Stack(children: any[], direction?: "row"|"column", gap?: "none"|"xs"|"s"|"m"|"l"|"xl"|"2xl", align?: "start"|"center"|"end"|"stretch"|"baseline", justify?: "start"|"center"|"end"|"between"|"around"|"evenly", wrap?: boolean)` — 顶层 `root` 必须为 `Stack`
+- `Card(children: any[], variant?: "card"|"sunk"|"clear", direction?: "row"|"column", gap?: "none"|"xs"|"s"|"m"|"l"|"xl"|"2xl")` — 官方高颜值卡片（`"card"` 主白卡，`"sunk"` 内嵌浅灰分组区）
+- `CardHeader(title?: string, subtitle?: string)` — 官方卡片标题头
+- `Tabs(items: TabItem[])` + `TabItem(value: string, trigger: string, content: any[])` — 官方标签页切换
+- `Separator()` — 细分割线
+- `Callout(variant: "info"|"warning"|"error"|"success"|"neutral", title: string, description: string)` — 官方状态提示卡片（超预算时用 `"error"`，预算内用 `"success"`）
+- `TextContent(text: string, size?: "small"|"default"|"large"|"small-heavy"|"large-heavy")` — 支持 Markdown 的精致文本块
+- `TagBlock(tags: string[], size?: "sm"|"md"|"lg")` / `Tag(text: string, icon?: any, size?: "sm"|"md"|"lg", variant?: "neutral"|"info"|"success"|"warning"|"danger")`
+- `VisualCardBlock(items: VisualCardItem[], layout?: "grid"|"carousel")` + `VisualCardItem(body: BoldText, id?: string, bgImageSrc?: string, tag?: Tag, bgImageAlt?: string)` + `BoldText(text: string)` — 官方高颜值商品实拍大图卡片（仅使用快照中非空真实 `imageUrl`）
+
+### 官方数据可视化图表与表格（全部全宽单栏使用）
+- `HorizontalBarChart(labels: string[], series: Series[], variant?: "grouped"|"stacked", xLabel?: string, yLabel?: string)` + `Series(category: string, values: number[])` — 官方横向对比柱图（长中文商品名首选）
+- `PieChart(labels: string[], values: number[], variant?: "pie"|"donut", appearance?: "circular"|"semiCircular")` — 官方环形/饼图
+- `SingleStackedBarChart(labels: string[], values: number[])` — 官方单行堆叠占比条（极适合展示预算占用构成）
+- `ScatterChart(datasets: ScatterSeries[], xLabel?: string, yLabel?: string)` + `ScatterSeries(name: string, points: Point[])` + `Point(x: number, y: number)` — 官方二维象限散点图
+- `Table(columns: Col[])` + `Col(label: string, data: any[], type?: "string"|"number")` — 官方列式数据表（每列数组长度一致，数据全部来自真实锁定商品，严禁手写 `—` 占位行）
+
+### 校园导购专属交互组件（自动 0ms 同步底部权威加购栏）
+- `CampusBudgetSlider(label: string, min: number, max: number, step: number, unit: string, value: $binding<number>)` — 预算/人数滑块
+- `CampusProductRow(skuId: string, title: string, subtitle: string, priceYuan: number, maxStock: number, qty: $binding<number>, imageUrl?: string)` — 带真实商品图、行小计与 `- / +` 步进器的权威商品行
+- `Buttons(buttons: Button[], direction?: "row"|"column")` + `Button(label: string, action?: ActionExpression, variant?: "primary"|"secondary"|"tertiary", type?: "normal"|"destructive", size?: "extra-small"|"small"|"medium"|"large")`
 
 ## 内置纯计算函数（严禁写 JS 表达式，用 @函数 实时派生）
+- `@Sum([a, b, ...])`（官方内置求和）
 - `@Yuan(amount)` → `"¥19.50"` / `"-¥3.50"`
-- `@Sum([a, b, ...])` → 求和（保留2位小数）
 - `@Mul(a, b)` / `@Sub(a, b)` / `@Div(a, b)`
 - `@Pct(part, total)` → 未截断整数百分比
 - `@Gt(a, b)` / `@Eq(a, b)` → 布尔值
 - `@If(cond, thenVal, elseVal)` → 条件分支"""
 
 
-OPENUI_LANG_EXEMPLAR_BUDGET = """已基于校内实时报价锁定了这套搭配方案，可直接拖动预算滑块、点步进器或一键预设实时试算。
+OPENUI_LANG_EXEMPLAR_BUDGET = """已基于校内实时报价锁定了这套搭配方案，可直接拖动预算滑块、调商品件数或点一键预设实时试算。
 
 :::iui
-root = Stack([mainCard, cmpCard])
+root = Stack([mainCard, cmpCard], "column", "l")
 $budget = 30
 $q1 = 1
 $q2 = 1
 total = @Sum([@Mul(13.9, $q1), @Mul(12.0, $q2)])
 remain = @Sub($budget, total)
 over = @Gt(total, $budget)
-mainCard = Card("30元夜宵搭配计算器", @If(over, "已超预算", "预算内"), @If(over, "danger", "success"), [kpiGrid, budgetBar, statusAlert, sliderBox, item1, item2, presets, note])
-kpiGrid = Grid(3, [Metric("当前预算", @Yuan($budget), "default"), Metric("商品合计", @Yuan(total), @If(over, "danger", "default")), Metric("预算余量", @Yuan(remain), @If(over, "danger", "success"))])
-budgetBar = Progress("预算占用", total, $budget, @If(over, "danger", "success"))
-statusAlert = Alert(@If(over, "当前已超出预算，可调减件数或点下方预设一键回落预算内", "当前搭配在预算内，可自由调节滑块与商品件数"), @If(over, "danger", "success"))
-sliderBox = SubtleGroup([Slider("本轮预算上限", 10, 80, 5, "元", $budget)])
-item1 = ProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "北苑4号楼生活自提站 · 双杯组合 · 库存 60", 13.9, 20, $q1)
-item2 = ProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂东侧自提店 · 1.5L 宿舍分享瓶 · ¥0.80/100ml · 库存 49", 12.0, 20, $q2)
-presets = Row([Button("预算内均衡搭配", "secondary", Action([@Set($q1, 1), @Set($q2, 1)])), Button("仅保留乌龙茶", "secondary", Action([@Set($q1, 0), @Set($q2, 1)])), Button("加量囤货", "secondary", Action([@Set($q1, 2), @Set($q2, 1)]))])
-note = Text("价格与库存均为校内实时报价，调整后底部加购栏会实时同步。", "tertiary", "xs")
-cmpCard = Card("商品单价直观对比", "越低越划算", "default", [BarChart("单价对比", [{label: "无糖原叶乌龙茶", value: 12.0}, {label: "日式浓汤豚骨叉烧泡面杯面", value: 13.9}], "¥", "元")])
+mainCard = Card([header, kpiRow, statusCallout, sliderBox, item1, item2, presets], "card", "column", "m")
+header = CardHeader("30元夜宵搭配工作台", @If(over, "当前已超出预算，请调减件数或提高预算", "预算内方案 · 校内实时报价"))
+kpiRow = Stack([kpiBudget, kpiTotal, kpiRemain], "row", "m", "stretch", "between")
+kpiBudget = Card([TextContent("当前预算", "small"), TextContent(@Yuan($budget), "large-heavy")], "sunk", "column", "xs")
+kpiTotal = Card([TextContent("商品合计", "small"), TextContent(@Yuan(total), "large-heavy")], "sunk", "column", "xs")
+kpiRemain = Card([TextContent("预算余量", "small"), TextContent(@Yuan(remain), "large-heavy")], "sunk", "column", "xs")
+statusCallout = Callout(@If(over, "error", "success"), @If(over, "已超预算", "预算充足"), @If(over, "超出预算，可调减件数或点击下方预设回落预算内", "当前搭配在预算内，调整件数会实时同步底部加购栏"))
+sliderBox = Card([CampusBudgetSlider("本轮预算上限", 10, 80, 5, "元", $budget)], "sunk", "column", "s")
+item1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "北苑4号楼生活自提站 · 双杯组合 · 库存 60", 13.9, 20, $q1, "/media/demo-noodle.png")
+item2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂东侧自提店 · 1.5L 宿舍分享瓶 · ¥0.80/100ml · 库存 49", 12.0, 20, $q2, "/media/demo-tea.png")
+presets = Buttons([Button("预算内均衡", Action([@Set($q1, 1), @Set($q2, 1)]), "secondary", "normal", "small"), Button("仅保留乌龙茶", Action([@Set($q1, 0), @Set($q2, 1)]), "secondary", "normal", "small"), Button("加量囤货", Action([@Set($q1, 2), @Set($q2, 1)]), "secondary", "normal", "small")], "row")
+cmpCard = Card([cmpHeader, cmpChart], "card", "column", "m")
+cmpHeader = CardHeader("商品单价与性价比对比", "横向直观对比已锁定现货")
+cmpChart = HorizontalBarChart(["无糖原叶乌龙茶", "日式浓汤豚骨叉烧泡面杯面"], [Series("单价(元)", [12.0, 13.9])], "grouped", "元")
 :::end
 
-这套组合合计 **¥25.90**，预算余量充足且覆盖主食与零糖饮品，可直接在上方拖动滑块或点一键预设微调。确认后仅加入购物车，不会自动下单或付款。"""
+这套组合合计 **¥25.90**，覆盖主食与零糖饮品，可直接在上方拖动滑块或点一键预设微调。确认后仅加入购物车，不会自动下单或付款。"""
 
 
 def build_openui_lang_single_stream_prompt(
@@ -1035,6 +1044,7 @@ def build_openui_lang_single_stream_prompt(
             "caffeineLabel": it.get("caffeineLabel") or "",
             "available": int(it.get("available") or 10),
             "initQty": init_qty,
+            "imageUrl": it.get("imageUrl") or "",
         })
     budget_cent = int(authority.get("budgetMaxCent") or 0)
     budget_yuan = round(budget_cent / 100.0, 2) if budget_cent > 0 else 0
@@ -1056,9 +1066,9 @@ def build_openui_lang_single_stream_prompt(
             "## 强制三段式输出格式（严禁最外层包裹 ```markdown 围栏）",
             "1. **开场导语**：1 句简洁自然的中文，严禁出现英文内部字段名（`skuId`、`priceCent`、`MySQL` 等）。",
             "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着输出合法 OpenUI Lang 代码（**第一行必须是 `root = Stack([...])`**），结束后另起一行顶格输出 `:::end`。",
-            "   - 必须使用下方权威快照里真实的 `skuId`、`title`、`storeName`、`priceYuan`、`available`、`initQty`，严禁编造商品或输出 `—` 占位行；",
-            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；若 `budgetYuan > 0`，务必定义 `$budget = budgetYuan` 并渲染 3 列 KPI + `Progress` + `Slider` + `Alert` + 一键预设 `Button`；",
-            "   - 若有 ≥2 款商品可比，可纵向叠加第二张全宽 `Card` 放 `BarChart`（优先对比折合单位成本 `unitPriceYuan` 或单价 `priceYuan`）或 `Table`；严禁把 `Table`/`BarChart` 放进 `Grid`！",
+            "   - 必须使用下方权威快照里真实的 `skuId`、`title`、`storeName`、`priceYuan`、`available`、`initQty`、`imageUrl`（把真实 `imageUrl` 传给 `CampusProductRow` 显示商品实拍缩略图，并在推荐核心商品时优先用 `VisualCardBlock` 展示实拍大图卡片），严禁编造商品、图片 URL 或输出 `—` 占位行；",
+            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；若 `budgetYuan > 0`，务必定义 `$budget = budgetYuan` 并渲染官方 `CardHeader` + 3 列 `Card(..., \"sunk\")` KPI + `Callout` + `CampusBudgetSlider` + `CampusProductRow` + `Buttons` 预设；",
+            "   - 若有 ≥2 款商品可比，可纵向叠加第二张全宽 `Card` 使用官方 `HorizontalBarChart`、`PieChart`、`SingleStackedBarChart`、`Tabs` 或 `Table(Col)` 做多维可视化对比！",
             "3. **精炼买手收尾**：在 `:::end` 后另起一行，用 2–3 句自然中文点出取舍建议（严禁复读商品列表），最后一句以 **“确认后仅加入购物车，不会自动下单或付款。”** 结束。",
             "",
             OPENUI_LANG_COMPONENT_SPEC,
