@@ -451,3 +451,57 @@ def test_knowledge_store_instantiates_dedicated_iui_provider_when_configured():
         store.close()
 
 
+def test_openui_lang_single_stream_prompt_and_splitter():
+    from app.intelligent_ui import (
+        OPENUI_LANG_EXEMPLAR_BUDGET,
+        SingleStreamInterleavedSplitter,
+        build_openui_lang_single_stream_prompt,
+        has_valid_openui_root,
+    )
+
+    draft = {
+        "draftId": "d-openui",
+        "planTitle": "30元夜宵搭配",
+        "totalCent": 2590,
+        "totalYuan": "¥25.90",
+        "budgetMaxCent": 3000,
+        "items": [
+            {
+                "slot": 1,
+                "skuId": "sku-1",
+                "title": "日式浓汤豚骨叉烧泡面杯面",
+                "specKey": "双杯组合",
+                "priceCent": 1390,
+                "quantity": 1,
+                "available": 60,
+                "merchantName": "北苑4号楼生活自提站",
+            },
+            {
+                "slot": 2,
+                "skuId": "sku-2",
+                "title": "无糖原叶乌龙茶",
+                "specKey": "1.5L 宿舍分享瓶",
+                "priceCent": 1200,
+                "quantity": 1,
+                "available": 49,
+                "merchantName": "学一食堂东侧自提店",
+            },
+        ],
+    }
+    auth = build_authority_from_locked_draft(draft)
+    prompt = build_openui_lang_single_stream_prompt("我有30元预算买泡面和无糖乌龙茶", draft, auth)
+    assert "root = Stack([" in prompt
+    assert "ProductRow(" in prompt
+    assert "@Yuan(" in prompt
+    assert "sku-1" in prompt and "sku-2" in prompt
+
+    splitter = SingleStreamInterleavedSplitter()
+    events = splitter.feed(OPENUI_LANG_EXEMPLAR_BUDGET)
+    events.extend(splitter.finalize())
+    ui_chunks = [p for k, p in events if k == "ui_chunk"]
+    assert len(ui_chunks) >= 5, "OpenUI Lang should stream line-by-line"
+    assert has_valid_openui_root(splitter.ui_source)
+    assert "确认后仅加入购物车" in splitter.tail_source
+
+
+

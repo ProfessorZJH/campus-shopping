@@ -199,6 +199,17 @@ def is_intelligent_ui_enabled() -> bool:
     return raw not in ("0", "false", "no", "off")
 
 
+def is_openui_lang_enabled() -> bool:
+    return os.getenv("IUI_ENGINE", "").strip().lower() == "openui"
+
+
+_OPENUI_ROOT_RE = re.compile(r"(?m)^\s*root\s*=\s*Stack\s*\(")
+
+
+def has_valid_openui_root(code: str) -> bool:
+    return bool(code and _OPENUI_ROOT_RE.search(code))
+
+
 def compiler_base_url() -> str:
     return (os.getenv("IUI_COMPILER_URL", _DEFAULT_COMPILER_URL) or _DEFAULT_COMPILER_URL).rstrip("/")
 
@@ -933,6 +944,132 @@ def _format_exemplar_for_single_stream(snippet: str) -> str:
 
 
 SINGLE_STREAM_COMPONENT_WHITELIST = build_component_whitelist_from_spec(include_chart_examples=True)
+
+
+OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（严禁 JSON，严禁 JSX，严禁命名参数冒号）
+1. 每行一条语句：`identifier = Expression` 或状态声明 `$var = initialValue`；
+2. **第一行必须是 `root = Stack([...])`**（利用 OpenUI Lang 声明提升，让浏览器从第一行起即刻逐行边出边渲染！）；
+3. **所有参数必须是位置参数（Positional）**：写 `Card("标题", "预算内", "success", [kpiGrid])`，严禁写 `Card(title: "标题")`；
+4. 所有字符串用双引号 `""`；除 `root` 和 `$var` 外，每个定义的变量必须被父节点引用；
+5. **双向响应式交互**：`$budget = 30`、`$q1 = 1`、`$q2 = 1` 等 `$变量` 直接传给 `Slider` / `ProductRow` / `CompareCard` / `Segmented`，用户拖动滑块或点击步进器时 Vue 3 会 0ms 原生重算全部 KPI、进度条、超支警示并同步底部加购栏；
+6. **一键预设按钮**：使用 `Button("方案名", "secondary", Action([@Set($q1, 1), @Set($q2, 1)]))` 实现 0ms 切换组合。
+
+## 可用组件签名（严格按位置顺序传参，末尾 ? 可省略）
+- `Stack(children: any[], gap?: "sm"|"md"|"lg")` — 顶层 768px 全宽纵向容器（必须作 `root`）
+- `Card(title: string, status?: string, statusTone?: "default"|"success"|"danger"|"accent", children: any[])` — 极细描边白底卡片
+- `SubtleGroup(children: any[], gap?: "sm"|"md"|"lg")` — `#FCFCFC` 无边框浅灰分组容器（放滑块/控件）
+- `Grid(columns: 2|3, children: any[])` — 仅用于 KPI Metric、2×2 CompareCard 或预设按钮；**严禁把 Table 或 BarChart 放进 Grid！**
+- `Row(children: any[], justify?: "start"|"between"|"end")` — 横向换行容器（放预设按钮）
+- `Metric(label: string, value: string, tone?: "default"|"accent"|"success"|"warning"|"danger", hint?: string)` — KPI 指标
+- `Progress(label: string, value: number, max: number, tone?: "default"|"success"|"warning"|"danger")` — 3px 超细预算进度条
+- `Alert(text: string, tone?: "info"|"success"|"warning"|"danger")` — 无底色纯文字/图标状态警示
+- `Slider(label: string, min: number, max: number, step: number, unit: string, value: $binding<number>)` — 24px 胶囊滑块
+- `ProductRow(skuId: string, title: string, subtitle: string, priceYuan: number, maxStock: number, qty: $binding<number>)` — 校内商品行（自带行小计与无框步进器，自动同步底部加购栏）
+- `CompareCard(skuId: string, title: string, subtitle: string, priceLabel: string, unitPriceLabel?: string, badge?: string, maxStock: number, qty: $binding<number>)` — 2×2 对比短卡（仅第1名填 `badge`，自带步进器）
+- `Segmented(options: {label: string, value: string}[], value: $binding<string>)` — 无外槽分段控制器
+- `BarChart(title: string, items: {label: string, value: number}[], prefix?: string, unit?: string)` — 全宽单点高亮横向对比条（第1名自动标绿，其余冷静灰）
+- `DonutChart(title: string, items: {label: string, value: number}[], prefix?: string, centerLabel?: string)` — 莫兰迪环形图
+- `Table(title: string, columns: string[], rows: (string|number)[][])` — 全宽参数对比表（每行必须来自真实锁定商品，严禁手写 `—` 空行）
+- `Button(label: string, variant?: "secondary"|"primary", action?: ActionExpression)` — 胶囊预设按钮
+- `Text(text: string, tone?: "primary"|"secondary"|"tertiary"|"success"|"danger", size?: "xs"|"sm"|"md"|"lg")` — 辅助说明文案
+
+## 内置纯计算函数（严禁写 JS 表达式，用 @函数 实时派生）
+- `@Yuan(amount)` → `"¥19.50"` / `"-¥3.50"`
+- `@Sum([a, b, ...])` → 求和（保留2位小数）
+- `@Mul(a, b)` / `@Sub(a, b)` / `@Div(a, b)`
+- `@Pct(part, total)` → 未截断整数百分比
+- `@Gt(a, b)` / `@Eq(a, b)` → 布尔值
+- `@If(cond, thenVal, elseVal)` → 条件分支"""
+
+
+OPENUI_LANG_EXEMPLAR_BUDGET = """已基于校内实时报价锁定了这套搭配方案，可直接拖动预算滑块、点步进器或一键预设实时试算。
+
+:::iui
+root = Stack([mainCard, cmpCard])
+$budget = 30
+$q1 = 1
+$q2 = 1
+total = @Sum([@Mul(13.9, $q1), @Mul(12.0, $q2)])
+remain = @Sub($budget, total)
+over = @Gt(total, $budget)
+mainCard = Card("30元夜宵搭配计算器", @If(over, "已超预算", "预算内"), @If(over, "danger", "success"), [kpiGrid, budgetBar, statusAlert, sliderBox, item1, item2, presets, note])
+kpiGrid = Grid(3, [Metric("当前预算", @Yuan($budget), "default"), Metric("商品合计", @Yuan(total), @If(over, "danger", "default")), Metric("预算余量", @Yuan(remain), @If(over, "danger", "success"))])
+budgetBar = Progress("预算占用", total, $budget, @If(over, "danger", "success"))
+statusAlert = Alert(@If(over, "当前已超出预算，可调减件数或点下方预设一键回落预算内", "当前搭配在预算内，可自由调节滑块与商品件数"), @If(over, "danger", "success"))
+sliderBox = SubtleGroup([Slider("本轮预算上限", 10, 80, 5, "元", $budget)])
+item1 = ProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "北苑4号楼生活自提站 · 双杯组合 · 库存 60", 13.9, 20, $q1)
+item2 = ProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂东侧自提店 · 1.5L 宿舍分享瓶 · ¥0.80/100ml · 库存 49", 12.0, 20, $q2)
+presets = Row([Button("预算内均衡搭配", "secondary", Action([@Set($q1, 1), @Set($q2, 1)])), Button("仅保留乌龙茶", "secondary", Action([@Set($q1, 0), @Set($q2, 1)])), Button("加量囤货", "secondary", Action([@Set($q1, 2), @Set($q2, 1)]))])
+note = Text("价格与库存均为校内实时报价，调整后底部加购栏会实时同步。", "tertiary", "xs")
+cmpCard = Card("商品单价直观对比", "越低越划算", "default", [BarChart("单价对比", [{label: "无糖原叶乌龙茶", value: 12.0}, {label: "日式浓汤豚骨叉烧泡面杯面", value: 13.9}], "¥", "元")])
+:::end
+
+这套组合合计 **¥25.90**，预算余量充足且覆盖主食与零糖饮品，可直接在上方拖动滑块或点一键预设微调。确认后仅加入购物车，不会自动下单或付款。"""
+
+
+def build_openui_lang_single_stream_prompt(
+    question: str,
+    locked_draft: dict[str, Any],
+    authority: dict[str, Any],
+) -> str:
+    """构建 OpenUI Lang 原生流式单流提示词：1 次 LLM 流式完成 `lead_md` + `:::iui ... :::end`（OpenUI Lang）+ `tail_md`。"""
+    items_payload = []
+    for idx, it in enumerate(authority.get("items") or [], start=1):
+        if not isinstance(it, dict) or not it.get("tradable", True):
+            continue
+        sku_id = str(it.get("skuId") or "")
+        qty_map = authority.get("proposalQuantities") or {}
+        default_ids = set(authority.get("defaultSkuIds") or [])
+        init_qty = int(qty_map.get(sku_id, 1 if sku_id in default_ids else 0))
+        items_payload.append({
+            "var": f"$q{idx}",
+            "skuId": sku_id,
+            "title": it.get("title") or "",
+            "storeName": it.get("storeName") or "校内门店",
+            "specKey": it.get("specKey") or "",
+            "priceYuan": round(int(it.get("priceCent") or 0) / 100.0, 2),
+            "priceLabel": it.get("priceLabel") or f"¥{int(it.get('priceCent') or 0) / 100.0:.2f}",
+            "unitPriceLabel": it.get("unitPriceLabel") or "",
+            "unitPriceYuan": round(int(it.get("unitPriceCent") or 0) / 100.0, 2) if it.get("unitPriceCent") else None,
+            "sugarLabel": it.get("sugarLabel") or "",
+            "caffeineLabel": it.get("caffeineLabel") or "",
+            "available": int(it.get("available") or 10),
+            "initQty": init_qty,
+        })
+    budget_cent = int(authority.get("budgetMaxCent") or 0)
+    budget_yuan = round(budget_cent / 100.0, 2) if budget_cent > 0 else 0
+    total_yuan = str(locked_draft.get("totalYuan") or f"¥{int(authority.get('totalCent') or 0) / 100:.2f}")
+    catalog_json = json.dumps(
+        {
+            "planTitle": authority.get("planTitle") or "校内现货搭配方案",
+            "budgetYuan": budget_yuan,
+            "totalYuan": total_yuan,
+            "items": items_payload,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    return "\n".join(
+        [
+            "本轮推荐方案已完成 Java/MySQL 权威锁价与库存校验。你现在必须在 **单次流式回复** 中输出「1句开场导语 + `:::iui ... :::end`（OpenUI Lang 交互界面）+ 2句买手收尾」（不再调用任何工具）：",
+            "",
+            "## 强制三段式输出格式（严禁最外层包裹 ```markdown 围栏）",
+            "1. **开场导语**：1 句简洁自然的中文，严禁出现英文内部字段名（`skuId`、`priceCent`、`MySQL` 等）。",
+            "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着输出合法 OpenUI Lang 代码（**第一行必须是 `root = Stack([...])`**），结束后另起一行顶格输出 `:::end`。",
+            "   - 必须使用下方权威快照里真实的 `skuId`、`title`、`storeName`、`priceYuan`、`available`、`initQty`，严禁编造商品或输出 `—` 占位行；",
+            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；若 `budgetYuan > 0`，务必定义 `$budget = budgetYuan` 并渲染 3 列 KPI + `Progress` + `Slider` + `Alert` + 一键预设 `Button`；",
+            "   - 若有 ≥2 款商品可比，可纵向叠加第二张全宽 `Card` 放 `BarChart`（优先对比折合单位成本 `unitPriceYuan` 或单价 `priceYuan`）或 `Table`；严禁把 `Table`/`BarChart` 放进 `Grid`！",
+            "3. **精炼买手收尾**：在 `:::end` 后另起一行，用 2–3 句自然中文点出取舍建议（严禁复读商品列表），最后一句以 **“确认后仅加入购物车，不会自动下单或付款。”** 结束。",
+            "",
+            OPENUI_LANG_COMPONENT_SPEC,
+            "",
+            "## 当前已锁定的权威校内商品快照（只读数据源）",
+            catalog_json,
+            "",
+            "## OpenUI Lang 黄金范例（直接学习其声明提升顺序与位置参数写法）",
+            OPENUI_LANG_EXEMPLAR_BUDGET,
+        ]
+    )
 
 
 def build_single_stream_interleaved_prompt(

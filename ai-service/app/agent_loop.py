@@ -630,19 +630,27 @@ def run_agent_turn(
             native_art = ctx["native_art"]
             cur_locked_draft = ctx["locked_draft"]
 
-            iui_prompt_text = _iui_mod.build_single_stream_interleaved_prompt(
-                question, cur_locked_draft, authority
+            use_openui = _iui_mod.is_openui_lang_enabled()
+            iui_prompt_text = (
+                _iui_mod.build_openui_lang_single_stream_prompt(question, cur_locked_draft, authority)
+                if use_openui
+                else _iui_mod.build_single_stream_interleaved_prompt(question, cur_locked_draft, authority)
             )
             messages.append({"role": "system", "content": iui_prompt_text})
             active_post_provider = iui_provider if iui_provider is not None else provider
 
             splitter = _iui_mod.SingleStreamInterleavedSplitter()
-            compile_client = _iui_mod.IncrementalCompileClient(
-                msg_id,
-                conversation_id,
-                msg_id,
-                service_key=iui_service_key,
+            compile_client = (
+                None
+                if use_openui
+                else _iui_mod.IncrementalCompileClient(
+                    msg_id,
+                    conversation_id,
+                    msg_id,
+                    service_key=iui_service_key,
+                )
             )
+            openui_lines: list[str] = []
             lead_sec = StreamSecurityBuffer(
                 non_public_titles=non_public_titles or set(),
                 lookahead_chars=32,
@@ -740,6 +748,42 @@ def run_agent_turn(
                 nonlocal last_push_mono, last_emitted_ver, latest_program, static_verify
                 nonlocal iui_compile_first_frame_ms, e2e_iui_first_frame_ms, stream_frames
                 nonlocal compiler_failed, ui_finalized, ui_compile_done_mono
+                if use_openui:
+                    chunk_text = "".join(pending_ui_lines)
+                    pending_ui_lines.clear()
+                    if chunk_text:
+                        openui_lines.append(chunk_text)
+                    now_mono = time.perf_counter()
+                    last_push_mono = now_mono
+                    if is_final:
+                        ui_finalized = True
+                        ui_compile_done_mono = now_mono
+                    full_openui = "".join(openui_lines)
+                    if full_openui.strip() and _iui_mod.has_valid_openui_root(full_openui):
+                        stream_frames += 1
+                        if iui_compile_first_frame_ms is None:
+                            iui_compile_first_frame_ms = round((now_mono - post_lock_start) * 1000)
+                        if e2e_iui_first_frame_ms is None:
+                            e2e_iui_first_frame_ms = round((now_mono - started) * 1000)
+                        emit("artifact_delta", {
+                            "draftId": cur_locked_draft.get("draftId"),
+                            "artifactType": "intelligent_ui",
+                            "payload": {
+                                "protocolVersion": "openui-lang-v1",
+                                "format": "openui-lang",
+                                "openui": full_openui,
+                                "messageId": msg_id,
+                                "conversationId": conversation_id,
+                                "draftId": authority["draftId"],
+                                "draftHash": authority["draftHash"],
+                                "authority": authority,
+                                "lockedDraft": cur_locked_draft,
+                                "skeleton": False,
+                                "streaming": True,
+                                "leadMarkdown": "".join(lead_safe_parts).strip(),
+                            },
+                        })
+                    return
                 if compiler_failed or ui_finalized:
                     pending_ui_lines.clear()
                     return
@@ -752,6 +796,7 @@ def run_agent_turn(
                 if is_final:
                     ui_finalized = True
                 try:
+                    assert compile_client is not None
                     compiled = compile_client.push_chunk(chunk_text, is_final=is_final)
                 except Exception:
                     compiler_failed = True
@@ -827,7 +872,9 @@ def run_agent_turn(
                                 })
                             pending_ui_lines.append(piece)
                             now_mono = time.perf_counter()
-                            if (
+                            if use_openui:
+                                _flush_ui_to_compiler(is_final=False)
+                            elif (
                                 not splitter._in_js
                                 and splitter._jsx_seen
                                 and (now_mono - last_push_mono >= 0.08 or len(pending_ui_lines) >= 2)
@@ -838,7 +885,7 @@ def run_agent_turn(
                             return False
                         if ui_seen:
                             _flush_ui_to_compiler(is_final=True)
-                            if latest_program is not None and static_verify is None and not compiler_failed:
+                            if not use_openui and latest_program is not None and static_verify is None and not compiler_failed:
                                 if iui_service_key:
                                     try:
                                         static_verify = _iui_mod.verify_program_in_quickjs(
@@ -901,7 +948,7 @@ def run_agent_turn(
                             security_aborted = True
                 if not security_aborted and ui_seen and not ui_finalized and not compiler_failed:
                     _flush_ui_to_compiler(is_final=True)
-                if not security_aborted and ui_seen and latest_program is not None and static_verify is None and not compiler_failed:
+                if not use_openui and not security_aborted and ui_seen and latest_program is not None and static_verify is None and not compiler_failed:
                     if iui_service_key:
                         try:
                             static_verify = _iui_mod.verify_program_in_quickjs(
@@ -917,7 +964,8 @@ def run_agent_turn(
                         stream_iter.close()
                     except Exception:
                         pass
-                compile_client.dispose()
+                if compile_client is not None:
+                    compile_client.dispose()
 
             final_prose_ms = round((time.perf_counter() - post_lock_start) * 1000)
             if llm_first_round_ms is None:
@@ -943,8 +991,51 @@ def run_agent_turn(
                 disclaimer_already_appended = True
 
             ui_src_clean = splitter.ui_source.strip()
+            if use_openui and post_lock_abort_reason is None and ui_seen and _iui_mod.has_valid_openui_root(ui_src_clean):
+                iui_first_compile_ok = True
+                iui_repaired = False
+                iui_fallback = False
+                done_mono = ui_compile_done_mono or time.perf_counter()
+                iui_compile_total_ms = round((done_mono - post_lock_start) * 1000)
+                if iui_compile_first_frame_ms is None:
+                    iui_compile_first_frame_ms = iui_compile_total_ms
+                if e2e_iui_first_frame_ms is None:
+                    e2e_iui_first_frame_ms = round((done_mono - started) * 1000)
+                iui_art = {
+                    "draftId": cur_locked_draft.get("draftId"),
+                    "artifactType": "intelligent_ui",
+                    "payload": {
+                        "protocolVersion": "openui-lang-v1",
+                        "format": "openui-lang",
+                        "openui": ui_src_clean,
+                        "messageId": msg_id,
+                        "conversationId": conversation_id,
+                        "draftId": authority["draftId"],
+                        "draftHash": authority["draftHash"],
+                        "authority": authority,
+                        "lockedDraft": cur_locked_draft,
+                        "skeleton": False,
+                        "streaming": False,
+                        "leadMarkdown": lead_md_final,
+                        "tailMarkdown": tail_md_final,
+                        "telemetry": {
+                            "ttfpMs": iui_compile_first_frame_ms,
+                            "totalMs": iui_compile_total_ms,
+                            "streamFrames": stream_frames,
+                            "firstCompileOk": True,
+                            "repaired": False,
+                            "executesModelJs": False,
+                        },
+                    },
+                }
+                artifacts = [
+                    a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")
+                ] + [iui_art]
+                emit("artifact_locked", iui_art)
+                break
             valid_first_pass = (
-                post_lock_abort_reason is None
+                not use_openui
+                and post_lock_abort_reason is None
                 and ui_seen
                 and not compiler_failed
                 and bool(ui_src_clean)
@@ -1221,7 +1312,7 @@ def run_agent_turn(
                             )
                             want_iui = bool(
                                 enable_intelligent_ui
-                                and _iui_mod.compiler_available()
+                                and (_iui_mod.is_openui_lang_enabled() or _iui_mod.compiler_available())
                                 and bool(authority["items"])
                                 and (
                                     locked_draft.get("renderMode") == "intelligent_ui"

@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import type { GenUiBlock } from '../../components/genui/types';
 import {
   createStateIdentity,
@@ -22,6 +30,8 @@ import {
 import GenUiNodeRenderer from './renderer/GenUiNodeRenderer.vue';
 import { IUI_AUTHORITY_KEY } from './renderer/context.ts';
 import './intelligent-ui.css';
+
+const OpenUiHost = defineAsyncComponent(() => import('../openui/OpenUiHost.vue'));
 
 const props = withDefaults(
   defineProps<{
@@ -294,8 +304,18 @@ const skeletonPreviewItems = computed<Array<Record<string, any>>>(() =>
   ((effectiveAuthority.value.items || []) as Array<Record<string, any>>).slice(0, 5),
 );
 
+const openuiCode = computed(() => {
+  const bp = (props.block.props || {}) as Record<string, any>;
+  return typeof bp.openui === 'string' && bp.openui.trim() ? bp.openui : '';
+});
+
+const isOpenUiMode = computed(() => Boolean(openuiCode.value));
+
 const isStreamingProgram = computed(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
+  if (isOpenUiMode.value) {
+    return Boolean(props.streaming || bp.streaming);
+  }
   return Boolean(props.streaming || bp.streaming || (bp.program && bp.program.completed === false));
 });
 
@@ -465,8 +485,25 @@ async function syncProgramAndAuthority() {
   }
 }
 
-async function runSyncProgramOnce() {
+function handleOpenUiDraftChange(payload: {
+  items: Array<{ skuId: string; quantity: number }>;
+  budgetCent?: number;
+}) {
   if (isUnmounted) return;
+  if (
+    typeof payload.budgetCent === 'number' &&
+    Number.isFinite(payload.budgetCent) &&
+    payload.budgetCent > 0
+  ) {
+    reportedBudgetCent.value = payload.budgetCent;
+  }
+  if (Array.isArray(payload.items)) {
+    syncDraftToHost(payload.items);
+  }
+}
+
+async function runSyncProgramOnce() {
+  if (isUnmounted || isOpenUiMode.value) return;
   const bp = (props.block.props || {}) as Record<string, any>;
   const rawProgram = bp.program as ProgramUpdate | undefined;
   if (!rawProgram || typeof rawProgram.code !== 'string' || !rawProgram.code.trim()) {
@@ -625,7 +662,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="iui-root" data-testid="intelligent-ui-block">
-    <div v-if="rootTree" class="iui-canvas-flow">
+    <div v-if="isOpenUiMode" class="iui-canvas-flow">
+      <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
+        <span class="iui-streaming-dot" />
+        <span>实时构建交互界面</span>
+      </div>
+      <OpenUiHost
+        :code="openuiCode"
+        :streaming="isStreamingProgram"
+        @draft-change="handleOpenUiDraftChange"
+      />
+    </div>
+
+    <div v-else-if="rootTree" class="iui-canvas-flow">
       <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
         <span class="iui-streaming-dot" />
         <span>实时构建交互界面</span>
