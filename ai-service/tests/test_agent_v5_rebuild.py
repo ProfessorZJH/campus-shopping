@@ -587,13 +587,17 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
     assert len(call_log) == 3
     assert call_log[2]["tools_enabled"] is False
 
-    # 2. Skeleton frame emitted IMMEDIATELY upon lock, BEFORE any answer_delta or compiled program frame
+    # 2. Natural ChatGPT order: lead prose streams FIRST, then lightweight skeleton on :::iui entry, then compiled program frames
     skeleton_idx = next(
         i for i, (ev, p) in enumerate(events)
         if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is True
     )
     first_answer_idx = next(i for i, (ev, _) in enumerate(events) if ev == "answer_delta")
-    assert skeleton_idx < first_answer_idx
+    first_prog_idx = next(
+        i for i, (ev, p) in enumerate(events)
+        if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is False
+    )
+    assert first_answer_idx < skeleton_idx < first_prog_idx
     assert events[skeleton_idx][1]["payload"]["lockedDraft"]["draftId"] == "drf_ss_01"
 
     # 3. Outer :::iui / :::end delimiters stripped before hitting 4192 compiler; progressive frames emitted

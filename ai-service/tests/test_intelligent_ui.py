@@ -425,3 +425,29 @@ def test_protocol_spec_ssot_matches_genui_engine_and_drives_python_whitelist():
     assert "Fn.formatYuan" in prompt
     assert "Fn.sortBy" in prompt
 
+
+def test_knowledge_store_instantiates_dedicated_iui_provider_when_configured():
+    from app.config import Settings
+    from app.retrieval import KnowledgeStore
+
+    settings = Settings(
+        api_key="test-iui-provider-key-0123456789",
+        llm_url="https://api.deepseek.com/v1",
+        llm_key="sk-primary-dummy",
+        llm_model="deepseek-chat",
+        iui_llm_provider="openai",
+        iui_llm_url="https://api.openai.com/v1",
+        iui_llm_key="sk-openai-dummy",
+        iui_llm_model="gpt-5.6-sol",
+    )
+    store = KnowledgeStore(settings)
+    try:
+        assert store.iui_provider is not None
+        assert store.iui_provider is not store.provider
+        assert store.iui_provider.settings.llm_url == "https://api.openai.com/v1"
+        assert store.iui_provider.settings.llm_model == "gpt-5.6-sol"
+        assert store.provider.settings.llm_url == "https://api.deepseek.com/v1"
+    finally:
+        store.close()
+
+

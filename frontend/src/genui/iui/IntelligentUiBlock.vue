@@ -678,22 +678,6 @@ onBeforeUnmount(() => {
         <div class="iui-truth-skeleton__bar is-wide" />
         <div class="iui-truth-skeleton__bar is-mid" />
       </div>
-
-      <div class="iui-truth-skeleton__list">
-        <div v-for="item in skeletonPreviewItems" :key="item.skuId" class="iui-truth-skeleton__row">
-          <div class="iui-truth-skeleton__meta">
-            <span class="iui-truth-skeleton__name">{{ item.title }}</span>
-            <span class="iui-truth-skeleton__sub">
-              {{ item.storeName || '校内门店' }}
-              <template v-if="item.specKey"> · {{ item.specKey }}</template>
-              · {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
-            </span>
-          </div>
-          <span class="iui-truth-skeleton__price">
-            {{ item.priceLabel || `¥${formatYuan(Number(item.priceCent || 0))}` }}
-          </span>
-        </div>
-      </div>
     </div>
 
     <div v-else class="iui-loading-shimmer" aria-label="正在生成交互界面">

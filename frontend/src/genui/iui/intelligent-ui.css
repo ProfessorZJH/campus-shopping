@@ -86,6 +86,10 @@
   }
 }
 
+.iui-root .iui-canvas-flow {
+  animation: iuiFadeIn 0.24s var(--g-ease) both;
+}
+
 @keyframes iuiPulse {
   0%,
   100% {

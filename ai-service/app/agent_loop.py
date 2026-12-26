@@ -796,7 +796,7 @@ def run_agent_turn(
                         })
 
             def _handle_splitter_events(ev_list: list[tuple[str, str]]) -> bool:
-                nonlocal ui_seen, static_verify
+                nonlocal ui_seen, static_verify, skeleton_emitted_ms
                 for kind, piece in ev_list:
                     if kind == "lead_md":
                         if not _feed_lead_prose(piece):
@@ -805,7 +805,26 @@ def run_agent_turn(
                         if not _flush_lead_prose():
                             return False
                         if piece:
-                            ui_seen = True
+                            if not ui_seen:
+                                ui_seen = True
+                                if skeleton_emitted_ms is None:
+                                    skeleton_emitted_ms = round((time.perf_counter() - started) * 1000)
+                                emit("artifact_delta", {
+                                    "draftId": cur_locked_draft.get("draftId"),
+                                    "artifactType": "intelligent_ui",
+                                    "payload": {
+                                        "protocolVersion": "genui-iui-v1",
+                                        "messageId": msg_id,
+                                        "conversationId": conversation_id,
+                                        "draftId": authority["draftId"],
+                                        "draftHash": authority["draftHash"],
+                                        "authority": authority,
+                                        "lockedDraft": cur_locked_draft,
+                                        "skeleton": True,
+                                        "streaming": True,
+                                        "leadMarkdown": "".join(lead_safe_parts).strip(),
+                                    },
+                                })
                             pending_ui_lines.append(piece)
                             now_mono = time.perf_counter()
                             if (
@@ -1196,31 +1215,23 @@ def run_agent_turn(
                             from . import intelligent_ui as _iui_mod
 
                             authority = _iui_mod.build_authority_from_locked_draft(locked_draft)
+                            auto_iui_eligible = bool(
+                                authority.get("budgetMaxCent")
+                                or len(authority["items"]) >= 2
+                            )
                             want_iui = bool(
                                 enable_intelligent_ui
                                 and _iui_mod.compiler_available()
                                 and bool(authority["items"])
-                                and (locked_draft.get("renderMode") == "intelligent_ui" or explicit_iui_ask)
+                                and (
+                                    locked_draft.get("renderMode") == "intelligent_ui"
+                                    or explicit_iui_ask
+                                    or auto_iui_eligible
+                                )
                             )
-                            skeleton_emitted_ms = round((time.perf_counter() - started) * 1000)
                             if want_iui:
                                 draft_id_str = str(authority.get("draftId") or locked_draft.get("draftId") or "draft")
                                 msg_id = f"iui-{draft_id_str[:16]}"
-                                emit("artifact_delta", {
-                                    "draftId": locked_draft.get("draftId"),
-                                    "artifactType": "intelligent_ui",
-                                    "payload": {
-                                        "protocolVersion": "genui-iui-v1",
-                                        "messageId": msg_id,
-                                        "conversationId": conversation_id,
-                                        "draftId": authority["draftId"],
-                                        "draftHash": authority["draftHash"],
-                                        "authority": authority,
-                                        "lockedDraft": locked_draft,
-                                        "skeleton": True,
-                                        "streaming": True,
-                                    },
-                                })
                                 single_stream_post_lock_ctx = {
                                     "authority": authority,
                                     "msg_id": msg_id,
@@ -1229,6 +1240,7 @@ def run_agent_turn(
                                 }
                                 result = _format_locked_draft_for_llm(locked_draft, actual_render_mode="intelligent_ui")
                             else:
+                                skeleton_emitted_ms = round((time.perf_counter() - started) * 1000)
                                 if enable_intelligent_ui and (locked_draft.get("renderMode") == "intelligent_ui" or explicit_iui_ask):
                                     iui_fallback = True
                                 artifacts = [a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")] + [native_art]
