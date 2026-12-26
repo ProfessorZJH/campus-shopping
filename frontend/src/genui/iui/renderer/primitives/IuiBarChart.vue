@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { SafePropValue } from '@iui/protocol/index.ts';
-import { resolvePaletteSwatchClass } from '../useChartJs.ts';
 
 interface ChartItem {
   label: string;
@@ -67,7 +66,6 @@ const rows = computed(() =>
       idx,
       pct,
       isBest,
-      swatchClass: resolvePaletteSwatchClass(idx),
     };
   }),
 );
@@ -140,7 +138,10 @@ function handleSelect(item: ChartItem, index: number) {
         <div class="iui-dil-bar-track" aria-hidden="true">
           <div
             class="iui-dil-bar-fill"
-            :class="row.swatchClass"
+            :class="{
+              'is-best': row.isBest,
+              'is-selected': selectedLabel === row.label,
+            }"
             :style="{ width: `${row.pct}%` }"
           />
         </div>

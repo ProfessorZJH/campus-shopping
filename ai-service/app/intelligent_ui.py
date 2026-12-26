@@ -876,13 +876,17 @@ def select_layout_archetype_guidance(question: str, *, item_count: int = 0) -> d
                 "以 Chart.js 图表（`<BarChart>` / `<DonutChart>` / `<LineChart>`）为视觉主角，上方仅放 1 行轻量筛选控件（`<Segmented>`/`<Slider>`），严禁堆砌多余 KPI 卡。"
             ),
         }
-    if any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "怎么选")) and not any(k in q for k in ("预算滑块", "滑块", "凑单")):
+    if (
+        any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "怎么选"))
+        and not any(k in q for k in ("预算", "预算滑块", "滑块", "凑单", "搭配"))
+    ):
         return {
             "archetype": "side_by_side_editorial",
-            "title": "无厚底卡并排对照模式",
+            "title": "单栏对比卡+横向柱图模式",
             "guidance": (
-                "无需外层厚白底大卡，顶层直接使用 `<Stack gap={12}>` 组合 `<Grid columns={2} gap={12}>` 轻量并排对照卡与极细横线 `<Table>`，"
-                "严禁在顶部叠加大型预算圆环，也严禁杜撰黑盒综合分。"
+                "顶层使用 `<Box surface=\"card\" border=\"hairline\" radius=\"lg\" p=\"lg\" gap=\"lg\">` 全宽单栏纵向堆叠："
+                "先放 `<Segmented>` 切换排序维度 + `<Grid columns={2} gap={12}>` 展示核心对比短卡，下方独立全宽放 `<BarChart>` 与极细横线 `<Table>`；"
+                "严禁把 `<Table>` 或 `<BarChart>` 塞进 2 列 `<Grid>` 半栏，严禁在顶部叠加大型预算圆环，也严禁杜撰黑盒综合分。"
             ),
         }
     if (
@@ -991,7 +995,8 @@ def build_single_stream_interleaved_prompt(
             "   - 紧接着输出 `:::js` ... `:::` 状态与派生计算逻辑，随后按上方推荐布局路由自由组合合法顶层原语（`<Box>`、`<Stack>`、`<Grid>` 或 `<Prose>`，无需千篇一律套厚白底卡片）；",
             "   - 在顶层 JSX 标签严格闭合后，单独另起一行顶格输出 `:::end`！",
             "   - **权威数据与一致性铁律**：所有商品必须从只读全局对象 `__CATALOG__.items` 读取；初始勾选与件数必须 100% 从 `__CATALOG__.defaultSkuIds` 与 `__CATALOG__.proposalQuantities` 初始化，并调用 `syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined)`；数字字段（`it.sugarScore`、`it.caffeineScore`）使用 `??` 而非 `||`；`q > 1` 时显示加粗行小计 `¥{((it.priceCent * q) / 100).toFixed(2)}` 及单价×数量；超预算时状态词、圆环与人均花费全部切为 `tone=\"danger\"` 且负数格式化为 `-¥X.XX`；对比表严禁杜撰黑盒 `综合分`；按用户请求的图表类型精确选用 `<BarChart>`、`<DonutChart>`、标准趋势 `<LineChart labels={...} series={...} />` 或二维散点 `<LineChart mode=\"quadrant\" points={...} />`；每个 JSX 变量必须先声明再使用，所有标签严格闭合。",
-            "   - **视觉克制与呼吸感**：优先用大号 `tabular-nums` 价格层级、语义胶囊与智能对比矩阵 `<Table>` 呈现商品，非明确要求看商品外观时不要在每行塞入 `<Media>` 缩略图，保持 OpenAI Visual Answers 级清爽留白。",
+            "   - **768px 全宽单栏铁律与零空行防呆**：所有主模块（预算工作台、采购清单、`<BarChart>`、`<Table>`）一律全宽单栏纵向堆叠，**严禁把 `<Table>`、`<BarChart>` 或采购清单塞进 `<Grid columns={2}>` 左右并排**（只有 KPI 指标、2×2 商品短卡、快捷预设按钮允许使用 2–3 列 Grid）；`<Table>` 和 `<BarChart>` 的每一行都必须直接从 `__CATALOG__.items` 映射真实 `it.title`、`it.specKey`、`it.priceLabel`、`it.available`，**严禁手写编造或输出商品名为 `—` / `-` 的占位空行**。",
+            "   - **视觉克制与呼吸感**：优先用大号 `tabular-nums` 价格层级、语义胶囊与 `<BarChart>` / `<Table>` 呈现商品，非明确要求看商品外观时不要在每行塞入 `<Media>` 缩略图，保持 OpenAI Visual Answers 级清爽留白。",
             "3. **第三段：精炼买手收尾（`tail_md`，严禁复读商品清单）**",
             f"   - 在 `:::end` 之后另起一行，**严禁把上方交互组件里已展示的 {slot_count} 款商品逐条复读成 Markdown 列表**；只用 2–3 句高信息密度的自然中文给出买手取舍建议（说明各款定位差异与当前默认方案实算合计 **{total_yuan}**，提醒可在上方组件直接切换或调件数）；",
             "   - 若前文查询过门店规则/自提营业时间/订单事实，在此一并给出清晰直接的回答；",

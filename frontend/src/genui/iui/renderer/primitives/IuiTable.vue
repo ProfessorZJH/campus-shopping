@@ -54,6 +54,19 @@ function extractRawCell(row: unknown, col: { key: string; label: string }, idx: 
   return undefined;
 }
 
+function isBlankPlaceholder(val: unknown): boolean {
+  if (val === null || val === undefined) return true;
+  const s = String(val).trim();
+  return !s || s === '—' || s === '-' || s === '--' || s === 'N/A' || s === 'null';
+}
+
+const cleanRows = computed(() => {
+  if (!Array.isArray(props.rows)) return [];
+  const firstCol = rawCols.value[0];
+  if (!firstCol) return props.rows;
+  return props.rows.filter((r) => !isBlankPlaceholder(extractRawCell(r, firstCol, 0)));
+});
+
 /** 计算每一列的统一对齐方式及价格列极值（用于自动标记“最低”与相对比例视觉条）。 */
 const normCols = computed<
   Array<{
@@ -65,7 +78,7 @@ const normCols = computed<
     maxPrice: number | null;
   }>
 >(() => {
-  const rowList = Array.isArray(props.rows) ? props.rows : [];
+  const rowList = cleanRows.value;
   return rawCols.value.map((col, idx) => {
     let nonEmpty = 0;
     let numCount = 0;
@@ -131,8 +144,7 @@ const normRows = computed<
     }>
   >
 >(() => {
-  if (!Array.isArray(props.rows)) return [];
-  return props.rows.map((r) =>
+  return cleanRows.value.map((r) =>
     normCols.value.map((col, idx) => {
       const raw = extractRawCell(r, col, idx);
       const text = raw === null || raw === undefined ? '—' : String(raw);

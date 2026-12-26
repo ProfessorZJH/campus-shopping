@@ -2856,11 +2856,18 @@
   background-color: #929292;
 }
 
-/* OpenAI DIL v15 Above-bar Horizontal Comparison Layout */
+/* Prevent wide tables & charts from ever being crushed inside narrow 2-column grids */
+.iui-root .iui-table-card,
+.iui-root .iui-table-wrap,
+.iui-root .iui-chart-card {
+  grid-column: 1 / -1;
+}
+
+/* OpenAI DIL v15 Above-bar Horizontal Comparison Layout (single-focus best green + calm slate) */
 .iui-root .iui-dil-bars {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .iui-root .iui-dil-bar-row {
@@ -2927,16 +2934,22 @@
 
 .iui-root .iui-dil-bar-track {
   width: 100%;
-  height: 22px;
-  border-radius: 6px;
-  background: rgba(136, 136, 136, 0.07);
+  height: 6px;
+  border-radius: 9999px;
+  background: rgba(136, 136, 136, 0.12);
   overflow: hidden;
 }
 
 .iui-root .iui-dil-bar-fill {
   height: 100%;
-  border-radius: 6px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.22);
   transition: width 0.24s var(--g-ease);
+}
+
+.iui-root .iui-dil-bar-fill.is-best,
+.iui-root .iui-dil-bar-fill.is-selected {
+  background: #459b78;
 }
 
 /* Accessible BarChart & Quadrant Interactive Pill Strips */
