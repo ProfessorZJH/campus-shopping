@@ -1,0 +1,799 @@
+{
+  "schemaVersion": "iui-protocol-spec/1.0",
+  "sourceOfTruth": "genui-engine/protocol/catalog.ts",
+  "components": [
+    {
+      "name": "Box",
+      "props": [
+        "id",
+        "display",
+        "direction",
+        "columns",
+        "span",
+        "flex",
+        "wrap",
+        "align",
+        "justify",
+        "gap",
+        "p",
+        "px",
+        "py",
+        "pt",
+        "pb",
+        "pl",
+        "pr",
+        "w",
+        "maxW",
+        "minW",
+        "surface",
+        "border",
+        "radius",
+        "shadow",
+        "overflow",
+        "title"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Prose",
+      "props": [
+        "id",
+        "size",
+        "tone",
+        "align",
+        "leading"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Stack",
+      "props": [
+        "id",
+        "gap",
+        "padding",
+        "variant",
+        "align",
+        "title"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Row",
+      "props": [
+        "id",
+        "gap",
+        "align",
+        "justify",
+        "wrap"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Grid",
+      "props": [
+        "id",
+        "columns",
+        "gap"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Text",
+      "props": [
+        "id",
+        "text",
+        "tone",
+        "weight",
+        "size",
+        "inline",
+        "tabular",
+        "strike",
+        "clamp",
+        "align",
+        "leading"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Heading",
+      "props": [
+        "id",
+        "text",
+        "level"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Svg",
+      "props": [
+        "id",
+        "viewBox",
+        "width",
+        "height",
+        "maxW",
+        "ariaLabel",
+        "preserveAspectRatio",
+        "align"
+      ],
+      "events": [],
+      "svg": true
+    },
+    {
+      "name": "G",
+      "props": [
+        "id",
+        "transform",
+        "opacity",
+        "fill",
+        "stroke",
+        "strokeWidth",
+        "strokeLinecap",
+        "strokeLinejoin",
+        "strokeDasharray"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": true
+    },
+    {
+      "name": "Path",
+      "props": [
+        "id",
+        "d",
+        "fill",
+        "stroke",
+        "strokeWidth",
+        "strokeLinecap",
+        "strokeLinejoin",
+        "strokeDasharray",
+        "strokeDashoffset",
+        "opacity",
+        "transform"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": true
+    },
+    {
+      "name": "Rect",
+      "props": [
+        "id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "rx",
+        "ry",
+        "fill",
+        "stroke",
+        "strokeWidth",
+        "strokeLinecap",
+        "strokeLinejoin",
+        "strokeDasharray",
+        "strokeDashoffset",
+        "opacity",
+        "transform"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": true
+    },
+    {
+      "name": "Circle",
+      "props": [
+        "id",
+        "cx",
+        "cy",
+        "r",
+        "fill",
+        "stroke",
+        "strokeWidth",
+        "strokeLinecap",
+        "strokeLinejoin",
+        "strokeDasharray",
+        "strokeDashoffset",
+        "opacity",
+        "transform"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": true
+    },
+    {
+      "name": "Ellipse",
+      "props": [
+        "id",
+        "cx",
+        "cy",
+        "rx",
+        "ry",
+        "fill",
+        "stroke",
+        "strokeWidth",
+        "strokeLinecap",
+        "strokeDasharray",
+        "strokeDashoffset",
+        "opacity",
+        "transform"
+      ],
+      "events": [],
+      "svg": true
+    },
+    {
+      "name": "Line",
+      "props": [
+        "id",
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "stroke",
+        "strokeWidth",
+        "strokeLinecap",
+        "strokeDasharray",
+        "opacity",
+        "transform"
+      ],
+      "events": [],
+      "svg": true
+    },
+    {
+      "name": "Polyline",
+      "props": [
+        "id",
+        "points",
+        "fill",
+        "stroke",
+        "strokeWidth",
+        "strokeLinecap",
+        "strokeLinejoin",
+        "strokeDasharray",
+        "opacity",
+        "transform"
+      ],
+      "events": [],
+      "svg": true
+    },
+    {
+      "name": "Polygon",
+      "props": [
+        "id",
+        "points",
+        "fill",
+        "stroke",
+        "strokeWidth",
+        "strokeLinejoin",
+        "opacity",
+        "transform"
+      ],
+      "events": [],
+      "svg": true
+    },
+    {
+      "name": "SvgText",
+      "props": [
+        "id",
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "text",
+        "fill",
+        "fontSize",
+        "fontWeight",
+        "textAnchor",
+        "dominantBaseline",
+        "opacity",
+        "transform"
+      ],
+      "events": [],
+      "svg": true
+    },
+    {
+      "name": "Media",
+      "props": [
+        "id",
+        "skuId",
+        "resourceId",
+        "aspect",
+        "radius",
+        "fit",
+        "alt",
+        "showFallback",
+        "size",
+        "w",
+        "h"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Button",
+      "props": [
+        "id",
+        "label",
+        "variant",
+        "disabled",
+        "size",
+        "icon",
+        "fullWidth"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Slider",
+      "props": [
+        "id",
+        "label",
+        "min",
+        "max",
+        "step",
+        "value",
+        "unit",
+        "disabled",
+        "showValue",
+        "inline"
+      ],
+      "events": [
+        "onChange"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Input",
+      "props": [
+        "id",
+        "label",
+        "type",
+        "value",
+        "placeholder",
+        "error",
+        "disabled",
+        "min",
+        "max",
+        "step"
+      ],
+      "events": [
+        "onChange",
+        "onInput"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Select",
+      "props": [
+        "id",
+        "label",
+        "value",
+        "options",
+        "disabled",
+        "placeholder"
+      ],
+      "events": [
+        "onChange"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Checkbox",
+      "props": [
+        "id",
+        "label",
+        "checked",
+        "disabled",
+        "description"
+      ],
+      "events": [
+        "onChange"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Switch",
+      "props": [
+        "id",
+        "label",
+        "checked",
+        "disabled",
+        "description"
+      ],
+      "events": [
+        "onChange"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Segmented",
+      "props": [
+        "id",
+        "label",
+        "value",
+        "options",
+        "disabled",
+        "size",
+        "fullWidth"
+      ],
+      "events": [
+        "onChange"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Stepper",
+      "props": [
+        "id",
+        "value",
+        "min",
+        "max",
+        "step",
+        "disabled",
+        "size",
+        "label",
+        "unit",
+        "inline"
+      ],
+      "events": [
+        "onChange"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Pill",
+      "props": [
+        "id",
+        "label",
+        "tone",
+        "active",
+        "size",
+        "disabled"
+      ],
+      "events": [
+        "onClick"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Tabs",
+      "props": [
+        "id",
+        "label",
+        "value",
+        "options",
+        "disabled"
+      ],
+      "events": [
+        "onChange"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Metric",
+      "props": [
+        "id",
+        "label",
+        "value",
+        "hint",
+        "delta",
+        "trend",
+        "tone"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Progress",
+      "props": [
+        "id",
+        "label",
+        "value",
+        "max",
+        "tone",
+        "showPercent"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "SegmentedProgress",
+      "props": [
+        "id",
+        "label",
+        "total",
+        "completed",
+        "currentProgress",
+        "unit",
+        "tone",
+        "labels"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Timer",
+      "props": [
+        "id",
+        "label",
+        "subtitle",
+        "statusText",
+        "durationSec",
+        "mode",
+        "autoStart",
+        "resetKey",
+        "showControls",
+        "startLabel",
+        "pauseLabel",
+        "resetLabel",
+        "skipLabel",
+        "size"
+      ],
+      "events": [
+        "onToggle",
+        "onReset",
+        "onSkip",
+        "onComplete"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Badge",
+      "props": [
+        "id",
+        "label",
+        "tone"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "BarChart",
+      "props": [
+        "id",
+        "title",
+        "subtitle",
+        "items",
+        "unit",
+        "prefix",
+        "max",
+        "height",
+        "selectedLabel"
+      ],
+      "events": [
+        "onSelect",
+        "onClick"
+      ],
+      "svg": false
+    },
+    {
+      "name": "LineChart",
+      "props": [
+        "id",
+        "title",
+        "subtitle",
+        "labels",
+        "items",
+        "series",
+        "unit",
+        "prefix",
+        "height",
+        "mode",
+        "variant",
+        "points",
+        "xLabel",
+        "yLabel",
+        "xThreshold",
+        "yThreshold",
+        "xMin",
+        "xMax",
+        "yMin",
+        "yMax",
+        "quadrantLabels"
+      ],
+      "events": [
+        "onSelect",
+        "onClick"
+      ],
+      "svg": false
+    },
+    {
+      "name": "DonutChart",
+      "props": [
+        "id",
+        "title",
+        "subtitle",
+        "items",
+        "unit",
+        "prefix",
+        "height",
+        "centerLabel",
+        "selectedLabel"
+      ],
+      "events": [
+        "onSelect",
+        "onClick"
+      ],
+      "svg": false
+    },
+    {
+      "name": "Table",
+      "props": [
+        "id",
+        "title",
+        "columns",
+        "rows"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Divider",
+      "props": [
+        "id",
+        "label"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "Alert",
+      "props": [
+        "id",
+        "title",
+        "text",
+        "tone"
+      ],
+      "events": [],
+      "svg": false
+    },
+    {
+      "name": "AsyncResource",
+      "props": [
+        "id",
+        "resourceId",
+        "query",
+        "label",
+        "status",
+        "data"
+      ],
+      "events": [],
+      "svg": false
+    }
+  ],
+  "aliases": {
+    "alert": "Alert",
+    "asyncresource": "AsyncResource",
+    "badge": "Badge",
+    "barchart": "BarChart",
+    "box": "Box",
+    "button": "Button",
+    "checkbox": "Checkbox",
+    "circle": "Circle",
+    "divider": "Divider",
+    "donutchart": "DonutChart",
+    "ellipse": "Ellipse",
+    "g": "G",
+    "grid": "Grid",
+    "heading": "Heading",
+    "input": "Input",
+    "line": "Line",
+    "linechart": "LineChart",
+    "media": "Media",
+    "metric": "Metric",
+    "path": "Path",
+    "pill": "Pill",
+    "polygon": "Polygon",
+    "polyline": "Polyline",
+    "progress": "Progress",
+    "prose": "Prose",
+    "rect": "Rect",
+    "row": "Row",
+    "segmented": "Segmented",
+    "segmentedprogress": "SegmentedProgress",
+    "select": "Select",
+    "slider": "Slider",
+    "stack": "Stack",
+    "stepper": "Stepper",
+    "svg": "Svg",
+    "svgtext": "SvgText",
+    "switch": "Switch",
+    "table": "Table",
+    "tabs": "Tabs",
+    "text": "Text",
+    "timer": "Timer"
+  },
+  "forbiddenPropKeys": [
+    "__proto__",
+    "prototype",
+    "constructor",
+    "innerHTML",
+    "outerHTML",
+    "dangerouslySetInnerHTML",
+    "vHtml",
+    "srcdoc",
+    "src",
+    "href",
+    "xlink:href",
+    "xlinkHref",
+    "formaction",
+    "formAction",
+    "style",
+    "class",
+    "className",
+    "is",
+    "eval",
+    "Function"
+  ],
+  "limits": {
+    "maxSourceBytes": 65536,
+    "maxWireBytes": 262144,
+    "maxNodes": 512,
+    "maxDepth": 18,
+    "maxPropsPerNode": 28,
+    "maxEventsPerMessage": 128,
+    "maxStringLen": 4096,
+    "maxArrayItems": 128,
+    "defaultMemoryLimitBytes": 16777216,
+    "defaultStackSizeBytes": 524288,
+    "defaultCpuBudgetMs": 150,
+    "workerWatchdogMs": 600
+  },
+  "fnHelpers": [
+    {
+      "name": "clamp",
+      "signature": "Fn.clamp(value, min, max)",
+      "description": "将数值安全钳制在 [min, max] 区间内（非有限数回退 min）"
+    },
+    {
+      "name": "percent",
+      "signature": "Fn.percent(part, total, decimals = 0)",
+      "description": "安全计算百分比（total<=0 返回 0，不截断 >100% 超预算真实占比）"
+    },
+    {
+      "name": "round",
+      "signature": "Fn.round(value, decimals = 2)",
+      "description": "定点四舍五入返回 number（消除 JS 浮点尾数误差与 NaN）"
+    },
+    {
+      "name": "formatYuan",
+      "signature": "Fn.formatYuan(cent, opts?)",
+      "description": "分转人民币字符串，负数规范为 -¥X.XX（绝不出现 ¥-X.XX）；opts.signed=true 显示正号"
+    },
+    {
+      "name": "sum",
+      "signature": "Fn.sum(items, keyOrSelector?)",
+      "description": "安全求和（支持数字数组、字段名或选择器函数，忽略非有限值）"
+    },
+    {
+      "name": "stats",
+      "signature": "Fn.stats(items, keyOrSelector?)",
+      "description": "一次返回 { count, sum, avg, min, max }（空数组全 0，绝不返回 Infinity）"
+    },
+    {
+      "name": "groupBy",
+      "signature": "Fn.groupBy(items, keyOrSelector)",
+      "description": "按字段名或选择器分组为安全纯对象（自动过滤原型链危险键）"
+    },
+    {
+      "name": "sortBy",
+      "signature": "Fn.sortBy(items, keyOrSelector, order = \"asc\")",
+      "description": "非破坏性稳定排序（可直接对冻结数组 __CATALOG__.items 排序，不抛 TypeError）"
+    }
+  ]
+}

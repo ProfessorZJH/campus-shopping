@@ -315,3 +315,103 @@ export const PROTOCOL_LIMITS = Object.freeze({
   defaultCpuBudgetMs: 150,
   workerWatchdogMs: 600,
 });
+
+export interface FnHelperSpec {
+  readonly name: string;
+  readonly signature: string;
+  readonly description: string;
+}
+
+/**
+ * Curated pure utility helpers injected as frozen global `Fn` inside the QuickJS sandbox.
+ * Deliberately kept minimal (8 high-value helpers) to prevent common LLM JS mistakes
+ * (NaN/divide-by-zero, negative currency `¥-3.50`, mutating frozen `__CATALOG__.items`,
+ * empty-array `Math.min(...[]) === Infinity`) without bloating the runtime.
+ */
+export const ALLOWED_FN_HELPERS: readonly FnHelperSpec[] = Object.freeze([
+  Object.freeze({
+    name: 'clamp',
+    signature: 'Fn.clamp(value, min, max)',
+    description: '将数值安全钳制在 [min, max] 区间内（非有限数回退 min）',
+  }),
+  Object.freeze({
+    name: 'percent',
+    signature: 'Fn.percent(part, total, decimals = 0)',
+    description: '安全计算百分比（total<=0 返回 0，不截断 >100% 超预算真实占比）',
+  }),
+  Object.freeze({
+    name: 'round',
+    signature: 'Fn.round(value, decimals = 2)',
+    description: '定点四舍五入返回 number（消除 JS 浮点尾数误差与 NaN）',
+  }),
+  Object.freeze({
+    name: 'formatYuan',
+    signature: 'Fn.formatYuan(cent, opts?)',
+    description: '分转人民币字符串，负数规范为 -¥X.XX（绝不出现 ¥-X.XX）；opts.signed=true 显示正号',
+  }),
+  Object.freeze({
+    name: 'sum',
+    signature: 'Fn.sum(items, keyOrSelector?)',
+    description: '安全求和（支持数字数组、字段名或选择器函数，忽略非有限值）',
+  }),
+  Object.freeze({
+    name: 'stats',
+    signature: 'Fn.stats(items, keyOrSelector?)',
+    description: '一次返回 { count, sum, avg, min, max }（空数组全 0，绝不返回 Infinity）',
+  }),
+  Object.freeze({
+    name: 'groupBy',
+    signature: 'Fn.groupBy(items, keyOrSelector)',
+    description: '按字段名或选择器分组为安全纯对象（自动过滤原型链危险键）',
+  }),
+  Object.freeze({
+    name: 'sortBy',
+    signature: 'Fn.sortBy(items, keyOrSelector, order = "asc")',
+    description: '非破坏性稳定排序（可直接对冻结数组 __CATALOG__.items 排序，不抛 TypeError）',
+  }),
+]);
+
+export const ALLOWED_FN_HELPER_NAMES: readonly string[] = Object.freeze(
+  ALLOWED_FN_HELPERS.map((helper) => helper.name),
+);
+
+export const ALLOWED_FN_HELPER_SET: ReadonlySet<string> = new Set(ALLOWED_FN_HELPER_NAMES);
+
+export interface ProtocolComponentSpec {
+  readonly name: AllowedComponentName;
+  readonly props: readonly string[];
+  readonly events: readonly string[];
+  readonly svg: boolean;
+}
+
+export interface ProtocolSpec {
+  readonly schemaVersion: 'iui-protocol-spec/1.0';
+  readonly sourceOfTruth: 'genui-engine/protocol/catalog.ts';
+  readonly components: readonly ProtocolComponentSpec[];
+  readonly aliases: Readonly<Record<string, AllowedComponentName>>;
+  readonly forbiddenPropKeys: readonly string[];
+  readonly limits: typeof PROTOCOL_LIMITS;
+  readonly fnHelpers: readonly FnHelperSpec[];
+}
+
+export function buildProtocolSpec(): ProtocolSpec {
+  const components: ProtocolComponentSpec[] = ALLOWED_COMPONENTS.map((name) => ({
+    name,
+    props: Array.from(COMPONENT_ALLOWED_PROPS[name]),
+    events: Array.from(COMPONENT_ALLOWED_EVENTS[name]),
+    svg: SVG_COMPONENT_SET.has(name),
+  }));
+  const aliases: Record<string, AllowedComponentName> = {};
+  for (const key of Object.keys(PRIMITIVE_TAG_ALIASES).sort()) {
+    aliases[key] = PRIMITIVE_TAG_ALIASES[key];
+  }
+  return {
+    schemaVersion: 'iui-protocol-spec/1.0',
+    sourceOfTruth: 'genui-engine/protocol/catalog.ts',
+    components,
+    aliases,
+    forbiddenPropKeys: Array.from(FORBIDDEN_PROP_KEYS),
+    limits: PROTOCOL_LIMITS,
+    fnHelpers: ALLOWED_FN_HELPERS,
+  };
+}
