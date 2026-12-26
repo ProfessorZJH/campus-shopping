@@ -980,9 +980,13 @@ OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（官方 `@openuidev
 - `Table(columns: Col[])` + `Col(label: string, data: any[], type?: "string"|"number")` — 每列长度一致，严禁手写 `—` 占位行
 
 ### 校园导购专属交互组件（自动 0ms 同步底部权威加购栏）
+- `CampusBudgetSummary(budgetYuan: number, totalYuan: number, people?: number)` — **OpenAI DIL 极简无框 3 列 KPI + 3px 超细进度条 + 仅超支时出现的无底色红字警示**（严禁在预算内再额外堆绿色 `Callout` 框或 3 个灰盒！）
 - `CampusBudgetSlider(label: string, min: number, max: number, step: number, unit: string, value: $binding<number>)`
 - `CampusProductRow(skuId: string, title: string, subtitle: string, priceYuan: number, maxStock: number, qty: $binding<number>, imageUrl?: string)`
 - `Buttons(buttons: Button[], direction?: "row"|"column")` + `Button(label: string, action?: ActionExpression, variant?: "primary"|"secondary"|"tertiary", type?: "normal"|"destructive", size?: "extra-small"|"small"|"medium"|"large")`
+
+## OpenAI 极简减法审美铁律
+- **宁缺毋滥**：全卡保持 95% 黑白灰 + 1 个沉稳绿焦点；预算内**严禁**放多余的绿色 `Callout` 横幅；商品 ≤2 款时优先保持紧凑单主卡（必要时仅配 1 张轻量对比卡），绝不为凑丰富度堆砌 8 个重复组件！
 
 ## 内置纯计算函数（严禁写 JS 表达式，用 @函数 实时派生）
 - `@Sum([a, b, ...])`（官方内置求和） / `@Yuan(amount)` → `"¥19.50"` 或 `"-¥3.50"`
@@ -992,7 +996,7 @@ OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（官方 `@openuidev
 OPENUI_LANG_EXEMPLAR_BUDGET = """已基于校内实时报价锁定了这套搭配方案，可直接拖动预算滑块、调商品件数或点一键预设实时试算。
 
 :::iui
-root = Stack([heroShowcase, mainCard, analyticsCard], "column", "l")
+root = Stack([mainCard, analyticsCard], "column", "l")
 $budget = 30
 $q1 = 1
 $q2 = 1
@@ -1001,22 +1005,19 @@ sub2 = @Mul(12.0, $q2)
 total = @Sum([sub1, sub2])
 remain = @Sub($budget, total)
 over = @Gt(total, $budget)
-heroShowcase = VisualCardBlock([VisualCardItem(BoldText("text", "日式豚骨泡面 · ¥13.90", "北苑4号楼自提", "text", "sm"), "sku-1", "/media/demo-noodle.png", Tag("主食热卖", null, "sm", "success"), "豚骨泡面"), VisualCardItem(BoldText("text", "无糖原叶乌龙茶 · ¥12.00", "学一食堂东侧", "text", "sm"), "sku-2", "/media/demo-tea.png", Tag("零糖解腻", null, "sm", "info"), "乌龙茶")], "carousel")
-mainCard = Card([header, kpiBlock, budgetBar, statusCallout, slider, sep, store1Hdr, item1, store2Hdr, item2, presets], "card", "column", "m")
-header = CardHeader("30元夜宵搭配工作台", @If(over, "已超预算，拖动滑块或点预设回调", "已锁定 2 家校内门店实时报价"))
-kpiBlock = OverviewCardBlock([OverviewCardItem("kpi-b", Text("number", @Yuan($budget), "当前预算", "text", "lg")), OverviewCardItem("kpi-t", Text("number", @Yuan(total), "已选合计", "text", "lg")), OverviewCardItem("kpi-r", Text("number", @Yuan(remain), @If(over, "超出金额", "剩余预算"), "text", "lg"))], "grid")
-budgetBar = SingleStackedBarChart(["豚骨泡面", "无糖乌龙", "可用余量"], [sub1, sub2, @If(over, 0, remain)])
-statusCallout = Callout(@If(over, "error", "success"), @If(over, "已超预算", "预算内最优"), @If(over, "超出预算，可调减件数或点击下方预设回落预算内", "当前搭配在预算内，调整件数会 0ms 同步底部加购栏"))
-slider = CampusBudgetSlider("本轮预算上限", 10, 80, 5, "元", $budget)
+mainCard = Card([header, summary, slider, sep, store1Hdr, item1, store2Hdr, item2, presets], "card", "column", "m")
+header = CardHeader("30元夜宵搭配", @If(over, "已超预算，请调减件数或放宽预算", "校内 2 店实时锁价 · 自提免运费"))
+summary = CampusBudgetSummary($budget, total)
+slider = CampusBudgetSlider("预算上限", 10, 80, 5, "元", $budget)
 sep = Separator()
-store1Hdr = InlineHeader("北苑4号楼生活自提站", "门店小计 " + @Yuan(sub1))
+store1Hdr = InlineHeader("北苑4号楼生活自提站", "小计 " + @Yuan(sub1))
 item1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "双杯组合 · 库存 60", 13.9, 20, $q1, "/media/demo-noodle.png")
-store2Hdr = InlineHeader("学一食堂东侧自提店", "门店小计 " + @Yuan(sub2))
-item2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L 宿舍分享瓶 · ¥0.80/100ml · 无糖/低咖啡因 · 库存 49", 12.0, 20, $q2, "/media/demo-tea.png")
-presets = Buttons([Button("预算内均衡", Action([@Set($q1, 1), @Set($q2, 1)]), "primary", "normal", "small"), Button("仅保留乌龙茶", Action([@Set($q1, 0), @Set($q2, 1)]), "secondary", "normal", "small"), Button("加量囤货", Action([@Set($q1, 2), @Set($q2, 1)]), "secondary", "normal", "small")], "row")
+store2Hdr = InlineHeader("学一食堂东侧自提店", "小计 " + @Yuan(sub2))
+item2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L · ¥0.80/100ml · 无糖/低咖啡因 · 库存 49", 12.0, 20, $q2, "/media/demo-tea.png")
+presets = Buttons([Button("预算内均衡", Action([@Set($q1, 1), @Set($q2, 1)]), "secondary", "normal", "small"), Button("仅保留乌龙茶", Action([@Set($q1, 0), @Set($q2, 1)]), "secondary", "normal", "small"), Button("加量囤货", Action([@Set($q1, 2), @Set($q2, 1)]), "secondary", "normal", "small")], "row")
 analyticsCard = Card([anaHdr, anaTabs], "card", "column", "m")
-anaHdr = CardHeader("构成与性价比透视", "切换标签查看占比、单价与门店自提小计")
-anaTabs = Tabs([TabItem("share", "预算占比", [PieChart(["豚骨泡面", "无糖乌龙"], [sub1, sub2], "donut", "semiCircular")]), TabItem("cmp", "单价对比", [HorizontalBarChart(["无糖乌龙", "豚骨泡面"], [Series("单价(元)", [12.0, 13.9])], "grouped", "元")]), TabItem("store", "自提小计", [EntityList([{left: "北苑4号楼生活自提站", right: @Yuan(sub1), rightVariant: "number"}, {left: "学一食堂东侧自提店", right: @Yuan(sub2), rightVariant: "number"}], "default", {left: "自提门店", right: "小计", rightVariant: "text"}, {left: "合计", right: @Yuan(total), rightVariant: "number"})])])
+anaHdr = CardHeader("占比与性价比", "切换标签查看构成与单价对比")
+anaTabs = Tabs([TabItem("cmp", "单价对比", [HorizontalBarChart(["无糖乌龙", "豚骨泡面"], [Series("单价(元)", [12.0, 13.9])], "grouped", "元")]), TabItem("share", "预算构成", [SingleStackedBarChart(["豚骨泡面", "无糖乌龙", "可用余量"], [sub1, sub2, @If(over, 0, remain)])]), TabItem("store", "自提小计", [EntityList([{left: "北苑4号楼生活自提站", right: @Yuan(sub1), rightVariant: "number"}, {left: "学一食堂东侧自提店", right: @Yuan(sub2), rightVariant: "number"}], "default", {left: "自提门店", right: "小计", rightVariant: "text"}, {left: "合计", right: @Yuan(total), rightVariant: "number"})])])
 :::end
 
 这套组合合计 **¥25.90**，覆盖主食与零糖饮品，可直接在上方拖动滑块或点一键预设微调。确认后仅加入购物车，不会自动下单或付款。"""
@@ -1054,10 +1055,9 @@ total = @Sum([@Mul(13.9, $q1), @Mul(12.0, $q2)])
 perPerson = @Div(total, $people)
 remain = @Sub($budget, total)
 over = @Gt(total, $budget)
-groupCard = Card([gHdr, gKpis, gBar, gSliders, gItem1, gItem2], "card", "column", "m")
+groupCard = Card([gHdr, gSummary, gSliders, gItem1, gItem2], "card", "column", "m")
 gHdr = CardHeader("多人宿舍采购分配器", @If(over, "已超预算，可调减件数或放宽预算", "拖动人数与预算滑块实时算人均"))
-gKpis = OverviewCardBlock([OverviewCardItem("k-p", Text("number", @Yuan(perPerson), "人均花费", "text", "lg")), OverviewCardItem("k-t", Text("number", @Yuan(total), "组合总价", "text", "lg")), OverviewCardItem("k-r", Text("number", @Yuan(remain), @If(over, "超出金额", "剩余预算"), "text", "lg"))], "grid")
-gBar = SingleStackedBarChart(["主食泡面", "共享饮品", "可用余量"], [@Mul(13.9, $q1), @Mul(12.0, $q2), @If(over, 0, remain)])
+gSummary = CampusBudgetSummary($budget, total, $people)
 gSliders = Stack([CampusBudgetSlider("同行人数", 1, 8, 1, "人", $people), CampusBudgetSlider("总预算上限", 20, 150, 5, "元", $budget)], "column", "s")
 gItem1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "北苑4号楼生活自提站 · 双杯组合 · 库存 60", 13.9, 20, $q1, "/media/demo-noodle.png")
 gItem2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂东侧自提店 · 1.5L 宿舍分享瓶 · 库存 49", 12.0, 20, $q2, "/media/demo-tea.png")
@@ -1139,7 +1139,7 @@ def build_openui_lang_single_stream_prompt(
             "1. **开场导语**：1 句简洁自然的中文，严禁出现英文内部字段名（`skuId`、`priceCent`、`MySQL` 等）。",
             "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着输出合法 OpenUI Lang 代码（**第一行必须是 `root = Stack([...])`**），结束后另起一行顶格输出 `:::end`。",
             "   - 必须使用下方权威快照里真实的 `skuId`、`title`、`storeName`、`priceYuan`、`available`、`initQty`、`imageUrl`、`sugarScore`、`caffeineScore`（有非空 `imageUrl` 时优先用 `VisualCardBlock` / `CompositeCardBlock` 展示实拍大图并把 `imageUrl` 传给 `CampusProductRow`），严禁编造商品、图片 URL 或输出 `—` 占位行；",
-            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；若 `budgetYuan > 0`，务必定义 `$budget = budgetYuan` 并渲染 `OverviewCardBlock` 3列 KPI + `SingleStackedBarChart` 实时预算构成条 + `Callout` + `CampusBudgetSlider` + 按门店 `InlineHeader` 分组的 `CampusProductRow` + `Buttons` 预设；",
+            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；若 `budgetYuan > 0`，务必定义 `$budget = budgetYuan` 并直接使用极简无框 `CampusBudgetSummary($budget, total)` + `CampusBudgetSlider` + 按门店 `InlineHeader` 分组的 `CampusProductRow`（带真实 `imageUrl` 缩略图）+ 简洁 `Buttons` 预设（预算内严禁额外堆绿色 `Callout` 横幅！）；",
             "   - 若有 ≥2 款商品可比，务必纵向叠加第二张全宽 `Card` 使用 `Tabs` 切换 `PieChart(..., \"donut\", \"semiCircular\")`、`HorizontalBarChart`、`RadarChart`、`RadialChart`、`EntityList` 或 `Table(Col)`！牢记 `TabItem` 内绝不放 `Card`/`Stack`/`CampusProductRow`！",
             "3. **精炼买手收尾**：在 `:::end` 后另起一行，用 2–3 句自然中文点出取舍建议（严禁复读商品列表），最后一句以 **“确认后仅加入购物车，不会自动下单或付款。”** 结束。",
             "",
