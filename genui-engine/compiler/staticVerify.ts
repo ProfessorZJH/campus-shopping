@@ -17,6 +17,8 @@ import * as t from '@babel/types';
 import {
   ALLOWED_COMPONENTS,
   ALLOWED_COMPONENT_SET,
+  ALLOWED_FN_HELPER_NAMES,
+  ALLOWED_FN_HELPER_SET,
   COMPONENT_ALLOWED_EVENTS,
   COMPONENT_ALLOWED_PROPS,
   FORBIDDEN_PROP_KEYS,
@@ -106,6 +108,7 @@ const ALLOWED_ES_BUILTINS = new Set([
   'decodeURIComponent',
   'arguments',
   'console',
+  'Fn',
 ]);
 
 const KNOWN_SANDBOX_GLOBALS = [
@@ -113,6 +116,7 @@ const KNOWN_SANDBOX_GLOBALS = [
   'useState',
   'syncProposalDraft',
   'formatCny',
+  'Fn',
   'Math',
   'Number',
   'String',
@@ -669,6 +673,31 @@ export function staticVerifyCompiledProgram(code: string): StaticVerifyResult {
             suggestion: 'Use plain object fields or Object.keys()/Map instead of accessing __proto__, prototype, or constructor.',
           }),
         );
+        return;
+      }
+      if (key && t.isIdentifier(path.node.object, { name: 'Fn' }) && !ALLOWED_FN_HELPER_SET.has(key)) {
+        const fnBinding = path.scope.getBinding('Fn');
+        const isSandboxFn =
+          !fnBinding ||
+          (fnBinding.path.isVariableDeclarator() &&
+            t.isMemberExpression(fnBinding.path.node.init) &&
+            t.isIdentifier(fnBinding.path.node.init.object, { name: '__rt' }) &&
+            t.isIdentifier(fnBinding.path.node.init.property, { name: 'Fn' }));
+        if (isSandboxFn) {
+          const { line, column } = getNodeLoc(prop.loc ? prop : path.node);
+          const closest = findClosestMatch(key, ALLOWED_FN_HELPER_NAMES);
+          const hint = closest ? `Did you mean "Fn.${closest}"? ` : '';
+          issues.push(
+            buildIssue({
+              code: 'UNKNOWN_FN_HELPER',
+              severity: 'error',
+              message: `Unknown sandbox helper "Fn.${key}".`,
+              line,
+              column,
+              suggestion: `${hint}Allowed Fn helpers: ${ALLOWED_FN_HELPER_NAMES.join(', ')}.`,
+            }),
+          );
+        }
       }
     },
 

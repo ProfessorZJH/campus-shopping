@@ -18,8 +18,10 @@ Core invariants:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 import json
 import os
+from pathlib import Path
 import re
 import threading
 import time
@@ -30,14 +32,152 @@ from urllib.error import URLError
 import httpx
 
 _DEFAULT_COMPILER_URL = "http://127.0.0.1:4192"
+_PROTOCOL_SPEC_PATH = Path(__file__).resolve().parent / "iui_protocol_spec.json"
 _ORIG_URLOPEN = urllib_request.urlopen
 _COMPILER_HTTP_LOCK = threading.Lock()
 _COMPILER_HTTP_CLIENT: httpx.Client | None = None
 _UNIT_PRICE_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
-_JSX_OR_JS_MARKER_RE = re.compile(
-    r"(?:^|\n)\s*:::(?:iui|js)\b|<(?:Box|Prose|Svg|Media|Segmented|Stepper|Slider|Switch|Checkbox|Tabs|Button|Pill|Grid|Row|Stack|Table|BarChart|LineChart|DonutChart|Metric|Divider|Alert|Timer|SegmentedProgress|box|prose|svg|media|segmented|stepper|slider|switch|checkbox|button|pill)\b",
-    re.MULTILINE,
-)
+
+
+@lru_cache(maxsize=1)
+def load_protocol_spec() -> dict[str, Any]:
+    """加载由 genui-engine/protocol/catalog.ts 单源生成的协议白名单规范（iui_protocol_spec.json）。"""
+    raw = _PROTOCOL_SPEC_PATH.read_text(encoding="utf-8")
+    data = json.loads(raw)
+    if not isinstance(data, dict) or not isinstance(data.get("components"), list):
+        raise ValueError(f"Invalid protocol spec format in {_PROTOCOL_SPEC_PATH}")
+    return data
+
+
+def _build_jsx_marker_regex() -> re.Pattern[str]:
+    spec = load_protocol_spec()
+    names: list[str] = []
+    seen: set[str] = set()
+    for comp in spec.get("components") or []:
+        name = str(comp.get("name") or "").strip()
+        if name and name not in seen:
+            seen.add(name)
+            names.append(re.escape(name))
+    for alias in (spec.get("aliases") or {}).keys():
+        alias_s = str(alias).strip()
+        if alias_s and alias_s not in seen:
+            seen.add(alias_s)
+            names.append(re.escape(alias_s))
+    joined = "|".join(names)
+    return re.compile(rf"(?:^|\n)\s*:::(?:iui|js)\b|<(?:{joined})\b", re.MULTILINE)
+
+
+_JSX_OR_JS_MARKER_RE = _build_jsx_marker_regex()
+
+
+def _spec_component_map() -> dict[str, dict[str, Any]]:
+    return {
+        str(entry["name"]): entry
+        for entry in (load_protocol_spec().get("components") or [])
+        if isinstance(entry, dict) and entry.get("name")
+    }
+
+
+def _format_component_signature(name: str, entry: dict[str, Any]) -> str:
+    props = [str(p) for p in (entry.get("props") or []) if p != "id"]
+    events = [str(e) for e in (entry.get("events") or [])]
+    tokens = props + events
+    if not tokens:
+        return f"`<{name}>`"
+    return f"`<{name} {' '.join(tokens)}>`"
+
+
+def _format_fn_helpers_section() -> str:
+    helpers = load_protocol_spec().get("fnHelpers") or []
+    if not helpers:
+        return ""
+    lines = ["## 内置纯函数库 `Fn.*`（直接调用，避免 NaN / 除零 / `¥-X.XX` / 冻结数组 `.sort()` 报错）"]
+    for h in helpers:
+        sig = str(h.get("signature") or "").strip()
+        desc = str(h.get("description") or "").strip()
+        if sig:
+            lines.append(f"- `{sig}`：{desc}")
+    return "\n".join(lines)
+
+
+def build_component_whitelist_from_spec(*, include_chart_examples: bool) -> str:
+    """从单源协议 spec.json 动态生成组件与属性白名单，避免 Python Prompt 与 catalog.ts 漂移。"""
+    comp_map = _spec_component_map()
+    spec = load_protocol_spec()
+    forbidden = ", ".join(str(k) for k in (spec.get("forbiddenPropKeys") or [])[:10])
+
+    layout_names = ["Box", "Prose", "Stack", "Row", "Grid", "Text", "Heading", "Divider", "Alert"]
+    control_names = [
+        "Media",
+        "Metric",
+        "Table",
+        "SegmentedProgress",
+        "Progress",
+        "Timer",
+        "Badge",
+        "Slider",
+        "Stepper",
+        "Segmented",
+        "Pill",
+        "Button",
+        "Switch",
+        "Checkbox",
+        "Select",
+        "Input",
+        "Tabs",
+    ]
+    svg_names = [name for name, entry in comp_map.items() if entry.get("svg")]
+
+    layout_line = "、".join(
+        _format_component_signature(n, comp_map[n]) for n in layout_names if n in comp_map
+    )
+    control_line = "、".join(
+        _format_component_signature(n, comp_map[n]) for n in control_names if n in comp_map
+    )
+    svg_line = "、".join(f"`<{n}>`" for n in svg_names)
+
+    def _chart_props(name: str) -> str:
+        entry = comp_map.get(name) or {}
+        props = [str(p) for p in (entry.get("props") or []) if p != "id"]
+        events = [str(e) for e in (entry.get("events") or [])]
+        return ", ".join(f"`{k}`" for k in (props + events))
+
+    lines = [
+        f"## 可用组件与属性精确白名单（源自 `spec.json` 单一事实源；严禁传入未列出属性，禁用：{forbidden}）",
+        f"- 布局与排版：{layout_line}",
+        f"- 展示与控件：{control_line}",
+        f"- 声明式矢量原语：{svg_line}（颜色使用 `var(--g-accent)` / `var(--g-ink)` / `var(--g-muted)`）",
+    ]
+
+    if include_chart_examples:
+        lines.extend(
+            [
+                "- 图表克制与命名铁律：**仅在用户明确要求柱状图/环形图/折线图/象限分布图时才渲染图表组件**（普通预算滑块或并排对比工作台必须渲染 `<Slider>` / `<Stepper>` / `<Table>`，不要堆砌多余图表；若未渲染 `<Slider>` 则文案绝不提“拖动滑块”）；图表 `items` 的 `label` 直接传完整 `it.title`（渲染器会自动省略号适配，**严禁手写 `it.title.slice(0, 8)` 切出半截残词**）；无促销降价时标题写“单价直观对比”（**严禁误写为“直降对比”**）。",
+                f"- 横向柱状图 `<BarChart>`（允许属性/事件：{_chart_props('BarChart')}）：",
+                "  `<BarChart title=\"单价直观对比\" items={activeList.map((it) => ({ label: it.title, value: Fn.round(it.priceCent / 100, 2) }))} prefix=\"¥\" />`",
+                f"- 环形占比图 `<DonutChart>`（允许属性/事件：{_chart_props('DonutChart')}；**严禁传 `data`/`segments`/`total`**）：",
+                "  `<DonutChart title=\"各项花费占比\" centerLabel=\"已选合计\" items={chosenRows.map((r) => ({ label: r.it.title, value: Fn.round((r.it.priceCent * r.qty) / 100, 2) }))} prefix=\"¥\" />`",
+                f"- 标准趋势折线图 `<LineChart>`（允许属性/事件：{_chart_props('LineChart')}；**标准折线图严禁传 `mode=\"quadrant\"` 或 `points`！**）：",
+                "  `<LineChart title=\"周一至周五累计花费趋势\" labels={[\"周一\", \"周二\", \"周三\", \"周四\", \"周五\"]} series={[{ name: \"累计花费\", values: [1, 2, 3, 4, 5].map((d) => Fn.round((dailyCent * d) / 100, 2)) }]} prefix=\"¥\" />`",
+                "- 二维散点象限图 `<LineChart mode=\"quadrant\">`（仅在画二维价格×甜度/属性象限时使用）：",
+                "  `<LineChart mode=\"quadrant\" title=\"价格 × 甜度分布象限\" points={pts} xLabel=\"单价（元，越靠左越实惠）\" yLabel=\"甜度指数（越低越清爽）\" xMin={0} xMax={maxPrice} yMin={0} yMax={100} xThreshold={priceCap} yThreshold={sugarCap} quadrantLabels={[\"实惠偏甜\", \"高价偏甜\", \"实惠清爽\", \"高价清爽\"]} onSelect={(skuId) => toggleSku(String(skuId))} />`",
+            ]
+        )
+    else:
+        lines.extend(
+            [
+                f"- `<BarChart>`：{_chart_props('BarChart')}",
+                f"- `<DonutChart>`：{_chart_props('DonutChart')}",
+                f"- `<LineChart>`：{_chart_props('LineChart')}",
+            ]
+        )
+
+    fn_section = _format_fn_helpers_section()
+    if fn_section:
+        lines.append("")
+        lines.append(fn_section)
+
+    return "\n".join(lines)
 
 
 def _get_compiler_http_client() -> httpx.Client:
@@ -666,12 +806,7 @@ def build_intelligent_ui_prompt(
             "- 商品图只允许 `<Media skuId={it.skuId} size=\"sm\" radius=\"md\" />`；允许勾选/调整数量时必须调用 `syncProposalDraft([{ skuId, quantity }, ...], { budgetCent })`。",
             "- 语法铁律：逻辑与 `useState` 写在 `:::js` 与 `:::` 之间（禁用 ```js）；列表必须带 `key={it.skuId}`；**每个 JSX 变量必须先定义再使用**（否则会被服务端静态 AST 预检拦截）；**所有 JSX 标签严格成对闭合**。",
             "",
-            "## 可用组件白名单",
-            "- `<Box>`: display, direction, columns, span, flex, wrap, align, justify, gap, p/px/py, w, maxW, minW, surface(`none|subtle|card|tinted|accent-soft|inverse`), border(`none|hairline|top|bottom|left|strong`), radius(`none|sm|md|lg|xl|full`), shadow(`none|xs|float`)",
-            "- `<Prose>`, `<Text>`(inline/size/weight/tone/tabular/strike/clamp), `<Heading>`",
-            "- `<Svg>`(viewBox/maxW/ariaLabel) + `<G>/<Path>/<Rect>/<Circle>/<Ellipse>/<Line>/<Polyline>/<Polygon>/<SvgText>`（颜色用 `var(--g-accent)`, `var(--g-ink)`, `var(--g-muted)`）",
-            "- `<Media>`(skuId/size/radius/aspect/fit), `<Segmented>`, `<Stepper>`, `<Pill>`, `<Slider>`, `<Switch>`, `<Checkbox>`, `<Select>`, `<Input>`, `<Tabs>`, `<Button>`",
-            "- `<SegmentedProgress>`(label/total/completed/currentProgress/unit/tone), `<Progress>`, `<Timer>`, `<Metric>`, `<Table>`(title/columns/rows), `<BarChart>`, `<LineChart>`, `<DonutChart>`, `<Divider>`, `<Alert>`",
+            build_component_whitelist_from_spec(include_chart_examples=False),
             "",
             "## 按本轮意图动态精选的黄金范例（学其层次与品味）",
             exemplar_text,
@@ -716,22 +851,7 @@ def _format_exemplar_for_single_stream(snippet: str) -> str:
     return "\n\n".join(parts)
 
 
-SINGLE_STREAM_COMPONENT_WHITELIST = "\n".join(
-    [
-        "## 可用组件与 Chart.js v4 图表属性精确白名单（严禁传入未列出的属性名，严禁传 style/class/className/data）",
-        "- 布局与排版：`<Box display direction columns span flex wrap align justify gap p px py w maxW minW surface border radius shadow onClick>`、`<Prose>`、`<Text inline size weight tone tabular strike clamp align>`、`<Heading level>`、`<Divider label>`、`<Alert title text tone>`",
-        "- 展示与控件：`<Media skuId={it.skuId} size=\"sm\" radius=\"md\" />`、`<Metric label value hint delta tone />`、`<Table title columns={[\"商品\",\"规格\",\"单价\"]} rows={[[...]]} />`、`<SegmentedProgress label total completed currentProgress unit tone />`、`<Progress label value max tone showPercent />`、`<Slider label min max step value unit onChange={setVal} />`、`<Stepper value min max step size label unit onChange={setQty} />`、`<Segmented size value options={[{label,value}]} onChange={setTab} />`、`<Pill label tone active onClick={...} />`、`<Button label variant size disabled fullWidth onClick={...} />`、`<Switch label checked onChange={...} />`、`<Checkbox label checked onChange={...} />`、`<Select label value options={[{label,value}]} onChange={...} />`",
-        "- 图表克制与命名铁律：**仅在用户明确要求柱状图/环形图/折线图/象限分布图时才渲染图表组件**（普通预算滑块或并排对比工作台必须渲染 `<Slider>` / `<Stepper>` / `<Table>`，不要堆砌多余图表；若未渲染 `<Slider>` 则文案绝不提“拖动滑块”）；图表 `items` 的 `label` 直接传完整 `it.title`（渲染器会自动省略号适配，**严禁手写 `it.title.slice(0, 8)` 切出半截残词**）；无促销降价时标题写“单价直观对比”（**严禁误写为“直降对比”**）。",
-        "- 横向柱状图 `<BarChart>`（仅允许 `title`, `subtitle`, `items`, `unit`, `prefix`, `max`, `height`, `selectedLabel`, `onSelect`）：",
-        "  `<BarChart title=\"单价直观对比\" items={activeList.map((it) => ({ label: it.title, value: Number((it.priceCent / 100).toFixed(2)) }))} prefix=\"¥\" />`",
-        "- 环形占比图 `<DonutChart>`（仅允许 `title`, `subtitle`, `items`, `unit`, `prefix`, `height`, `centerLabel`, `selectedLabel`, `onSelect`；**严禁传 `data`/`segments`/`total`**）：",
-        "  `<DonutChart title=\"各项花费占比\" centerLabel=\"已选合计\" items={chosenRows.map((r) => ({ label: r.it.title, value: Number(((r.it.priceCent * r.qty) / 100).toFixed(2)) }))} prefix=\"¥\" />`",
-        "- 标准趋势折线图 `<LineChart>`（仅传 `title`, `subtitle`, `labels`, `series` `[{ name, values }]` 或 `items` `[{ label, value }]`, `unit`, `prefix`；**标准折线图严禁传 `mode=\"quadrant\"` 或 `points`！**）：",
-        "  `<LineChart title=\"周一至周五累计花费趋势\" labels={[\"周一\", \"周二\", \"周三\", \"周四\", \"周五\"]} series={[{ name: \"累计花费\", values: [1, 2, 3, 4, 5].map((d) => Number(((dailyCent * d) / 100).toFixed(2))) }]} prefix=\"¥\" />`",
-        "- 二维散点象限图 `<LineChart mode=\"quadrant\">`（仅在画二维价格×甜度/属性象限时使用）：",
-        "  `<LineChart mode=\"quadrant\" title=\"价格 × 甜度分布象限\" points={pts} xLabel=\"单价（元，越靠左越实惠）\" yLabel=\"甜度指数（越低越清爽）\" xMin={0} xMax={maxPrice} yMin={0} yMax={100} xThreshold={priceCap} yThreshold={sugarCap} quadrantLabels={[\"实惠偏甜\", \"高价偏甜\", \"实惠清爽\", \"高价清爽\"]} onSelect={(skuId) => toggleSku(String(skuId))} />`",
-    ]
-)
+SINGLE_STREAM_COMPONENT_WHITELIST = build_component_whitelist_from_spec(include_chart_examples=True)
 
 
 def build_single_stream_interleaved_prompt(

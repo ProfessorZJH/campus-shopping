@@ -144,6 +144,7 @@ export function wrapAssembledProgram(messageId: string, orderedCodeParts: readon
     '  var getCatalog = __rt.getCatalog;',
     '  var getItem = __rt.getItem;',
     '  var syncProposalDraft = __rt.syncProposalDraft;',
+    '  var Fn = __rt.Fn;',
     '  var __children = [];',
     '  function __push(item) {',
     '    if (item === null || item === undefined || item === false || item === true) return;',

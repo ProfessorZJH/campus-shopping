@@ -295,6 +295,153 @@ const SANDBOX_BOOTSTRAP_JS = `
     return intVal;
   }
 
+  var __FORBIDDEN_FN_KEYS = Object.freeze({
+    __proto__: true,
+    prototype: true,
+    constructor: true
+  });
+
+  function __extractValue(item, keyOrSelector, idx) {
+    if (typeof keyOrSelector === "function") {
+      return keyOrSelector(item, idx);
+    }
+    if (typeof keyOrSelector === "string") {
+      if (__hasOwn.call(__FORBIDDEN_FN_KEYS, keyOrSelector)) return undefined;
+      return item && typeof item === "object" ? item[keyOrSelector] : undefined;
+    }
+    return item;
+  }
+
+  function __fnRound(value, decimals) {
+    var v = Number(value);
+    if (!Number.isFinite(v)) return 0;
+    var d = decimals === undefined ? 2 : Math.floor(Number(decimals));
+    if (!Number.isFinite(d) || d < 0) d = 0;
+    if (d > 8) d = 8;
+    var factor = Math.pow(10, d);
+    var sign = v < 0 ? -1 : 1;
+    var res = sign * Math.round((Math.abs(v) + 1e-12) * factor) / factor;
+    return res === 0 ? 0 : res;
+  }
+
+  var __sandboxFn = Object.freeze({
+    clamp: function clamp(value, min, max) {
+      var lo = Number(min);
+      var hi = Number(max);
+      if (!Number.isFinite(lo)) lo = 0;
+      if (!Number.isFinite(hi)) hi = lo;
+      if (lo > hi) {
+        var tmp = lo;
+        lo = hi;
+        hi = tmp;
+      }
+      var v = Number(value);
+      if (!Number.isFinite(v)) return lo;
+      if (v < lo) return lo;
+      if (v > hi) return hi;
+      return v;
+    },
+    percent: function percent(part, total, decimals) {
+      var p = Number(part);
+      var t = Number(total);
+      if (!Number.isFinite(p) || !Number.isFinite(t) || t <= 0) return 0;
+      return __fnRound((p / t) * 100, decimals === undefined ? 0 : decimals);
+    },
+    round: __fnRound,
+    formatYuan: function formatYuan(cent, opts) {
+      var n = Number(cent);
+      if (!Number.isFinite(n)) n = 0;
+      var neg = n < 0;
+      var absYuan = (Math.abs(n) / 100).toFixed(2);
+      if (neg) return "-¥" + absYuan;
+      if (opts && typeof opts === "object" && opts.signed === true && n > 0) {
+        return "+¥" + absYuan;
+      }
+      return "¥" + absYuan;
+    },
+    sum: function sum(items, keyOrSelector) {
+      if (!__isArray(items)) return 0;
+      var total = 0;
+      for (var i = 0; i < items.length; i++) {
+        var n = Number(__extractValue(items[i], keyOrSelector, i));
+        if (Number.isFinite(n)) total += n;
+      }
+      return total;
+    },
+    stats: function stats(items, keyOrSelector) {
+      if (!__isArray(items)) {
+        return { count: 0, sum: 0, avg: 0, min: 0, max: 0 };
+      }
+      var count = 0;
+      var total = 0;
+      var minVal = Infinity;
+      var maxVal = -Infinity;
+      for (var i = 0; i < items.length; i++) {
+        var n = Number(__extractValue(items[i], keyOrSelector, i));
+        if (!Number.isFinite(n)) continue;
+        count += 1;
+        total += n;
+        if (n < minVal) minVal = n;
+        if (n > maxVal) maxVal = n;
+      }
+      if (count === 0) {
+        return { count: 0, sum: 0, avg: 0, min: 0, max: 0 };
+      }
+      return {
+        count: count,
+        sum: total,
+        avg: total / count,
+        min: minVal,
+        max: maxVal
+      };
+    },
+    groupBy: function groupBy(items, keyOrSelector) {
+      var out = {};
+      if (!__isArray(items)) return out;
+      for (var i = 0; i < items.length; i++) {
+        var rawKey = __extractValue(items[i], keyOrSelector, i);
+        var key = rawKey === null || rawKey === undefined ? "其他" : String(rawKey);
+        if (__hasOwn.call(__FORBIDDEN_FN_KEYS, key)) continue;
+        if (!__hasOwn.call(out, key)) out[key] = [];
+        out[key].push(items[i]);
+      }
+      return out;
+    },
+    sortBy: function sortBy(items, keyOrSelector, order) {
+      if (!__isArray(items)) return [];
+      var dir = order === "desc" ? -1 : 1;
+      var wrapped = [];
+      for (var i = 0; i < items.length; i++) {
+        wrapped.push({
+          item: items[i],
+          key: __extractValue(items[i], keyOrSelector, i),
+          idx: i
+        });
+      }
+      wrapped.sort(function (a, b) {
+        var ka = a.key;
+        var kb = b.key;
+        var aEmpty = ka === null || ka === undefined || (typeof ka === "number" && !Number.isFinite(ka));
+        var bEmpty = kb === null || kb === undefined || (typeof kb === "number" && !Number.isFinite(kb));
+        if (aEmpty && bEmpty) return a.idx - b.idx;
+        if (aEmpty) return 1;
+        if (bEmpty) return -1;
+        if (typeof ka === "number" && typeof kb === "number") {
+          if (ka !== kb) return (ka - kb) * dir;
+          return a.idx - b.idx;
+        }
+        var sa = String(ka);
+        var sb = String(kb);
+        if (sa < sb) return -1 * dir;
+        if (sa > sb) return 1 * dir;
+        return a.idx - b.idx;
+      });
+      var result = [];
+      for (var j = 0; j < wrapped.length; j++) result.push(wrapped[j].item);
+      return result;
+    }
+  });
+
   function __makeRuntimeForPass(targetVersion, targetHandlers, targetEventIds, targetWarnings) {
     function __evt(nodeId, eventName, handler) {
       if (typeof handler !== "function") return "";
@@ -393,7 +540,8 @@ const SANDBOX_BOOTSTRAP_JS = `
       __CATALOG__: __authority,
       getCatalog: getCatalog,
       getItem: getItem,
-      syncProposalDraft: syncProposalDraft
+      syncProposalDraft: syncProposalDraft,
+      Fn: __sandboxFn
     });
   }
 

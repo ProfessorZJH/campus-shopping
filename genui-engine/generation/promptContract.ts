@@ -13,6 +13,7 @@
 
 import {
   ALLOWED_COMPONENTS,
+  ALLOWED_FN_HELPERS,
   COMPONENT_ALLOWED_EVENTS,
   COMPONENT_ALLOWED_PROPS,
   FORBIDDEN_PROP_KEYS,
@@ -97,6 +98,9 @@ export function buildGenerationSystemPrompt(): string {
     '',
     '## Allowed Component Catalog (Generated from Formal Protocol)',
     formatCatalogSpec(),
+    '',
+    '## Built-in Pure Helpers (`Fn.*`)',
+    ...ALLOWED_FN_HELPERS.map((h) => `- \`${h.signature}\`: ${h.description}`),
     '',
     '## Hard Safety & Resource Limits',
     `- Max source size: ${PROTOCOL_LIMITS.maxSourceBytes} bytes; max nodes: ${PROTOCOL_LIMITS.maxNodes}; max tree depth: ${PROTOCOL_LIMITS.maxDepth}; max interactive events: ${PROTOCOL_LIMITS.maxEventsPerMessage}; max array items: ${PROTOCOL_LIMITS.maxArrayItems}.`,
