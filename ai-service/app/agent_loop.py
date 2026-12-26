@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import contextvars
 from dataclasses import dataclass, field
 import json
 import re
@@ -168,11 +169,17 @@ _PREFETCH_BUDGET_RE = re.compile(
 )
 _PREFETCH_NOISE_RE = re.compile(
     r"(?:宿舍\s*\d+\s*人|\d+\s*人|看球|熬夜|复习|自习|通宵|帮我|给我|请帮我|我想|我要|想要|"
-    r"做个|做一个|画个|画一个|生成|展示|给我看|用|并|以及|顺便|一起|"
+    r"做个|做一个|画个|画一个|绘制|画出|画张|画|生成|展示|给我看|用|并|以及|顺便|一起|"
     r"预算滑块|滑块|滑杆|交互工作台|工作台|二维象限图|象限图|象限|柱状图|折线图|环形图|"
     r"并排对比|横向对比|对比一下|对比|比价|横评|推荐几款|推荐一下|推荐|选购|挑选|凑单|搭配|清单|找一下|找|买点|买些|买|"
     r"几款|两款|三款|一款|哪些|有什么|哪种|哪个|最好|好喝的|好吃的|实惠的|便宜的|性价比高的|的)"
 )
+_IN_CATALOG_PREFETCH: contextvars.ContextVar[bool] = contextvars.ContextVar("in_catalog_prefetch", default=False)
+
+
+def is_in_catalog_prefetch() -> bool:
+    """判断当前调用是否处于首轮确定性预召回阶段（用于跳过慢速公网 Embedding 语义召回，直走毫秒级 MySQL 检索）。"""
+    return bool(_IN_CATALOG_PREFETCH.get())
 
 
 def plan_catalog_prefetch(
@@ -557,12 +564,15 @@ def run_agent_turn(
                 validated_pf = validate_tool_call_args("search_catalog", pf_args)
                 label = f"预召回 · {_tool_display_label('search_catalog', validated_pf)}"
                 emit("tool_call", {"callId": call_id, "tool": "search_catalog", "label": label})
+                pf_tok = _IN_CATALOG_PREFETCH.set(True)
                 try:
                     res = tool_executor("search_catalog", validated_pf)
                     if not isinstance(res, dict):
                         res = {"items": []}
                 except Exception:
                     res = {"items": []}
+                finally:
+                    _IN_CATALOG_PREFETCH.reset(pf_tok)
                 dur = round((time.perf_counter() - t0) * 1000)
                 summary, status = _summarize_tool_result("search_catalog", res)
                 emit("tool_result", {"callId": call_id, "tool": "search_catalog", "summary": summary, "durationMs": dur, "status": status})

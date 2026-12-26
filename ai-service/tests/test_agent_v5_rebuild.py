@@ -890,7 +890,7 @@ def test_plan_catalog_prefetch_routes_shopping_and_skips_non_shopping():
 
     quadrant = plan_catalog_prefetch("对比几款无糖饮品并画象限图")
     assert len(quadrant) == 1
-    assert "无糖饮品" in quadrant[0]["query"]
+    assert quadrant[0]["query"] == "无糖饮品"
 
     cheap = plan_catalog_prefetch("推荐20元以内便宜的气泡水")
     assert len(cheap) == 1
@@ -1054,4 +1054,47 @@ def test_prefetch_exception_degrades_gracefully_without_blocking_turn():
     assert "请稍后重试检索" in res.answer
     assert res.diagnostics["phaseTimingsMs"]["prefetchHitCount"] == 0
     assert res.diagnostics["phaseTimingsMs"]["prefetchFastPath"] is False
+
+
+def test_prefetch_skips_semantic_embedding_recall_while_llm_search_keeps_it():
+    from app.agent_loop import is_in_catalog_prefetch
+
+    observed_flags: list[tuple[str, bool]] = []
+    llm_rounds = 0
+
+    class FollowupSearchProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, tool_choice=None, meta_sink=None, cancel_check=None, call_role="primary"):
+            nonlocal llm_rounds
+            if llm_rounds == 0:
+                llm_rounds += 1
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {"id": "c_llm_search", "type": "function", "function": {"name": "search_catalog", "arguments": json.dumps({"query": "解腻提神饮品"})}},
+                        ],
+                    )
+                ])
+            llm_rounds += 1
+            return iter([AgentStreamChunk(kind="content", text="已为您查询完成。"), AgentStreamChunk(kind="done", finish_reason="stop")])
+
+    def _exec(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name == "search_catalog":
+            observed_flags.append((str(args.get("query") or ""), is_in_catalog_prefetch()))
+            return {"items": [{"skuId": "sku-x", "title": "乌龙茶", "priceCent": 500, "available": 5}], "distinctMerchants": 1}
+        return {}
+
+    res = run_agent_turn(
+        provider=FollowupSearchProvider(),
+        tool_executor=_exec,
+        question="对比几款无糖饮品并画象限图",
+        enable_intelligent_ui=False,
+        enable_catalog_prefetch=True,
+    )
+    assert res.answer
+    assert observed_flags == [("无糖饮品", True), ("解腻提神饮品", False)]
+
 
