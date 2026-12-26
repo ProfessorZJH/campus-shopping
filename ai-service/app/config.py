@@ -117,6 +117,7 @@ class Settings:
     vision_model: str = ""
     vision_timeout_seconds: float = 25.0
     agent_semantic_recall_budget_ms: int = 650
+    agent_catalog_prefetch_enabled: bool = True
 
     def __init__(self, api_key: str = "", _legacy_storage_arg: str | None = None, **kwargs: Any):
         del _legacy_storage_arg
@@ -307,6 +308,7 @@ class Settings:
             vision_model=os.getenv("VISION_MODEL", ""),
             vision_timeout_seconds=float(os.getenv("VISION_TIMEOUT_SECONDS", "25.0") or "25.0"),
             agent_semantic_recall_budget_ms=int(os.getenv("AGENT_SEMANTIC_RECALL_BUDGET_MS", "650") or "650"),
+            agent_catalog_prefetch_enabled=_parse_bool_env(os.getenv("AGENT_CATALOG_PREFETCH_ENABLED"), default=True),
         )
 
     def validate(self) -> None:

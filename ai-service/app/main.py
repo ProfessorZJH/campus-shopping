@@ -1359,7 +1359,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/v1/agent/run", dependencies=[Depends(authorized)])
     def agent_run(request: AgentTurnRequest, http_request: Request):
-        from .agent_loop import run_agent_turn
+        from .agent_loop import is_in_catalog_prefetch, run_agent_turn
         from .intelligent_ui import compiler_service_key
         from .tool_rpc_client import JavaToolRpcClient
 
@@ -1375,7 +1375,7 @@ def create_app(settings: Settings | None = None):
             ) as rpc:
                 def _exec_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
                     payload = dict(args)
-                    if tool_name == "search_catalog":
+                    if tool_name == "search_catalog" and not is_in_catalog_prefetch():
                         sem_ids = _recall_semantic_product_ids_within_budget(args)
                         if sem_ids:
                             payload["semanticProductIds"] = sem_ids
@@ -1396,6 +1396,7 @@ def create_app(settings: Settings | None = None):
                     enable_intelligent_ui=bool(request.enableIntelligentUi),
                     iui_service_key=iui_key,
                     iui_provider=_resolve_iui_provider() if request.enableIntelligentUi else None,
+                    enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
                 )
             return {
                 "answer": res.answer,
@@ -1419,7 +1420,7 @@ def create_app(settings: Settings | None = None):
 
     @app.post("/v1/agent/stream", dependencies=[Depends(authorized)])
     async def agent_stream(request: AgentTurnRequest, http_request: Request):
-        from .agent_loop import AgentTurnCancelled, run_agent_turn
+        from .agent_loop import AgentTurnCancelled, is_in_catalog_prefetch, run_agent_turn
         from .intelligent_ui import compiler_service_key
         from .tool_rpc_client import JavaToolRpcClient
 
@@ -1471,7 +1472,7 @@ def create_app(settings: Settings | None = None):
                     ) as rpc:
                         def _exec_tool(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
                             payload = dict(args)
-                            if tool_name == "search_catalog":
+                            if tool_name == "search_catalog" and not is_in_catalog_prefetch():
                                 sem_ids = _recall_semantic_product_ids_within_budget(args)
                                 if sem_ids:
                                     payload["semanticProductIds"] = sem_ids
@@ -1494,6 +1495,7 @@ def create_app(settings: Settings | None = None):
                             enable_intelligent_ui=bool(request.enableIntelligentUi),
                             iui_service_key=iui_key,
                             iui_provider=_resolve_iui_provider() if request.enableIntelligentUi else None,
+                            enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
                         )
                     publish("done", {
                         "answer": res.answer,
