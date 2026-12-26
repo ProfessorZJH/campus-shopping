@@ -195,14 +195,22 @@ const effectiveAuthority = computed<AuthoritySnapshot & { planTitle?: string }>(
         ? Math.trunc(it.priceCent)
         : Number(existing?.priceCent || 0);
     const available =
-      typeof it.available === 'number' && Number.isFinite(it.available)
-        ? Math.max(0, Math.trunc(it.available))
-        : Number(existing?.available || 0);
+      typeof it.available === 'number' && Number.isFinite(it.available) && it.available > 0
+        ? Math.trunc(it.available)
+        : existing && typeof existing.available === 'number' && existing.available > 0
+          ? Math.trunc(existing.available)
+          : typeof it.available === 'number' && Number.isFinite(it.available)
+            ? Math.max(0, Math.trunc(it.available))
+            : 0;
     const quoteVersion =
       typeof it.quoteVersion === 'number' && Number.isFinite(it.quoteVersion)
         ? Math.trunc(it.quoteVersion)
         : Number(existing?.quoteVersion || 1);
-    const tradable = priceCent > 0 && available > 0;
+    const isAlreadyConfirmed =
+      String(rawAuth.proposalStatus || props.proposalStatus || '').toUpperCase() === 'CONFIRMED';
+    const tradable = isAlreadyConfirmed
+      ? existing?.tradable !== false
+      : priceCent > 0 && available > 0;
     if (existing) {
       itemsBySku[skuId] = {
         ...existing,
@@ -299,9 +307,11 @@ const authoritySignature = computed(() => {
       const it = auth.itemsBySku[id];
       return `${id}:${it.priceCent}:${it.available}:${it.tradable ? 1 : 0}:${it.quoteVersion ?? 0}`;
     });
+  // Do NOT include proposalStatus in authoritySignature: confirming/rejecting a proposal
+  // only updates the host action bar and must NEVER trigger a QuickJS rerender that wipes
+  // charts or resets user-adjusted interactive state.
   return JSON.stringify({
     p: auth.proposalId,
-    s: auth.proposalStatus,
     r: auth.proposalRevision,
     b: auth.budgetMaxCent,
     items: itemSigs,

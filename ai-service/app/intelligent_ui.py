@@ -331,26 +331,25 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
     <Text size="xs" tone={over ? "danger" : "tertiary"}>{over ? `本轮预算 ¥${budget} · 超支 ${rawPct}%` : `本轮预算 ¥${budget} · 预算内`}</Text>
   </Box>
 
-  <Box align="center" gap="xs" py="xs">
-    <Svg viewBox="0 0 168 168" maxW={144} ariaLabel="预算使用圆环">
+  <Box direction="row" align="center" justify="between" gap="lg" wrap>
+    <Svg viewBox="0 0 168 168" maxW={112} ariaLabel="预算使用圆环">
       <Circle cx="84" cy="84" r={ringR} fill="none" stroke="rgba(15,23,42,0.08)" strokeWidth="8.5" />
       <Circle cx="84" cy="84" r={ringR} fill="none" stroke={over ? "#dc2626" : "var(--g-accent)"} strokeWidth="8.5" strokeLinecap="round" strokeDasharray={`${ringDash} ${Math.round(ringC)}`} transform="rotate(-90 84 84)" />
       <SvgText x="84" y="64" textAnchor="middle" fontSize="9.5" fill={over ? "#dc2626" : "var(--g-muted)"}>预算已用</SvgText>
       <SvgText x="84" y="89" textAnchor="middle" fontSize="21" fontWeight="700" fill={over ? "#dc2626" : "var(--g-ink)"}>¥{(totalCent / 100).toFixed(2)}</SvgText>
       <SvgText x="84" y="108" textAnchor="middle" fontSize="10" fill={over ? "#dc2626" : "var(--g-muted)"}>占用 {rawPct}%</SvgText>
     </Svg>
+    <Box display="grid" columns={2} gap="md" flex="1">
+      <Metric label="人均花费" value={`¥${perPerson}`} tone={over ? "danger" : "accent"} />
+      <Metric label="预算余量" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "default"} />
+    </Box>
   </Box>
 
   <Slider label="本轮预算上限" min={10} max={maxSliderBudget} step={5} value={budget} unit="元" onChange={setBudget} />
 
-  <Box display="grid" columns={2} gap="md" border="top" py="md">
+  <Box display="grid" columns={2} gap="md" border="top" py="sm">
     <Select label="同行人数" value={String(people)} onChange={(v) => setPeople(Number(v) || 2)} options={[{ label: "1 人", value: "1" }, { label: "2 人", value: "2" }, { label: "4 人", value: "4" }, { label: "6 人", value: "6" }]} />
     <Switch label="仅同店自提" checked={sameStore} onChange={setSameStore} />
-  </Box>
-
-  <Box display="grid" columns={2} gap="md">
-    <Metric label="人均花费" value={`¥${perPerson}`} tone={over ? "danger" : "accent"} />
-    <Metric label="预算余量" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "default"} />
   </Box>
 
   <Box border="top">
@@ -358,12 +357,9 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
       const q = qtyBySku[it.skuId] || 0;
       return (
         <Box key={it.skuId} direction="row" align="center" justify="between" py="sm" border="bottom" gap="sm">
-          <Box direction="row" align="center" gap="sm" flex="1">
-            <Media skuId={it.skuId} size="sm" radius="md" />
-            <Box gap="none" flex="1">
-              <Text size="sm" weight={q > 0 ? "semibold" : "medium"} clamp={1}>{it.title}</Text>
-              <Text size="xs" tone="tertiary">{it.storeName}{it.specKey ? ` · ${it.specKey}` : ""}{it.unitPriceLabel ? ` · ${it.unitPriceLabel}` : ""} · 库存 {it.available}</Text>
-            </Box>
+          <Box gap="none" flex="1">
+            <Text size="sm" weight={q > 0 ? "semibold" : "medium"} clamp={1}>{it.title}</Text>
+            <Text size="xs" tone="tertiary">{it.storeName}{it.specKey ? ` · ${it.specKey}` : ""}{it.unitPriceLabel ? ` · ${it.unitPriceLabel}` : ""} · 库存 {it.available}</Text>
           </Box>
           <Box direction="row" align="center" gap="md">
             <Box align="end" gap="none">
@@ -442,10 +438,10 @@ const tableRows = ranked.map((r) => (
 syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
-<Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
+<Stack gap={14}>
   <Box direction="row" align="center" justify="between" wrap gap="sm">
     <Box gap="none">
-      <Text size="md" weight="semibold">饮品权衡工作台</Text>
+      <Text size="md" weight="semibold">饮品权衡对比</Text>
       {budgetCent > 0 && (
         <Text size="xs" tone={over ? "danger" : "tertiary"}>
           本轮预算 ¥{(budgetCent / 100).toFixed(2)} · 当前合计 ¥{(totalCent / 100).toFixed(2)}{over ? "（已超预算）" : ""}
@@ -455,24 +451,19 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
     <Segmented size="sm" value={priority} onChange={setPriority} options={[{ label: "折合单价优先", value: "unit_price" }, { label: "单价优先", value: "price" }, { label: "低咖啡因优先", value: "caffeine" }]} />
   </Box>
 
-  <Box display="grid" columns={2} gap="md">
+  <Grid columns={2} gap={12}>
     {ranked.slice(0, 2).map((row, idx) => {
       const q = qtyBySku[row.it.skuId] || 0;
       return (
-        <Box key={row.it.skuId} surface={idx === 0 ? "accent-soft" : "subtle"} radius="lg" p="lg" gap="sm">
-          <Box direction="row" align="center" gap="md">
-            <Media skuId={row.it.skuId} size="md" radius="md" />
-            <Box gap="xs" flex="1">
-              <Box direction="row" align="center" justify="between" gap="xs">
-                <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
-                {idx === 0 && <Pill tone="accent" label={topPillLabel} />}
-              </Box>
-              <Text size="xs" tone="tertiary">{row.it.specKey ? `${row.it.specKey} · ` : ""}库存 {row.it.available} 件</Text>
-              <Box direction="row" align="baseline" gap="sm">
-                <Text size="lg" weight="bold" tabular>{row.priceLabel}</Text>
-                {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
-              </Box>
-            </Box>
+        <Box key={row.it.skuId} surface={idx === 0 ? "accent-soft" : "subtle"} border="hairline" radius="lg" p="lg" gap="sm">
+          <Box direction="row" align="center" justify="between" gap="xs">
+            <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
+            {idx === 0 && <Pill tone="accent" label={topPillLabel} />}
+          </Box>
+          <Text size="xs" tone="tertiary">{row.it.specKey ? `${row.it.specKey} · ` : ""}库存 {row.it.available} 件</Text>
+          <Box direction="row" align="baseline" gap="sm">
+            <Text size="xl" weight="bold" tabular>{row.priceLabel}</Text>
+            {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
           </Box>
           <Box direction="row" align="center" justify="between" gap="xs" wrap>
             <Box direction="row" align="center" gap="xs" wrap>
@@ -484,12 +475,10 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
         </Box>
       );
     })}
-  </Box>
+  </Grid>
 
   <Table title="全部候选参数一览" columns={tableColumns} rows={tableRows} />
-
-  <Text size="xs" tone="tertiary">折合单价基于商品规格自动折算，确认加购时会再次核验实时库存与价格。</Text>
-</Box>
+</Stack>
 
 ### 选购小结
 
@@ -962,6 +951,7 @@ def build_single_stream_interleaved_prompt(
             "   - 紧接着输出 `:::js` ... `:::` 状态与派生计算逻辑，随后按上方推荐布局路由自由组合合法顶层原语（`<Box>`、`<Stack>`、`<Grid>` 或 `<Prose>`，无需千篇一律套厚白底卡片）；",
             "   - 在顶层 JSX 标签严格闭合后，单独另起一行顶格输出 `:::end`！",
             "   - **权威数据与一致性铁律**：所有商品必须从只读全局对象 `__CATALOG__.items` 读取；初始勾选与件数必须 100% 从 `__CATALOG__.defaultSkuIds` 与 `__CATALOG__.proposalQuantities` 初始化，并调用 `syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined)`；数字字段（`it.sugarScore`、`it.caffeineScore`）使用 `??` 而非 `||`；`q > 1` 时显示加粗行小计 `¥{((it.priceCent * q) / 100).toFixed(2)}` 及单价×数量；超预算时状态词、圆环与人均花费全部切为 `tone=\"danger\"` 且负数格式化为 `-¥X.XX`；对比表严禁杜撰黑盒 `综合分`；按用户请求的图表类型精确选用 `<BarChart>`、`<DonutChart>`、标准趋势 `<LineChart labels={...} series={...} />` 或二维散点 `<LineChart mode=\"quadrant\" points={...} />`；每个 JSX 变量必须先声明再使用，所有标签严格闭合。",
+            "   - **视觉克制与呼吸感**：优先用大号 `tabular-nums` 价格层级、语义胶囊与智能对比矩阵 `<Table>` 呈现商品，非明确要求看商品外观时不要在每行塞入 `<Media>` 缩略图，保持 OpenAI Visual Answers 级清爽留白。",
             "3. **第三段：精炼买手收尾（`tail_md`，严禁复读商品清单）**",
             f"   - 在 `:::end` 之后另起一行，**严禁把上方交互组件里已展示的 {slot_count} 款商品逐条复读成 Markdown 列表**；只用 2–3 句高信息密度的自然中文给出买手取舍建议（说明各款定位差异与当前默认方案实算合计 **{total_yuan}**，提醒可在上方组件直接切换或调件数）；",
             "   - 若前文查询过门店规则/自提营业时间/订单事实，在此一并给出清晰直接的回答；",

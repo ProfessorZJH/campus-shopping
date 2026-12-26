@@ -18,22 +18,22 @@ import {
 } from 'chart.js';
 
 export const IUI_CHART_PALETTE: readonly string[] = [
-  '#10a37f',
-  '#3b82f6',
-  '#6366f1',
-  '#f59e0b',
-  '#0ea5a4',
-  '#ec4899',
-  '#64748b',
+  '#4f46e5',
+  '#0284c7',
+  '#059669',
+  '#d97706',
+  '#e11d48',
+  '#7c3aed',
+  '#475569',
 ];
 
 export const IUI_CHART_DARK_PALETTE: readonly string[] = [
-  '#34d399',
-  '#60a5fa',
   '#818cf8',
+  '#38bdf8',
+  '#34d399',
   '#fbbf24',
-  '#2dd4bf',
-  '#f472b6',
+  '#fb7185',
+  '#a78bfa',
   '#94a3b8',
 ];
 
@@ -97,10 +97,10 @@ export function readIuiChartTheme(canvas?: HTMLCanvasElement | null): IuiChartTh
       gridLine: 'rgba(15, 23, 42, 0.065)',
       accent: '#10a37f',
       accentSoft: 'rgba(16, 163, 127, 0.14)',
-      tooltipBg: 'rgba(255, 255, 255, 0.96)',
-      tooltipTitle: '#0d0d0d',
-      tooltipBody: '#334155',
-      tooltipBorder: 'rgba(15, 23, 42, 0.1)',
+      tooltipBg: 'rgba(15, 23, 42, 0.94)',
+      tooltipTitle: '#f8fafc',
+      tooltipBody: '#e2e8f0',
+      tooltipBorder: 'rgba(255, 255, 255, 0.1)',
       fontFamily: defaultFont,
       palette: IUI_CHART_PALETTE,
     };
