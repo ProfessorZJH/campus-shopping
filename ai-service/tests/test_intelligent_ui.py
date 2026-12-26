@@ -382,3 +382,46 @@ def test_build_single_stream_prompt_and_urlopen_monkeypatch_compat(monkeypatch):
     assert cli.push_chunk("<Box />", is_final=True)["program"]["programVersion"] == 1
     cli.dispose()
     assert len(called_urls) == 4
+
+
+def test_protocol_spec_ssot_matches_genui_engine_and_drives_python_whitelist():
+    from pathlib import Path
+
+    from app.intelligent_ui import (
+        SINGLE_STREAM_COMPONENT_WHITELIST,
+        load_protocol_spec,
+    )
+
+    repo_root = Path(__file__).resolve().parents[2]
+    engine_spec_path = repo_root / "genui-engine" / "protocol" / "spec.json"
+    python_spec_path = repo_root / "ai-service" / "app" / "iui_protocol_spec.json"
+
+    assert engine_spec_path.exists()
+    assert python_spec_path.exists()
+    assert python_spec_path.read_text(encoding="utf-8") == engine_spec_path.read_text(encoding="utf-8")
+
+    spec = load_protocol_spec()
+    assert spec["schemaVersion"] == "iui-protocol-spec/1.0"
+    assert len(spec["components"]) == 40
+    assert [h["name"] for h in spec["fnHelpers"]] == [
+        "clamp",
+        "percent",
+        "round",
+        "formatYuan",
+        "sum",
+        "stats",
+        "groupBy",
+        "sortBy",
+    ]
+
+    # Prompt whitelist dynamically reflects spec.json props & Fn.* helpers
+    assert "spec.json" in SINGLE_STREAM_COMPONENT_WHITELIST
+    for helper in spec["fnHelpers"]:
+        assert helper["signature"] in SINGLE_STREAM_COMPONENT_WHITELIST
+    assert "`selectedLabel`" in SINGLE_STREAM_COMPONENT_WHITELIST
+    assert "`quadrantLabels`" in SINGLE_STREAM_COMPONENT_WHITELIST
+
+    prompt = build_intelligent_ui_prompt("帮我做个预算滑块", has_candidates=True)
+    assert "Fn.formatYuan" in prompt
+    assert "Fn.sortBy" in prompt
+
