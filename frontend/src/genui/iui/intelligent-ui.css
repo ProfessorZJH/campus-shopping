@@ -5,58 +5,58 @@
 .iui-root {
   --g-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --g-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --g-bg: #ffffff;
+  --g-bg: #fcfcfc;
   --g-surface: #ffffff;
-  --g-surface-soft: #f4f5f7;
-  --g-surface-hover: #eceef2;
-  --g-border: rgba(15, 23, 42, 0.08);
-  --g-border-strong: rgba(15, 23, 42, 0.14);
+  --g-surface-soft: #f3f3f3;
+  --g-surface-hover: #ececec;
+  --g-border: rgba(0, 0, 0, 0.1);
+  --g-border-strong: rgba(0, 0, 0, 0.16);
   --g-text: #0d0d0d;
   --g-ink: var(--ai-ink-primary, #0d0d0d);
-  --g-muted: #525866;
-  --g-subtle: #868c98;
-  --g-cta: #14161a;
-  --g-cta-hover: #262a31;
-  --g-accent: var(--ai-accent, #10a37f);
-  --g-accent-hover: #0d8e6e;
-  --g-accent-deep: #047857;
-  --g-accent-soft: rgba(16, 163, 127, 0.09);
-  --g-accent-ring: rgba(16, 163, 127, 0.28);
+  --g-muted: #5d5d5d;
+  --g-subtle: #8f8f8f;
+  --g-cta: #0d0d0d;
+  --g-cta-hover: #242424;
+  --g-accent: #459b78;
+  --g-accent-hover: #388465;
+  --g-accent-deep: #00692a;
+  --g-accent-soft: rgba(69, 155, 120, 0.1);
+  --g-accent-ring: rgba(69, 155, 120, 0.32);
   --g-info: #0369a1;
   --g-info-soft: rgba(2, 132, 199, 0.085);
   --g-warn: #b45309;
-  --g-warn-soft: #fffbeb;
-  --g-danger: #dc2626;
-  --g-danger-soft: #fef2f2;
-  --g-success: #047857;
-  --g-success-soft: rgba(16, 163, 127, 0.1);
+  --g-warn-soft: rgba(217, 119, 6, 0.08);
+  --g-danger: #fa423e;
+  --g-danger-soft: transparent;
+  --g-success: #00692a;
+  --g-success-soft: rgba(0, 105, 42, 0.08);
   --g-radius: 16px;
-  --g-radius-sm: 11px;
-  --g-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
-  --g-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 20px -10px rgba(15, 23, 42, 0.08);
-  --g-shadow-hover: 0 2px 6px rgba(15, 23, 42, 0.045), 0 12px 28px -12px rgba(15, 23, 42, 0.12);
-  --g-shadow-float: 0 1px 3px rgba(15, 23, 42, 0.05), 0 14px 36px -14px rgba(15, 23, 42, 0.12);
+  --g-radius-sm: 12px;
+  --g-shadow-xs: none;
+  --g-shadow: none;
+  --g-shadow-hover: none;
+  --g-shadow-float: 0 1px 2px rgba(0, 0, 0, 0.12);
   --g-font:
-    'Inter', 'PingFang SC', 'HarmonyOS Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei',
-    -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    -apple-system-body, ui-sans-serif, -apple-system, system-ui, 'PingFang SC',
+    'HarmonyOS Sans SC', 'Segoe UI', Helvetica, Arial, sans-serif;
   --g-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --iui-bg: transparent;
-  --iui-surface-subtle: #f6f6f5;
+  --iui-surface-subtle: #fcfcfc;
   --iui-surface-card: #ffffff;
-  --iui-surface-tinted: #f1f3f2;
-  --iui-surface-accent-soft: #ecf7f3;
-  --iui-surface-inverse: #141414;
+  --iui-surface-tinted: #f7f7f7;
+  --iui-surface-accent-soft: rgba(69, 155, 120, 0.07);
+  --iui-surface-inverse: #0d0d0d;
   --iui-ink: var(--ai-ink-primary, #0d0d0d);
-  --iui-ink-secondary: var(--ai-ink-secondary, #525252);
-  --iui-ink-tertiary: var(--ai-ink-muted, #8a8a8a);
-  --iui-border: var(--ai-border, rgba(15, 23, 42, 0.09));
-  --iui-border-strong: var(--ai-border-strong, rgba(15, 23, 42, 0.16));
-  --iui-accent: var(--ai-accent, #10a37f);
-  --iui-accent-ink: #0a7a5f;
-  --iui-success: #0d8a5a;
-  --iui-warning: #a16207;
-  --iui-danger: #c62828;
+  --iui-ink-secondary: #5d5d5d;
+  --iui-ink-tertiary: #8f8f8f;
+  --iui-border: rgba(0, 0, 0, 0.1);
+  --iui-border-strong: rgba(0, 0, 0, 0.16);
+  --iui-accent: #459b78;
+  --iui-accent-ink: #00692a;
+  --iui-success: #00692a;
+  --iui-warning: #b45309;
+  --iui-danger: #fa423e;
   --iui-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
   width: 100%;
@@ -102,31 +102,31 @@
 
 .iui-root .iui-stack--card {
   background: var(--g-surface);
-  border: 1px solid rgba(15, 23, 42, 0.09);
+  border: 1px solid rgba(0, 0, 0, 0.1);
   border-radius: 16px;
-  padding: 16px 18px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.025);
+  padding: 16px;
+  box-shadow: none;
   transition: border-color 0.2s var(--g-ease);
 }
 
 .iui-root .iui-stack--card:hover {
-  border-color: rgba(15, 23, 42, 0.13);
+  border-color: rgba(0, 0, 0, 0.14);
 }
 
 .iui-root .iui-stack--card .iui-stack--card {
   background: transparent;
   border: none;
-  border-top: 1px solid rgba(15, 23, 42, 0.065);
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
   border-radius: 0;
   padding: 12px 0 0 !important;
   box-shadow: none;
 }
 
 .iui-root .iui-stack--subtle {
-  background: #f5f6f8;
-  border: 1px solid transparent;
-  border-radius: 13px;
-  padding: 14px 16px;
+  background: #fcfcfc;
+  border: none;
+  border-radius: 12px;
+  padding: 12px 14px;
 }
 
 .iui-root .iui-stack__title {
@@ -1391,7 +1391,7 @@
 }
 
 .iui-root .iui-shadow-xs {
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  box-shadow: none;
 }
 
 .iui-root .iui-shadow-float {
@@ -2829,31 +2829,114 @@
 }
 
 .iui-root .iui-leg-swatch--0 {
-  background-color: #10a37f;
+  background-color: #459b78;
 }
 
 .iui-root .iui-leg-swatch--1 {
-  background-color: #3b82f6;
+  background-color: #d97745;
 }
 
 .iui-root .iui-leg-swatch--2 {
-  background-color: #6366f1;
+  background-color: #d4a43c;
 }
 
 .iui-root .iui-leg-swatch--3 {
-  background-color: #f59e0b;
+  background-color: #8871b5;
 }
 
 .iui-root .iui-leg-swatch--4 {
-  background-color: #0ea5a4;
+  background-color: #98704d;
 }
 
 .iui-root .iui-leg-swatch--5 {
-  background-color: #ec4899;
+  background-color: #df91a9;
 }
 
 .iui-root .iui-leg-swatch--6 {
-  background-color: #64748b;
+  background-color: #929292;
+}
+
+/* OpenAI DIL v15 Above-bar Horizontal Comparison Layout */
+.iui-root .iui-dil-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.iui-root .iui-dil-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 2px;
+  margin: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+  transition: background-color 0.16s var(--g-ease);
+}
+
+.iui-root .iui-dil-bar-row:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.iui-root .iui-dil-bar-row.is-interactive {
+  cursor: pointer;
+}
+
+.iui-root .iui-dil-bar-row.is-interactive:hover {
+  background: rgba(0, 0, 0, 0.025);
+}
+
+.iui-root .iui-dil-bar-row.is-selected {
+  background: rgba(69, 155, 120, 0.07);
+  padding: 6px 8px;
+}
+
+.iui-root .iui-dil-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.iui-root .iui-dil-bar-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--iui-ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iui-root .iui-dil-bar-val {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--iui-ink);
+  flex-shrink: 0;
+}
+
+.iui-root .iui-dil-bar-val.is-best {
+  color: var(--iui-success);
+}
+
+.iui-root .iui-dil-bar-track {
+  width: 100%;
+  height: 22px;
+  border-radius: 6px;
+  background: rgba(136, 136, 136, 0.07);
+  overflow: hidden;
+}
+
+.iui-root .iui-dil-bar-fill {
+  height: 100%;
+  border-radius: 6px;
+  transition: width 0.24s var(--g-ease);
 }
 
 /* Accessible BarChart & Quadrant Interactive Pill Strips */
@@ -3111,7 +3194,7 @@
   color: var(--iui-ink);
 }
 
-/* Keynote-Grade Control Refinements & Dark Mode Harmony */
+/* OpenAI DIL v15 Pixel-Calibrated Controls & Dark Mode Harmony */
 .iui-root .iui-svg-maxw--2xs {
   max-width: 112px;
 }
@@ -3120,27 +3203,204 @@
   max-width: 156px;
 }
 
+/* DIL 24px pill light-gray slider track + uniquely shadowed white thumb */
+.iui-root .iui-slider-track-wrap {
+  height: 24px;
+}
+
 .iui-root .iui-slider-rail {
-  height: 6px;
-  background: rgba(15, 23, 42, 0.085);
+  height: 24px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.04);
 }
 
 .iui-root .iui-slider-fill {
-  background: var(--iui-ink);
+  background: rgba(0, 0, 0, 0.045);
+}
+
+.iui-root .iui-slider-native::-webkit-slider-runnable-track {
+  height: 24px;
 }
 
 .iui-root .iui-slider-native::-webkit-slider-thumb {
   width: 20px;
   height: 20px;
-  margin-top: -7px;
-  border: 2px solid var(--iui-ink);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18), 0 1px 2px rgba(15, 23, 42, 0.08);
+  margin-top: 2px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.iui-root .iui-slider-native:hover::-webkit-slider-thumb {
+  transform: scale(1.06);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.16);
+}
+
+/* DIL borderless 28x28 circular stepper */
+.iui-root .iui-stepper-control {
+  border: 0;
+  background: transparent;
+  gap: 4px;
+  height: 28px;
+  padding: 0;
+}
+
+.iui-root .iui-stepper-sm .iui-stepper-control {
+  height: 28px;
+}
+
+.iui-root .iui-stepper-btn,
+.iui-root .iui-stepper-sm .iui-stepper-btn {
+  width: 28px;
+  height: 28px;
+  background: transparent;
+  color: var(--iui-ink);
+}
+
+.iui-root .iui-stepper-btn:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.iui-root .iui-stepper-btn:disabled {
+  color: var(--iui-ink-tertiary);
+  opacity: 0.45;
+}
+
+/* DIL borderless floating segmented control (#F3F3F3 pill thumb) */
+.iui-root .iui-segmented {
+  background: transparent;
+  padding: 2px;
+  height: 36px;
 }
 
 .iui-root .iui-segmented-thumb {
-  box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.08),
-    0 3px 8px -2px rgba(15, 23, 42, 0.08);
+  background: #f3f3f3;
+  box-shadow: none;
+}
+
+.iui-root .iui-segmented-btn {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--iui-ink-tertiary);
+  padding: 0 14px;
+}
+
+.iui-root .iui-segmented-btn.is-active {
+  color: var(--iui-ink);
+  font-weight: 500;
+}
+
+/* DIL restrained KPI scale (24px / 600) */
+.iui-root .iui-metric-label {
+  font-size: 13.5px;
+  color: var(--iui-ink-secondary);
+}
+
+.iui-root .iui-metric-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.33;
+}
+
+/* DIL 3px ultra-thin progress bar */
+.iui-root .iui-progress__track {
+  height: 3px;
+  border-radius: 9999px;
+  background: #f3f3f3;
+}
+
+.iui-root .iui-progress__fill {
+  background: #459b78;
+}
+
+.iui-root .iui-progress__fill--error,
+.iui-root .iui-progress__fill--danger {
+  background: #dc4444;
+}
+
+/* DIL borderless transparent alert (zero heavy red/amber banner box) */
+.iui-root .iui-alert {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 4px 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.iui-root .iui-alert-danger {
+  background: transparent;
+  color: #fa423e;
+}
+
+.iui-root .iui-alert-danger .iui-alert-icon,
+.iui-root .iui-alert-danger .iui-alert-title {
+  color: #fa423e;
+}
+
+.iui-root .iui-alert-success {
+  background: transparent;
+  color: #00692a;
+}
+
+.iui-root .iui-alert-success .iui-alert-icon,
+.iui-root .iui-alert-success .iui-alert-title {
+  color: #00692a;
+}
+
+.iui-root .iui-alert-warning {
+  background: transparent;
+  color: #b45309;
+}
+
+/* DIL 36px pill buttons & 28px black-active filter chips */
+.iui-root .iui-btn {
+  height: 36px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.iui-root .iui-btn--sm {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 13px;
+}
+
+.iui-root .iui-btn--secondary {
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  color: var(--iui-ink);
+  box-shadow: none;
+}
+
+.iui-root .iui-btn--secondary:hover:not(:disabled) {
+  background: #fcfcfc;
+  border-color: rgba(0, 0, 0, 0.18);
+}
+
+.iui-root .iui-pill-md {
+  height: 28px;
+  padding: 0 13px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.iui-root .iui-pill.is-clickable:not(.is-active) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--iui-ink-secondary);
+}
+
+.iui-root .iui-pill.is-clickable:not(.is-active):hover {
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--iui-ink);
+}
+
+.iui-root .iui-pill.is-active {
+  background: #0d0d0d;
+  color: #ffffff;
+  border-color: #0d0d0d;
 }
 
 html[data-color-mode='dark'] .iui-root {

@@ -322,34 +322,59 @@ const ringDash = Math.round((arcPct / 100) * ringC);
 const setItemQty = (skuId, q) => {
   setQtyBySku((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(20, q)) }));
 };
+const applyBestWithinBudget = () => {
+  const next = {};
+  let left = budgetCent;
+  const sorted = [...visible].sort((a, b) => a.priceCent - b.priceCent);
+  for (const it of allItems) next[it.skuId] = 0;
+  for (const it of sorted) {
+    if (it.priceCent <= left) {
+      next[it.skuId] = 1;
+      left -= it.priceCent;
+    }
+  }
+  setQtyBySku(next);
+};
+const resetDefault = () => {
+  const next = {};
+  for (const it of allItems) {
+    next[it.skuId] = defaultIds.includes(it.skuId) ? (defaultQtyMap[it.skuId] ?? 1) : 0;
+  }
+  setQtyBySku(next);
+};
 syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), { budgetCent });
 :::
 
-<Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
+<Box surface="card" border="hairline" radius="lg" p="lg" gap="lg">
   <Box direction="row" align="center" justify="between">
-    <Text size="md" weight="semibold">校园采购工作台</Text>
-    <Text size="xs" tone={over ? "danger" : "tertiary"}>{over ? `本轮预算 ¥${budget} · 超支 ${rawPct}%` : `本轮预算 ¥${budget} · 预算内`}</Text>
+    <Text size="lg" weight="semibold">校园预算搭配计算器</Text>
+    <Text size="xs" tone={over ? "danger" : "tertiary"}>{over ? `超支 ${rawPct}%` : `预算 ¥${budget} · 预算内`}</Text>
   </Box>
 
   <Box direction="row" align="center" justify="between" gap="lg" wrap>
     <Svg viewBox="0 0 168 168" maxW={112} ariaLabel="预算使用圆环">
-      <Circle cx="84" cy="84" r={ringR} fill="none" stroke="rgba(15,23,42,0.08)" strokeWidth="8.5" />
-      <Circle cx="84" cy="84" r={ringR} fill="none" stroke={over ? "#dc2626" : "var(--g-accent)"} strokeWidth="8.5" strokeLinecap="round" strokeDasharray={`${ringDash} ${Math.round(ringC)}`} transform="rotate(-90 84 84)" />
-      <SvgText x="84" y="64" textAnchor="middle" fontSize="9.5" fill={over ? "#dc2626" : "var(--g-muted)"}>预算已用</SvgText>
-      <SvgText x="84" y="89" textAnchor="middle" fontSize="21" fontWeight="700" fill={over ? "#dc2626" : "var(--g-ink)"}>¥{(totalCent / 100).toFixed(2)}</SvgText>
-      <SvgText x="84" y="108" textAnchor="middle" fontSize="10" fill={over ? "#dc2626" : "var(--g-muted)"}>占用 {rawPct}%</SvgText>
+      <Circle cx="84" cy="84" r={ringR} fill="none" stroke="rgba(0,0,0,0.06)" strokeWidth="8.5" />
+      <Circle cx="84" cy="84" r={ringR} fill="none" stroke={over ? "#dc4444" : "#459b78"} strokeWidth="8.5" strokeLinecap="round" strokeDasharray={`${ringDash} ${Math.round(ringC)}`} transform="rotate(-90 84 84)" />
+      <SvgText x="84" y="64" textAnchor="middle" fontSize="9.5" fill={over ? "#fa423e" : "#5d5d5d"}>预算已用</SvgText>
+      <SvgText x="84" y="89" textAnchor="middle" fontSize="21" fontWeight="600" fill={over ? "#fa423e" : "#0d0d0d"}>¥{(totalCent / 100).toFixed(2)}</SvgText>
+      <SvgText x="84" y="108" textAnchor="middle" fontSize="10" fill={over ? "#fa423e" : "#8f8f8f"}>占用 {rawPct}%</SvgText>
     </Svg>
     <Box display="grid" columns={2} gap="md" flex="1">
       <Metric label="人均花费" value={`¥${perPerson}`} tone={over ? "danger" : "accent"} />
-      <Metric label="预算余量" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "default"} />
+      <Metric label="预算余量" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "success"} />
     </Box>
   </Box>
 
-  <Slider label="本轮预算上限" min={10} max={maxSliderBudget} step={5} value={budget} unit="元" onChange={setBudget} />
+  {over && (
+    <Alert tone="danger" text={`当前超出预算 ¥${Math.abs(Number(remainYuan)).toFixed(2)}，可调减件数或一键按预算重排。`} />
+  )}
 
-  <Box display="grid" columns={2} gap="md" border="top" py="sm">
-    <Select label="同行人数" value={String(people)} onChange={(v) => setPeople(Number(v) || 2)} options={[{ label: "1 人", value: "1" }, { label: "2 人", value: "2" }, { label: "4 人", value: "4" }, { label: "6 人", value: "6" }]} />
-    <Switch label="仅同店自提" checked={sameStore} onChange={setSameStore} />
+  <Box surface="subtle" radius="md" p="md" gap="sm">
+    <Slider label="本轮预算上限" min={10} max={maxSliderBudget} step={5} value={budget} unit="元" onChange={setBudget} />
+    <Box display="grid" columns={2} gap="md">
+      <Select label="同行人数" value={String(people)} onChange={(v) => setPeople(Number(v) || 2)} options={[{ label: "1 人", value: "1" }, { label: "2 人", value: "2" }, { label: "4 人", value: "4" }, { label: "6 人", value: "6" }]} />
+      <Switch label="仅同店自提" checked={sameStore} onChange={setSameStore} />
+    </Box>
   </Box>
 
   <Box border="top">
@@ -373,6 +398,11 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
         </Box>
       );
     })}
+  </Box>
+
+  <Box direction="row" gap="sm" wrap>
+    <Button variant="secondary" size="sm" label="预算内一键凑满" onClick={applyBestWithinBudget} />
+    <Button variant="secondary" size="sm" label="恢复默认方案" onClick={resetDefault} />
   </Box>
 
   <Text size="xs" tone="tertiary">价格与库存均来自校内实时报价，确认后仅加入购物车，不会自动下单。</Text>
@@ -435,13 +465,24 @@ const tableRows = ranked.map((r) => (
     ? [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.unitPriceLabel || "-", r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
     : [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
 ));
+const barTitle = priority === "caffeine" ? "咖啡因指数对比" : priority === "price" ? "单价直观对比" : "折合单位成本对比";
+const barItems = ranked.map((r) => ({
+  label: r.it.title,
+  value: priority === "caffeine"
+    ? r.caffeineScore
+    : priority === "price"
+      ? Number((r.it.priceCent / 100).toFixed(2))
+      : Number((r.unitPriceCent / 100).toFixed(2)),
+}));
+const barPrefix = priority === "caffeine" ? "" : "¥";
+const barUnit = priority === "caffeine" ? "分" : "元";
 syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
-<Stack gap={14}>
+<Box surface="card" border="hairline" radius="lg" p="lg" gap="lg">
   <Box direction="row" align="center" justify="between" wrap gap="sm">
     <Box gap="none">
-      <Text size="md" weight="semibold">饮品权衡对比</Text>
+      <Text size="lg" weight="semibold">多品横向对比</Text>
       {budgetCent > 0 && (
         <Text size="xs" tone={over ? "danger" : "tertiary"}>
           本轮预算 ¥{(budgetCent / 100).toFixed(2)} · 当前合计 ¥{(totalCent / 100).toFixed(2)}{over ? "（已超预算）" : ""}
@@ -452,24 +493,21 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
   </Box>
 
   <Grid columns={2} gap={12}>
-    {ranked.slice(0, 2).map((row, idx) => {
+    {ranked.slice(0, 4).map((row, idx) => {
       const q = qtyBySku[row.it.skuId] || 0;
       return (
-        <Box key={row.it.skuId} surface={idx === 0 ? "accent-soft" : "subtle"} border="hairline" radius="lg" p="lg" gap="sm">
+        <Box key={row.it.skuId} surface="subtle" border="hairline" radius="md" p="md" gap="sm">
           <Box direction="row" align="center" justify="between" gap="xs">
             <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
-            {idx === 0 && <Pill tone="accent" label={topPillLabel} />}
+            {idx === 0 && <Text size="xs" weight="medium" tone="success">{topPillLabel}</Text>}
           </Box>
           <Text size="xs" tone="tertiary">{row.it.specKey ? `${row.it.specKey} · ` : ""}库存 {row.it.available} 件</Text>
           <Box direction="row" align="baseline" gap="sm">
-            <Text size="xl" weight="bold" tabular>{row.priceLabel}</Text>
+            <Text size="xl" weight="semibold" tone={idx === 0 ? "success" : "primary"} tabular>{row.priceLabel}</Text>
             {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
           </Box>
           <Box direction="row" align="center" justify="between" gap="xs" wrap>
-            <Box direction="row" align="center" gap="xs" wrap>
-              <Pill label={row.it.sugarLabel || "常规"} />
-              <Pill label={row.it.caffeineLabel || "无咖啡因"} />
-            </Box>
+            <Text size="xs" tone="secondary">{row.it.sugarLabel || "常规"} · {row.it.caffeineLabel || "无咖啡因"}</Text>
             <Stepper size="sm" value={q} min={0} max={Math.min(20, row.it.available ?? 10)} onChange={(val) => setItemQty(row.it.skuId, val)} />
           </Box>
         </Box>
@@ -477,8 +515,10 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
     })}
   </Grid>
 
+  <BarChart title={barTitle} items={barItems} prefix={barPrefix} unit={barUnit} />
+
   <Table title="全部候选参数一览" columns={tableColumns} rows={tableRows} />
-</Stack>
+</Box>
 
 ### 选购小结
 

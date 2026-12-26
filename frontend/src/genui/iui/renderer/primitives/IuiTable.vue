@@ -17,7 +17,9 @@ const props = defineProps<{
 function isNumericCell(val: unknown): boolean {
   if (typeof val === 'number') return true;
   if (typeof val !== 'string') return false;
-  return /^[+-]?[¥$€]?\s?\d[\d,.]*\s?%?(?:元|天|月|年|小时|分钟|次|轮|人|\/100ml|\/100g)?$/.test(val.trim());
+  return /^[+-]?[¥$€]?\s?\d[\d,.]*\s?%?(?:元|天|月|年|小时|分钟|次|轮|人|\/100ml|\/100g)?$/.test(
+    val.trim(),
+  );
 }
 
 function parsePriceNumber(val: unknown): number | null {
@@ -136,7 +138,12 @@ const normRows = computed<
       const text = raw === null || raw === undefined ? '—' : String(raw);
       let isBestPrice = false;
       let barClass = '';
-      if (col.isPriceCol && col.minPrice !== null && col.maxPrice !== null && col.maxPrice > col.minPrice) {
+      if (
+        col.isPriceCol &&
+        col.minPrice !== null &&
+        col.maxPrice !== null &&
+        col.maxPrice > col.minPrice
+      ) {
         const pn = parsePriceNumber(raw);
         if (pn !== null) {
           isBestPrice = Math.abs(pn - col.minPrice) < 1e-6;
@@ -169,7 +176,10 @@ const normRows = computed<
             <th
               v-for="(col, ci) in normCols"
               :key="`${col.key}-${ci}`"
-              :class="{ 'is-align-right': col.align === 'right', 'is-align-center': col.align === 'center' }"
+              :class="{
+                'is-align-right': col.align === 'right',
+                'is-align-center': col.align === 'center',
+              }"
             >
               {{ col.label }}
             </th>
@@ -196,7 +206,10 @@ const normRows = computed<
                 <span>{{ cell.text }}</span>
               </span>
               <span v-if="cell.barClass" class="iui-tbl-bar-track" aria-hidden="true">
-                <span class="iui-tbl-bar-fill" :class="[cell.barClass, { 'is-best': cell.isBestPrice }]" />
+                <span
+                  class="iui-tbl-bar-fill"
+                  :class="[cell.barClass, { 'is-best': cell.isBestPrice }]"
+                />
               </span>
             </td>
           </tr>
