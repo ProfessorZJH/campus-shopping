@@ -1396,6 +1396,7 @@ def create_app(settings: Settings | None = None):
                     enable_intelligent_ui=bool(request.enableIntelligentUi),
                     iui_service_key=iui_key,
                     iui_provider=_resolve_iui_provider() if request.enableIntelligentUi else None,
+                    enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
                 )
             return {
                 "answer": res.answer,
@@ -1494,6 +1495,7 @@ def create_app(settings: Settings | None = None):
                             enable_intelligent_ui=bool(request.enableIntelligentUi),
                             iui_service_key=iui_key,
                             iui_provider=_resolve_iui_provider() if request.enableIntelligentUi else None,
+                            enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
                         )
                     publish("done", {
                         "answer": res.answer,
