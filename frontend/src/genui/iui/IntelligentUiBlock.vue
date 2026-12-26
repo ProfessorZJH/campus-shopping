@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, provide, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  defineAsyncComponent,
+  onBeforeUnmount,
+  provide,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue';
 import type { GenUiBlock } from '../../components/genui/types';
 import {
   createStateIdentity,
@@ -22,6 +30,8 @@ import {
 import GenUiNodeRenderer from './renderer/GenUiNodeRenderer.vue';
 import { IUI_AUTHORITY_KEY } from './renderer/context.ts';
 import './intelligent-ui.css';
+
+const OpenUiHost = defineAsyncComponent(() => import('../openui/OpenUiHost.vue'));
 
 const props = withDefaults(
   defineProps<{
@@ -195,14 +205,22 @@ const effectiveAuthority = computed<AuthoritySnapshot & { planTitle?: string }>(
         ? Math.trunc(it.priceCent)
         : Number(existing?.priceCent || 0);
     const available =
-      typeof it.available === 'number' && Number.isFinite(it.available)
-        ? Math.max(0, Math.trunc(it.available))
-        : Number(existing?.available || 0);
+      typeof it.available === 'number' && Number.isFinite(it.available) && it.available > 0
+        ? Math.trunc(it.available)
+        : existing && typeof existing.available === 'number' && existing.available > 0
+          ? Math.trunc(existing.available)
+          : typeof it.available === 'number' && Number.isFinite(it.available)
+            ? Math.max(0, Math.trunc(it.available))
+            : 0;
     const quoteVersion =
       typeof it.quoteVersion === 'number' && Number.isFinite(it.quoteVersion)
         ? Math.trunc(it.quoteVersion)
         : Number(existing?.quoteVersion || 1);
-    const tradable = priceCent > 0 && available > 0;
+    const isAlreadyConfirmed =
+      String(rawAuth.proposalStatus || props.proposalStatus || '').toUpperCase() === 'CONFIRMED';
+    const tradable = isAlreadyConfirmed
+      ? existing?.tradable !== false
+      : priceCent > 0 && available > 0;
     if (existing) {
       itemsBySku[skuId] = {
         ...existing,
@@ -286,8 +304,18 @@ const skeletonPreviewItems = computed<Array<Record<string, any>>>(() =>
   ((effectiveAuthority.value.items || []) as Array<Record<string, any>>).slice(0, 5),
 );
 
+const openuiCode = computed(() => {
+  const bp = (props.block.props || {}) as Record<string, any>;
+  return typeof bp.openui === 'string' && bp.openui.trim() ? bp.openui : '';
+});
+
+const isOpenUiMode = computed(() => Boolean(openuiCode.value));
+
 const isStreamingProgram = computed(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
+  if (isOpenUiMode.value) {
+    return Boolean(props.streaming || bp.streaming);
+  }
   return Boolean(props.streaming || bp.streaming || (bp.program && bp.program.completed === false));
 });
 
@@ -299,9 +327,11 @@ const authoritySignature = computed(() => {
       const it = auth.itemsBySku[id];
       return `${id}:${it.priceCent}:${it.available}:${it.tradable ? 1 : 0}:${it.quoteVersion ?? 0}`;
     });
+  // Do NOT include proposalStatus in authoritySignature: confirming/rejecting a proposal
+  // only updates the host action bar and must NEVER trigger a QuickJS rerender that wipes
+  // charts or resets user-adjusted interactive state.
   return JSON.stringify({
     p: auth.proposalId,
-    s: auth.proposalStatus,
     r: auth.proposalRevision,
     b: auth.budgetMaxCent,
     items: itemSigs,
@@ -455,8 +485,25 @@ async function syncProgramAndAuthority() {
   }
 }
 
-async function runSyncProgramOnce() {
+function handleOpenUiDraftChange(payload: {
+  items: Array<{ skuId: string; quantity: number }>;
+  budgetCent?: number;
+}) {
   if (isUnmounted) return;
+  if (
+    typeof payload.budgetCent === 'number' &&
+    Number.isFinite(payload.budgetCent) &&
+    payload.budgetCent > 0
+  ) {
+    reportedBudgetCent.value = payload.budgetCent;
+  }
+  if (Array.isArray(payload.items)) {
+    syncDraftToHost(payload.items);
+  }
+}
+
+async function runSyncProgramOnce() {
+  if (isUnmounted || isOpenUiMode.value) return;
   const bp = (props.block.props || {}) as Record<string, any>;
   const rawProgram = bp.program as ProgramUpdate | undefined;
   if (!rawProgram || typeof rawProgram.code !== 'string' || !rawProgram.code.trim()) {
@@ -615,7 +662,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="iui-root" data-testid="intelligent-ui-block">
-    <div v-if="rootTree" class="iui-canvas-flow">
+    <div v-if="isOpenUiMode" class="iui-canvas-flow">
+      <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
+        <span class="iui-streaming-dot" />
+        <span>实时构建交互界面</span>
+      </div>
+      <OpenUiHost
+        :code="openuiCode"
+        :streaming="isStreamingProgram"
+        @draft-change="handleOpenUiDraftChange"
+      />
+    </div>
+
+    <div v-else-if="rootTree" class="iui-canvas-flow">
       <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
         <span class="iui-streaming-dot" />
         <span>实时构建交互界面</span>
@@ -677,22 +736,6 @@ onBeforeUnmount(() => {
       <div class="iui-truth-skeleton__workbench" aria-hidden="true">
         <div class="iui-truth-skeleton__bar is-wide" />
         <div class="iui-truth-skeleton__bar is-mid" />
-      </div>
-
-      <div class="iui-truth-skeleton__list">
-        <div v-for="item in skeletonPreviewItems" :key="item.skuId" class="iui-truth-skeleton__row">
-          <div class="iui-truth-skeleton__meta">
-            <span class="iui-truth-skeleton__name">{{ item.title }}</span>
-            <span class="iui-truth-skeleton__sub">
-              {{ item.storeName || '校内门店' }}
-              <template v-if="item.specKey"> · {{ item.specKey }}</template>
-              · {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
-            </span>
-          </div>
-          <span class="iui-truth-skeleton__price">
-            {{ item.priceLabel || `¥${formatYuan(Number(item.priceCent || 0))}` }}
-          </span>
-        </div>
       </div>
     </div>
 

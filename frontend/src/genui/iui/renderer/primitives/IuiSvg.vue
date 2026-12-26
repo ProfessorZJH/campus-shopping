@@ -127,7 +127,9 @@ const wrapClasses = computed(() => {
   if (props.maxW !== undefined) {
     const n = Number(props.maxW);
     if (Number.isFinite(n) && n > 0) {
-      if (n <= 280) cls.push('iui-svg-maxw--xs');
+      if (n <= 120) cls.push('iui-svg-maxw--2xs');
+      else if (n <= 176) cls.push('iui-svg-maxw--s');
+      else if (n <= 280) cls.push('iui-svg-maxw--xs');
       else if (n <= 400) cls.push('iui-svg-maxw--sm');
       else if (n <= 560) cls.push('iui-svg-maxw--md');
       else if (n <= 760) cls.push('iui-svg-maxw--lg');

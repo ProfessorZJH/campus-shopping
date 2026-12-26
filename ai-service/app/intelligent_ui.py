@@ -199,6 +199,17 @@ def is_intelligent_ui_enabled() -> bool:
     return raw not in ("0", "false", "no", "off")
 
 
+def is_openui_lang_enabled() -> bool:
+    return os.getenv("IUI_ENGINE", "").strip().lower() == "openui"
+
+
+_OPENUI_ROOT_RE = re.compile(r"(?m)^\s*root\s*=\s*Stack\s*\(")
+
+
+def has_valid_openui_root(code: str) -> bool:
+    return bool(code and _OPENUI_ROOT_RE.search(code))
+
+
 def compiler_base_url() -> str:
     return (os.getenv("IUI_COMPILER_URL", _DEFAULT_COMPILER_URL) or _DEFAULT_COMPILER_URL).rstrip("/")
 
@@ -322,35 +333,59 @@ const ringDash = Math.round((arcPct / 100) * ringC);
 const setItemQty = (skuId, q) => {
   setQtyBySku((prev) => ({ ...prev, [skuId]: Math.max(0, Math.min(20, q)) }));
 };
+const applyBestWithinBudget = () => {
+  const next = {};
+  let left = budgetCent;
+  const sorted = [...visible].sort((a, b) => a.priceCent - b.priceCent);
+  for (const it of allItems) next[it.skuId] = 0;
+  for (const it of sorted) {
+    if (it.priceCent <= left) {
+      next[it.skuId] = 1;
+      left -= it.priceCent;
+    }
+  }
+  setQtyBySku(next);
+};
+const resetDefault = () => {
+  const next = {};
+  for (const it of allItems) {
+    next[it.skuId] = defaultIds.includes(it.skuId) ? (defaultQtyMap[it.skuId] ?? 1) : 0;
+  }
+  setQtyBySku(next);
+};
 syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), { budgetCent });
 :::
 
-<Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
+<Box surface="card" border="hairline" radius="lg" p="lg" gap="lg">
   <Box direction="row" align="center" justify="between">
-    <Text size="md" weight="semibold">校园采购工作台</Text>
-    <Text size="xs" tone={over ? "danger" : "tertiary"}>{over ? `本轮预算 ¥${budget} · 超支 ${rawPct}%` : `本轮预算 ¥${budget} · 预算内`}</Text>
+    <Text size="lg" weight="semibold">校园预算搭配计算器</Text>
+    <Text size="xs" tone={over ? "danger" : "tertiary"}>{over ? `超支 ${rawPct}%` : `预算 ¥${budget} · 预算内`}</Text>
   </Box>
 
-  <Box align="center" gap="xs" py="xs">
-    <Svg viewBox="0 0 168 168" maxW={144} ariaLabel="预算使用圆环">
-      <Circle cx="84" cy="84" r={ringR} fill="none" stroke="rgba(15,23,42,0.08)" strokeWidth="8.5" />
-      <Circle cx="84" cy="84" r={ringR} fill="none" stroke={over ? "#dc2626" : "var(--g-accent)"} strokeWidth="8.5" strokeLinecap="round" strokeDasharray={`${ringDash} ${Math.round(ringC)}`} transform="rotate(-90 84 84)" />
-      <SvgText x="84" y="64" textAnchor="middle" fontSize="9.5" fill={over ? "#dc2626" : "var(--g-muted)"}>预算已用</SvgText>
-      <SvgText x="84" y="89" textAnchor="middle" fontSize="21" fontWeight="700" fill={over ? "#dc2626" : "var(--g-ink)"}>¥{(totalCent / 100).toFixed(2)}</SvgText>
-      <SvgText x="84" y="108" textAnchor="middle" fontSize="10" fill={over ? "#dc2626" : "var(--g-muted)"}>占用 {rawPct}%</SvgText>
+  <Box direction="row" align="center" justify="between" gap="lg" wrap>
+    <Svg viewBox="0 0 168 168" maxW={112} ariaLabel="预算使用圆环">
+      <Circle cx="84" cy="84" r={ringR} fill="none" stroke="rgba(0,0,0,0.06)" strokeWidth="8.5" />
+      <Circle cx="84" cy="84" r={ringR} fill="none" stroke={over ? "#dc4444" : "#459b78"} strokeWidth="8.5" strokeLinecap="round" strokeDasharray={`${ringDash} ${Math.round(ringC)}`} transform="rotate(-90 84 84)" />
+      <SvgText x="84" y="64" textAnchor="middle" fontSize="9.5" fill={over ? "#fa423e" : "#5d5d5d"}>预算已用</SvgText>
+      <SvgText x="84" y="89" textAnchor="middle" fontSize="21" fontWeight="600" fill={over ? "#fa423e" : "#0d0d0d"}>¥{(totalCent / 100).toFixed(2)}</SvgText>
+      <SvgText x="84" y="108" textAnchor="middle" fontSize="10" fill={over ? "#fa423e" : "#8f8f8f"}>占用 {rawPct}%</SvgText>
     </Svg>
+    <Box display="grid" columns={2} gap="md" flex="1">
+      <Metric label="人均花费" value={`¥${perPerson}`} tone={over ? "danger" : "accent"} />
+      <Metric label="预算余量" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "success"} />
+    </Box>
   </Box>
 
-  <Slider label="本轮预算上限" min={10} max={maxSliderBudget} step={5} value={budget} unit="元" onChange={setBudget} />
+  {over && (
+    <Alert tone="danger" text={`当前超出预算 ¥${Math.abs(Number(remainYuan)).toFixed(2)}，可调减件数或一键按预算重排。`} />
+  )}
 
-  <Box display="grid" columns={2} gap="md" border="top" py="md">
-    <Select label="同行人数" value={String(people)} onChange={(v) => setPeople(Number(v) || 2)} options={[{ label: "1 人", value: "1" }, { label: "2 人", value: "2" }, { label: "4 人", value: "4" }, { label: "6 人", value: "6" }]} />
-    <Switch label="仅同店自提" checked={sameStore} onChange={setSameStore} />
-  </Box>
-
-  <Box display="grid" columns={2} gap="md">
-    <Metric label="人均花费" value={`¥${perPerson}`} tone={over ? "danger" : "accent"} />
-    <Metric label="预算余量" value={over ? `-¥${Math.abs(Number(remainYuan)).toFixed(2)}` : `¥${remainYuan}`} tone={over ? "danger" : "default"} />
+  <Box surface="subtle" radius="md" p="md" gap="sm">
+    <Slider label="本轮预算上限" min={10} max={maxSliderBudget} step={5} value={budget} unit="元" onChange={setBudget} />
+    <Box display="grid" columns={2} gap="md">
+      <Select label="同行人数" value={String(people)} onChange={(v) => setPeople(Number(v) || 2)} options={[{ label: "1 人", value: "1" }, { label: "2 人", value: "2" }, { label: "4 人", value: "4" }, { label: "6 人", value: "6" }]} />
+      <Switch label="仅同店自提" checked={sameStore} onChange={setSameStore} />
+    </Box>
   </Box>
 
   <Box border="top">
@@ -358,12 +393,9 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
       const q = qtyBySku[it.skuId] || 0;
       return (
         <Box key={it.skuId} direction="row" align="center" justify="between" py="sm" border="bottom" gap="sm">
-          <Box direction="row" align="center" gap="sm" flex="1">
-            <Media skuId={it.skuId} size="sm" radius="md" />
-            <Box gap="none" flex="1">
-              <Text size="sm" weight={q > 0 ? "semibold" : "medium"} clamp={1}>{it.title}</Text>
-              <Text size="xs" tone="tertiary">{it.storeName}{it.specKey ? ` · ${it.specKey}` : ""}{it.unitPriceLabel ? ` · ${it.unitPriceLabel}` : ""} · 库存 {it.available}</Text>
-            </Box>
+          <Box gap="none" flex="1">
+            <Text size="sm" weight={q > 0 ? "semibold" : "medium"} clamp={1}>{it.title}</Text>
+            <Text size="xs" tone="tertiary">{it.storeName}{it.specKey ? ` · ${it.specKey}` : ""}{it.unitPriceLabel ? ` · ${it.unitPriceLabel}` : ""} · 库存 {it.available}</Text>
           </Box>
           <Box direction="row" align="center" gap="md">
             <Box align="end" gap="none">
@@ -377,6 +409,11 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
         </Box>
       );
     })}
+  </Box>
+
+  <Box direction="row" gap="sm" wrap>
+    <Button variant="secondary" size="sm" label="预算内一键凑满" onClick={applyBestWithinBudget} />
+    <Button variant="secondary" size="sm" label="恢复默认方案" onClick={resetDefault} />
   </Box>
 
   <Text size="xs" tone="tertiary">价格与库存均来自校内实时报价，确认后仅加入购物车，不会自动下单。</Text>
@@ -439,13 +476,24 @@ const tableRows = ranked.map((r) => (
     ? [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.unitPriceLabel || "-", r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
     : [r.it.title, r.it.specKey || "-", r.priceLabel, r.it.sugarLabel || "-", r.it.caffeineLabel || "-", `${r.it.available} 件`]
 ));
+const barTitle = priority === "caffeine" ? "咖啡因指数对比" : priority === "price" ? "单价直观对比" : "折合单位成本对比";
+const barItems = ranked.map((r) => ({
+  label: r.it.title,
+  value: priority === "caffeine"
+    ? r.caffeineScore
+    : priority === "price"
+      ? Number((r.it.priceCent / 100).toFixed(2))
+      : Number((r.unitPriceCent / 100).toFixed(2)),
+}));
+const barPrefix = priority === "caffeine" ? "" : "¥";
+const barUnit = priority === "caffeine" ? "分" : "元";
 syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })), budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
-<Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
+<Box surface="card" border="hairline" radius="lg" p="lg" gap="lg">
   <Box direction="row" align="center" justify="between" wrap gap="sm">
     <Box gap="none">
-      <Text size="md" weight="semibold">饮品权衡工作台</Text>
+      <Text size="lg" weight="semibold">多品横向对比</Text>
       {budgetCent > 0 && (
         <Text size="xs" tone={over ? "danger" : "tertiary"}>
           本轮预算 ¥{(budgetCent / 100).toFixed(2)} · 当前合计 ¥{(totalCent / 100).toFixed(2)}{over ? "（已超预算）" : ""}
@@ -455,40 +503,32 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
     <Segmented size="sm" value={priority} onChange={setPriority} options={[{ label: "折合单价优先", value: "unit_price" }, { label: "单价优先", value: "price" }, { label: "低咖啡因优先", value: "caffeine" }]} />
   </Box>
 
-  <Box display="grid" columns={2} gap="md">
-    {ranked.slice(0, 2).map((row, idx) => {
+  <Grid columns={2} gap={12}>
+    {ranked.slice(0, 4).map((row, idx) => {
       const q = qtyBySku[row.it.skuId] || 0;
       return (
-        <Box key={row.it.skuId} surface={idx === 0 ? "accent-soft" : "subtle"} radius="lg" p="lg" gap="sm">
-          <Box direction="row" align="center" gap="md">
-            <Media skuId={row.it.skuId} size="md" radius="md" />
-            <Box gap="xs" flex="1">
-              <Box direction="row" align="center" justify="between" gap="xs">
-                <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
-                {idx === 0 && <Pill tone="accent" label={topPillLabel} />}
-              </Box>
-              <Text size="xs" tone="tertiary">{row.it.specKey ? `${row.it.specKey} · ` : ""}库存 {row.it.available} 件</Text>
-              <Box direction="row" align="baseline" gap="sm">
-                <Text size="lg" weight="bold" tabular>{row.priceLabel}</Text>
-                {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
-              </Box>
-            </Box>
+        <Box key={row.it.skuId} surface="subtle" border="hairline" radius="md" p="md" gap="sm">
+          <Box direction="row" align="center" justify="between" gap="xs">
+            <Text size="sm" weight="semibold" clamp={1}>{row.it.title}</Text>
+            {idx === 0 && <Text size="xs" weight="medium" tone="success">{topPillLabel}</Text>}
+          </Box>
+          <Text size="xs" tone="tertiary">{row.it.specKey ? `${row.it.specKey} · ` : ""}库存 {row.it.available} 件</Text>
+          <Box direction="row" align="baseline" gap="sm">
+            <Text size="xl" weight="semibold" tone={idx === 0 ? "success" : "primary"} tabular>{row.priceLabel}</Text>
+            {row.it.unitPriceLabel && <Text size="xs" tone="secondary" tabular>{row.it.unitPriceLabel}</Text>}
           </Box>
           <Box direction="row" align="center" justify="between" gap="xs" wrap>
-            <Box direction="row" align="center" gap="xs" wrap>
-              <Pill label={row.it.sugarLabel || "常规"} />
-              <Pill label={row.it.caffeineLabel || "无咖啡因"} />
-            </Box>
+            <Text size="xs" tone="secondary">{row.it.sugarLabel || "常规"} · {row.it.caffeineLabel || "无咖啡因"}</Text>
             <Stepper size="sm" value={q} min={0} max={Math.min(20, row.it.available ?? 10)} onChange={(val) => setItemQty(row.it.skuId, val)} />
           </Box>
         </Box>
       );
     })}
-  </Box>
+  </Grid>
+
+  <BarChart title={barTitle} items={barItems} prefix={barPrefix} unit={barUnit} />
 
   <Table title="全部候选参数一览" columns={tableColumns} rows={tableRows} />
-
-  <Text size="xs" tone="tertiary">折合单价基于商品规格自动折算，确认加购时会再次核验实时库存与价格。</Text>
 </Box>
 
 ### 选购小结
@@ -847,13 +887,17 @@ def select_layout_archetype_guidance(question: str, *, item_count: int = 0) -> d
                 "以 Chart.js 图表（`<BarChart>` / `<DonutChart>` / `<LineChart>`）为视觉主角，上方仅放 1 行轻量筛选控件（`<Segmented>`/`<Slider>`），严禁堆砌多余 KPI 卡。"
             ),
         }
-    if any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "怎么选")) and not any(k in q for k in ("预算滑块", "滑块", "凑单")):
+    if (
+        any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "怎么选"))
+        and not any(k in q for k in ("预算", "预算滑块", "滑块", "凑单", "搭配"))
+    ):
         return {
             "archetype": "side_by_side_editorial",
-            "title": "无厚底卡并排对照模式",
+            "title": "单栏对比卡+横向柱图模式",
             "guidance": (
-                "无需外层厚白底大卡，顶层直接使用 `<Stack gap={12}>` 组合 `<Grid columns={2} gap={12}>` 轻量并排对照卡与极细横线 `<Table>`，"
-                "严禁在顶部叠加大型预算圆环，也严禁杜撰黑盒综合分。"
+                "顶层使用 `<Box surface=\"card\" border=\"hairline\" radius=\"lg\" p=\"lg\" gap=\"lg\">` 全宽单栏纵向堆叠："
+                "先放 `<Segmented>` 切换排序维度 + `<Grid columns={2} gap={12}>` 展示核心对比短卡，下方独立全宽放 `<BarChart>` 与极细横线 `<Table>`；"
+                "严禁把 `<Table>` 或 `<BarChart>` 塞进 2 列 `<Grid>` 半栏，严禁在顶部叠加大型预算圆环，也严禁杜撰黑盒综合分。"
             ),
         }
     if (
@@ -900,6 +944,214 @@ def _format_exemplar_for_single_stream(snippet: str) -> str:
 
 
 SINGLE_STREAM_COMPONENT_WHITELIST = build_component_whitelist_from_spec(include_chart_examples=True)
+
+
+OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（官方 `@openuidev/react-ui` 组件库，严禁 JSON/JSX/命名参数冒号）
+1. 每行一条语句：`identifier = Expression` 或状态声明 `$var = initialValue`；
+2. **第一行必须是 `root = Stack([...])`**（声明提升，浏览器从第一行起逐行边出边渲染！）；
+3. **所有参数必须是位置参数（Positional）**：写 `Card([header, body], "card", "column", "m")`，严禁写 `Card(variant: "card")`；
+4. 所有字符串用双引号 `""`；除 `root` 和 `$var` 外，每个定义的变量必须被父节点引用；
+5. **严格遵守 `TabItem` 容器边界**：`TabItem(value, trigger, content)` 内**只放**图表（`HorizontalBarChart`/`PieChart`/`SingleStackedBarChart`/`RadarChart`/`RadialChart`/`ScatterChart`）、`Table`、`EntityList`、`Steps`、`Callout`、`VisualCardBlock`、`OverviewCardBlock`、`CompositeCardBlock`、`TextContent`，**绝不把 `Card`、`Stack`、`CampusProductRow`、`CampusBudgetSlider` 塞进 `TabItem` 内！**
+6. **双向响应式交互**：`$budget = 30`、`$q1 = 1`、`$q2 = 1` 绑定给 `CampusBudgetSlider` 与 `CampusProductRow`，用户拖动滑块或点击步进器时 0ms 重算全部指标并同步底部权威加购栏。
+
+## 官方 `@openuidev/react-ui` 高颜值组件签名（严格按位置顺序传参，末尾 ? 可省略）
+### 视觉卡片与布局
+- `Stack(children: any[], direction?: "row"|"column", gap?: "none"|"xs"|"s"|"m"|"l"|"xl"|"2xl", align?: "start"|"center"|"end"|"stretch"|"baseline", justify?: "start"|"center"|"end"|"between"|"around"|"evenly", wrap?: boolean)` — 顶层 `root` 必须为 `Stack`
+- `Card(children: any[], variant?: "card"|"sunk"|"clear", direction?: "row"|"column", gap?: "none"|"xs"|"s"|"m"|"l"|"xl"|"2xl")`
+- `CardHeader(title?: string, subtitle?: string)` / `InlineHeader(title: string, subtitle?: string)`（按自提门店分组小计利器！）/ `Separator()`
+- `VisualCardBlock(items: VisualCardItem[], layout?: "grid"|"carousel")` + `VisualCardItem(body: BoldText, id?: string, bgImageSrc?: string, tag?: Tag, bgImageAlt?: string)` — **实拍大图展示卡（仅使用快照非空真实 `imageUrl`）**
+- `BoldText(variant: "text"|"number", value: string, subtext?: string, subtextVariant?: "text"|"number"|"metric", size?: "xs"|"sm"|"md"|"lg")` — **注意第 1 参数必传 `"text"` 或 `"number"`！**
+- `OverviewCardBlock(items: OverviewCardItem[], layout?: "grid"|"carousel")` + `OverviewCardItem(id: string, top: Text)` + `Text(variant: "text"|"number", value: string, subtext?: string, subtextVariant?: "text"|"number"|"metric", size?: "xs"|"sm"|"md"|"lg")` — **3 列高颜值 KPI 概览卡**
+- `CompositeCardBlock(items: CompositeCardItem[], layout?: "grid"|"carousel")` + `CompositeCardItem(id: string, top: ImageText, middle?: any[], bottom?: {price: BoldText})` + `ImageText(imageSrc: string, imageAlt: string, title: string, subtitle?: string, rounded?: boolean, layout?: "horizontal"|"vertical", imageSize?: number)` + `MetricIndicatorInline(value: string, label?: string)`
+- `Tabs(items: TabItem[])` + `TabItem(value: string, trigger: string, content: any[])`
+- `Callout(variant: "info"|"warning"|"error"|"success"|"neutral", title: string, description: string)`
+- `EntityList(items: {left: string, right: string, rightVariant?: "text"|"number"}[], variant?: "default", header?: {left: string, right: string, rightVariant?: "text"|"number"}, footer?: {left: string, right: string, rightVariant?: "text"|"number"})`
+- `Steps(items: StepsItem[])` + `StepsItem(title: string, details: string)`
+- `TagBlock(tags: string[], size?: "sm"|"md"|"lg")` / `Tag(text: string, icon?: null, size?: "sm"|"md"|"lg", variant?: "neutral"|"info"|"success"|"warning"|"danger")`
+- `TextContent(text: string, size?: "small"|"default"|"large"|"small-heavy"|"large-heavy")`
+
+### 官方数据可视化图表与表格（全部全宽单栏使用）
+- `SingleStackedBarChart(labels: string[], values: number[])` — **单行实时堆叠预算构成条（像 iPhone 存储条一样随滑块与件数伸缩！）**
+- `HorizontalBarChart(labels: string[], series: Series[], variant?: "grouped"|"stacked", xLabel?: string)` + `Series(category: string, values: number[])`
+- `PieChart(labels: string[], values: number[], variant?: "pie"|"donut", appearance?: "circular"|"semiCircular")` — `"donut"` + `"semiCircular"` 极简半圆仪表盘
+- `RadarChart(labels: string[], series: Series[])` — 多维雷达对比（提神力/控糖友好/单价优势/库存）
+- `RadialChart(labels: string[], values: number[])` — 同心能量环（极适合展示咖啡因强度）
+- `ScatterChart(datasets: ScatterSeries[], xLabel?: string, yLabel?: string)` + `ScatterSeries(name: string, points: Point[])` + `Point(x: number, y: number)` — 二维象限散点图
+- `Table(columns: Col[])` + `Col(label: string, data: any[], type?: "string"|"number")` — 每列长度一致，严禁手写 `—` 占位行
+
+### 校园导购专属交互组件（自动 0ms 同步底部权威加购栏）
+- `CampusBudgetSlider(label: string, min: number, max: number, step: number, unit: string, value: $binding<number>)`
+- `CampusProductRow(skuId: string, title: string, subtitle: string, priceYuan: number, maxStock: number, qty: $binding<number>, imageUrl?: string)`
+- `Buttons(buttons: Button[], direction?: "row"|"column")` + `Button(label: string, action?: ActionExpression, variant?: "primary"|"secondary"|"tertiary", type?: "normal"|"destructive", size?: "extra-small"|"small"|"medium"|"large")`
+
+## 内置纯计算函数（严禁写 JS 表达式，用 @函数 实时派生）
+- `@Sum([a, b, ...])`（官方内置求和） / `@Yuan(amount)` → `"¥19.50"` 或 `"-¥3.50"`
+- `@Mul(a, b)` / `@Sub(a, b)` / `@Div(a, b)` / `@Pct(part, total)` / `@Gt(a, b)` / `@Eq(a, b)` / `@If(cond, thenVal, elseVal)`"""
+
+
+OPENUI_LANG_EXEMPLAR_BUDGET = """已基于校内实时报价锁定了这套搭配方案，可直接拖动预算滑块、调商品件数或点一键预设实时试算。
+
+:::iui
+root = Stack([heroShowcase, mainCard, analyticsCard], "column", "l")
+$budget = 30
+$q1 = 1
+$q2 = 1
+sub1 = @Mul(13.9, $q1)
+sub2 = @Mul(12.0, $q2)
+total = @Sum([sub1, sub2])
+remain = @Sub($budget, total)
+over = @Gt(total, $budget)
+heroShowcase = VisualCardBlock([VisualCardItem(BoldText("text", "日式豚骨泡面 · ¥13.90", "北苑4号楼自提", "text", "sm"), "sku-1", "/media/demo-noodle.png", Tag("主食热卖", null, "sm", "success"), "豚骨泡面"), VisualCardItem(BoldText("text", "无糖原叶乌龙茶 · ¥12.00", "学一食堂东侧", "text", "sm"), "sku-2", "/media/demo-tea.png", Tag("零糖解腻", null, "sm", "info"), "乌龙茶")], "carousel")
+mainCard = Card([header, kpiBlock, budgetBar, statusCallout, slider, sep, store1Hdr, item1, store2Hdr, item2, presets], "card", "column", "m")
+header = CardHeader("30元夜宵搭配工作台", @If(over, "已超预算，拖动滑块或点预设回调", "已锁定 2 家校内门店实时报价"))
+kpiBlock = OverviewCardBlock([OverviewCardItem("kpi-b", Text("number", @Yuan($budget), "当前预算", "text", "lg")), OverviewCardItem("kpi-t", Text("number", @Yuan(total), "已选合计", "text", "lg")), OverviewCardItem("kpi-r", Text("number", @Yuan(remain), @If(over, "超出金额", "剩余预算"), "text", "lg"))], "grid")
+budgetBar = SingleStackedBarChart(["豚骨泡面", "无糖乌龙", "可用余量"], [sub1, sub2, @If(over, 0, remain)])
+statusCallout = Callout(@If(over, "error", "success"), @If(over, "已超预算", "预算内最优"), @If(over, "超出预算，可调减件数或点击下方预设回落预算内", "当前搭配在预算内，调整件数会 0ms 同步底部加购栏"))
+slider = CampusBudgetSlider("本轮预算上限", 10, 80, 5, "元", $budget)
+sep = Separator()
+store1Hdr = InlineHeader("北苑4号楼生活自提站", "门店小计 " + @Yuan(sub1))
+item1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "双杯组合 · 库存 60", 13.9, 20, $q1, "/media/demo-noodle.png")
+store2Hdr = InlineHeader("学一食堂东侧自提店", "门店小计 " + @Yuan(sub2))
+item2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L 宿舍分享瓶 · ¥0.80/100ml · 无糖/低咖啡因 · 库存 49", 12.0, 20, $q2, "/media/demo-tea.png")
+presets = Buttons([Button("预算内均衡", Action([@Set($q1, 1), @Set($q2, 1)]), "primary", "normal", "small"), Button("仅保留乌龙茶", Action([@Set($q1, 0), @Set($q2, 1)]), "secondary", "normal", "small"), Button("加量囤货", Action([@Set($q1, 2), @Set($q2, 1)]), "secondary", "normal", "small")], "row")
+analyticsCard = Card([anaHdr, anaTabs], "card", "column", "m")
+anaHdr = CardHeader("构成与性价比透视", "切换标签查看占比、单价与门店自提小计")
+anaTabs = Tabs([TabItem("share", "预算占比", [PieChart(["豚骨泡面", "无糖乌龙"], [sub1, sub2], "donut", "semiCircular")]), TabItem("cmp", "单价对比", [HorizontalBarChart(["无糖乌龙", "豚骨泡面"], [Series("单价(元)", [12.0, 13.9])], "grouped", "元")]), TabItem("store", "自提小计", [EntityList([{left: "北苑4号楼生活自提站", right: @Yuan(sub1), rightVariant: "number"}, {left: "学一食堂东侧自提店", right: @Yuan(sub2), rightVariant: "number"}], "default", {left: "自提门店", right: "小计", rightVariant: "text"}, {left: "合计", right: @Yuan(total), rightVariant: "number"})])])
+:::end
+
+这套组合合计 **¥25.90**，覆盖主食与零糖饮品，可直接在上方拖动滑块或点一键预设微调。确认后仅加入购物车，不会自动下单或付款。"""
+
+
+OPENUI_LANG_EXEMPLAR_COMPARE = """已基于校内现货的糖度、咖啡因与折合单位成本搭建多维对比实验室，切换标签可直观看雷达、能量环与象限分布。
+
+:::iui
+root = Stack([heroCompare, labCard, pickCard], "column", "l")
+$q1 = 1
+$q2 = 1
+heroCompare = CompositeCardBlock([CompositeCardItem("sku-1", ImageText("/media/coffee-a.png", "冰萃美式", "12h冰萃美式黑咖啡", "图书馆南门 · 330ml · ¥3.91/100ml", true, "horizontal", 44), [TagBlock(["无糖", "高咖啡因"], "sm"), MetricIndicatorInline("¥12.90", "提神首选")], {price: BoldText("number", "¥12.90", "库存 42", "text", "md")}), CompositeCardItem("sku-2", ImageText("/media/tea-b.png", "无糖乌龙", "无糖原叶乌龙茶", "学一食堂 · 1.5L · ¥0.80/100ml", true, "horizontal", 44), [TagBlock(["无糖", "低咖啡因"], "sm"), MetricIndicatorInline("¥12.00", "每100ml最划算")], {price: BoldText("number", "¥12.00", "库存 49", "text", "md")})], "carousel")
+labCard = Card([labHdr, labTabs], "card", "column", "m")
+labHdr = CardHeader("风味与性价比多维实验室", "基于真实糖度、咖啡因与单价属性")
+labTabs = Tabs([TabItem("bar", "单位成本", [HorizontalBarChart(["无糖原叶乌龙茶", "12h冰萃美式"], [Series("每100ml(元)", [0.8, 3.91])], "grouped", "元")]), TabItem("radar", "多维雷达", [RadarChart(["提神力", "控糖友好", "性价比", "现货充裕"], [Series("12h冰萃美式", [90, 100, 45, 84]), Series("无糖乌龙", [25, 100, 98, 95])])]), TabItem("caffeine", "咖啡因环", [RadialChart(["12h冰萃美式", "无糖乌龙"], [90, 25])]), TabItem("table", "参数一览", [Table([Col("商品", ["无糖原叶乌龙茶", "12h冰萃美式"]), Col("甜度", ["无糖", "无糖"]), Col("咖啡因", ["低", "高"]), Col("单价(元)", [12.0, 12.9], "number")])])])
+pickCard = Card([pickHdr, pickPresets, pRow1, pRow2], "card", "column", "m")
+pickHdr = CardHeader("快捷选品与件数调节", "点击按钮或步进器实时同步加购栏")
+pickPresets = Buttons([Button("性价比选乌龙", Action([@Set($q1, 0), @Set($q2, 1)]), "primary", "normal", "small"), Button("通宵提神选美式", Action([@Set($q1, 1), @Set($q2, 0)]), "secondary", "normal", "small"), Button("两款都要", Action([@Set($q1, 1), @Set($q2, 1)]), "secondary", "normal", "small")], "row")
+pRow1 = CampusProductRow("sku-1", "12h冰萃美式黑咖啡", "图书馆南门 · 330ml · 无糖/高咖啡因 · 库存 42", 12.9, 20, $q1, "/media/coffee-a.png")
+pRow2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂 · 1.5L · ¥0.80/100ml · 无糖/低咖啡因 · 库存 49", 12.0, 20, $q2, "/media/tea-b.png")
+:::end
+
+两款均为零糖饮品：追求大容积性价比优先选 **无糖原叶乌龙茶（¥0.80/100ml）**，需要强提神选 **12h冰萃美式**。确认后仅加入购物车，不会自动下单或付款。"""
+
+
+OPENUI_LANG_EXEMPLAR_GROUP = """已按同行人数与预算搭好可实时缩放的宿舍采购方案，拖动人数或预算滑块即可查看人均分摊与自提动线。
+
+:::iui
+root = Stack([groupCard, routeCard], "column", "l")
+$people = 4
+$budget = 50
+$q1 = 2
+$q2 = 1
+total = @Sum([@Mul(13.9, $q1), @Mul(12.0, $q2)])
+perPerson = @Div(total, $people)
+remain = @Sub($budget, total)
+over = @Gt(total, $budget)
+groupCard = Card([gHdr, gKpis, gBar, gSliders, gItem1, gItem2], "card", "column", "m")
+gHdr = CardHeader("多人宿舍采购分配器", @If(over, "已超预算，可调减件数或放宽预算", "拖动人数与预算滑块实时算人均"))
+gKpis = OverviewCardBlock([OverviewCardItem("k-p", Text("number", @Yuan(perPerson), "人均花费", "text", "lg")), OverviewCardItem("k-t", Text("number", @Yuan(total), "组合总价", "text", "lg")), OverviewCardItem("k-r", Text("number", @Yuan(remain), @If(over, "超出金额", "剩余预算"), "text", "lg"))], "grid")
+gBar = SingleStackedBarChart(["主食泡面", "共享饮品", "可用余量"], [@Mul(13.9, $q1), @Mul(12.0, $q2), @If(over, 0, remain)])
+gSliders = Stack([CampusBudgetSlider("同行人数", 1, 8, 1, "人", $people), CampusBudgetSlider("总预算上限", 20, 150, 5, "元", $budget)], "column", "s")
+gItem1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "北苑4号楼生活自提站 · 双杯组合 · 库存 60", 13.9, 20, $q1, "/media/demo-noodle.png")
+gItem2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂东侧自提店 · 1.5L 宿舍分享瓶 · 库存 49", 12.0, 20, $q2, "/media/demo-tea.png")
+routeCard = Card([rHdr, rSteps], "card", "column", "m")
+rHdr = CardHeader("顺路自提路线", "凭订单核销码分点取货")
+rSteps = Steps([StepsItem("第1站 · 北苑4号楼生活自提站", "取泡面双杯组合，出宿舍门即达"), StepsItem("第2站 · 学一食堂东侧自提店", "取 1.5L 无糖乌龙茶，回寝顺路带回")])
+:::end
+
+按 **4 人** 分摊每人仅需约 **¥9.95**，总价在 50 元预算内，可直接拖动人数或增减件数试算。确认后仅加入购物车，不会自动下单或付款。"""
+
+
+def _select_openui_exemplar(question: str, *, budget_yuan: float) -> str:
+    q = (question or "").strip()
+    if any(k in q for k in ("人", "宿舍", "聚会", "看球", "人均", "AA", "社团")):
+        return OPENUI_LANG_EXEMPLAR_GROUP
+    if any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "咖啡因", "甜度", "象限", "雷达")) and budget_yuan <= 0:
+        return OPENUI_LANG_EXEMPLAR_COMPARE
+    return OPENUI_LANG_EXEMPLAR_BUDGET
+
+
+def build_openui_lang_single_stream_prompt(
+    question: str,
+    locked_draft: dict[str, Any],
+    authority: dict[str, Any],
+) -> str:
+    """构建 OpenUI Lang 原生流式单流提示词：1 次 LLM 流式完成 `lead_md` + `:::iui ... :::end`（OpenUI Lang）+ `tail_md`。"""
+    items_payload = []
+    for idx, it in enumerate(authority.get("items") or [], start=1):
+        if not isinstance(it, dict) or not it.get("tradable", True):
+            continue
+        sku_id = str(it.get("skuId") or "")
+        qty_map = authority.get("proposalQuantities") or {}
+        default_ids = set(authority.get("defaultSkuIds") or [])
+        init_qty = int(qty_map.get(sku_id, 1 if sku_id in default_ids else 0))
+        items_payload.append({
+            "var": f"$q{idx}",
+            "skuId": sku_id,
+            "merchantId": it.get("merchantId") or "",
+            "title": it.get("title") or "",
+            "storeName": it.get("storeName") or "校内门店",
+            "specKey": it.get("specKey") or "",
+            "priceYuan": round(int(it.get("priceCent") or 0) / 100.0, 2),
+            "priceLabel": it.get("priceLabel") or f"¥{int(it.get('priceCent') or 0) / 100.0:.2f}",
+            "unitPriceLabel": it.get("unitPriceLabel") or "",
+            "unitPriceYuan": round(int(it.get("unitPriceCent") or 0) / 100.0, 2) if it.get("unitPriceCent") else None,
+            "sugarLabel": it.get("sugarLabel") or "",
+            "sugarScore": it.get("sugarScore") if it.get("sugarScore") is not None else 0,
+            "caffeineLabel": it.get("caffeineLabel") or "",
+            "caffeineScore": it.get("caffeineScore") if it.get("caffeineScore") is not None else 0,
+            "nonSpicy": bool(it.get("nonSpicy")),
+            "badge": it.get("badge") or "",
+            "reason": it.get("reason") or "",
+            "available": int(it.get("available") or 10),
+            "initQty": init_qty,
+            "imageUrl": it.get("imageUrl") or "",
+        })
+    budget_cent = int(authority.get("budgetMaxCent") or 0)
+    budget_yuan = round(budget_cent / 100.0, 2) if budget_cent > 0 else 0
+    total_cent = int(authority.get("totalCent") or 0)
+    remain_yuan = round((budget_cent - total_cent) / 100.0, 2) if budget_cent > 0 else 0
+    total_yuan = str(locked_draft.get("totalYuan") or f"¥{total_cent / 100:.2f}")
+    catalog_json = json.dumps(
+        {
+            "planTitle": authority.get("planTitle") or "校内现货搭配方案",
+            "budgetYuan": budget_yuan,
+            "totalYuan": total_yuan,
+            "remainingBudgetYuan": remain_yuan,
+            "items": items_payload,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    chosen_exemplar = _select_openui_exemplar(question, budget_yuan=budget_yuan)
+    return "\n".join(
+        [
+            "本轮推荐方案已完成 Java/MySQL 权威锁价与库存校验。你现在必须在 **单次流式回复** 中输出「1句开场导语 + `:::iui ... :::end`（OpenUI Lang 交互界面）+ 2句买手收尾」（不再调用任何工具）：",
+            "",
+            "## 强制三段式输出格式（严禁最外层包裹 ```markdown 围栏）",
+            "1. **开场导语**：1 句简洁自然的中文，严禁出现英文内部字段名（`skuId`、`priceCent`、`MySQL` 等）。",
+            "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着输出合法 OpenUI Lang 代码（**第一行必须是 `root = Stack([...])`**），结束后另起一行顶格输出 `:::end`。",
+            "   - 必须使用下方权威快照里真实的 `skuId`、`title`、`storeName`、`priceYuan`、`available`、`initQty`、`imageUrl`、`sugarScore`、`caffeineScore`（有非空 `imageUrl` 时优先用 `VisualCardBlock` / `CompositeCardBlock` 展示实拍大图并把 `imageUrl` 传给 `CampusProductRow`），严禁编造商品、图片 URL 或输出 `—` 占位行；",
+            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；若 `budgetYuan > 0`，务必定义 `$budget = budgetYuan` 并渲染 `OverviewCardBlock` 3列 KPI + `SingleStackedBarChart` 实时预算构成条 + `Callout` + `CampusBudgetSlider` + 按门店 `InlineHeader` 分组的 `CampusProductRow` + `Buttons` 预设；",
+            "   - 若有 ≥2 款商品可比，务必纵向叠加第二张全宽 `Card` 使用 `Tabs` 切换 `PieChart(..., \"donut\", \"semiCircular\")`、`HorizontalBarChart`、`RadarChart`、`RadialChart`、`EntityList` 或 `Table(Col)`！牢记 `TabItem` 内绝不放 `Card`/`Stack`/`CampusProductRow`！",
+            "3. **精炼买手收尾**：在 `:::end` 后另起一行，用 2–3 句自然中文点出取舍建议（严禁复读商品列表），最后一句以 **“确认后仅加入购物车，不会自动下单或付款。”** 结束。",
+            "",
+            OPENUI_LANG_COMPONENT_SPEC,
+            "",
+            "## 当前已锁定的权威校内商品快照（只读数据源）",
+            catalog_json,
+            "",
+            "## OpenUI Lang 收购演示级黄金范例（严格对齐位置参数与声明提升）",
+            chosen_exemplar,
+        ]
+    )
 
 
 def build_single_stream_interleaved_prompt(
@@ -962,9 +1214,11 @@ def build_single_stream_interleaved_prompt(
             "   - 紧接着输出 `:::js` ... `:::` 状态与派生计算逻辑，随后按上方推荐布局路由自由组合合法顶层原语（`<Box>`、`<Stack>`、`<Grid>` 或 `<Prose>`，无需千篇一律套厚白底卡片）；",
             "   - 在顶层 JSX 标签严格闭合后，单独另起一行顶格输出 `:::end`！",
             "   - **权威数据与一致性铁律**：所有商品必须从只读全局对象 `__CATALOG__.items` 读取；初始勾选与件数必须 100% 从 `__CATALOG__.defaultSkuIds` 与 `__CATALOG__.proposalQuantities` 初始化，并调用 `syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined)`；数字字段（`it.sugarScore`、`it.caffeineScore`）使用 `??` 而非 `||`；`q > 1` 时显示加粗行小计 `¥{((it.priceCent * q) / 100).toFixed(2)}` 及单价×数量；超预算时状态词、圆环与人均花费全部切为 `tone=\"danger\"` 且负数格式化为 `-¥X.XX`；对比表严禁杜撰黑盒 `综合分`；按用户请求的图表类型精确选用 `<BarChart>`、`<DonutChart>`、标准趋势 `<LineChart labels={...} series={...} />` 或二维散点 `<LineChart mode=\"quadrant\" points={...} />`；每个 JSX 变量必须先声明再使用，所有标签严格闭合。",
-            "3. **第三段：锁定清单收尾正文（`tail_md`）**",
-            f"   - 在 `:::end` 之后另起一行，用简洁中文逐一列出 `orderedSlots` 中的**全部 {slot_count} 款锁定商品（`[#1]`..`[#{slot_count}]`）**、各自规格/单价与件数，并明确写出与锁定方案 100% 一致的实算合计 **{total_yuan}**（不得遗漏任何一款，也不得编造未锁定商品）；",
-            "   - 若前文查询过门店规则/订单事实，可在此一并简洁回答；",
+            "   - **768px 全宽单栏铁律与零空行防呆**：所有主模块（预算工作台、采购清单、`<BarChart>`、`<Table>`）一律全宽单栏纵向堆叠，**严禁把 `<Table>`、`<BarChart>` 或采购清单塞进 `<Grid columns={2}>` 左右并排**（只有 KPI 指标、2×2 商品短卡、快捷预设按钮允许使用 2–3 列 Grid）；`<Table>` 和 `<BarChart>` 的每一行都必须直接从 `__CATALOG__.items` 映射真实 `it.title`、`it.specKey`、`it.priceLabel`、`it.available`，**严禁手写编造或输出商品名为 `—` / `-` 的占位空行**。",
+            "   - **视觉克制与呼吸感**：优先用大号 `tabular-nums` 价格层级、语义胶囊与 `<BarChart>` / `<Table>` 呈现商品，非明确要求看商品外观时不要在每行塞入 `<Media>` 缩略图，保持 OpenAI Visual Answers 级清爽留白。",
+            "3. **第三段：精炼买手收尾（`tail_md`，严禁复读商品清单）**",
+            f"   - 在 `:::end` 之后另起一行，**严禁把上方交互组件里已展示的 {slot_count} 款商品逐条复读成 Markdown 列表**；只用 2–3 句高信息密度的自然中文给出买手取舍建议（说明各款定位差异与当前默认方案实算合计 **{total_yuan}**，提醒可在上方组件直接切换或调件数）；",
+            "   - 若前文查询过门店规则/自提营业时间/订单事实，在此一并给出清晰直接的回答；",
             "   - 收尾最后一句必须以 **“确认后仅加入购物车，不会自动下单或付款。”** 结束。",
             "",
             SINGLE_STREAM_COMPONENT_WHITELIST,

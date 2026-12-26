@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import Counter, OrderedDict
 from contextvars import ContextVar
+import dataclasses
 import hashlib
 import json
 import logging
@@ -374,6 +375,15 @@ class KnowledgeStore:
     ):
         self.settings = settings
         self.provider = Provider(settings)
+        self.iui_provider: Provider | None = None
+        if settings.iui_llm_provider and settings.iui_llm_url and settings.iui_llm_key and settings.iui_llm_model:
+            iui_settings = dataclasses.replace(
+                settings,
+                llm_url=settings.iui_llm_url,
+                llm_key=settings.iui_llm_key,
+                llm_model=settings.iui_llm_model,
+            )
+            self.iui_provider = Provider(iui_settings)
         from .hybrid_retriever import CrossEncoderReranker
 
         self.reranker = CrossEncoderReranker(settings)

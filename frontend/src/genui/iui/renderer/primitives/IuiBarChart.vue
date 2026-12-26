@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import type { SafePropValue } from '@iui/protocol/index.ts';
-import { useChartJs } from '../useChartJs.ts';
 
 interface ChartItem {
   label: string;
@@ -24,8 +23,6 @@ const emit = defineEmits<{
   (e: 'dispatch', eventId: string, payload?: SafePropValue): void;
 }>();
 
-const canvasRef = ref<HTMLCanvasElement | null>(null);
-
 const normalized = computed<ChartItem[]>(() =>
   Array.isArray(props.items)
     ? props.items.map((x) => ({
@@ -37,25 +34,41 @@ const normalized = computed<ChartItem[]>(() =>
 
 const maxVal = computed(() => {
   if (typeof props.max === 'number' && props.max > 0) return props.max;
-  return Math.max(1, ...normalized.value.map((x) => x.value));
+  return Math.max(1e-6, ...normalized.value.map((x) => Math.max(0, x.value)));
+});
+
+const minPositiveVal = computed(() => {
+  const positives = normalized.value.map((x) => x.value).filter((v) => v > 0);
+  return positives.length > 0 ? Math.min(...positives) : 0;
+});
+
+const isCostMetric = computed(() => {
+  const p = (props.prefix || '').trim();
+  const t = `${props.title || ''} ${props.unit || ''}`;
+  return p.includes('¥') || /价|成本|元/.test(t);
 });
 
 const peakValue = computed(() =>
   normalized.value.length > 0 ? Math.max(...normalized.value.map((x) => x.value)) : 0,
 );
 
-const stageClass = computed(() => {
-  const n = normalized.value.length;
-  const sizeMod =
-    n <= 3
-      ? 'iui-chart-stage--sm'
-      : n <= 5
-        ? 'iui-chart-stage--md'
-        : n <= 8
-          ? 'iui-chart-stage--lg'
-          : 'iui-chart-stage--xl';
-  return ['iui-chart-stage', sizeMod, props.eventId ? 'is-interactive' : ''];
-});
+const rows = computed(() =>
+  normalized.value.map((item, idx) => {
+    const pct = Math.max(
+      4,
+      Math.min(100, Math.round((Math.max(0, item.value) / maxVal.value) * 100)),
+    );
+    const isBest = isCostMetric.value
+      ? minPositiveVal.value > 0 && item.value === minPositiveVal.value
+      : peakValue.value > 0 && item.value === peakValue.value;
+    return {
+      ...item,
+      idx,
+      pct,
+      isBest,
+    };
+  }),
+);
 
 function formatNum(v: number): string {
   return Number.isInteger(v)
@@ -83,131 +96,6 @@ function handleSelect(item: ChartItem, index: number) {
   if (!props.eventId) return;
   emit('dispatch', props.eventId, { label: item.label, value: item.value, index });
 }
-
-const ariaLabel = computed(() => {
-  const heading = props.title || '横向柱状图';
-  if (!normalized.value.length) return `${heading}（暂无数据）`;
-  const summary = normalized.value
-    .slice(0, 5)
-    .map((it) => `${it.label} ${formatWithUnit(it.value)}`)
-    .join('，');
-  return `${heading}：${summary}`;
-});
-
-useChartJs<'bar'>({
-  canvasRef,
-  watchDeps: [normalized, maxVal, () => props.selectedLabel, () => props.unit, () => props.prefix],
-  buildConfig: (theme) => {
-    if (normalized.value.length === 0) return null;
-    const items = normalized.value;
-    const bgColors = items.map((item) => {
-      if (props.selectedLabel && props.selectedLabel === item.label) {
-        return theme.accent;
-      }
-      if (item.value === peakValue.value && peakValue.value > 0) {
-        return theme.accent;
-      }
-      return theme.isDark ? 'rgba(148, 163, 184, 0.34)' : 'rgba(15, 23, 42, 0.16)';
-    });
-    const hoverColors = items.map((item) => {
-      if (
-        (props.selectedLabel && props.selectedLabel === item.label) ||
-        (item.value === peakValue.value && peakValue.value > 0)
-      ) {
-        return theme.accent;
-      }
-      return theme.isDark ? 'rgba(148, 163, 184, 0.52)' : 'rgba(15, 23, 42, 0.28)';
-    });
-
-    return {
-      type: 'bar',
-      data: {
-        labels: items.map((it) => it.label),
-        datasets: [
-          {
-            label: props.title || '数值',
-            data: items.map((it) => it.value),
-            backgroundColor: bgColors,
-            hoverBackgroundColor: hoverColors,
-            borderRadius: 6,
-            borderSkipped: false,
-            barPercentage: 0.68,
-            categoryPercentage: 0.82,
-            maxBarThickness: 22,
-          },
-        ],
-      },
-      options: {
-        indexAxis: 'y',
-        layout: {
-          padding: { top: 6, right: 16, bottom: 4, left: 8 },
-        },
-        onClick: (_event, elements) => {
-          if (!props.eventId || !elements?.length) return;
-          const idx = elements[0].index;
-          const hit = items[idx];
-          if (hit) handleSelect(hit, idx);
-        },
-        plugins: {
-          tooltip: {
-            backgroundColor: theme.tooltipBg,
-            titleColor: theme.tooltipTitle,
-            bodyColor: theme.tooltipBody,
-            borderColor: theme.tooltipBorder,
-            borderWidth: 1,
-            cornerRadius: 10,
-            padding: 10,
-            displayColors: true,
-            titleFont: { family: theme.fontFamily, size: 12, weight: 600 },
-            bodyFont: { family: theme.fontFamily, size: 12 },
-            callbacks: {
-              title: (tooltipItems) => {
-                const idx = tooltipItems[0]?.dataIndex ?? 0;
-                return items[idx]?.label || '';
-              },
-              label: (ctx) => {
-                const val = Number(ctx.parsed.x ?? 0);
-                return ` ${formatWithUnit(val)}`;
-              },
-            },
-          },
-        },
-        scales: {
-          x: {
-            beginAtZero: true,
-            suggestedMax: maxVal.value,
-            border: { display: false },
-            grid: {
-              color: theme.gridLine,
-            },
-            ticks: {
-              color: theme.subtle,
-              font: { family: theme.fontFamily, size: 11 },
-              maxTicksLimit: 5,
-              callback: (val) => formatWithUnit(Number(val)),
-            },
-          },
-          y: {
-            border: { display: false },
-            grid: { display: false },
-            ticks: {
-              color: theme.ink,
-              font: { family: theme.fontFamily, size: 11.5, weight: 500 },
-              callback: function (_val, index) {
-                const raw = String(items[index]?.label ?? '').trim();
-                const chartW =
-                  (this as unknown as { chart?: { width?: number } })?.chart?.width ?? 560;
-                const maxChars = chartW < 400 ? 8 : 13;
-                const chars = Array.from(raw);
-                return chars.length > maxChars ? `${chars.slice(0, maxChars - 1).join('')}…` : raw;
-              },
-            },
-          },
-        },
-      },
-    };
-  },
-});
 </script>
 
 <template>
@@ -217,40 +105,48 @@ useChartJs<'bar'>({
         <h4 v-if="title" class="iui-chart-title iui-barchart__title">{{ title }}</h4>
         <p v-if="subtitle" class="iui-chart-sub">{{ subtitle }}</p>
       </div>
-      <span v-if="normalized.length > 0" class="iui-barchart__count"
-        >{{ normalized.length }} 项</span
-      >
+      <span v-if="rows.length > 0" class="iui-barchart__count">{{ rows.length }} 项</span>
     </header>
 
-    <template v-if="normalized.length > 0">
-      <div :class="stageClass" role="img" :aria-label="ariaLabel">
-        <canvas ref="canvasRef" class="iui-chart-canvas" />
-      </div>
-
-      <div class="iui-barchart__selector-list" role="group" :aria-label="title || '数据明细'">
-        <button
-          v-for="(item, idx) in normalized"
-          :key="item.label + idx"
-          type="button"
-          class="iui-barchart__row"
-          :class="{
-            'is-interactive': Boolean(eventId),
-            'is-selected': selectedLabel === item.label,
-            'is-peak': item.value === peakValue && peakValue > 0,
-          }"
-          :data-bar-label="item.label"
-          :aria-pressed="eventId ? selectedLabel === item.label : undefined"
-          :disabled="!eventId"
-          @click="handleSelect(item, idx)"
-        >
-          <span class="iui-barchart__label">
-            <span class="iui-barchart__rank">{{ idx + 1 }}</span>
-            <span class="iui-barchart__name">{{ item.label }}</span>
+    <div
+      v-if="rows.length > 0"
+      class="iui-dil-bars"
+      role="group"
+      :aria-label="title || '横向对比柱状图'"
+    >
+      <button
+        v-for="row in rows"
+        :key="`${row.label}-${row.idx}`"
+        type="button"
+        class="iui-dil-bar-row"
+        :class="{
+          'is-interactive': Boolean(eventId),
+          'is-selected': selectedLabel === row.label,
+          'is-best': row.isBest,
+        }"
+        :data-bar-label="row.label"
+        :aria-pressed="eventId ? selectedLabel === row.label : undefined"
+        :disabled="!eventId"
+        @click="handleSelect(row, row.idx)"
+      >
+        <div class="iui-dil-bar-head">
+          <span class="iui-dil-bar-name">{{ row.label }}</span>
+          <span class="iui-dil-bar-val" :class="{ 'is-best': row.isBest }">
+            {{ formatWithUnit(row.value) }}
           </span>
-          <span class="iui-barchart__val">{{ formatWithUnit(item.value) }}</span>
-        </button>
-      </div>
-    </template>
+        </div>
+        <div class="iui-dil-bar-track" aria-hidden="true">
+          <div
+            class="iui-dil-bar-fill"
+            :class="{
+              'is-best': row.isBest,
+              'is-selected': selectedLabel === row.label,
+            }"
+            :style="{ width: `${row.pct}%` }"
+          />
+        </div>
+      </button>
+    </div>
     <div v-else class="iui-chart-empty">暂无对比数据</div>
   </section>
 </template>

@@ -1120,6 +1120,7 @@ export default {
         if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
           prewarmTimer = setTimeout(() => {
             prewarmTimer = null;
+            void import('../genui/openui/OpenUiHost.vue').catch(() => {});
             import('../genui/iui/sharedClient.ts')
               .then((m) => m.prewarmSharedSandboxClient?.())
               .catch(() => {});
@@ -1865,17 +1866,25 @@ export default {
             }
             if (
               deltaEvent?.artifactType === 'intelligent_ui' &&
-              (payload.program || payload.skeleton || authItems.length > 0)
+              (payload.program || payload.openui || payload.skeleton || authItems.length > 0)
             ) {
               liveHasPendingProposalUi.value = true;
               if (typeof payload.leadMarkdown === 'string') {
                 liveIuiExplicitLead = payload.leadMarkdown;
                 if (streamingText.value.startsWith(payload.leadMarkdown)) {
                   liveIuiLeadSplitLen = payload.leadMarkdown.length;
-                } else if (payload.program && !payload.skeleton && liveIuiLeadSplitLen === null) {
+                } else if (
+                  (payload.program || payload.openui) &&
+                  !payload.skeleton &&
+                  liveIuiLeadSplitLen === null
+                ) {
                   liveIuiLeadSplitLen = streamingText.value.length;
                 }
-              } else if (payload.program && !payload.skeleton && liveIuiLeadSplitLen === null) {
+              } else if (
+                (payload.program || payload.openui) &&
+                !payload.skeleton &&
+                liveIuiLeadSplitLen === null
+              ) {
                 liveIuiLeadSplitLen = streamingText.value.length;
               }
               const prevProps = liveIuiBlock?.props || {};
@@ -1918,7 +1927,10 @@ export default {
             if (lockedCitations.length > 0) {
               previewCitations.value = lockedCitations;
             }
-            if (artEvent?.artifactType === 'intelligent_ui' && (payload.program || liveIuiBlock)) {
+            if (
+              artEvent?.artifactType === 'intelligent_ui' &&
+              (payload.program || payload.openui || liveIuiBlock)
+            ) {
               if (typeof payload.leadMarkdown === 'string') {
                 liveIuiExplicitLead = payload.leadMarkdown;
                 if (streamingText.value.startsWith(payload.leadMarkdown)) {

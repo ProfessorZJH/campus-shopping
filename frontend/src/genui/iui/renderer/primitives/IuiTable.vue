@@ -17,7 +17,20 @@ const props = defineProps<{
 function isNumericCell(val: unknown): boolean {
   if (typeof val === 'number') return true;
   if (typeof val !== 'string') return false;
-  return /^[+-]?[¥$€]?\s?\d[\d,.]*\s?%?(?:元|天|月|年|小时|分钟|次|轮|人)?$/.test(val.trim());
+  return /^[+-]?[¥$€]?\s?\d[\d,.]*\s?%?(?:元|天|月|年|小时|分钟|次|轮|人|\/100ml|\/100g)?$/.test(
+    val.trim(),
+  );
+}
+
+function parsePriceNumber(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) return val;
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed || trimmed === '—' || trimmed === '-') return null;
+  const match = trimmed.match(/¥\s*(\d+(?:\.\d+)?)|^(\d+(?:\.\d+)?)\s*(?:元|\/)/);
+  if (!match) return null;
+  const num = Number(match[1] ?? match[2]);
+  return Number.isFinite(num) && num > 0 ? num : null;
 }
 
 const rawCols = computed(() => {
@@ -41,22 +54,57 @@ function extractRawCell(row: unknown, col: { key: string; label: string }, idx: 
   return undefined;
 }
 
-/** 计算每一列的统一对齐方式：若该列多数非空值均为数值，则表头 `<th>` 与单元格 `<td>` 同步右对齐。 */
-const normCols = computed<Array<{ key: string; label: string; align: string }>>(() => {
-  const rowList = Array.isArray(props.rows) ? props.rows : [];
+function isBlankPlaceholder(val: unknown): boolean {
+  if (val === null || val === undefined) return true;
+  const s = String(val).trim();
+  return !s || s === '—' || s === '-' || s === '--' || s === 'N/A' || s === 'null';
+}
+
+const cleanRows = computed(() => {
+  if (!Array.isArray(props.rows)) return [];
+  const firstCol = rawCols.value[0];
+  if (!firstCol) return props.rows;
+  return props.rows.filter((r) => !isBlankPlaceholder(extractRawCell(r, firstCol, 0)));
+});
+
+/** 计算每一列的统一对齐方式及价格列极值（用于自动标记“最低”与相对比例视觉条）。 */
+const normCols = computed<
+  Array<{
+    key: string;
+    label: string;
+    align: string;
+    isPriceCol: boolean;
+    minPrice: number | null;
+    maxPrice: number | null;
+  }>
+>(() => {
+  const rowList = cleanRows.value;
   return rawCols.value.map((col, idx) => {
-    if (col.explicitAlign) return { key: col.key, label: col.label, align: col.explicitAlign };
-    if (idx === 0 || rowList.length === 0) return { key: col.key, label: col.label, align: 'left' };
     let nonEmpty = 0;
     let numCount = 0;
+    const priceNums: number[] = [];
+    const labelLooksPrice = /(?:单价|价格|折合|花费|总价|人均|小计)/.test(col.label);
     for (const r of rowList) {
       const val = extractRawCell(r, col, idx);
       if (val === null || val === undefined || String(val).trim() === '') continue;
       nonEmpty++;
       if (isNumericCell(val)) numCount++;
+      if (labelLooksPrice) {
+        const pn = parsePriceNumber(val);
+        if (pn !== null) priceNums.push(pn);
+      }
     }
-    const align = nonEmpty > 0 && numCount * 2 >= nonEmpty ? 'right' : 'left';
-    return { key: col.key, label: col.label, align };
+    const align = col.explicitAlign
+      ? col.explicitAlign
+      : idx === 0 || rowList.length === 0
+        ? 'left'
+        : nonEmpty > 0 && numCount * 2 >= nonEmpty
+          ? 'right'
+          : 'left';
+    const isPriceCol = labelLooksPrice && priceNums.length >= 2;
+    const minPrice = isPriceCol ? Math.min(...priceNums) : null;
+    const maxPrice = isPriceCol ? Math.max(...priceNums) : null;
+    return { key: col.key, label: col.label, align, isPriceCol, minPrice, maxPrice };
   });
 });
 
@@ -68,13 +116,60 @@ function cellToneClass(text: string): string {
   return '';
 }
 
-const normRows = computed<Array<Array<{ text: string; align: string; toneClass: string }>>>(() => {
-  if (!Array.isArray(props.rows)) return [];
-  return props.rows.map((r) =>
+function resolveSemanticPillClass(text: string): string {
+  const t = text.trim();
+  if (/^(?:无糖|0糖|零糖|0卡|不辣|无辣|现货充足)$/.test(t)) return 'iui-tbl-pill is-emerald';
+  if (/^(?:低糖|少糖|无咖啡因|低咖啡因|清爽)$/.test(t)) return 'iui-tbl-pill is-sky';
+  if (/^(?:高咖啡因|中咖啡因|微辣|偏甜|中糖)$/.test(t)) return 'iui-tbl-pill is-amber';
+  if (/^(?:已售罄|缺货|库存紧张|超预算)$/.test(t)) return 'iui-tbl-pill is-rose';
+  return '';
+}
+
+function quantizeBarBucket(val: number, maxVal: number): string {
+  if (maxVal <= 0) return '';
+  const ratio = Math.max(0.1, Math.min(1, val / maxVal));
+  const bucket = Math.max(10, Math.min(100, Math.round(ratio * 10) * 10));
+  return `iui-tbl-bar--${bucket}`;
+}
+
+const normRows = computed<
+  Array<
+    Array<{
+      text: string;
+      align: string;
+      toneClass: string;
+      pillClass: string;
+      isBestPrice: boolean;
+      barClass: string;
+    }>
+  >
+>(() => {
+  return cleanRows.value.map((r) =>
     normCols.value.map((col, idx) => {
       const raw = extractRawCell(r, col, idx);
       const text = raw === null || raw === undefined ? '—' : String(raw);
-      return { text, align: col.align, toneClass: cellToneClass(text) };
+      let isBestPrice = false;
+      let barClass = '';
+      if (
+        col.isPriceCol &&
+        col.minPrice !== null &&
+        col.maxPrice !== null &&
+        col.maxPrice > col.minPrice
+      ) {
+        const pn = parsePriceNumber(raw);
+        if (pn !== null) {
+          isBestPrice = Math.abs(pn - col.minPrice) < 1e-6;
+          barClass = quantizeBarBucket(pn, col.maxPrice);
+        }
+      }
+      return {
+        text,
+        align: col.align,
+        toneClass: cellToneClass(text),
+        pillClass: idx > 0 ? resolveSemanticPillClass(text) : '',
+        isBestPrice,
+        barClass,
+      };
     }),
   );
 });
@@ -84,7 +179,7 @@ const normRows = computed<Array<Array<{ text: string; align: string; toneClass: 
   <section class="iui-table-card" :data-iui-id="id" data-iui-component="Table">
     <header v-if="title" class="iui-table-head">
       <h4 class="iui-chart-title">{{ title }}</h4>
-      <span class="iui-barchart__count">{{ normRows.length }} 行</span>
+      <span class="iui-barchart__count">{{ normRows.length }} 项</span>
     </header>
     <div class="iui-table-scroll">
       <table class="iui-table">
@@ -93,7 +188,10 @@ const normRows = computed<Array<Array<{ text: string; align: string; toneClass: 
             <th
               v-for="(col, ci) in normCols"
               :key="`${col.key}-${ci}`"
-              :style="{ textAlign: col.align as any }"
+              :class="{
+                'is-align-right': col.align === 'right',
+                'is-align-center': col.align === 'center',
+              }"
             >
               {{ col.label }}
             </th>
@@ -104,10 +202,27 @@ const normRows = computed<Array<Array<{ text: string; align: string; toneClass: 
             <td
               v-for="(cell, ci) in row"
               :key="ci"
-              :style="{ textAlign: cell.align as any }"
-              :class="[{ 'is-num': cell.align === 'right' }, cell.toneClass]"
+              :class="[
+                {
+                  'is-num': cell.align === 'right',
+                  'is-align-right': cell.align === 'right',
+                  'is-align-center': cell.align === 'center',
+                  'is-best-cell': cell.isBestPrice,
+                },
+                cell.toneClass,
+              ]"
             >
-              {{ cell.text }}
+              <span v-if="cell.pillClass" :class="cell.pillClass">{{ cell.text }}</span>
+              <span v-else class="iui-tbl-val-wrap">
+                <span v-if="cell.isBestPrice" class="iui-tbl-best-tag">最低</span>
+                <span>{{ cell.text }}</span>
+              </span>
+              <span v-if="cell.barClass" class="iui-tbl-bar-track" aria-hidden="true">
+                <span
+                  class="iui-tbl-bar-fill"
+                  :class="[cell.barClass, { 'is-best': cell.isBestPrice }]"
+                />
+              </span>
             </td>
           </tr>
         </tbody>
