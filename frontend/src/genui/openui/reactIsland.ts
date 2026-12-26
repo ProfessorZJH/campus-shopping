@@ -10,10 +10,179 @@ import {
   type ComponentRenderProps,
   type OpenUIError,
 } from '@openuidev/react-lang';
-import { ThemeProvider } from '@openuidev/react-ui';
+import { ThemeProvider, black, createTheme, swatch, white, withAlpha } from '@openuidev/react-ui';
 import { openuiLibrary } from '@openuidev/react-ui/genui-lib';
-import '@openuidev/react-ui/defaults.css';
 import '@openuidev/react-ui/layered/styles/index.css';
+
+const CJK_SANS =
+  "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Segoe UI', system-ui, sans-serif";
+const CODE_MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
+
+const CAMPUS_LIGHT_CHARTS = ['#10a37f', '#0d0d0d', '#0284c7', '#d97706', '#6366f1', '#64748b'];
+const CAMPUS_DARK_CHARTS = ['#34d399', '#f3f4f6', '#38bdf8', '#fbbf24', '#818cf8', '#94a3b8'];
+
+export const campusOpenUiLightTheme = createTheme({
+  background: swatch('neutral', 50),
+  foreground: white,
+  popoverBackground: white,
+  sunkLight: withAlpha(black, 0.02),
+  sunk: withAlpha(black, 0.035),
+  sunkDeep: withAlpha(black, 0.065),
+  elevatedLight: withAlpha(black, 0.03),
+  elevated: withAlpha(black, 0.06),
+  highlightSubtle: withAlpha(black, 0.02),
+  highlight: withAlpha(black, 0.04),
+  highlightStrong: withAlpha(black, 0.08),
+  invertedBackground: swatch('neutral', 1000),
+  infoBackground: withAlpha(swatch('sky', 500), 0.1),
+  successBackground: withAlpha(swatch('emerald', 600), 0.1),
+  alertBackground: withAlpha(swatch('amber', 500), 0.12),
+  dangerBackground: withAlpha(swatch('red', 600), 0.1),
+
+  textNeutralPrimary: swatch('neutral', 1000),
+  textNeutralSecondary: withAlpha(swatch('neutral', 1000), 0.62),
+  textNeutralTertiary: withAlpha(swatch('neutral', 1000), 0.42),
+  textNeutralLink: swatch('emerald', 700),
+  textBrand: swatch('emerald', 600),
+  textAccentPrimary: white,
+  textSuccessPrimary: swatch('emerald', 800),
+  textAlertPrimary: swatch('amber', 800),
+  textDangerPrimary: swatch('red', 700),
+  textInfoPrimary: swatch('sky', 800),
+
+  interactiveAccentDefault: swatch('emerald', 600),
+  interactiveAccentHover: swatch('emerald', 700),
+  interactiveAccentPressed: swatch('emerald', 800),
+  interactiveAccentDisabled: withAlpha(swatch('emerald', 600), 0.38),
+  interactiveDestructiveDefault: withAlpha(swatch('red', 600), 0.04),
+  interactiveDestructiveHover: withAlpha(swatch('red', 600), 0.1),
+  interactiveDestructiveAccentDefault: swatch('red', 600),
+
+  borderDefault: withAlpha(black, 0.08),
+  borderInteractive: withAlpha(black, 0.13),
+  borderInteractiveEmphasis: withAlpha(black, 0.28),
+  borderInteractiveSelected: swatch('neutral', 1000),
+  borderAccent: withAlpha(swatch('emerald', 600), 0.2),
+  borderAccentEmphasis: swatch('emerald', 600),
+  borderSuccess: withAlpha(swatch('emerald', 600), 0.18),
+  borderSuccessEmphasis: swatch('emerald', 600),
+  borderAlert: withAlpha(swatch('amber', 600), 0.2),
+  borderAlertEmphasis: swatch('amber', 600),
+  borderDanger: withAlpha(swatch('red', 600), 0.2),
+  borderDangerEmphasis: swatch('red', 600),
+
+  defaultChartPalette: CAMPUS_LIGHT_CHARTS,
+  barChartPalette: CAMPUS_LIGHT_CHARTS,
+  horizontalBarChartPalette: CAMPUS_LIGHT_CHARTS,
+  pieChartPalette: CAMPUS_LIGHT_CHARTS,
+  radarChartPalette: CAMPUS_LIGHT_CHARTS,
+  radialChartPalette: CAMPUS_LIGHT_CHARTS,
+  lineChartPalette: CAMPUS_LIGHT_CHARTS,
+  areaChartPalette: CAMPUS_LIGHT_CHARTS,
+
+  radiusM: '8px',
+  radiusL: '10px',
+  radiusXl: '12px',
+  radius2xl: '14px',
+  radius3xl: '16px',
+  radius4xl: '20px',
+  radiusFull: '9999px',
+  spaceXs: '6px',
+  spaceS: '8px',
+  spaceSM: '10px',
+  spaceM: '12px',
+  spaceML: '16px',
+  spaceL: '18px',
+  spaceXl: '24px',
+
+  fontBody: CJK_SANS,
+  fontHeading: CJK_SANS,
+  fontLabel: CJK_SANS,
+  fontNumbers: CJK_SANS,
+  fontCode: CODE_MONO,
+  fontWeightRegular: '400',
+  fontWeightMedium: '560',
+  fontWeightBold: '600',
+  fontWeightHeavy: '700',
+  textBodySm: `400 13.5px/1.55 ${CJK_SANS}`,
+  textBodyDefault: `400 14px/1.55 ${CJK_SANS}`,
+  textBodyDefaultHeavy: `600 14px/1.5 ${CJK_SANS}`,
+  textHeadingXs: `600 15px/1.3 ${CJK_SANS}`,
+  textHeadingSm: `650 17px/1.25 ${CJK_SANS}`,
+  textHeadingMd: `700 22px/1.2 ${CJK_SANS}`,
+  textNumbersLgHeavy: `650 18px/1.25 ${CJK_SANS}`,
+  textNumbersHeadingMd: `700 24px/1.15 ${CJK_SANS}`,
+  textLabelSm: `500 13px/1.25 ${CJK_SANS}`,
+  textLabelSmHeavy: `600 13px/1.25 ${CJK_SANS}`,
+
+  shadow0: 'none',
+  shadowS: '0 1px 2px oklch(0 0 0 / 0.04)',
+  shadowM: 'none',
+  shadowL: '0 4px 12px -4px oklch(0 0 0 / 0.08)',
+});
+
+export const campusOpenUiDarkTheme = createTheme({
+  background: swatch('neutral', 950),
+  foreground: swatch('neutral', 900),
+  popoverBackground: swatch('neutral', 900),
+  sunkLight: withAlpha(white, 0.03),
+  sunk: withAlpha(white, 0.055),
+  sunkDeep: withAlpha(white, 0.1),
+  elevatedLight: withAlpha(white, 0.04),
+  elevated: withAlpha(white, 0.08),
+  highlightSubtle: withAlpha(white, 0.03),
+  highlight: withAlpha(white, 0.06),
+  highlightStrong: withAlpha(white, 0.11),
+  invertedBackground: swatch('neutral', 50),
+  infoBackground: withAlpha(swatch('sky', 400), 0.14),
+  successBackground: withAlpha(swatch('emerald', 400), 0.14),
+  alertBackground: withAlpha(swatch('amber', 400), 0.15),
+  dangerBackground: withAlpha(swatch('red', 400), 0.15),
+
+  textNeutralPrimary: swatch('neutral', 50),
+  textNeutralSecondary: withAlpha(swatch('neutral', 50), 0.68),
+  textNeutralTertiary: withAlpha(swatch('neutral', 50), 0.45),
+  textNeutralLink: swatch('emerald', 300),
+  textBrand: swatch('emerald', 400),
+  textAccentPrimary: swatch('neutral', 950),
+  textSuccessPrimary: swatch('emerald', 300),
+  textAlertPrimary: swatch('amber', 300),
+  textDangerPrimary: swatch('red', 300),
+  textInfoPrimary: swatch('sky', 300),
+
+  interactiveAccentDefault: swatch('emerald', 400),
+  interactiveAccentHover: swatch('emerald', 300),
+  interactiveAccentPressed: swatch('emerald', 500),
+  interactiveAccentDisabled: withAlpha(swatch('emerald', 400), 0.35),
+  interactiveDestructiveAccentDefault: swatch('red', 400),
+
+  borderDefault: withAlpha(white, 0.09),
+  borderInteractive: withAlpha(white, 0.16),
+  borderInteractiveEmphasis: withAlpha(white, 0.36),
+  borderInteractiveSelected: swatch('neutral', 50),
+  borderAccent: withAlpha(swatch('emerald', 400), 0.25),
+  borderAccentEmphasis: swatch('emerald', 400),
+
+  defaultChartPalette: CAMPUS_DARK_CHARTS,
+  barChartPalette: CAMPUS_DARK_CHARTS,
+  horizontalBarChartPalette: CAMPUS_DARK_CHARTS,
+  pieChartPalette: CAMPUS_DARK_CHARTS,
+  radarChartPalette: CAMPUS_DARK_CHARTS,
+  radialChartPalette: CAMPUS_DARK_CHARTS,
+  lineChartPalette: CAMPUS_DARK_CHARTS,
+  areaChartPalette: CAMPUS_DARK_CHARTS,
+
+  fontBody: CJK_SANS,
+  fontHeading: CJK_SANS,
+  fontLabel: CJK_SANS,
+  fontNumbers: CJK_SANS,
+  fontCode: CODE_MONO,
+
+  shadow0: 'none',
+  shadowS: 'none',
+  shadowM: 'none',
+  shadowL: '0 8px 24px -8px oklch(0 0 0 / 0.45)',
+});
 
 export interface ReactOpenUiBridge {
   reportSkuQty: (skuId: string, qty: number) => void;
@@ -60,6 +229,7 @@ function CampusProductRowView({
   const qty = Math.max(0, Math.trunc(toNum(field.value, 0)));
   const unitPrice = Math.max(0, toNum(props.priceYuan, 0));
   const maxCap = Math.max(1, Math.min(20, Math.trunc(toNum(props.maxStock, 20))));
+  const isSelected = qty > 0;
   const lineTotal = qty > 1 ? unitPrice * qty : unitPrice;
 
   useEffect(() => {
@@ -79,14 +249,21 @@ function CampusProductRowView({
   return React.createElement(
     'div',
     {
-      className: 'iui-row iui-items-center iui-justify-between iui-border-bottom',
-      style: { paddingTop: '10px', paddingBottom: '10px', gap: '12px', width: '100%' },
+      className: `iui-row iui-items-center iui-justify-between iui-border-bottom iui-campus-row${isSelected ? ' is-selected' : ' is-zero'}`,
+      style: {
+        paddingTop: '11px',
+        paddingBottom: '11px',
+        gap: '12px',
+        width: '100%',
+        opacity: isSelected ? 1 : 0.56,
+        transition: 'opacity 0.16s ease',
+      },
     },
     React.createElement(
       'div',
       {
         className: 'iui-row iui-items-center',
-        style: { flex: '1', minWidth: '0', gap: '10px' },
+        style: { flex: '1', minWidth: '0', gap: '12px' },
       },
       isSafeImageUrl(props.imageUrl)
         ? React.createElement('img', {
@@ -94,9 +271,9 @@ function CampusProductRowView({
             alt: props.title || '商品图',
             loading: 'lazy',
             style: {
-              width: '44px',
-              height: '44px',
-              borderRadius: '10px',
+              width: '48px',
+              height: '48px',
+              borderRadius: '11px',
               objectFit: 'cover',
               flexShrink: 0,
               border: '1px solid rgba(0, 0, 0, 0.08)',
@@ -108,12 +285,12 @@ function CampusProductRowView({
         'div',
         {
           className: 'iui-box iui-display-flex iui-dir-column',
-          style: { flex: '1', minWidth: '0', gap: '2px' },
+          style: { flex: '1', minWidth: '0', gap: '3px' },
         },
         React.createElement(
           'span',
           {
-            className: `iui-text iui-text-sm iui-clamp-1 ${qty > 0 ? 'iui-weight-semibold' : 'iui-weight-medium'} iui-tone-primary`,
+            className: `iui-text iui-text-sm iui-clamp-1 ${isSelected ? 'iui-weight-semibold iui-tone-primary' : 'iui-weight-medium iui-tone-secondary'}`,
           },
           props.title,
         ),
@@ -135,8 +312,10 @@ function CampusProductRowView({
         },
         React.createElement(
           'span',
-          { className: 'iui-text iui-text-sm iui-weight-semibold iui-tabular iui-tone-primary' },
-          `¥${lineTotal.toFixed(2)}`,
+          {
+            className: `iui-text iui-text-sm iui-tabular ${isSelected ? 'iui-weight-semibold iui-tone-primary' : 'iui-weight-medium iui-tone-tertiary'}`,
+          },
+          isSelected ? `¥${lineTotal.toFixed(2)}` : `未选 · ¥${unitPrice.toFixed(2)}`,
         ),
         qty > 1
           ? React.createElement(
@@ -358,7 +537,12 @@ function renderIslandTree(root: Root, p: OpenUiIslandRenderProps) {
   root.render(
     React.createElement(
       ThemeProvider,
-      { mode: p.mode },
+      {
+        mode: p.mode,
+        cssSelector: '.iui-openui-scope',
+        lightTheme: campusOpenUiLightTheme,
+        darkTheme: campusOpenUiDarkTheme,
+      },
       React.createElement(
         CartBridgeContext.Provider,
         { value: p.bridge },

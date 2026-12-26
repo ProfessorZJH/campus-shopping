@@ -492,9 +492,22 @@ def test_openui_lang_single_stream_prompt_and_splitter():
     prompt = build_openui_lang_single_stream_prompt("我有30元预算买泡面和无糖乌龙茶", draft, auth)
     assert "root = Stack([" in prompt
     assert "CampusProductRow(" in prompt
-    assert "HorizontalBarChart(" in prompt
+    assert "VisualCardBlock(" in prompt
+    assert 'BoldText("text"' in prompt
+    assert "SingleStackedBarChart(" in prompt
+    assert "sugarScore" in prompt and "caffeineScore" in prompt
     assert "@Yuan(" in prompt
     assert "sku-1" in prompt and "sku-2" in prompt
+
+    cmp_prompt = build_openui_lang_single_stream_prompt(
+        "对比几款无糖饮料的咖啡因和性价比",
+        {**draft, "budgetMaxCent": 0},
+        build_authority_from_locked_draft({**draft, "budgetMaxCent": 0}),
+    )
+    assert "RadarChart(" in cmp_prompt and "RadialChart(" in cmp_prompt
+
+    grp_prompt = build_openui_lang_single_stream_prompt("我们宿舍4个人买夜宵怎么分摊", draft, auth)
+    assert "Steps(" in grp_prompt and "@Div(" in grp_prompt
 
     splitter = SingleStreamInterleavedSplitter()
     events = splitter.feed(OPENUI_LANG_EXEMPLAR_BUDGET)

@@ -32,6 +32,7 @@ let budgetCentVal: number | undefined;
 let lastEmittedSig = '';
 let islandHandle: OpenUiIslandHandle | null = null;
 let themeObserver: MutationObserver | null = null;
+let pendingRafId: number | null = null;
 
 function readColorMode(): 'light' | 'dark' {
   if (typeof document === 'undefined') return 'light';
@@ -70,13 +71,30 @@ const bridge: ReactOpenUiBridge = {
   },
 };
 
-function syncIsland() {
+function syncIslandImmediate() {
   if (!islandHandle) return;
   islandHandle.update({
     code: props.code,
     streaming: Boolean(props.streaming),
     mode: readColorMode(),
     bridge,
+  });
+}
+
+function scheduleSyncIsland() {
+  if (!islandHandle) return;
+  if (!props.streaming || typeof requestAnimationFrame !== 'function') {
+    if (pendingRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pendingRafId);
+      pendingRafId = null;
+    }
+    syncIslandImmediate();
+    return;
+  }
+  if (pendingRafId !== null) return;
+  pendingRafId = requestAnimationFrame(() => {
+    pendingRafId = null;
+    syncIslandImmediate();
   });
 }
 
@@ -89,7 +107,7 @@ onMounted(() => {
     bridge,
   });
   if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
-    themeObserver = new MutationObserver(() => syncIsland());
+    themeObserver = new MutationObserver(() => syncIslandImmediate());
     themeObserver.observe(document.documentElement, {
       attributes: true,
       attributeFilter: ['data-color-mode'],
@@ -98,10 +116,14 @@ onMounted(() => {
 });
 
 watch([() => props.code, () => props.streaming], () => {
-  syncIsland();
+  scheduleSyncIsland();
 });
 
 onBeforeUnmount(() => {
+  if (pendingRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pendingRafId);
+    pendingRafId = null;
+  }
   if (themeObserver) {
     themeObserver.disconnect();
     themeObserver = null;
@@ -114,5 +136,5 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="containerRef" class="iui-canvas-flow" data-testid="openui-renderer" />
+  <div ref="containerRef" class="iui-canvas-flow iui-openui-scope" data-testid="openui-renderer" />
 </template>

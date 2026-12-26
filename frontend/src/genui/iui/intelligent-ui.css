@@ -3416,6 +3416,25 @@
   border-color: #0d0d0d;
 }
 
+/* OpenUI React Island Editorial Framing & Dark Mode Parity */
+.iui-root .iui-openui-scope .openui-card-card {
+  background: var(--iui-surface-card);
+  border: 1px solid var(--iui-border);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: none;
+}
+
+.iui-root .iui-openui-scope .openui-card-sunk {
+  box-shadow: none;
+  border: 1px solid transparent;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-action-bar {
+  background: #181b22;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
 html[data-color-mode='dark'] .iui-root {
   --g-bg: #14161b;
   --g-surface: #181b22;

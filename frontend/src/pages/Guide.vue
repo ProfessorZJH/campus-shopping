@@ -1120,6 +1120,7 @@ export default {
         if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
           prewarmTimer = setTimeout(() => {
             prewarmTimer = null;
+            void import('../genui/openui/OpenUiHost.vue').catch(() => {});
             import('../genui/iui/sharedClient.ts')
               .then((m) => m.prewarmSharedSandboxClient?.())
               .catch(() => {});

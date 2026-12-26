@@ -636,7 +636,15 @@ def run_agent_turn(
                 if use_openui
                 else _iui_mod.build_single_stream_interleaved_prompt(question, cur_locked_draft, authority)
             )
-            messages.append({"role": "system", "content": iui_prompt_text})
+            if use_openui:
+                # Lean Round 1 messages: avoid sending duplicate Round 0 prefetch & tool trajectory
+                round1_messages = [
+                    {"role": "system", "content": iui_prompt_text},
+                    {"role": "user", "content": question},
+                ]
+            else:
+                messages.append({"role": "system", "content": iui_prompt_text})
+                round1_messages = messages
             active_post_provider = iui_provider if iui_provider is not None else provider
 
             splitter = _iui_mod.SingleStreamInterleavedSplitter()
@@ -765,23 +773,25 @@ def run_agent_turn(
                             iui_compile_first_frame_ms = round((now_mono - post_lock_start) * 1000)
                         if e2e_iui_first_frame_ms is None:
                             e2e_iui_first_frame_ms = round((now_mono - started) * 1000)
+                        delta_payload: dict[str, Any] = {
+                            "protocolVersion": "openui-lang-v1",
+                            "format": "openui-lang",
+                            "openui": full_openui,
+                            "messageId": msg_id,
+                            "conversationId": conversation_id,
+                            "draftId": authority["draftId"],
+                            "draftHash": authority["draftHash"],
+                            "skeleton": False,
+                            "streaming": True,
+                            "leadMarkdown": "".join(lead_safe_parts).strip(),
+                        }
+                        if stream_frames == 1:
+                            delta_payload["authority"] = authority
+                            delta_payload["lockedDraft"] = cur_locked_draft
                         emit("artifact_delta", {
                             "draftId": cur_locked_draft.get("draftId"),
                             "artifactType": "intelligent_ui",
-                            "payload": {
-                                "protocolVersion": "openui-lang-v1",
-                                "format": "openui-lang",
-                                "openui": full_openui,
-                                "messageId": msg_id,
-                                "conversationId": conversation_id,
-                                "draftId": authority["draftId"],
-                                "draftHash": authority["draftHash"],
-                                "authority": authority,
-                                "lockedDraft": cur_locked_draft,
-                                "skeleton": False,
-                                "streaming": True,
-                                "leadMarkdown": "".join(lead_safe_parts).strip(),
-                            },
+                            "payload": delta_payload,
                         })
                     return
                 if compiler_failed or ui_finalized:
@@ -873,7 +883,8 @@ def run_agent_turn(
                             pending_ui_lines.append(piece)
                             now_mono = time.perf_counter()
                             if use_openui:
-                                _flush_ui_to_compiler(is_final=False)
+                                if (now_mono - last_push_mono >= 0.08) or ("\n" in piece and len(pending_ui_lines) >= 2):
+                                    _flush_ui_to_compiler(is_final=False)
                             elif (
                                 not splitter._in_js
                                 and splitter._jsx_seen
@@ -907,7 +918,7 @@ def run_agent_turn(
                 try:
                     if hasattr(active_post_provider, "stream_agent_messages"):
                         stream_iter = active_post_provider.stream_agent_messages(
-                            messages,
+                            round1_messages,
                             tools=None,
                             tool_choice=None,
                             meta_sink=llm_meta,
