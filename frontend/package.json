@@ -22,6 +22,9 @@
     "vite": "6.4.6",
     "vue-tsc": "3.3.14"
   },
+  "overrides": {
+    "zod": "^4.6.7"
+  },
   "dependencies": {
     "@jitl/quickjs-ng-wasmfile-release-sync": "^0.32.0",
     "@openuidev/react-headless": "^0.20.8",
