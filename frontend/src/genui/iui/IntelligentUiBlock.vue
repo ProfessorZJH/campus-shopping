@@ -129,13 +129,56 @@ const resolvedIdentity = computed<StateIdentity>(() => {
 });
 
 // Build immutable authoritative catalog snapshot by merging Java hydration + LIVE price/inventory updates
-const effectiveAuthority = computed<AuthoritySnapshot>(() => {
+const effectiveAuthority = computed<AuthoritySnapshot & { planTitle?: string }>(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
-  const rawAuth = (bp.authority || {}) as Partial<AuthoritySnapshot>;
+  const rawAuth = (bp.authority || {}) as Partial<AuthoritySnapshot> & { planTitle?: string };
   const itemsBySku: Record<string, any> = {};
   for (const [k, v] of Object.entries(rawAuth.itemsBySku || {})) {
     if (v && typeof v === 'object') {
-      itemsBySku[k] = { ...v };
+      const pc = Number((v as any).priceCent || 0);
+      itemsBySku[k] = {
+        ...v,
+        priceLabel: (v as any).priceLabel || `¥${(pc / 100).toFixed(2)}`,
+      };
+    }
+  }
+  const seedAuthItems = Array.isArray(rawAuth.items)
+    ? rawAuth.items
+    : Array.isArray(bp.lockedDraft?.items)
+      ? bp.lockedDraft.items
+      : Array.isArray(bp.items)
+        ? bp.items
+        : [];
+  if (Object.keys(itemsBySku).length === 0 && seedAuthItems.length > 0) {
+    for (const it of seedAuthItems) {
+      if (!it || !it.skuId) continue;
+      const skuId = String(it.skuId);
+      const priceCent =
+        typeof it.priceCent === 'number' && Number.isFinite(it.priceCent)
+          ? Math.trunc(it.priceCent)
+          : 0;
+      const available =
+        typeof it.available === 'number' && Number.isFinite(it.available)
+          ? Math.max(0, Math.trunc(it.available))
+          : 0;
+      itemsBySku[skuId] = {
+        ...it,
+        skuId,
+        productId: it.productId || '',
+        merchantId: it.merchantId || '',
+        categoryCode: it.categoryCode || '',
+        merchantName: it.merchantName || it.storeName || '校内严选店',
+        storeName: it.storeName || it.merchantName || '校内严选店',
+        title: it.title || skuId,
+        specKey: it.specKey || '',
+        imageUrl: it.imageUrl || '',
+        priceCent,
+        priceLabel: it.priceLabel || `¥${(priceCent / 100).toFixed(2)}`,
+        available,
+        quoteVersion: typeof it.quoteVersion === 'number' ? Math.trunc(it.quoteVersion) : 1,
+        tradable: it.tradable ?? (priceCent > 0 && available > 0),
+        attributes: it.attributes || {},
+      };
     }
   }
   // Overlay live truth from active displayItems / knownItems so price/inventory changes never drift in canvas
@@ -210,16 +253,25 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
       : Object.keys(itemsBySku);
   // Keep selectableSkuIds synchronized with live tradable truth
   const selectableSkuIds = baseSelectable.filter((id) => itemsBySku[id]?.tradable !== false);
+  const resolvedPlanTitle = String(
+    rawAuth.planTitle ?? bp.planTitle ?? bp.lockedDraft?.planTitle ?? '',
+  ).trim();
   return {
     itemsBySku,
     items,
+    ...(resolvedPlanTitle ? { planTitle: resolvedPlanTitle } : {}),
     citationsByDocId: rawAuth.citationsByDocId || {},
-    defaultSkuIds: Array.isArray(rawAuth.defaultSkuIds) ? rawAuth.defaultSkuIds : [],
+    defaultSkuIds: Array.isArray(rawAuth.defaultSkuIds)
+      ? rawAuth.defaultSkuIds
+      : Array.isArray(bp.lockedDraft?.defaultSkuIds)
+        ? bp.lockedDraft.defaultSkuIds
+        : [],
     selectableSkuIds,
-    proposalQuantities: rawAuth.proposalQuantities || {},
-    budgetMaxCent: rawAuth.budgetMaxCent ?? props.budgetMaxCent ?? null,
-    headcount: rawAuth.headcount ?? null,
-    proposalId: rawAuth.proposalId ?? props.activeProposalId ?? null,
+    proposalQuantities: rawAuth.proposalQuantities || bp.lockedDraft?.proposalQuantities || {},
+    budgetMaxCent:
+      rawAuth.budgetMaxCent ?? bp.lockedDraft?.budgetMaxCent ?? props.budgetMaxCent ?? null,
+    headcount: rawAuth.headcount ?? bp.lockedDraft?.headcount ?? null,
+    proposalId: rawAuth.proposalId ?? bp.lockedDraft?.proposalId ?? props.activeProposalId ?? null,
     proposalRevision: rawAuth.proposalRevision ?? null,
     proposalStatus: rawAuth.proposalStatus || props.proposalStatus || 'PENDING',
     expiresAt: rawAuth.expiresAt ?? props.expiresAt ?? null,
@@ -229,6 +281,10 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
 });
 
 provide(IUI_AUTHORITY_KEY, effectiveAuthority);
+
+const skeletonPreviewItems = computed<Array<Record<string, any>>>(() =>
+  ((effectiveAuthority.value.items || []) as Array<Record<string, any>>).slice(0, 5),
+);
 
 const isStreamingProgram = computed(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
@@ -594,6 +650,50 @@ onBeforeUnmount(() => {
     <div v-else-if="runtimeError" class="iui-alert iui-alert-warning" role="note">
       <span class="iui-alert-title">交互界面已回退</span>
       <span class="iui-alert-text">{{ runtimeError }}</span>
+    </div>
+
+    <div
+      v-else-if="skeletonPreviewItems.length > 0"
+      class="iui-truth-skeleton"
+      data-testid="iui-locked-skeleton"
+      aria-live="polite"
+      aria-busy="true"
+    >
+      <div class="iui-truth-skeleton__head">
+        <div class="iui-truth-skeleton__title-group">
+          <span class="iui-truth-skeleton__title">
+            {{ effectiveAuthority.planTitle || '校内实时核验方案' }}
+          </span>
+          <span v-if="activeBudgetCent && activeBudgetCent > 0" class="iui-truth-skeleton__budget">
+            预算 ¥{{ formatYuan(activeBudgetCent) }}
+          </span>
+        </div>
+        <span class="iui-truth-skeleton__badge">
+          <span class="iui-streaming-dot" />
+          <span>正在构建交互控件…</span>
+        </span>
+      </div>
+
+      <div class="iui-truth-skeleton__workbench" aria-hidden="true">
+        <div class="iui-truth-skeleton__bar is-wide" />
+        <div class="iui-truth-skeleton__bar is-mid" />
+      </div>
+
+      <div class="iui-truth-skeleton__list">
+        <div v-for="item in skeletonPreviewItems" :key="item.skuId" class="iui-truth-skeleton__row">
+          <div class="iui-truth-skeleton__meta">
+            <span class="iui-truth-skeleton__name">{{ item.title }}</span>
+            <span class="iui-truth-skeleton__sub">
+              {{ item.storeName || '校内门店' }}
+              <template v-if="item.specKey"> · {{ item.specKey }}</template>
+              · {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
+            </span>
+          </div>
+          <span class="iui-truth-skeleton__price">
+            {{ item.priceLabel || `¥${formatYuan(Number(item.priceCent || 0))}` }}
+          </span>
+        </div>
+      </div>
     </div>
 
     <div v-else class="iui-loading-shimmer" aria-label="正在生成交互界面">

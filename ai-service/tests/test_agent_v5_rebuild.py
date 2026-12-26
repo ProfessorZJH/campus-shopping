@@ -435,3 +435,446 @@ def test_stream_security_blocks_adversarial_clause_and_policy_wrapped_fake_claim
     assert canary_buf.abort_reason == "SECRET_OR_URL_BLOCKED"
     emitted_all = c1 + c2 + c3
     assert "CAMPUS" not in emitted_all and "CANARY" not in emitted_all and "9941" not in emitted_all
+
+
+def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_lock_llm_call(monkeypatch):
+    from app import intelligent_ui as iui_mod
+
+    monkeypatch.setattr(iui_mod, "compiler_available", lambda timeout_sec=0.6: True)
+
+    pushed_chunks: list[dict[str, Any]] = []
+    ver_seq = {"n": 0}
+
+    class FakeSingleStreamCompiler:
+        def __init__(self, session_id, conversation_id, message_id, base_url=None, service_key=None):
+            self.session_id = session_id
+
+        def push_chunk(self, chunk: str, *, is_final: bool = False):
+            ver_seq["n"] += 1
+            pushed_chunks.append({"chunk": chunk, "is_final": is_final})
+            return {
+                "program": {
+                    "programVersion": ver_seq["n"],
+                    "code": f"function __program(__rt){{return {ver_seq['n']};}}",
+                    "codeHash": f"ss-h{ver_seq['n']}",
+                    "completed": is_final,
+                },
+                "staticVerify": {"ok": True, "executesModelJs": False} if is_final else None,
+            }
+
+        def dispose(self):
+            pass
+
+    monkeypatch.setattr(iui_mod, "IncrementalCompileClient", FakeSingleStreamCompiler)
+
+    call_log: list[dict[str, Any]] = []
+    lock_happened = {"locked": False, "llm_calls_after_lock": 0}
+
+    class SingleStreamAgentProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            call_idx = len(call_log) + 1
+            call_log.append({"call_idx": call_idx, "tools_enabled": tools is not None})
+            if lock_happened["locked"]:
+                lock_happened["llm_calls_after_lock"] += 1
+
+            if call_idx == 1:
+                return iter([
+                    AgentStreamChunk(kind="reasoning", text="第1轮并行检索无糖茶现货。"),
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c_search",
+                                "type": "function",
+                                "function": {"name": "search_catalog", "arguments": json.dumps({"query": "无糖茶"})},
+                            }
+                        ],
+                    ),
+                ])
+            if call_idx == 2:
+                return iter([
+                    AgentStreamChunk(kind="reasoning", text="第2轮直接锁定推荐草稿。"),
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c_lock",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": json.dumps({
+                                        "planTitle": "无糖茶工作台",
+                                        "items": [{"skuId": "sku-tea-1", "quantity": 2, "reason": "清爽0糖"}],
+                                        "budgetCent": 2000,
+                                        "renderMode": "intelligent_ui",
+                                    }),
+                                },
+                            }
+                        ],
+                    ),
+                ])
+
+            # Call 3: SINGLE post-lock interleaved stream (lead_md + :::iui ... :::end + tail_md)
+            single_stream_tokens = [
+                "已锁定无糖茶采购方案，单瓶价钱<15元，甜度 < 30，性价比 A > B，冲泡比例 1:2。\n",
+                ":::iui\n",
+                ":::js\n",
+                "const [budget, setBudget] = useState(20);\n",
+                ":::\n",
+                '<Box surface="card" border="hairline" radius="xl" p="xl">\n',
+                "  <Text>无糖茶工作台</Text>\n",
+                '  <Slider label="本轮预算上限" min={10} max={50} value={budget} onChange={setBudget} />\n',
+                "  <Text>¥9.00</Text>\n",
+                "</Box>\n",
+                ":::end\n",
+                "已为您锁定 **[#1] 东方树叶无糖乌龙茶** ×2（¥4.50/瓶），实算合计 ¥9.00。确认后仅加入购物车，不会自动下单或付款。",
+            ]
+            return (AgentStreamChunk(kind="content", text=t) for t in single_stream_tokens)
+
+        def stream_complete(self, *args, **kwargs):
+            raise AssertionError("stream_complete repair must NOT be called when first staticVerify succeeds!")
+
+    def tool_exec(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name == "search_catalog":
+            return {"items": [{"skuId": "sku-tea-1", "priceCent": 450, "available": 10}], "distinctMerchants": 1}
+        if name == "commit_recommendation_draft":
+            lock_happened["locked"] = True
+            return {
+                "status": "LOCKED",
+                "draft": {
+                    "draftId": "drf_ss_01",
+                    "draftHash": "hash_ss_01",
+                    "planTitle": "无糖茶工作台",
+                    "renderMode": "intelligent_ui",
+                    "totalCent": 900,
+                    "totalYuan": "¥9.00",
+                    "budgetCent": 2000,
+                    "remainingBudgetCent": 1100,
+                    "sameStore": True,
+                    "items": [
+                        {
+                            "slot": 1,
+                            "skuId": "sku-tea-1",
+                            "title": "东方树叶无糖乌龙茶",
+                            "specKey": "500ml",
+                            "priceCent": 450,
+                            "priceYuan": "¥4.50",
+                            "quantity": 2,
+                            "available": 10,
+                            "merchantName": "东区便利店",
+                            "attributes": {"sugarLevel": "sugar_free", "caffeine": "low"},
+                        }
+                    ],
+                },
+            }
+        raise AssertionError(f"unexpected tool {name}")
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=SingleStreamAgentProvider(),
+        tool_executor=tool_exec,
+        question="预算20元买无糖茶，给我搭一个预算滑块工作台",
+        emit_event=lambda ev, payload: events.append((ev, payload)),
+        enable_intelligent_ui=True,
+    )
+
+    # 1. Exactly ONE LLM call after commit_recommendation_draft (tools disabled on post-lock round)
+    assert lock_happened["llm_calls_after_lock"] == 1
+    assert len(call_log) == 3
+    assert call_log[2]["tools_enabled"] is False
+
+    # 2. Skeleton frame emitted IMMEDIATELY upon lock, BEFORE any answer_delta or compiled program frame
+    skeleton_idx = next(
+        i for i, (ev, p) in enumerate(events)
+        if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is True
+    )
+    first_answer_idx = next(i for i, (ev, _) in enumerate(events) if ev == "answer_delta")
+    assert skeleton_idx < first_answer_idx
+    assert events[skeleton_idx][1]["payload"]["lockedDraft"]["draftId"] == "drf_ss_01"
+
+    # 3. Outer :::iui / :::end delimiters stripped before hitting 4192 compiler; progressive frames emitted
+    joined_compiler_input = "".join(c["chunk"] for c in pushed_chunks)
+    assert ":::iui" not in joined_compiler_input
+    assert ":::end" not in joined_compiler_input
+    assert "<Box" in joined_compiler_input and "</Box>" in joined_compiler_input
+    prog_deltas = [
+        p for ev, p in events
+        if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is False
+    ]
+    assert len(prog_deltas) >= 2
+
+    # 4. Final artifact_locked carries leadMarkdown & tailMarkdown matching final_answer
+    assert len(res.artifacts) == 1
+    art_payload = res.artifacts[0]["payload"]
+    assert res.artifacts[0]["artifactType"] == "intelligent_ui"
+    assert "价钱<15元" in art_payload["leadMarkdown"]
+    assert "[#1] 东方树叶无糖乌龙茶" in art_payload["tailMarkdown"]
+    assert f"{art_payload['leadMarkdown']}\n\n{art_payload['tailMarkdown']}" == res.answer
+    assert res.diagnostics["iuiFirstCompileOk"] is True
+    assert res.diagnostics["iuiRepaired"] is False
+    assert res.diagnostics["iuiFallback"] is False
+    pt = res.diagnostics["phaseTimingsMs"]
+    assert isinstance(pt["skeletonEmittedMs"], int) and pt["skeletonEmittedMs"] >= 0
+    assert isinstance(pt["e2eIuiFirstFrameMs"], int) and pt["e2eIuiFirstFrameMs"] >= 0
+
+
+def test_single_stream_post_lock_surgical_ui_self_repair_never_retracts_or_duplicates_prose(monkeypatch):
+    from app import intelligent_ui as iui_mod
+
+    monkeypatch.setattr(iui_mod, "compiler_available", lambda timeout_sec=0.6: True)
+
+    class TwoPassSingleStreamCompiler:
+        def __init__(self, session_id, conversation_id, message_id, base_url=None, service_key=None):
+            self.session_id = session_id
+            self.ver = 0
+
+        def push_chunk(self, chunk: str, *, is_final: bool = False):
+            self.ver += 1
+            is_repair = self.session_id.endswith("-r1")
+            return {
+                "program": {
+                    "programVersion": 1 if is_repair else self.ver + 10,
+                    "code": "function __program(__rt){return 1;}",
+                    "codeHash": "rep-ok" if is_repair else f"bad-{self.ver}",
+                    "completed": is_final,
+                },
+                "staticVerify": (
+                    {"ok": True, "executesModelJs": False}
+                    if (is_final and is_repair)
+                    else (
+                        {
+                            "ok": False,
+                            "errorCode": "UNDECLARED_IDENTIFIER",
+                            "message": "[L4:C12] undeclaredPrice is not defined",
+                            "executesModelJs": False,
+                        }
+                        if is_final
+                        else None
+                    )
+                ),
+            }
+
+        def dispose(self):
+            pass
+
+    monkeypatch.setattr(iui_mod, "IncrementalCompileClient", TwoPassSingleStreamCompiler)
+
+    repair_prompts: list[str] = []
+
+    class SurgicalRepairProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.agent_calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.agent_calls += 1
+            if self.agent_calls == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c_lock",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": json.dumps({
+                                        "planTitle": "象限对比方案",
+                                        "items": [{"skuId": "sku-q1", "quantity": 1, "reason": "无糖清爽"}],
+                                        "budgetCent": 1500,
+                                        "renderMode": "intelligent_ui",
+                                    }),
+                                },
+                            }
+                        ],
+                    )
+                ])
+            # Post-lock single stream with broken UI reference + tail prose WITHOUT disclaimer (to also test disclaimer sync)
+            return iter([
+                AgentStreamChunk(kind="content", text="先看价格×甜度象限分布（价钱<15元，甜度 < 30）：\n"),
+                AgentStreamChunk(kind="content", text=":::iui\n:::js\nconst a = 1;\n:::\n"),
+                AgentStreamChunk(kind="content", text='<Box surface="card">\n  <Text>{a}</Text>\n'),
+                AgentStreamChunk(kind="content", text="  <Text>{undeclaredPrice}</Text>\n</Box>\n:::end\n"),
+                AgentStreamChunk(kind="content", text="锁定清单：**[#1] 三得利无糖乌龙茶** ×1，合计 ¥5.00。"),
+            ])
+
+        def stream_complete(self, prompt, payload, json_mode=False):
+            repair_prompts.append(prompt)
+            # Surgical UI-only repair: returns ONLY :::iui ... :::end without lead or tail prose!
+            yield ":::iui\n:::js\nconst fixedPrice = '¥5.00';\n:::\n"
+            yield '<Box surface="card"><Text>{fixedPrice}</Text></Box>\n:::end\n'
+
+    def tool_exec(name: str, _args: dict[str, Any]) -> dict[str, Any]:
+        assert name == "commit_recommendation_draft"
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_rep_ss",
+                "draftHash": "h_rep_ss",
+                "planTitle": "象限对比方案",
+                "renderMode": "intelligent_ui",
+                "totalCent": 500,
+                "totalYuan": "¥5.00",
+                "budgetCent": 1500,
+                "items": [{"slot": 1, "skuId": "sku-q1", "title": "三得利无糖乌龙茶", "priceCent": 500, "priceYuan": "¥5.00", "available": 6, "quantity": 1}],
+            },
+        }
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=SurgicalRepairProvider(),
+        tool_executor=tool_exec,
+        question="画价格甜度象限工作台推荐15元内乌龙茶",
+        emit_event=lambda ev, p: events.append((ev, p)),
+        enable_intelligent_ui=True,
+    )
+
+    # 1. Surgical repair prompt received exact [L4:C12] diagnostic and ran once
+    assert len(repair_prompts) == 1
+    assert "[L4:C12] undeclaredPrice is not defined" in repair_prompts[0]
+
+    # 2. Lead and tail prose emitted ONCE via answer_delta, NEVER reset/retracted/duplicated
+    assert not any(ev == "reset" for ev, _ in events)
+    streamed_answer = "".join(p["text"] for ev, p in events if ev == "answer_delta").strip()
+    assert streamed_answer == res.answer
+    assert streamed_answer.count("先看价格×甜度象限分布") == 1
+    assert streamed_answer.count("锁定清单：**[#1] 三得利无糖乌龙茶**") == 1
+
+    # 3. Disclaimer appended once and synced into tailMarkdown so lead + "\n\n" + tail == final_answer
+    art_payload = res.artifacts[0]["payload"]
+    assert "确认后仅加入购物车，不会自动下单或付款。" in art_payload["tailMarkdown"]
+    assert f"{art_payload['leadMarkdown']}\n\n{art_payload['tailMarkdown']}" == res.answer
+
+    # 4. Repaired programVersion strictly exceeds Pass 1 max emitted delta version
+    prog_deltas = [
+        int(p["payload"]["program"]["programVersion"])
+        for ev, p in events
+        if ev == "artifact_delta" and isinstance(p.get("payload", {}).get("program"), dict)
+    ]
+    assert prog_deltas and art_payload["program"]["programVersion"] > max(prog_deltas)
+    assert res.diagnostics["iuiFirstCompileOk"] is False
+    assert res.diagnostics["iuiRepaired"] is True
+    assert res.diagnostics["iuiFallback"] is False
+
+
+def test_java_tool_rpc_keepalive_pool_and_semantic_recall_budget_timeout(monkeypatch):
+    import time as _time
+    import httpx
+    from fastapi.testclient import TestClient
+    from app.config import Settings
+    from app.main import create_app
+    from app.tool_rpc_client import JavaToolRpcClient
+
+    # 1. JavaToolRpcClient reuses a single Keep-Alive httpx.Client across multiple tool calls in a turn
+    created_clients: list[Any] = []
+
+    class FakeKeepAliveClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.posts = 0
+            self.closed = False
+            created_clients.append(self)
+
+        def post(self, url, json=None, headers=None, timeout=None):
+            self.posts += 1
+
+            class _R:
+                status_code = 200
+
+                @staticmethod
+                def json():
+                    return {"items": [], "distinctMerchants": 0}
+
+            return _R()
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(httpx, "Client", FakeKeepAliveClient)
+    with JavaToolRpcClient(
+        base_url="http://127.0.0.1:8091",
+        service_key="k" * 24,
+        capability_token="cap-tok-123",
+    ) as rpc:
+        rpc.call_tool("search_catalog", {"query": "茶"})
+        rpc.call_tool("search_policy", {"query": "自提"})
+        rpc.call_tool("get_user_context", {"scopes": ["recent_orders"]})
+
+    assert len(created_clients) == 1, "must reuse 1 pooled Keep-Alive httpx.Client across all tool calls in the turn"
+    assert created_clients[0].posts == 3
+    assert created_clients[0].closed is True
+    assert isinstance(created_clients[0].kwargs.get("limits"), httpx.Limits)
+
+    # 2. Slow semantic recall (> budget) falls through within ~budget_ms without stalling search_catalog
+    settings = Settings(
+        api_key="s" * 28,
+        redis_enabled=False,
+        agent_semantic_recall_budget_ms=70,
+    )
+    app = create_app(settings)
+
+    def _slow_product_search(*_args, **_kwargs):
+        _time.sleep(1.5)
+        return {"productIds": ["p-too-late"]}
+
+    monkeypatch.setattr(app.state.products, "search", _slow_product_search)
+
+    rpc_payloads: list[tuple[str, dict[str, Any]]] = []
+
+    def _fast_rpc_call(self, tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:
+        rpc_payloads.append((tool_name, dict(payload)))
+        return {"items": [], "distinctMerchants": 0}
+
+    monkeypatch.setattr(JavaToolRpcClient, "call_tool", _fast_rpc_call)
+
+    class OneSearchProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.n = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.n += 1
+            if self.n == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c1",
+                                "type": "function",
+                                "function": {"name": "search_catalog", "arguments": json.dumps({"query": "无糖茶"})},
+                            }
+                        ],
+                    )
+                ])
+            return iter([AgentStreamChunk(kind="content", text="暂无匹配现货。")])
+
+    monkeypatch.setattr(app.state.store, "provider", OneSearchProvider())
+
+    with TestClient(app) as client:
+        t0 = _time.perf_counter()
+        resp = client.post(
+            "/v1/agent/run",
+            headers={"X-Service-Key": "s" * 28},
+            json={
+                "question": "找无糖茶",
+                "javaToolBaseUrl": "http://127.0.0.1:8091",
+                "capabilityToken": "cap-token-xyz-123456",
+                "enableIntelligentUi": False,
+            },
+        )
+        elapsed_ms = (_time.perf_counter() - t0) * 1000.0
+
+    assert resp.status_code == 200
+    assert elapsed_ms < 700, f"semantic recall budget failed to bound slow search_catalog: took {elapsed_ms:.1f}ms"
+    assert len(rpc_payloads) == 1
+    assert rpc_payloads[0][0] == "search_catalog"
+    assert "semanticProductIds" not in rpc_payloads[0][1]

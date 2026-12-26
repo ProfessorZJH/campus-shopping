@@ -237,9 +237,17 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
         },
         authority: {
           itemsBySku: {
-            'sku-1': { skuId: 'sku-1', title: '无糖乌龙茶', priceCent: 600, available: 10, tradable: true },
+            'sku-1': {
+              skuId: 'sku-1',
+              title: '无糖乌龙茶',
+              priceCent: 600,
+              available: 10,
+              tradable: true,
+            },
           },
-          items: [{ skuId: 'sku-1', title: '无糖乌龙茶', priceCent: 600, available: 10, tradable: true }],
+          items: [
+            { skuId: 'sku-1', title: '无糖乌龙茶', priceCent: 600, available: 10, tradable: true },
+          ],
           defaultSkuIds: ['sku-1'],
           selectableSkuIds: ['sku-1'],
           proposalQuantities: { 'sku-1': 2 },
@@ -330,7 +338,11 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
   const emittedCountAtUnmount = emitted.length;
   deferred.resolve({
     protocolVersion: 'genui-proto/1.0.0',
-    identity: createStateIdentity({ conversationId: 'c-iui', messageId: 'm-iui', instanceId: 'iui-1' }),
+    identity: createStateIdentity({
+      conversationId: 'c-iui',
+      messageId: 'm-iui',
+      instanceId: 'iui-1',
+    }),
     programVersion: 2,
     renderSequence: 2,
     tree: { id: 'late-root', component: 'Stack', props: {}, children: [] },
@@ -344,8 +356,16 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
     proposalBudgetCent: 9999,
   });
   await new Promise((r) => setTimeout(r, 10));
-  assert.equal(setupState.reportedBudgetCent.value, 1500, 'late async response after unmount must not mutate refs');
-  assert.equal(emitted.length, emittedCountAtUnmount, 'late async response after unmount must not emit');
+  assert.equal(
+    setupState.reportedBudgetCent.value,
+    1500,
+    'late async response after unmount must not mutate refs',
+  );
+  assert.equal(
+    emitted.length,
+    emittedCountAtUnmount,
+    'late async response after unmount must not emit',
+  );
 });
 
 test('IuiSlider: unmount cancels pending trailing throttle timer cleanly', async () => {
@@ -487,19 +507,30 @@ test('Guide.vue: memory deletion/clear failures rollback userMemory and notify w
   store.toast = '';
 
   await vm.onRemoveMemoryItem({ field: 'dietaryExclusions', value: 'peanut' });
-  assert.deepEqual(vm.userMemory.value, initialMemory, 'onRemoveMemoryItem failure must restore previous memory');
+  assert.deepEqual(
+    vm.userMemory.value,
+    initialMemory,
+    'onRemoveMemoryItem failure must restore previous memory',
+  );
   assert.ok(store.toast.includes('tr-del-1'), `Expected traceId in toast, got: ${store.toast}`);
 
   store.toast = '';
   await vm.onClearMemory();
-  assert.deepEqual(vm.userMemory.value, initialMemory, 'onClearMemory failure must restore previous memory');
+  assert.deepEqual(
+    vm.userMemory.value,
+    initialMemory,
+    'onClearMemory failure must restore previous memory',
+  );
   assert.ok(store.toast.includes('tr-clr-2'), `Expected traceId in toast, got: ${store.toast}`);
 
   // Guest guard check: /cart and /orders must NOT be called when !store.user
   replaceSession(null);
   const guideSrc = readFileSync(join(FRONTEND_SRC_ROOT, 'pages/Guide.vue'), 'utf8');
   assert.match(guideSrc, /async function syncCartBadgeCount\(\)[\s\S]*?if \(!store\.user\)/);
-  assert.match(guideSrc, /async function hydrateLiveOrderCard\([\s\S]*?if \(preview \|\| !store\.user\)/);
+  assert.match(
+    guideSrc,
+    /async function hydrateLiveOrderCard\([\s\S]*?if \(preview \|\| !store\.user\)/,
+  );
 });
 
 test('Visual/layout collision & zero-<style scoped> regression guards', () => {
@@ -513,7 +544,11 @@ test('Visual/layout collision & zero-<style scoped> regression guards', () => {
   ];
   for (const rel of checkedVueFiles) {
     const src = readFileSync(join(FRONTEND_SRC_ROOT, rel), 'utf8');
-    assert.equal(/<style\b[^>]*\bscoped\b/i.test(src), false, `${rel} must NEVER use <style scoped>`);
+    assert.equal(
+      /<style\b[^>]*\bscoped\b/i.test(src),
+      false,
+      `${rel} must NEVER use <style scoped>`,
+    );
   }
 
   const composerSrc = readFileSync(join(FRONTEND_SRC_ROOT, 'components/GuideComposer.vue'), 'utf8');
@@ -522,12 +557,21 @@ test('Visual/layout collision & zero-<style scoped> regression guards', () => {
 
   const guideCss = readFileSync(join(FRONTEND_SRC_ROOT, 'styles/guide.css'), 'utf8');
   assert.match(guideCss, /\.consumer-page-ai \.toast\s*\{[^}]*top:\s*64px;[^}]*left:\s*50%;/s);
-  assert.match(guideCss, /\.guide-chatgpt-shell \.inline-error\s*\{[^}]*justify-content:\s*flex-start;/s);
+  assert.match(
+    guideCss,
+    /\.guide-chatgpt-shell \.inline-error\s*\{[^}]*justify-content:\s*flex-start;/s,
+  );
   assert.match(guideCss, /\.guide-scroll-bottom-bar\s*\{[^}]*right:\s*16px;[^}]*top:\s*-18px;/s);
-  assert.match(guideCss, /\.guide-chatgpt-shell \.recommendation-panel\s*\{[^}]*scroll-margin-top:\s*24px;[^}]*scroll-margin-bottom:\s*24px;/s);
+  assert.match(
+    guideCss,
+    /\.guide-chatgpt-shell \.recommendation-panel\s*\{[^}]*scroll-margin-top:\s*24px;[^}]*scroll-margin-bottom:\s*24px;/s,
+  );
 
   const iuiCss = readFileSync(join(FRONTEND_SRC_ROOT, 'genui/iui/intelligent-ui.css'), 'utf8');
-  assert.match(iuiCss, /\.iui-root\s*\{[^}]*scroll-margin-top:\s*24px;[^}]*scroll-margin-bottom:\s*24px;/s);
+  assert.match(
+    iuiCss,
+    /\.iui-root\s*\{[^}]*scroll-margin-top:\s*24px;[^}]*scroll-margin-bottom:\s*24px;/s,
+  );
   assert.match(iuiCss, /\.iui-root \.iui-progress__pct\.is-over\s*\{/);
   assert.match(iuiCss, /\.iui-root \.iui-action-total\.is-over-budget\s*\{/);
   assert.match(iuiCss, /\.iui-root \.iui-btn-danger\.is-armed\s*\{/);

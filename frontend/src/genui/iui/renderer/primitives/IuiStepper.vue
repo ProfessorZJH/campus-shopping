@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { Minus, Plus } from 'lucide-vue-next';
 import type { SafePropValue } from '@iui/protocol/index.ts';
 
 const props = withDefaults(
@@ -59,9 +60,7 @@ function update(delta: number) {
         :disabled="disabled || current <= min"
         @click="update(-step)"
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path d="M3.5 8h9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
-        </svg>
+        <Minus :size="12" :stroke-width="2" aria-hidden="true" />
       </button>
       <span class="iui-stepper-value"
         >{{ current }}<span v-if="unit" class="iui-stepper-unit">{{ unit }}</span></span
@@ -73,14 +72,7 @@ function update(delta: number) {
         :disabled="disabled || current >= max"
         @click="update(step)"
       >
-        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path
-            d="M8 3.5v9M3.5 8h9"
-            stroke="currentColor"
-            stroke-width="1.75"
-            stroke-linecap="round"
-          />
-        </svg>
+        <Plus :size="12" :stroke-width="2" aria-hidden="true" />
       </button>
     </span>
   </span>

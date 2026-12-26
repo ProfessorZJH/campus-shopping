@@ -159,6 +159,7 @@ const props = withDefaults(
     proposalExpiresAt?: string | null;
     liveHasPendingProposalUi?: boolean;
     isMobile?: boolean;
+    roleMode?: 'consumer' | 'merchant' | 'admin';
   }>(),
   {
     preview: false,
@@ -189,6 +190,7 @@ const props = withDefaults(
     proposalExpiresAt: null,
     liveHasPendingProposalUi: false,
     isMobile: false,
+    roleMode: 'consumer',
   },
 );
 
@@ -483,8 +485,14 @@ const liveHasVisibleContent = computed(
 
 const showProactiveSkeleton = computed(() => {
   if (!props.thinking) return false;
-  if (props.streamStage !== 'verifying' && props.streamStage !== 'generating') return false;
-  if (hasLiveInterleavedBlocks.value) return false;
+  if (
+    props.streamStage !== 'recall' &&
+    props.streamStage !== 'verifying' &&
+    props.streamStage !== 'generating'
+  ) {
+    return false;
+  }
+  if (hasLiveInterleavedBlocks.value || Boolean(props.streamingText)) return false;
   if (props.isPreviewStage && (props.previewItems?.length || 0) > 0) return false;
   return shouldShowProactiveProductSkeleton(lastUserQuestion.value);
 });
@@ -1015,13 +1023,19 @@ watch(
     aria-label="AI对话"
     @scroll.passive="onThreadScroll"
   >
-    <!-- ChatGPT 风格沉静居中空态欢迎语（下方紧接单实例悬浮圆角输入框与 4 枚单行建议胶囊） -->
+    <!-- ChatGPT 风格沉静居中空态欢迎语（按消费者 / 店长 / 平台角色自适应标题与副标题） -->
     <div v-if="!messages.length && !thinking" class="chat-welcome guide-empty-hero">
       <div class="guide-empty-mark" aria-hidden="true">
         <Icon name="sparkles" :size="20" />
       </div>
-      <h2>今天想在校园买点什么？</h2>
-      <p>实时核验校内营业门店现货与价格</p>
+      <h2 v-if="roleMode === 'merchant'">门店导购与规则巡检助手</h2>
+      <h2 v-else-if="roleMode === 'admin'">平台导购与服务治理巡检</h2>
+      <h2 v-else>今天想在校园买点什么？</h2>
+      <p v-if="roleMode === 'merchant'">以店长视角实时核验本店在售现货、公开服务规则与同品类定价</p>
+      <p v-else-if="roleMode === 'admin'">
+        以平台视角实时巡检各门店在售商品、公开服务规则与售后条款
+      </p>
+      <p v-else>实时核验校内营业门店现货与价格</p>
     </div>
 
     <div v-else class="chat-stream-flow">

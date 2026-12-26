@@ -5,6 +5,7 @@ W3C traceparent 以及动态剩余截止时间 X-Deadline-Ms，严禁自报用�
 """
 from __future__ import annotations
 
+import threading
 import time
 from typing import Any
 
@@ -31,7 +32,7 @@ class JavaToolRpcError(RuntimeError):
 
 
 class JavaToolRpcClient:
-    """无状态 Java 内部工具网关 RPC 客户端。"""
+    """无状态 Java 内部工具网关 RPC 客户端（支持单轮次内 HTTP Keep-Alive 连接池复用）。"""
 
     def __init__(
         self,
@@ -52,6 +53,61 @@ class JavaToolRpcClient:
         self._capability_token = capability_token.strip()
         self._default_timeout = max(0.5, float(default_timeout_sec))
         self._external_client = http_client
+        self._owned_client: Any = None
+        self._owned_cm: Any = None
+        self._client_lock = threading.Lock()
+
+    def __enter__(self) -> JavaToolRpcClient:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        with self._client_lock:
+            client = self._owned_client
+            cm = self._owned_cm
+            self._owned_client = None
+            self._owned_cm = None
+        if client is None and cm is None:
+            return
+        try:
+            if cm is not None and hasattr(cm, "__exit__"):
+                cm.__exit__(None, None, None)
+            elif hasattr(client, "close"):
+                client.close()
+            elif hasattr(client, "__exit__"):
+                client.__exit__(None, None, None)
+        except Exception:
+            pass
+
+    def _get_or_create_client(self, remaining: float) -> Any:
+        if self._external_client is not None:
+            return self._external_client
+        if self._owned_client is not None:
+            return self._owned_client
+        with self._client_lock:
+            if self._owned_client is not None:
+                return self._owned_client
+            try:
+                raw = httpx.Client(
+                    trust_env=False,
+                    follow_redirects=False,
+                    timeout=remaining,
+                    limits=httpx.Limits(max_keepalive_connections=8, max_connections=16),
+                )
+            except TypeError:
+                raw = httpx.Client(
+                    trust_env=False,
+                    follow_redirects=False,
+                    timeout=remaining,
+                )
+            if not hasattr(raw, "post") and hasattr(raw, "__enter__"):
+                self._owned_cm = raw
+                self._owned_client = raw.__enter__()
+            else:
+                self._owned_client = raw
+            return self._owned_client
 
     def call_tool(self, tool_name: str, payload: dict[str, Any]) -> dict[str, Any]:
         path = _TOOL_ENDPOINT_MAP.get(tool_name)
@@ -72,11 +128,11 @@ class JavaToolRpcClient:
         url = self._base_url + path
 
         try:
-            if self._external_client is not None:
-                resp = self._external_client.post(url, json=payload, headers=headers, timeout=remaining)
-            else:
-                with httpx.Client(trust_env=False, follow_redirects=False, timeout=remaining) as client:
-                    resp = client.post(url, json=payload, headers=headers)
+            client = self._get_or_create_client(remaining)
+            try:
+                resp = client.post(url, json=payload, headers=headers, timeout=remaining)
+            except TypeError:
+                resp = client.post(url, json=payload, headers=headers)
         except httpx.TimeoutException:
             raise JavaToolRpcError(f"工具 {tool_name} 调用超时") from None
         except httpx.HTTPError:

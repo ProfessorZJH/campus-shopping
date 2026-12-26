@@ -21,6 +21,7 @@ MAX_STREAM_LINE_BYTES = 65_536
 MAX_STREAM_EVENT_BYTES = 256 * 1024
 MAX_STREAM_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_STREAM_CONTENT_BYTES = 20_000
+MAX_AGENT_STREAM_CONTENT_BYTES = 64_000
 
 _LONE_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
@@ -600,8 +601,8 @@ def iter_openai_agent_stream(
     max_line_bytes: int = MAX_STREAM_LINE_BYTES,
     max_event_bytes: int = MAX_STREAM_EVENT_BYTES,
     max_total_bytes: int = MAX_STREAM_RESPONSE_BYTES,
-    max_content_bytes: int = MAX_STREAM_CONTENT_BYTES,
-    max_reasoning_bytes: int = MAX_STREAM_CONTENT_BYTES,
+    max_content_bytes: int = MAX_AGENT_STREAM_CONTENT_BYTES,
+    max_reasoning_bytes: int = MAX_AGENT_STREAM_CONTENT_BYTES,
     usage_sink: dict[str, Any] | None = None,
     meta_sink: dict[str, Any] | None = None,
     on_first_activity: Callable[[], None] | None = None,

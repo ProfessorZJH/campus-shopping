@@ -268,7 +268,7 @@ function forwardDispatch(eventId: string, payload?: SafePropValue) {
     v-else-if="node.component === 'BarChart'"
     v-bind="node.props"
     :id="String(node.props.id ?? node.id)"
-    :event-id="node.events?.onSelect"
+    :event-id="node.events?.onSelect ?? node.events?.onClick"
     @dispatch="forwardDispatch"
   />
 
@@ -276,12 +276,16 @@ function forwardDispatch(eventId: string, payload?: SafePropValue) {
     v-else-if="node.component === 'LineChart'"
     v-bind="node.props"
     :id="String(node.props.id ?? node.id)"
+    :event-id="node.events?.onSelect ?? node.events?.onClick"
+    @dispatch="forwardDispatch"
   />
 
   <IuiDonutChart
     v-else-if="node.component === 'DonutChart'"
     v-bind="node.props"
     :id="String(node.props.id ?? node.id)"
+    :event-id="node.events?.onSelect ?? node.events?.onClick"
+    @dispatch="forwardDispatch"
   />
 
   <IuiTable

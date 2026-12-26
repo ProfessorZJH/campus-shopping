@@ -19,6 +19,7 @@
 
 import {
   createRuntimeError,
+  createStateIdentity,
   isSameStateIdentity,
   isolateKeyOf,
   PROTOCOL_LIMITS,
@@ -139,6 +140,7 @@ export class SandboxWorkerClient {
   private orderSeq = 1;
   private disposedKeys = new Set<string>();
   private messages = new Map<string, ManagedMessageRecord>();
+  private warmupPromise: Promise<void> | null = null;
 
   private coalescedUpdates = 0;
   private crashRecoveries = 0;
@@ -597,6 +599,39 @@ export class SandboxWorkerClient {
     }
   }
 
+  /**
+   * Idempotently pre-boots QuickJS WASM Worker lane(s) before streaming starts.
+   * Safely no-ops in non-Worker environments (Node/SSR).
+   */
+  async warmup(): Promise<void> {
+    if (typeof Worker === 'undefined') return;
+    if (this.warmupPromise) return this.warmupPromise;
+    const lanes: WorkerLane[] = this.maxWorkers >= 2 ? ['interactive', 'streaming'] : ['interactive'];
+    const pendingLanes = lanes.filter((lane) => this.slots[lane].worker === null);
+    if (pendingLanes.length === 0) return;
+
+    const run = Promise.all(
+      pendingLanes.map((lane) => {
+        const warmupIdentity = createStateIdentity({
+          conversationId: 'iui-warmup',
+          messageId: `warmup-${lane}`,
+          instanceId: 'warmup-0',
+          stateNamespace: 'warmup',
+        });
+        return this.init(warmupIdentity, undefined, lane);
+      }),
+    ).then(() => undefined);
+
+    this.warmupPromise = run;
+    try {
+      await run;
+    } finally {
+      if (this.warmupPromise === run) {
+        this.warmupPromise = null;
+      }
+    }
+  }
+
   async init(identity: StateIdentity, limits?: RuntimeLimits, lane?: WorkerLane): Promise<void> {
     const canonical = this.requireCanonicalIdentity(identity).identity;
     const slot = this.slots[this.resolveLane(lane)];
@@ -963,6 +998,7 @@ export class SandboxWorkerClient {
       slot.activeIsolates = 0;
       slot.cumulativeIsolates = 0;
     }
+    this.warmupPromise = null;
     this.messages.clear();
   }
 }

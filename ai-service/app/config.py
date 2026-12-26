@@ -116,6 +116,7 @@ class Settings:
     vision_key: str = ""
     vision_model: str = ""
     vision_timeout_seconds: float = 25.0
+    agent_semantic_recall_budget_ms: int = 650
 
     def __init__(self, api_key: str = "", _legacy_storage_arg: str | None = None, **kwargs: Any):
         del _legacy_storage_arg
@@ -305,6 +306,7 @@ class Settings:
             vision_key=os.getenv("VISION_API_KEY", ""),
             vision_model=os.getenv("VISION_MODEL", ""),
             vision_timeout_seconds=float(os.getenv("VISION_TIMEOUT_SECONDS", "25.0") or "25.0"),
+            agent_semantic_recall_budget_ms=int(os.getenv("AGENT_SEMANTIC_RECALL_BUDGET_MS", "650") or "650"),
         )
 
     def validate(self) -> None:
@@ -320,6 +322,12 @@ class Settings:
             or not 5.0 <= float(self.vision_timeout_seconds) <= 60.0
         ):
             raise ValueError("VISION_TIMEOUT_SECONDS 必须为5至60秒")
+        if (
+            isinstance(self.agent_semantic_recall_budget_ms, bool)
+            or not isinstance(self.agent_semantic_recall_budget_ms, int)
+            or not 0 <= self.agent_semantic_recall_budget_ms <= 30000
+        ):
+            raise ValueError("AGENT_SEMANTIC_RECALL_BUDGET_MS 必须为0至30000毫秒")
         if self.vector_backend not in ("exact", "milvus"):
             raise ValueError("VECTOR_BACKEND 必须是 exact 或 milvus")
         if self.vector_milvus_failure_policy not in ("fail_fast", "fallback_to_exact"):

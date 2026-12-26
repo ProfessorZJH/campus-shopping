@@ -3,6 +3,7 @@ import { SandboxWorkerClient } from '@iui/runtime/scheduler.ts';
 
 export const DEFAULT_ISOLATE_DISPOSE_GRACE_MS = 1500;
 export const DEFAULT_IDLE_WORKER_RECYCLE_MS = 15_000;
+export const DEFAULT_PREWARM_IDLE_RECYCLE_MS = 45_000;
 
 let sharedClient: SandboxWorkerClient | null = null;
 let activeRefCount = 0;
@@ -46,6 +47,44 @@ export function getSharedSandboxClient(): SandboxWorkerClient {
     sharedClient = createDefaultSandboxClient();
   }
   return sharedClient;
+}
+
+/**
+ * Prewarms the shared QuickJS WASM SandboxWorkerClient during browser idle time on `/ai`
+ * so the worker isolate pool is already hot before the user submits a prompt.
+ * Automatically recycles after 45s if no IntelligentUiBlock mounts.
+ */
+export function prewarmSharedSandboxClient(
+  idleRecycleMs = DEFAULT_PREWARM_IDLE_RECYCLE_MS,
+): boolean {
+  if (typeof Worker === 'undefined' && !clientFactoryOverride) {
+    return false;
+  }
+  try {
+    const client = getSharedSandboxClient();
+    const warmupResult = (client as unknown as { warmup?: () => unknown })?.warmup?.();
+    if (warmupResult && typeof (warmupResult as Promise<unknown>).catch === 'function') {
+      (warmupResult as Promise<unknown>).catch(() => {});
+    }
+    if (activeRefCount === 0 && sharedClient) {
+      clearIdleRecycleTimer();
+      const delay = Math.max(
+        0,
+        Number.isFinite(idleRecycleMs) ? idleRecycleMs : DEFAULT_PREWARM_IDLE_RECYCLE_MS,
+      );
+      idleRecycleTimer = setTimeout(() => {
+        idleRecycleTimer = null;
+        if (activeRefCount === 0 && sharedClient) {
+          clearAllPendingDisposeTimers();
+          sharedClient.terminate();
+          sharedClient = null;
+        }
+      }, delay);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**

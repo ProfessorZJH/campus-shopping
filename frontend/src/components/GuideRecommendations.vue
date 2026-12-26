@@ -323,13 +323,21 @@ function stockBadgeText(item: Recommendation): string {
             <Icon name="check" :size="12" />
           </button>
 
-          <span v-if="item.badge" class="rec-tradeoff-badge">{{ item.badge }}</span>
+          <span v-if="item.badge && items.length > 1" class="rec-tradeoff-badge">{{
+            item.badge
+          }}</span>
           <span v-if="itemQty(item) > 1" class="rec-qty-pill">×{{ itemQty(item) }}</span>
         </div>
 
         <div class="rec-card-content">
           <div class="rec-meta-row">
             <span class="rec-item-tag">{{ resolveStoreLabel(item) }}</span>
+            <span
+              v-if="item.badge && items.length === 1"
+              class="rec-tradeoff-inline is-single-badge"
+            >
+              {{ item.badge }}
+            </span>
             <span
               v-if="stockBadgeText(item)"
               class="rec-stock-pill"

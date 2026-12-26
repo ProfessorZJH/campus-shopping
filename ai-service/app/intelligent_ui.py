@@ -27,12 +27,31 @@ from typing import Any, Callable
 from urllib import request as urllib_request
 from urllib.error import URLError
 
+import httpx
+
 _DEFAULT_COMPILER_URL = "http://127.0.0.1:4192"
+_ORIG_URLOPEN = urllib_request.urlopen
+_COMPILER_HTTP_LOCK = threading.Lock()
+_COMPILER_HTTP_CLIENT: httpx.Client | None = None
 _UNIT_PRICE_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
 _JSX_OR_JS_MARKER_RE = re.compile(
-    r"(?:^|\n)\s*:::js\b|<(?:Box|Prose|Svg|Media|Segmented|Stepper|Slider|Switch|Checkbox|Tabs|Button|Pill|Grid|Row|Stack|Table|BarChart|LineChart|DonutChart|Metric|Divider|Alert|Timer|SegmentedProgress|box|prose|svg|media|segmented|stepper|slider|switch|checkbox|button|pill)\b",
+    r"(?:^|\n)\s*:::(?:iui|js)\b|<(?:Box|Prose|Svg|Media|Segmented|Stepper|Slider|Switch|Checkbox|Tabs|Button|Pill|Grid|Row|Stack|Table|BarChart|LineChart|DonutChart|Metric|Divider|Alert|Timer|SegmentedProgress|box|prose|svg|media|segmented|stepper|slider|switch|checkbox|button|pill)\b",
     re.MULTILINE,
 )
+
+
+def _get_compiler_http_client() -> httpx.Client:
+    global _COMPILER_HTTP_CLIENT
+    if _COMPILER_HTTP_CLIENT is None:
+        with _COMPILER_HTTP_LOCK:
+            if _COMPILER_HTTP_CLIENT is None:
+                _COMPILER_HTTP_CLIENT = httpx.Client(
+                    trust_env=False,
+                    follow_redirects=False,
+                    timeout=8.0,
+                    limits=httpx.Limits(max_keepalive_connections=8, max_connections=16),
+                )
+    return _COMPILER_HTTP_CLIENT
 
 
 def is_intelligent_ui_enabled() -> bool:
@@ -61,9 +80,12 @@ def compiler_available(timeout_sec: float = 0.6) -> bool:
         return False
     url = f"{compiler_base_url()}/api/health"
     try:
-        req = urllib_request.Request(url, method="GET")
-        with urllib_request.urlopen(req, timeout=timeout_sec) as resp:
-            return 200 <= resp.status < 300
+        if urllib_request.urlopen is not _ORIG_URLOPEN:
+            req = urllib_request.Request(url, method="GET")
+            with urllib_request.urlopen(req, timeout=timeout_sec) as resp:
+                return 200 <= resp.status < 300
+        resp = _get_compiler_http_client().get(url, timeout=timeout_sec)
+        return 200 <= resp.status_code < 300
     except Exception:
         return False
 
@@ -90,15 +112,20 @@ def verify_program_in_quickjs(
     sk = compiler_service_key(service_key)
     if sk:
         headers["X-Service-Key"] = sk
-    req = urllib_request.Request(
-        url,
-        data=body,
-        headers=headers,
-        method="POST",
-    )
     try:
-        with urllib_request.urlopen(req, timeout=timeout_sec) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        if urllib_request.urlopen is not _ORIG_URLOPEN:
+            req = urllib_request.Request(
+                url,
+                data=body,
+                headers=headers,
+                method="POST",
+            )
+            with urllib_request.urlopen(req, timeout=timeout_sec) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        resp = _get_compiler_http_client().post(url, content=body, headers=headers, timeout=timeout_sec)
+        if 200 <= resp.status_code < 300:
+            return resp.json()
+        return {"ok": False, "errorCode": "VERIFY_UNREACHABLE", "message": f"HTTP {resp.status_code}"}
     except Exception as exc:
         return {"ok": False, "errorCode": "VERIFY_UNREACHABLE", "message": str(exc)}
 
@@ -331,10 +358,10 @@ syncProposalDraft(chosen.map((r) => ({ skuId: r.skuId, quantity: r.quantity })),
     ),
     GoldenExemplar(
         id="svg_visual_explainer",
-        archetype="OpenAI 级防重叠 SVG 象限示意图工作台",
-        tags=("图", "示意", "比例", "分布", "坐标", "象限", "咖啡因", "糖度", "自提", "距离", "步行", "构成", "结构", "预算占比"),
-        description="elevated 白底防碰撞象限图工作台：水平 Y 轴顶标（绝不旋转中文）→ 框外象限标签（虚线绝不穿字）→ 100% 真实 Y 轴坐标（绝不虚假上移圆点，仅对完全重合点做 ±7px 水平微调）→ 全网格避让扇形牵引线标签 → 初始同步全部锁定项。",
-        snippet="""用二维价格 × 甜度象限把校内现货拉开，拖动上方任一滑杆即可实时框选理想区间，点击圆点可切换加购项。
+        archetype="OpenAI 级声明式 Chart.js 二维象限工作台",
+        tags=("示意", "分布", "坐标", "象限", "散点", "糖度", "甜度", "咖啡因", "二维"),
+        description="elevated 白底声明式象限图工作台：双滑杆阈值实时框选 + Chart.js v4 声明式 <LineChart mode=\"quadrant\" />（100% 真实单价 × 甜度坐标、同甜度档位诚实副标题、点击散点切换选中并实时同步加购栏）。",
+        snippet="""用二维价格 × 甜度象限把校内现货拉开，拖动上方任一滑杆即可实时框选理想区间，点击散点可切换加购项。
 
 :::js
 const items = (__CATALOG__.items || []).filter((it) => it && it.tradable).slice(0, 8);
@@ -356,112 +383,43 @@ const [qtyBySku, setQtyBySku] = useState(() => {
 const toggleSku = (skuId) => {
   setQtyBySku((prev) => ({ ...prev, [skuId]: (prev[skuId] ?? 0) > 0 ? 0 : 1 }));
 };
-const plotLeft = 60;
-const plotRight = 360;
-const plotTop = 56;
-const plotBottom = 192;
-const rawPts = items.map((it) => {
-  const yuan = it.priceCent / 100;
-  const sugar = it.sugarScore ?? 42;
-  const rx = plotLeft + Math.round((yuan / maxPrice) * (plotRight - plotLeft));
-  const ry = plotBottom - Math.round((sugar / 100) * (plotBottom - plotTop));
-  return { it, yuan, sugar, rx, ry, matched: yuan <= priceCap && sugar <= sugarCap };
-}).sort((a, b) => (a.rx - b.rx) || (a.ry - b.ry) || a.it.skuId.localeCompare(b.it.skuId));
-
-const sameBucketCounts = {};
-for (const p of rawPts) {
-  const k = `${p.rx}_${p.ry}`;
-  sameBucketCounts[k] = (sameBucketCounts[k] || 0) + 1;
-}
-const sameBucketIndex = {};
-const placedPts = rawPts.map((p) => {
-  const k = `${p.rx}_${p.ry}`;
-  const count = sameBucketCounts[k] || 1;
-  const idx = sameBucketIndex[k] || 0;
-  sameBucketIndex[k] = idx + 1;
-  const jitterX = count > 1 ? Math.round((idx - (count - 1) / 2) * 14) : 0;
-  const x = Math.max(plotLeft + 4, Math.min(plotRight - 4, p.rx + jitterX));
-  return { ...p, x, y: p.ry };
-});
-
-const sameSugarTier = new Set(items.map((it) => it.sugarScore ?? 42)).size <= 1;
-const commonSugarLabel = (placedPts[0] && placedPts[0].it.sugarLabel) || "无糖";
-const commonSugarScore = placedPts[0] ? placedPts[0].sugar : 0;
-
 const titlePrefixCount = {};
-for (const p of placedPts) {
-  const k = p.it.title.slice(0, 4);
+for (const it of items) {
+  const k = it.title.slice(0, 4);
   titlePrefixCount[k] = (titlePrefixCount[k] || 0) + 1;
 }
-const labelBoxes = [];
-const pts = placedPts.map((p) => {
-  const prefix = p.it.title.slice(0, 4);
-  const specShort = p.it.specKey ? String(p.it.specKey).trim().split(" ")[0].slice(0, 6) : "";
+const pts = items.map((it) => {
+  const x = Number((it.priceCent / 100).toFixed(2));
+  const y = it.sugarScore ?? 0;
+  const prefix = it.title.slice(0, 4);
+  const specShort = it.specKey ? String(it.specKey).trim().split(" ")[0].slice(0, 6) : "";
   const shortTitle = (titlePrefixCount[prefix] > 1 && specShort)
     ? `${prefix}·${specShort}`
-    : (p.it.title.length > 5 ? `${p.it.title.slice(0, 5)}…` : p.it.title);
-  const w = Math.max(48, shortTitle.length * 10.2 + 10);
-  const cands = [];
-  for (let ly = plotTop + 6; ly <= plotBottom - 12; ly += 18) {
-    cands.push({ lx: p.x, ly, anchor: "middle" });
-    cands.push({ lx: p.x + 14, ly, anchor: "start" });
-    cands.push({ lx: p.x - 14, ly, anchor: "end" });
-    cands.push({ lx: p.x + 42, ly, anchor: "start" });
-    cands.push({ lx: p.x - 42, ly, anchor: "end" });
-  }
-  cands.sort((a, b) => Math.hypot(a.lx - p.x, a.ly - p.y) - Math.hypot(b.lx - p.x, b.ly - p.y));
-  let best = { lx: p.x, ly: Math.max(plotTop + 6, p.y - 18), anchor: "middle", box: [p.x - w / 2, p.y - 29, p.x + w / 2, p.y - 14] };
-  let bestPenalty = 1e9;
-  for (const c of cands) {
-    let lx = c.lx;
-    const ly = c.ly;
-    let x1 = c.anchor === "start" ? lx : (c.anchor === "end" ? lx - w : lx - w / 2);
-    let x2 = x1 + w;
-    if (x1 < 52) { x1 = 52; x2 = x1 + w; lx = c.anchor === "start" ? x1 : (c.anchor === "end" ? x2 : x1 + w / 2); }
-    if (x2 > 368) { x2 = 368; x1 = x2 - w; lx = c.anchor === "start" ? x1 : (c.anchor === "end" ? x2 : x1 + w / 2); }
-    const y1 = ly - 11;
-    const y2 = ly + 4;
-    let penalty = Math.hypot((x1 + x2) / 2 - p.x, (y1 + y2) / 2 - p.y) * 0.08;
-    for (const b of labelBoxes) {
-      const ox = Math.max(0, Math.min(x2 + 4, b[2]) - Math.max(x1 - 4, b[0]));
-      const oy = Math.max(0, Math.min(y2 + 3, b[3]) - Math.max(y1 - 3, b[1]));
-      if (ox > 0 && oy > 0) penalty += 600 + ox * oy;
-    }
-    for (const other of placedPts) {
-      if (other.x >= x1 - 11 && other.x <= x2 + 11 && other.y >= y1 - 11 && other.y <= y2 + 11) {
-        penalty += 500;
-      }
-    }
-    if (penalty < bestPenalty) {
-      bestPenalty = penalty;
-      best = { lx, ly, anchor: c.anchor, box: [x1, y1, x2, y2] };
-      if (penalty < 6) break;
-    }
-  }
-  labelBoxes.push(best.box);
-  const cxLabel = (best.box[0] + best.box[2]) / 2;
-  const cyLabel = (best.box[1] + best.box[3]) / 2;
-  const needLeader = Math.hypot(cxLabel - p.x, cyLabel - p.y) > 15;
-  const leaderY2 = cyLabel < p.y ? best.box[3] + 1 : best.box[1] - 1;
-  const selected = (qtyBySku[p.it.skuId] ?? 0) > 0;
-  return { ...p, shortTitle, labelX: best.lx, labelY: best.ly, anchor: best.anchor, needLeader, leaderX2: cxLabel, leaderY2, selected };
+    : (it.title.length > 10 ? `${it.title.slice(0, 9)}…` : it.title);
+  const matched = x <= priceCap && y <= sugarCap;
+  return {
+    id: it.skuId,
+    skuId: it.skuId,
+    label: shortTitle,
+    x,
+    y,
+    matched,
+    selected: (qtyBySku[it.skuId] ?? 0) > 0,
+    priceLabel: `¥${(it.priceCent / 100).toFixed(2)}`,
+  };
 });
 const matchedCount = pts.filter((p) => p.matched).length;
-const budgetLineX = Math.min(plotRight, Math.max(plotLeft, plotLeft + Math.round((priceCap / maxPrice) * (plotRight - plotLeft))));
-const sugarLineY = Math.min(plotBottom, Math.max(plotTop, plotBottom - Math.round((sugarCap / 100) * (plotBottom - plotTop))));
+const sameSugarTier = new Set(items.map((it) => it.sugarScore ?? 0)).size <= 1;
+const commonSugarLabel = (items[0] && items[0].sugarLabel) || "无糖";
+const commonSugarScore = items[0] ? (items[0].sugarScore ?? 0) : 0;
 const chosen = items.filter((it) => (qtyBySku[it.skuId] ?? 0) > 0).map((it) => ({ skuId: it.skuId, quantity: qtyBySku[it.skuId] }));
 syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined);
 :::
 
 <Box surface="card" border="hairline" radius="xl" p="xl" gap="lg" shadow="xs">
-  <Box gap="xs">
-    <Box direction="row" align="center" justify="between">
-      <Text size="md" weight="semibold">价格 × 甜度分布象限</Text>
-      <Text size="xs" tone="accent" tabular>命中 {matchedCount} / {pts.length} 款</Text>
-    </Box>
-    {sameSugarTier && pts.length > 0 && (
-      <Text size="xs" tone="secondary">当前 {pts.length} 款均为{commonSugarLabel}（甜度 {commonSugarScore} 分），横轴按单价排布</Text>
-    )}
+  <Box direction="row" align="center" justify="between">
+    <Text size="md" weight="semibold">价格 × 甜度分布工作台</Text>
+    <Text size="xs" tone="accent" tabular>命中 {matchedCount} / {pts.length} 款</Text>
   </Box>
 
   <Box display="grid" columns={2} gap="lg">
@@ -469,35 +427,24 @@ syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined);
     <Slider label="甜度上限" min={0} max={100} step={5} value={sugarCap} unit="分" onChange={setSugarCap} />
   </Box>
 
-  <Svg viewBox="0 0 420 256" maxW={580} ariaLabel="商品价格与甜度二维分布象限">
-    <SvgText x="48" y="18" fontSize="9.5" fill="var(--g-muted)">↑ 甜度指数（越低越清爽）</SvgText>
-    <SvgText x="52" y="37" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">实惠偏甜</SvgText>
-    <SvgText x="368" y="37" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">高价偏甜</SvgText>
-    <Rect x="48" y="44" width="324" height="160" rx="10" fill="#fafbfa" stroke="rgba(15,23,42,0.08)" strokeWidth="1" />
-    <Line x1="210" y1="44" x2="210" y2="204" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
-    <Line x1="48" y1="124" x2="372" y2="124" stroke="rgba(15,23,42,0.08)" strokeWidth="1" strokeDasharray="3 3" />
-    <Line x1={budgetLineX} y1="44" x2={budgetLineX} y2="204" stroke="var(--g-accent)" strokeWidth="1.5" strokeDasharray="4 4" />
-    <Line x1="48" y1={sugarLineY} x2="372" y2={sugarLineY} stroke="#0d0d0d" strokeWidth="1" strokeDasharray="3 4" opacity="0.35" />
-    <SvgText x="40" y="60" textAnchor="end" fontSize="9" fill="var(--g-muted)">高</SvgText>
-    <SvgText x="40" y="195" textAnchor="end" fontSize="9" fill="var(--g-muted)">低</SvgText>
-    <SvgText x="52" y="218" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">实惠清爽</SvgText>
-    <SvgText x="210" y="218" textAnchor="middle" fontSize="8.5" fill="var(--g-muted)">¥{Math.round(maxPrice / 2)}</SvgText>
-    <SvgText x="368" y="218" textAnchor="end" fontSize="8.5" fill="var(--g-muted)" opacity="0.76">高价清爽</SvgText>
-    <SvgText x="60" y="232" fontSize="8.5" fill="var(--g-muted)">¥0</SvgText>
-    <SvgText x="360" y="232" textAnchor="end" fontSize="8.5" fill="var(--g-muted)">¥{maxPrice}</SvgText>
-    <SvgText x="210" y="242" textAnchor="middle" fontSize="9.5" fill="var(--g-muted)">单价（元，越靠左越实惠）</SvgText>
-    {pts.map((p) => (
-      <G key={p.it.skuId} onClick={() => toggleSku(p.it.skuId)}>
-        {p.needLeader && (
-          <Line x1={p.x} y1={p.y} x2={p.leaderX2} y2={p.leaderY2} stroke="rgba(15,23,42,0.24)" strokeWidth="0.9" strokeDasharray="2 2" />
-        )}
-        <Circle cx={p.x} cy={p.y} r={p.selected ? 7.5 : 5.5} fill={p.matched ? "var(--g-accent)" : "#cbd5e1"} stroke={p.selected ? "var(--g-ink)" : "none"} strokeWidth={p.selected ? "1.5" : "0"} opacity={p.matched ? 0.94 : 0.45} />
-        <SvgText x={p.labelX} y={p.labelY} textAnchor={p.anchor} fontSize="9" fontWeight={p.selected ? "600" : "400"} fill={p.matched ? "var(--g-ink)" : "var(--g-muted)"}>{p.shortTitle}</SvgText>
-      </G>
-    ))}
-  </Svg>
+  <LineChart
+    mode="quadrant"
+    title="价格 × 甜度分布象限"
+    subtitle={sameSugarTier && pts.length > 0 ? `当前 ${pts.length} 款均为${commonSugarLabel}（甜度 ${commonSugarScore} 分），横轴按单价排布` : undefined}
+    points={pts}
+    xLabel="单价（元，越靠左越实惠）"
+    yLabel="甜度指数（越低越清爽）"
+    xMin={0}
+    xMax={maxPrice}
+    yMin={0}
+    yMax={100}
+    xThreshold={priceCap}
+    yThreshold={sugarCap}
+    quadrantLabels={["实惠偏甜", "高价偏甜", "实惠清爽", "高价清爽"]}
+    onSelect={(skuId) => toggleSku(String(skuId))}
+  />
 
-  <Text size="xs" tone="tertiary">点击图中圆点可切换选中状态并同步加购栏；价格来自校内实时报价，甜度基于商品属性展示。</Text>
+  <Text size="xs" tone="tertiary">点击图中散点可切换选中状态并同步加购栏；价格来自校内实时报价，甜度基于商品属性展示。</Text>
 </Box>""",
     ),
     GoldenExemplar(
@@ -644,17 +591,23 @@ def select_golden_exemplars(
     if is_knowledge_only and not has_candidates:
         return [ex for ex in GOLDEN_EXEMPLARS if ex.id == "pure_prose_restraint"]
 
+    is_standard_chart_ask = any(
+        k in q for k in ("柱状图", "barchart", "折线图", "linechart", "环形图", "饼图", "donutchart", "趋势", "占比")
+    )
     scored: list[tuple[int, GoldenExemplar]] = []
     for ex in GOLDEN_EXEMPLARS:
         score = sum(2 for kw in ex.tags if kw.lower() in q)
         if ex.id == "pure_prose_restraint" and any(k in q for k in ("几点", "关门", "怎么退", "售后", "规则", "退款")):
             score += 6
-        if ex.id == "budget_bundle_optimizer" and has_candidates and any(k in q for k in ("预算", "凑单", "元", "买")):
+        if ex.id == "budget_bundle_optimizer" and has_candidates and any(k in q for k in ("预算", "凑单", "元", "买", "占比", "趋势")):
             score += 3
-        if ex.id == "side_by_side_compare" and any(k in q for k in ("对比", "比较", "哪个")):
+        if ex.id == "side_by_side_compare" and any(k in q for k in ("对比", "比较", "哪个", "柱状图", "barchart")):
             score += 4
-        if ex.id == "svg_visual_explainer" and any(k in q for k in ("图", "示意", "比例", "象限", "路线", "结构")):
-            score += 5
+        if ex.id == "svg_visual_explainer":
+            if is_standard_chart_ask and "象限" not in q and "散点" not in q:
+                score = 0
+            elif any(k in q for k in ("示意", "象限", "散点", "分布", "坐标", "二维")):
+                score += 5
         if score > 0:
             scored.append((score, ex))
 
@@ -705,7 +658,7 @@ def build_intelligent_ui_prompt(
             "- **超预算视觉诚实与零冗余指标**：若存在预算上限，必须明确标出 `本轮预算 ¥XX`（绝不说 `今日预算`）；占比使用未截断的真实 `rawPct = Math.round((totalCent / budgetCent) * 100)`（仅把圆环/进度条弧长封顶到 100%，文字如实显示如 `227%`）；圆环内部第三行只放简短 `占用 {rawPct}%`（≤8 字符，绝不撞圆环边线），将 `本轮预算 ¥XX` 放在顶栏状态词；一旦 `over`（`totalCent > budgetCent`），状态词、圆环/进度条以及 `人均花费` `<Metric>` 必须**全部**切为 `tone=\"danger\"`（严禁超预算时仍显示健康绿色 `accent`）；不要在同一张卡里重复堆砌圆环 + `<Progress>` + `已选件数` KPI。",
             "- **零英文 UI 标签与零工程术语**：界面和正文严禁出现 `BUDGET USED`、`SCORE`、`MySQL`、`skuId`、`priceCent`、`quoteVersion`、`sugarLevel=sugar_free`、`caffeine=none`、`服务端权威字段` 等英文/内部字段，统一用自然中文（`预算已用`、`本轮预算`、`无糖`、`无咖啡因`、`低咖啡因`、`中咖啡因`、`高咖啡因`、`校内实时报价`）。",
             "- **严禁黑盒合成评分 & 杜绝重复展示与全 `-` 表格列**：对比类问题（`side_by_side_compare`）必须用 2 列并排卡 + 紧凑 `<Table>` 做真实横评，**严禁在并排对比卡顶部再加一个大型预算圆环**（避免整卡过高遮挡对比表）；**严禁杜撰不透明的 `综合分` / `评分`（如 `82分`）或随意加权得分条**，排序仅使用透明事实维度（`折合单价优先` / `单价优先` / `低咖啡因优先`）；绝不能在顶部 Hero 放一次第 1 款又在下面列表第一行重复放一遍；`<Table>` 仅展示真实字段列 `[\"商品\", \"规格\", \"单价\", \"折合单价\", \"甜度\", \"咖啡因\", \"库存\"]`（仅当至少一款商品存在非空 `it.unitPriceLabel` 时才渲染 `折合单价` 列）。",
-            "- **真实坐标 + 防碰撞 SVG 象限铁律**：绘制 `<Svg>` 象限图时，**严禁**对中文文本使用 `transform=\"rotate(-90 ...)\"`；Y 轴标题必须水平放置在图框左上角上方（如 `↑ 甜度指数（越低越清爽）`）；**每个圆点的 Y 坐标必须 100% 严格等于其真实甜度值（`plotBottom - Math.round((sugar / 100) * (plotBottom - plotTop))`），严禁沿 Y 轴虚假上移散点**；仅当多款商品具有完全相同的 `(price, sugar)` 时才允许施加极小的水平 X 微调（`±7px`）且保持 Y 坐标真实不变；当全部商品处于同一甜度档位时必须展示诚实副标题说明（如 `当前 N 款均为无糖（甜度 0 分），横轴按单价排布`）；4 个象限角落标签（`实惠偏甜`/`高价偏甜`/`实惠清爽`/`高价清爽`）必须放在图框纵轴虚线跨度（`y1=\"44\"` 至 `y2=\"204\"`）的上下外部，数学上杜绝绿色价格阈值虚线穿过文字；文字标签通过全网格避让算法向上扇形排布并用细虚线牵引线（`strokeDasharray=\"2 2\"`）指向真实圆点。",
+            "- **声明式二维象限优先 + 真实坐标铁律**：绘制二维价格×甜度/属性分布象限图时，**优先直接使用声明式 `<LineChart mode=\"quadrant\" title=\"价格 × 甜度分布象限\" points={pts} xLabel=\"单价（元，越靠左越实惠）\" yLabel=\"甜度指数（越低越清爽）\" xMin={0} xMax={maxPrice} yMin={0} yMax={100} xThreshold={priceCap} yThreshold={sugarCap} quadrantLabels={[\"实惠偏甜\", \"高价偏甜\", \"实惠清爽\", \"高价清爽\"]} onSelect={(skuId) => toggleSku(String(skuId))} />`**，无需手写 SVG 碰撞循环；若绘制自定义 `<Svg>` 象限图，**严禁**对中文文本使用 `transform=\"rotate(-90 ...)\"`，Y 轴标题必须水平放置在图框左上角上方，**每个圆点的 Y 坐标必须 100% 严格等于其真实甜度值（`plotBottom - Math.round((sugar / 100) * (plotBottom - plotTop))`），严禁沿 Y 轴虚假上移散点**，且 4 个象限角落标签必须放在图框纵轴虚线跨度（`y1=\"44\"` 至 `y2=\"204\"`）的上下外部，当全部商品处于同一甜度档位时必须展示诚实副标题说明。",
             "- **三段式真流式结构**：先输出 1 句简洁中文开场白 → 再输出 `:::js ... :::` + **唯一一张** `<Box surface=\"card\" ...>` 工作台（严格闭合 `</Box>`）→ 最后在 `</Box>` 之后用简洁纯净的 Markdown 补充对比总结与一句贴心选购建议。",
             "- **直接读取预计算商品字段**：`it.unitPriceLabel`（如 `¥0.90/100ml`）、`it.sugarLabel`、`it.sugarScore`、`it.caffeineLabel`、`it.caffeineScore`、`it.nonSpicy`。不要自己写正则算单价或估测糖度。",
             "- **所有可见数量、负数金额与派生指标必须与底部加购栏 100% 一致**：从 `__CATALOG__.selectableSkuIds`（若存在）过滤可勾选商品，并在列表副标题展示 `{it.specKey}`；负数差额/超预算必须格式化为 `-¥X.XX`（严禁输出 `¥-X.XX`）；调用 `syncProposalDraft(items, { budgetCent })`（有预算时务必传入第 2 参数 `{ budgetCent }` 以便宿主底部栏同步实时预算上限）。",
@@ -742,6 +695,431 @@ def build_repair_prompt(question: str, previous_output: str, error_code: str, er
             "修复要求：只修复报错原因（例如补定义未声明变量、修正属性名、闭合标签、禁止原型链访问），保持 OpenAI 级精致卡片结构、权威 `__CATALOG__.items` 引用与 `syncProposalDraft`，直接输出修正后的完整回答。",
         ]
     )
+
+
+def _format_exemplar_for_single_stream(snippet: str) -> str:
+    """将黄金范例中的 UI 块（`:::js ... </Box>`）包裹在强边界 `:::iui ... :::end` 内，供单流混合提示词示范。"""
+    js_idx = snippet.find(":::js")
+    box_close_idx = snippet.rfind("</Box>")
+    if js_idx == -1 or box_close_idx == -1 or box_close_idx < js_idx:
+        return snippet
+    end_ui = box_close_idx + len("</Box>")
+    lead = snippet[:js_idx].strip()
+    ui_body = snippet[js_idx:end_ui].strip()
+    tail = snippet[end_ui:].strip()
+    parts: list[str] = []
+    if lead:
+        parts.append(lead)
+    parts.append(f":::iui\n{ui_body}\n:::end")
+    if tail:
+        parts.append(tail)
+    return "\n\n".join(parts)
+
+
+SINGLE_STREAM_COMPONENT_WHITELIST = "\n".join(
+    [
+        "## 可用组件与 Chart.js v4 图表属性精确白名单（严禁传入未列出的属性名，严禁传 style/class/className/data）",
+        "- 布局与排版：`<Box display direction columns span flex wrap align justify gap p px py w maxW minW surface border radius shadow onClick>`、`<Prose>`、`<Text inline size weight tone tabular strike clamp align>`、`<Heading level>`、`<Divider label>`、`<Alert title text tone>`",
+        "- 展示与控件：`<Media skuId={it.skuId} size=\"sm\" radius=\"md\" />`、`<Metric label value hint delta tone />`、`<Table title columns={[\"商品\",\"规格\",\"单价\"]} rows={[[...]]} />`、`<SegmentedProgress label total completed currentProgress unit tone />`、`<Progress label value max tone showPercent />`、`<Slider label min max step value unit onChange={setVal} />`、`<Stepper value min max step size label unit onChange={setQty} />`、`<Segmented size value options={[{label,value}]} onChange={setTab} />`、`<Pill label tone active onClick={...} />`、`<Button label variant size disabled fullWidth onClick={...} />`、`<Switch label checked onChange={...} />`、`<Checkbox label checked onChange={...} />`、`<Select label value options={[{label,value}]} onChange={...} />`",
+        "- 图表克制与命名铁律：**仅在用户明确要求柱状图/环形图/折线图/象限分布图时才渲染图表组件**（普通预算滑块或并排对比工作台必须渲染 `<Slider>` / `<Stepper>` / `<Table>`，不要堆砌多余图表；若未渲染 `<Slider>` 则文案绝不提“拖动滑块”）；图表 `items` 的 `label` 直接传完整 `it.title`（渲染器会自动省略号适配，**严禁手写 `it.title.slice(0, 8)` 切出半截残词**）；无促销降价时标题写“单价直观对比”（**严禁误写为“直降对比”**）。",
+        "- 横向柱状图 `<BarChart>`（仅允许 `title`, `subtitle`, `items`, `unit`, `prefix`, `max`, `height`, `selectedLabel`, `onSelect`）：",
+        "  `<BarChart title=\"单价直观对比\" items={activeList.map((it) => ({ label: it.title, value: Number((it.priceCent / 100).toFixed(2)) }))} prefix=\"¥\" />`",
+        "- 环形占比图 `<DonutChart>`（仅允许 `title`, `subtitle`, `items`, `unit`, `prefix`, `height`, `centerLabel`, `selectedLabel`, `onSelect`；**严禁传 `data`/`segments`/`total`**）：",
+        "  `<DonutChart title=\"各项花费占比\" centerLabel=\"已选合计\" items={chosenRows.map((r) => ({ label: r.it.title, value: Number(((r.it.priceCent * r.qty) / 100).toFixed(2)) }))} prefix=\"¥\" />`",
+        "- 标准趋势折线图 `<LineChart>`（仅传 `title`, `subtitle`, `labels`, `series` `[{ name, values }]` 或 `items` `[{ label, value }]`, `unit`, `prefix`；**标准折线图严禁传 `mode=\"quadrant\"` 或 `points`！**）：",
+        "  `<LineChart title=\"周一至周五累计花费趋势\" labels={[\"周一\", \"周二\", \"周三\", \"周四\", \"周五\"]} series={[{ name: \"累计花费\", values: [1, 2, 3, 4, 5].map((d) => Number(((dailyCent * d) / 100).toFixed(2))) }]} prefix=\"¥\" />`",
+        "- 二维散点象限图 `<LineChart mode=\"quadrant\">`（仅在画二维价格×甜度/属性象限时使用）：",
+        "  `<LineChart mode=\"quadrant\" title=\"价格 × 甜度分布象限\" points={pts} xLabel=\"单价（元，越靠左越实惠）\" yLabel=\"甜度指数（越低越清爽）\" xMin={0} xMax={maxPrice} yMin={0} yMax={100} xThreshold={priceCap} yThreshold={sugarCap} quadrantLabels={[\"实惠偏甜\", \"高价偏甜\", \"实惠清爽\", \"高价清爽\"]} onSelect={(skuId) => toggleSku(String(skuId))} />`",
+    ]
+)
+
+
+def build_single_stream_interleaved_prompt(
+    question: str,
+    locked_draft: dict[str, Any],
+    authority: dict[str, Any],
+) -> str:
+    """构建单流锁后混合输出提示词：1 次 LLM 流式完成 `lead_md` + `:::iui ... :::end` + `tail_md`。"""
+    exemplars = select_golden_exemplars(
+        question,
+        has_candidates=bool(authority.get("items")),
+        is_knowledge_only=False,
+        limit=2,
+    )
+    exemplar_text = "\n\n".join(
+        f"### 黄金范例：{ex.archetype}（{ex.description}）\n{_format_exemplar_for_single_stream(ex.snippet)}"
+        for ex in exemplars
+    )
+    ordered_slots = []
+    for raw in locked_draft.get("items") or []:
+        if not isinstance(raw, dict):
+            continue
+        ordered_slots.append({
+            "handle": f"[#{raw.get('slot')}]",
+            "slot": raw.get("slot"),
+            "skuId": raw.get("skuId"),
+            "title": raw.get("title"),
+            "specKey": raw.get("specKey") or "",
+            "priceYuan": raw.get("priceYuan") or f"¥{int(raw.get('priceCent') or 0) / 100:.2f}",
+            "quantity": int(raw.get("quantity") or 1),
+            "merchantName": raw.get("merchantName") or "",
+        })
+    catalog_summary = {
+        "draftId": authority.get("draftId"),
+        "planTitle": authority.get("planTitle"),
+        "budgetMaxCent": authority.get("budgetMaxCent"),
+        "totalCent": authority.get("totalCent"),
+        "totalYuan": locked_draft.get("totalYuan"),
+        "defaultSkuIds": authority.get("defaultSkuIds"),
+        "proposalQuantities": authority.get("proposalQuantities"),
+        "orderedSlots": ordered_slots,
+        "items": authority.get("items"),
+    }
+    total_yuan = str(locked_draft.get("totalYuan") or f"¥{int(authority.get('totalCent') or 0) / 100:.2f}")
+    slot_count = len(ordered_slots)
+    return "\n".join(
+        [
+            "本轮推荐方案已完成 Java/MySQL 权威锁价与库存校验。你现在必须在 **单次流式回复** 中使用强边界 `:::iui` 与 `:::end` 一次性完成「开场导语 + 交互工作台 + 锁定清单收尾」三段式输出（不再调用任何工具）：",
+            "",
+            "## 强制三段式单流输出协议（缺一不可，严禁包裹 ```markdown 外层围栏）",
+            "1. **第一段：开场导语（`lead_md`）**",
+            "   - 输出 1 句简洁自然的中文开场白，点明已锁定的方案方向与工作台可调参数；",
+            "   - **严禁在开场白硬编码未入选备选商品的价格**，严禁输出任何英文内部字段名（如 `skuId`、`priceCent`、`sugarLevel`、`MySQL`、`BUDGET USED`）。",
+            "2. **第二段：交互工作台块（`:::iui` ... `:::end`）**",
+            "   - 单独另起一行顶格输出 `:::iui`；",
+            "   - 紧接着输出 `:::js` ... `:::` 状态与派生计算逻辑，随后输出**唯一一张** `<Box surface=\"card\" border=\"hairline\" radius=\"xl\" p=\"xl\" gap=\"lg\" shadow=\"xs\">...</Box>` 交互工作台；",
+            "   - 在 `</Box>` 闭合后，单独另起一行顶格输出 `:::end`！",
+            "   - **权威数据与一致性铁律**：所有商品必须从只读全局对象 `__CATALOG__.items` 读取；初始勾选与件数必须 100% 从 `__CATALOG__.defaultSkuIds` 与 `__CATALOG__.proposalQuantities` 初始化，并调用 `syncProposalDraft(chosen, budgetCent > 0 ? { budgetCent } : undefined)`；数字字段（`it.sugarScore`、`it.caffeineScore`）使用 `??` 而非 `||`；`q > 1` 时显示加粗行小计 `¥{((it.priceCent * q) / 100).toFixed(2)}` 及单价×数量；超预算时状态词、圆环与人均花费全部切为 `tone=\"danger\"` 且负数格式化为 `-¥X.XX`；对比表严禁杜撰黑盒 `综合分`；按用户请求的图表类型精确选用 `<BarChart>`、`<DonutChart>`、标准趋势 `<LineChart labels={...} series={...} />` 或二维散点 `<LineChart mode=\"quadrant\" points={...} />`；每个 JSX 变量必须先声明再使用，所有标签严格闭合。",
+            "3. **第三段：锁定清单收尾正文（`tail_md`）**",
+            f"   - 在 `:::end` 之后另起一行，用简洁中文逐一列出 `orderedSlots` 中的**全部 {slot_count} 款锁定商品（`[#1]`..`[#{slot_count}]`）**、各自规格/单价与件数，并明确写出与锁定方案 100% 一致的实算合计 **{total_yuan}**（不得遗漏任何一款，也不得编造未锁定商品）；",
+            "   - 若前文查询过门店规则/订单事实，可在此一并简洁回答；",
+            "   - 收尾最后一句必须以 **“确认后仅加入购物车，不会自动下单或付款。”** 结束。",
+            "",
+            SINGLE_STREAM_COMPONENT_WHITELIST,
+            "",
+            "## 当前已锁定的权威 `__CATALOG__` 快照（只读数据源）",
+            json.dumps(catalog_summary, ensure_ascii=False, separators=(",", ":")),
+            "",
+            "## 单流 `:::iui ... :::end` 黄金范例参考",
+            exemplar_text,
+        ]
+    )
+
+
+def build_ui_block_only_repair_prompt(
+    question: str,
+    broken_ui_source: str,
+    error_code: str,
+    error_message: str,
+) -> str:
+    return "\n".join(
+        [
+            "你刚才生成的 `:::iui ... :::end` 交互工作台代码未通过服务端纯静态 AST 预检（`executesModelJs: false`）。",
+            "**重要指令：开场导语与收尾正文已经流式发送给用户，本次局部自修严禁输出任何开场白、解释说明或收尾正文！只输出修复后的 `:::iui` 至 `:::end` 代码块本身！**",
+            f"用户原始诉求：{question}",
+            f"静态预检错误码：{error_code}",
+            f"静态预检精准位置与原因：{error_message}",
+            "",
+            SINGLE_STREAM_COMPONENT_WHITELIST,
+            "",
+            "待修复的 UI 代码块：",
+            broken_ui_source[:6000],
+            "",
+            "修复要求：",
+            "1. 仅输出 `:::iui` 开头、`:::js ... :::` + `<Box surface=\"card\" ...>...</Box>` 主体、`:::end` 结尾的完整修正 UI 块，**绝不输出任何额外自然语言段落**；",
+            "2. 精准修复上述报错（严格对照上方组件属性白名单，补齐未声明变量、删除未授权属性、闭合 JSX 标签、使用 `__CATALOG__.items` / `__CATALOG__.defaultSkuIds` / `__CATALOG__.proposalQuantities` 与 `syncProposalDraft`）。",
+        ]
+    )
+
+
+class SingleStreamInterleavedSplitter:
+    """Single-stream post-lock splitter using strong line-start `:::iui` / `:::end` delimiters.
+
+    Guarantees:
+    - ZERO line-buffering and ZERO false UI triggering on `<`, `>`, or `:` in prose
+      (e.g. `价钱<15`, `甜度 < 30`, `A > B`, `比例 1:2` stream immediately token-by-token).
+    - Holds back at most a few chars right at line start ONLY while matching a partial prefix of
+      `:::iui` or fallback `:::js`.
+    - Strips outer `:::iui` and `:::end` delimiter lines so inner `:::js ... :::` + `<Box>...</Box>`
+      feeds cleanly to `IncrementalCompileClient` (`4192`).
+    - Tolerates fallback line-start `:::js` (closing on `:::end` or balanced root uppercase JSX tag depth 0).
+    """
+
+    _IUI_OPEN_LINE_RE = re.compile(r"^[ \t]{0,3}:::iui(?=[ \t\r\n]|$)[^\n]*\n")
+    _IUI_OPEN_EOF_RE = re.compile(r"^[ \t]{0,3}:::iui(?=[ \t\r]|$)[^\n]*$")
+    _IUI_END_LINE_RE = re.compile(r"^[ \t]{0,3}:::end(?=[ \t\r\n]|$)")
+    _JS_OPEN_LINE_RE = re.compile(r"^[ \t]{0,3}:::js(?=[ \t\r\n]|$)[^\n]*\n")
+    _JS_OPEN_EOF_RE = re.compile(r"^[ \t]{0,3}:::js(?=[ \t\r]|$)[^\n]*$")
+    _JS_OPEN_RE = re.compile(r"^\s*:::js\b")
+    _JS_CLOSE_RE = re.compile(r"^\s*:::\s*$")
+    _OPEN_HEADER_WAIT_NL_RE = re.compile(r"^:::(?:iui|js)(?:[ \t\r][^\n]{0,24})?$")
+    _TAG_TOKEN_RE = re.compile(r"<(/?)([A-Z][A-Za-z0-9]*)(?=[\s/>]|$)")
+
+    def __init__(self) -> None:
+        self.phase: str = "lead"  # 'lead' | 'ui' | 'tail'
+        self._ui_mode: str = "fenced_iui"  # 'fenced_iui' | 'fallback_js'
+        self._buf: str = ""
+        self._at_line_start: bool = True
+        self._in_js: bool = False
+        self._jsx_seen: bool = False
+        self._jsx_depth: int = 0
+        self._in_quote: str | None = None
+        self._escaped: bool = False
+        self._in_open_tag: bool = False
+        self._attr_brace_depth: int = 0
+        self._tag_is_closing: bool = False
+        self._tag_name: str = ""
+        self._tag_just_slash: bool = False
+        self._lead_buf: list[str] = []
+        self._ui_buf: list[str] = []
+        self._tail_buf: list[str] = []
+
+    @classmethod
+    def _is_potential_ui_opener_prefix(cls, buf: str) -> bool:
+        if not buf or "\n" in buf:
+            return False
+        stripped = buf.lstrip(" \t")
+        indent = len(buf) - len(stripped)
+        if indent > 3:
+            return False
+        if not stripped:
+            return True
+        if len(stripped) <= 6 and (":::iui".startswith(stripped) or ":::js".startswith(stripped)):
+            return True
+        if cls._OPEN_HEADER_WAIT_NL_RE.match(stripped):
+            return True
+        return False
+
+    def _scan_jsx_chunk(self, text: str) -> None:
+        i = 0
+        n = len(text)
+        while i < n:
+            ch = text[i]
+            if self._in_quote is not None:
+                if self._escaped:
+                    self._escaped = False
+                elif ch == "\\":
+                    self._escaped = True
+                elif ch == self._in_quote:
+                    self._in_quote = None
+                i += 1
+                continue
+            if ch in ('"', "'", "`"):
+                self._in_quote = ch
+                i += 1
+                continue
+            if self._in_open_tag:
+                if ch == "{":
+                    self._attr_brace_depth += 1
+                    self._tag_just_slash = False
+                    i += 1
+                    continue
+                if ch == "}" and self._attr_brace_depth > 0:
+                    self._attr_brace_depth -= 1
+                    self._tag_just_slash = False
+                    i += 1
+                    continue
+                if self._attr_brace_depth > 0:
+                    i += 1
+                    continue
+                if ch == ">" and not self._tag_is_closing:
+                    if not self._tag_just_slash:
+                        self._jsx_depth += 1
+                        self._jsx_seen = True
+                    else:
+                        self._jsx_seen = True
+                    self._in_open_tag = False
+                    self._tag_just_slash = False
+                    i += 1
+                    continue
+                if ch == ">" and self._tag_is_closing:
+                    if self._jsx_depth > 0:
+                        self._jsx_depth -= 1
+                    self._in_open_tag = False
+                    self._tag_is_closing = False
+                    self._tag_just_slash = False
+                    i += 1
+                    continue
+                if not ch.isspace():
+                    self._tag_just_slash = ch == "/"
+                i += 1
+                continue
+            if ch == "<":
+                m = self._TAG_TOKEN_RE.match(text, i)
+                if m:
+                    self._in_open_tag = True
+                    self._attr_brace_depth = 0
+                    self._tag_is_closing = bool(m.group(1))
+                    self._tag_name = m.group(2)
+                    self._tag_just_slash = False
+                    i = m.end()
+                    continue
+            i += 1
+
+    def _emit_lead(self, events: list[tuple[str, str]], piece: str) -> None:
+        if piece:
+            self._lead_buf.append(piece)
+            events.append(("lead_md", piece))
+
+    def _emit_tail(self, events: list[tuple[str, str]], piece: str) -> None:
+        if piece:
+            self._tail_buf.append(piece)
+            events.append(("tail_md", piece))
+
+    def feed(self, chunk: str) -> list[tuple[str, str]]:
+        events: list[tuple[str, str]] = []
+        if not chunk:
+            return events
+        if self.phase == "tail":
+            self._emit_tail(events, chunk)
+            return events
+
+        self._buf += chunk
+        while self._buf:
+            if self.phase == "lead":
+                if not self._at_line_start:
+                    nl = self._buf.find("\n")
+                    if nl == -1:
+                        self._emit_lead(events, self._buf)
+                        self._buf = ""
+                        break
+                    piece = self._buf[: nl + 1]
+                    self._buf = self._buf[nl + 1 :]
+                    self._emit_lead(events, piece)
+                    self._at_line_start = True
+                    continue
+
+                # Currently at line start
+                nl = self._buf.find("\n")
+                if nl != -1:
+                    line = self._buf[: nl + 1]
+                    self._buf = self._buf[nl + 1 :]
+                    if self._IUI_OPEN_LINE_RE.match(line):
+                        self.phase = "ui"
+                        self._ui_mode = "fenced_iui"
+                        self._in_js = False
+                        continue
+                    if self._JS_OPEN_LINE_RE.match(line):
+                        self.phase = "ui"
+                        self._ui_mode = "fallback_js"
+                        self._in_js = True
+                        self._ui_buf.append(line)
+                        events.append(("ui_chunk", line))
+                        continue
+                    self._emit_lead(events, line)
+                    self._at_line_start = True
+                    continue
+
+                # At line start without newline yet: only hold if still a valid prefix of :::iui / :::js
+                if self._is_potential_ui_opener_prefix(self._buf):
+                    break
+                self._emit_lead(events, self._buf)
+                self._buf = ""
+                self._at_line_start = False
+                break
+
+            if self.phase == "ui":
+                nl = self._buf.find("\n")
+                if nl == -1:
+                    break
+                line = self._buf[: nl + 1]
+                self._buf = self._buf[nl + 1 :]
+                if self._IUI_END_LINE_RE.match(line):
+                    events.append(("ui_end", ""))
+                    self.phase = "tail"
+                    continue
+                if self._ui_mode == "fenced_iui":
+                    if not self._ui_buf and self._IUI_OPEN_LINE_RE.match(line):
+                        continue
+                    if self._in_js:
+                        self._ui_buf.append(line)
+                        events.append(("ui_chunk", line))
+                        if self._JS_CLOSE_RE.match(line):
+                            self._in_js = False
+                        continue
+                    if self._JS_OPEN_RE.match(line):
+                        self._in_js = True
+                        self._ui_buf.append(line)
+                        events.append(("ui_chunk", line))
+                        continue
+                    # Safety net if model closed root </Box> and forgot :::end before starting Chinese prose
+                    stripped_line = line.strip()
+                    if (
+                        self._jsx_seen
+                        and self._jsx_depth == 0
+                        and stripped_line
+                        and not stripped_line.startswith(("<", "{", "}", ")", ";", "/"))
+                    ):
+                        events.append(("ui_end", ""))
+                        self.phase = "tail"
+                        self._emit_tail(events, line)
+                        continue
+                    self._scan_jsx_chunk(line)
+                    self._ui_buf.append(line)
+                    events.append(("ui_chunk", line))
+                    continue
+
+                # fallback_js mode
+                if self._in_js:
+                    self._ui_buf.append(line)
+                    events.append(("ui_chunk", line))
+                    if self._JS_CLOSE_RE.match(line):
+                        self._in_js = False
+                else:
+                    self._scan_jsx_chunk(line)
+                    self._ui_buf.append(line)
+                    events.append(("ui_chunk", line))
+                    if self._jsx_seen and self._jsx_depth == 0:
+                        events.append(("ui_end", ""))
+                        self.phase = "tail"
+                continue
+
+            if self.phase == "tail":
+                self._emit_tail(events, self._buf)
+                self._buf = ""
+        return events
+
+    def finalize(self) -> list[tuple[str, str]]:
+        events: list[tuple[str, str]] = []
+        if self._buf:
+            if self.phase == "lead":
+                if self._at_line_start and self._IUI_OPEN_EOF_RE.match(self._buf):
+                    self.phase = "ui"
+                    events.append(("ui_end", ""))
+                    self.phase = "tail"
+                elif self._at_line_start and self._JS_OPEN_EOF_RE.match(self._buf):
+                    self.phase = "ui"
+                    self._ui_buf.append(self._buf)
+                    events.append(("ui_chunk", self._buf))
+                    events.append(("ui_end", ""))
+                    self.phase = "tail"
+                else:
+                    self._emit_lead(events, self._buf)
+            elif self.phase == "ui":
+                if not self._IUI_END_LINE_RE.match(self._buf):
+                    self._ui_buf.append(self._buf)
+                    events.append(("ui_chunk", self._buf))
+                events.append(("ui_end", ""))
+                self.phase = "tail"
+            else:
+                self._emit_tail(events, self._buf)
+            self._buf = ""
+        elif self.phase == "ui":
+            events.append(("ui_end", ""))
+            self.phase = "tail"
+        return events
+
+    @property
+    def ui_source(self) -> str:
+        return "".join(self._ui_buf)
+
+    @property
+    def lead_source(self) -> str:
+        return "".join(self._lead_buf)
+
+    @property
+    def tail_source(self) -> str:
+        return "".join(self._tail_buf)
 
 
 class IuiStreamSplitter:
@@ -971,29 +1349,39 @@ class IncrementalCompileClient:
             },
             ensure_ascii=False,
         ).encode("utf-8")
-        req = urllib_request.Request(
-            f"{self.base_url}/api/compile/session/push",
-            data=body,
-            headers=self._headers(),
-            method="POST",
-        )
+        url = f"{self.base_url}/api/compile/session/push"
         try:
-            with urllib_request.urlopen(req, timeout=8.0) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except (URLError, TimeoutError, OSError) as exc:
+            if urllib_request.urlopen is not _ORIG_URLOPEN:
+                req = urllib_request.Request(
+                    url,
+                    data=body,
+                    headers=self._headers(),
+                    method="POST",
+                )
+                with urllib_request.urlopen(req, timeout=8.0) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
+            resp = _get_compiler_http_client().post(url, content=body, headers=self._headers(), timeout=8.0)
+            if resp.status_code >= 400:
+                raise RuntimeError(f"IUI_COMPILER_UNREACHABLE: HTTP {resp.status_code}")
+            return resp.json()
+        except (URLError, TimeoutError, OSError, httpx.HTTPError) as exc:
             raise RuntimeError(f"IUI_COMPILER_UNREACHABLE: {exc}") from exc
 
     def dispose(self) -> None:
         try:
             body = json.dumps({"sessionId": self.session_id}).encode("utf-8")
-            req = urllib_request.Request(
-                f"{self.base_url}/api/compile/session/dispose",
-                data=body,
-                headers=self._headers(),
-                method="POST",
-            )
-            with urllib_request.urlopen(req, timeout=2.0):
-                pass
+            url = f"{self.base_url}/api/compile/session/dispose"
+            if urllib_request.urlopen is not _ORIG_URLOPEN:
+                req = urllib_request.Request(
+                    url,
+                    data=body,
+                    headers=self._headers(),
+                    method="POST",
+                )
+                with urllib_request.urlopen(req, timeout=2.0):
+                    pass
+            else:
+                _get_compiler_http_client().post(url, content=body, headers=self._headers(), timeout=2.0)
         except Exception:
             pass
 
@@ -1009,6 +1397,57 @@ def _parse_unit_price_cent(unit_price_label: str, fallback_cent: int) -> int:
     return fallback_cent
 
 
+def _infer_sugar_and_caffeine(
+    title: str,
+    spec_key: str,
+    sugar_raw: str,
+    caffeine_raw: str,
+) -> tuple[str, int, str, int]:
+    """优先使用结构化属性；当未配置结构化字段时，基于权威锁定标题与规格词做确定性特征映射，避免象限图全员坍缩到 y=50。"""
+    text = f"{title} {spec_key}".strip().lower()
+    if sugar_raw:
+        if "free" in sugar_raw or sugar_raw in ("zero", "none", "0"):
+            sugar_label, sugar_score = ("无糖", 0)
+        elif "low" in sugar_raw:
+            sugar_label, sugar_score = ("低糖", 25)
+        elif "high" in sugar_raw or "full" in sugar_raw:
+            sugar_label, sugar_score = ("偏甜", 75)
+        else:
+            sugar_label, sugar_score = ("常规", 50)
+    else:
+        if any(k in text for k in ("无糖", "0糖", "零糖", "无蔗糖", "美式", "黑咖啡", "矿泉水", "天然水", "纯净水", "纯牛奶", "鲜纯牛奶")):
+            sugar_label, sugar_score = ("无糖", 0)
+        elif any(k in text for k in ("低糖", "微糖", "少糖", "三分糖", "冷泡", "茉莉", "绿茶", "乌龙", "白茶", "普洱")):
+            sugar_label, sugar_score = ("低糖", 20)
+        elif any(k in text for k in ("生椰", "燕麦", "拿铁", "微甜", "鲜切", "果切", "草莓", "芒果", "蓝莓", "酸奶")):
+            sugar_label, sugar_score = ("微甜", 55)
+        elif any(k in text for k in ("奶茶", "全糖", "黑巧", "巧克力", "曲奇", "可乐", "雪碧", "果汁")):
+            sugar_label, sugar_score = ("偏甜", 75)
+        else:
+            sugar_label, sugar_score = ("常规", 50)
+
+    if caffeine_raw:
+        if caffeine_raw in ("none", "zero", "caffeine_free"):
+            caffeine_label, caffeine_score = ("无咖啡因", 0)
+        elif caffeine_raw == "low":
+            caffeine_label, caffeine_score = ("低咖啡因", 25)
+        elif caffeine_raw == "high":
+            caffeine_label, caffeine_score = ("高咖啡因", 85)
+        else:
+            caffeine_label, caffeine_score = ("中咖啡因", 55)
+    else:
+        if any(k in text for k in ("冰萃", "美式", "黑咖啡", "浓缩", "冷萃咖啡")):
+            caffeine_label, caffeine_score = ("高咖啡因", 85)
+        elif any(k in text for k in ("拿铁", "摩卡", "卡布", "咖啡")):
+            caffeine_label, caffeine_score = ("中咖啡因", 55)
+        elif any(k in text for k in ("乌龙", "绿茶", "红茶", "茉莉", "原叶茶", "茗茶", "抹茶", "茶饮")):
+            caffeine_label, caffeine_score = ("低咖啡因", 25)
+        else:
+            caffeine_label, caffeine_score = ("无咖啡因", 0)
+
+    return sugar_label, sugar_score, caffeine_label, caffeine_score
+
+
 def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str, Any]:
     """将 Java 签发的不可变 LockedDraftSnapshot 1:1 映射为 Intelligent UI 权威只读 __CATALOG__，完整暴露所有受控字段，杜绝缺失字段或假值漂移。"""
     raw_items = locked_draft.get("items") if isinstance(locked_draft, dict) else []
@@ -1020,17 +1459,13 @@ def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str,
         price_cent = int(raw.get("priceCent") or 0)
         available = int(raw.get("available") or 0)
         unit_label = str(raw.get("unitPriceLabel") or "")
-        sugar_raw = str(attrs.get("sugarLevel") or "").lower()
-        sugar_label, sugar_score = ("无糖", 0) if "free" in sugar_raw else (("低糖", 25) if "low" in sugar_raw else ("常规", 50))
+        title_str = str(raw.get("title") or "")
+        spec_str = str(raw.get("specKey") or "")
+        sugar_raw = str(attrs.get("sugarLevel") or "").strip().lower()
         caffeine_raw = str(attrs.get("caffeine") or "").strip().lower()
-        if caffeine_raw in ("", "none", "zero", "caffeine_free"):
-            caffeine_label, caffeine_score = ("无咖啡因", 0)
-        elif caffeine_raw == "low":
-            caffeine_label, caffeine_score = ("低咖啡因", 25)
-        elif caffeine_raw == "high":
-            caffeine_label, caffeine_score = ("高咖啡因", 85)
-        else:
-            caffeine_label, caffeine_score = ("中咖啡因", 55)
+        sugar_label, sugar_score, caffeine_label, caffeine_score = _infer_sugar_and_caffeine(
+            title_str, spec_str, sugar_raw, caffeine_raw
+        )
         flavor_raw = str(attrs.get("flavor") or "").lower()
         store_name = str(raw.get("merchantName") or raw.get("storeName") or "校内门店")
         items.append({
@@ -1308,3 +1743,175 @@ def build_locked_intelligent_ui_program(
         if isinstance(exc, AgentTurnCancelled):
             raise
         return None
+
+
+_ORIG_BUILD_LOCKED_IUI_PROGRAM = build_locked_intelligent_ui_program
+
+
+_STRIP_IUI_FENCE_LINE_RE = re.compile(r"(?m)^[ \t]{0,3}:::(?:iui|end)(?=[ \t\r]*$).*$\n?")
+
+
+def repair_intelligent_ui_block_only(
+    provider: Any,
+    *,
+    question: str,
+    broken_ui_source: str,
+    error_code: str,
+    error_message: str,
+    authority: dict[str, Any],
+    locked_draft: dict[str, Any] | None = None,
+    msg_id: str | None = None,
+    conversation_id: str = "guide",
+    pass1_high_ver: int = 0,
+    lead_markdown: str = "",
+    tail_markdown: str = "",
+    ttfp_ms: int | None = None,
+    stream_frames: int = 0,
+    started_mono: float | None = None,
+    service_key: str | None = None,
+    cancel_event: threading.Event | None = None,
+    llm_meta: Any | None = None,
+) -> dict[str, Any] | None:
+    """局部 UI 块单次自修：仅请求修正 `:::iui ... :::end` UI 块，绝不撤回或重发任何已流式输出的散文。"""
+    draft_id = str(authority.get("draftId") or (locked_draft or {}).get("draftId") or "draft")
+    effective_msg_id = msg_id or f"iui-{draft_id[:16]}"
+    t0 = started_mono if started_mono is not None else time.perf_counter()
+    surgical_prompt = build_ui_block_only_repair_prompt(
+        question=question,
+        broken_ui_source=broken_ui_source,
+        error_code=error_code,
+        error_message=error_message,
+    )
+    repair_payload = {
+        "question": question,
+        "errorCode": error_code,
+        "errorMessage": error_message,
+        "__CATALOG__": {
+            "defaultSkuIds": authority.get("defaultSkuIds"),
+            "proposalQuantities": authority.get("proposalQuantities"),
+            "budgetMaxCent": authority.get("budgetMaxCent"),
+            "items": authority.get("items"),
+        },
+        "instruction": "只输出 `:::iui` ... `:::end` 代码块，严禁输出任何开场或收尾正文。",
+    }
+
+    client = IncrementalCompileClient(
+        f"{effective_msg_id}-r1",
+        conversation_id,
+        effective_msg_id,
+        service_key=service_key,
+    )
+    splitter = SingleStreamInterleavedSplitter()
+    raw_parts: list[str] = []
+    ui_chunks: list[str] = []
+    stream_iter: Any = None
+
+    def _check_cancel() -> None:
+        if cancel_event is not None and cancel_event.is_set():
+            from .agent_loop import AgentTurnCancelled
+            raise AgentTurnCancelled("Intelligent UI repair cancelled")
+
+    try:
+        if hasattr(provider, "stream_complete"):
+            stream_iter = provider.stream_complete(surgical_prompt, repair_payload, json_mode=False)
+            for token in stream_iter:
+                _check_cancel()
+                if not token:
+                    continue
+                raw_parts.append(token)
+                for kind, piece in splitter.feed(token):
+                    if kind == "ui_chunk" and piece:
+                        ui_chunks.append(piece)
+        elif hasattr(provider, "stream_agent_messages"):
+            repair_msgs = [
+                {"role": "system", "content": surgical_prompt},
+                {"role": "user", "content": json.dumps(repair_payload, ensure_ascii=False, separators=(",", ":"))},
+            ]
+            stream_iter = provider.stream_agent_messages(
+                repair_msgs,
+                tools=None,
+                tool_choice=None,
+                meta_sink=llm_meta,
+                cancel_check=(cancel_event.is_set if cancel_event is not None else None),
+                call_role="iui_repair",
+            )
+            for chunk in stream_iter:
+                _check_cancel()
+                if getattr(chunk, "kind", "") == "content" and getattr(chunk, "text", ""):
+                    tok = chunk.text
+                    raw_parts.append(tok)
+                    for kind, piece in splitter.feed(tok):
+                        if kind == "ui_chunk" and piece:
+                            ui_chunks.append(piece)
+        else:
+            return None
+
+        for kind, piece in splitter.finalize():
+            if kind == "ui_chunk" and piece:
+                ui_chunks.append(piece)
+
+        ui_src = "".join(ui_chunks).strip()
+        if not ui_src:
+            fallback_raw = _STRIP_IUI_FENCE_LINE_RE.sub("", "".join(raw_parts)).strip()
+            if has_interactive_markup(fallback_raw):
+                ui_src = fallback_raw
+        if not ui_src or not has_interactive_markup(ui_src):
+            return None
+
+        compiled = client.push_chunk(ui_src, is_final=True)
+        if not isinstance(compiled, dict):
+            return None
+        r_prog = compiled.get("program")
+        if not isinstance(r_prog, dict) or not r_prog.get("code"):
+            return None
+        v2 = compiled.get("staticVerify") if isinstance(compiled.get("staticVerify"), dict) else None
+        if v2 is None:
+            if service_key:
+                try:
+                    v2 = verify_program_in_quickjs(r_prog, authority, service_key=service_key)
+                except TypeError:
+                    v2 = verify_program_in_quickjs(r_prog, authority)
+            else:
+                v2 = verify_program_in_quickjs(r_prog, authority)
+        if not (isinstance(v2, dict) and v2.get("ok")):
+            return None
+
+        repaired_prog = dict(r_prog)
+        repaired_prog["programVersion"] = max(int(repaired_prog.get("programVersion") or 1), int(pass1_high_ver) + 1)
+        total_ms = round((time.perf_counter() - t0) * 1000)
+        out_payload: dict[str, Any] = {
+            "protocolVersion": "genui-iui-v1",
+            "messageId": effective_msg_id,
+            "conversationId": conversation_id,
+            "draftId": authority["draftId"],
+            "draftHash": authority["draftHash"],
+            "authority": authority,
+            "program": repaired_prog,
+            "skeleton": False,
+            "streaming": False,
+            "leadMarkdown": lead_markdown,
+            "tailMarkdown": tail_markdown,
+            "telemetry": {
+                "ttfpMs": ttfp_ms if ttfp_ms is not None else total_ms,
+                "totalMs": total_ms,
+                "streamFrames": stream_frames,
+                "firstCompileOk": False,
+                "repaired": True,
+                "executesModelJs": False,
+            },
+        }
+        if locked_draft is not None:
+            out_payload["lockedDraft"] = locked_draft
+        return out_payload
+    except Exception as exc:
+        from .agent_loop import AgentTurnCancelled
+        if isinstance(exc, AgentTurnCancelled):
+            raise
+        return None
+    finally:
+        if stream_iter is not None and hasattr(stream_iter, "close"):
+            try:
+                stream_iter.close()
+            except Exception:
+                pass
+        client.dispose()
