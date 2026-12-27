@@ -220,7 +220,7 @@ OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（`@openuidev/intell
 - 零 Emoji 刷屏、零内部英文字段名、零占位空行 `—`。
 
 ## 内置纯计算 `@functions`（严禁写 JS 函数）
-- 校园权威单源函数（**强制使用**）：`@AuthPrice("skuId")`（实时锁定单价，元；未锁定返回 `0`）、`@LineTotal("skuId", $qN)`（实时锁定行小计 `priceCent * qty / 100`，元；未锁定返回 `0`）、`@AuthStock("skuId")`（实时锁定可售库存整数；未锁定返回 `0`）
+- 校园权威单源函数（**强制使用**）：`@AuthPrice("skuId")`（实时锁定单价，元；未锁定返回 `0`）、`@AuthUnitPrice("skuId")`（实时锁定折合单位价数值，元；未锁定返回 `0`）、`@AuthUnitPriceLabel("skuId")`（实时锁定折合单位价文案，如 `"¥0.80/100ml"`；未锁定返回 `""`）、`@LineTotal("skuId", $qN)`（实时锁定行小计 `priceCent * qty / 100`，元；未锁定返回 `0`）、`@AuthStock("skuId")`（实时锁定可售库存整数；未锁定返回 `0`）
 - 官方内置：`@Sum`, `@Avg`, `@Round`, `@Min`, `@Max`, `@Count`, `@Filter`, `@Each`, `@Sort`, `@Allocate`, `@Format`, `@Percent`, `@Clamp`, `@Default`, `@Join`
 - 校园计算助手：`@Mul(a, b)`, `@Sub(a, b)`, `@Div(a, b)`, `@Yuan(n)`, `@Pct(part, total)`, `@Gt(a, b)`, `@Eq(a, b)`, `@If(cond, thenVal, elseVal)`"""
 
@@ -265,8 +265,8 @@ sub3 = @LineTotal("sku-3", $q3)
 total = @Sum([sub1, sub2, sub3])
 compareCard = Card([cmpHdr, unitChart, cmpTable])
 cmpHdr = Col([Title("3款无糖饮品关键参数对比", "md"), Caption("同品类现货实时售价与每 100ml 折合成本")], 1)
-unitChart = Chart("bar", [{name: "无糖原叶乌龙茶", unitYuan: 0.8}, {name: "无糖青柑绿茶", unitYuan: 1.1}, {name: "12h冰萃美式", unitYuan: 3.91}], "name", ["unitYuan"], null, null, 180)
-cmpTable = Table(["商品", "规格", "单价", "折合单价", "糖度", "咖啡因"], [["无糖原叶乌龙茶", "1.5L", "以锁定报价为准", "¥0.80/100ml", "无糖", "低咖啡因"], ["无糖青柑绿茶", "500ml", "以锁定报价为准", "¥1.10/100ml", "无糖", "低咖啡因"], ["12h冰萃美式", "330ml", "以锁定报价为准", "¥3.91/100ml", "无糖", "高咖啡因"]])
+unitChart = Chart("bar", [{name: "无糖原叶乌龙茶", unitYuan: @AuthUnitPrice("sku-2")}, {name: "无糖青柑绿茶", unitYuan: @AuthUnitPrice("sku-3")}, {name: "12h冰萃美式", unitYuan: @AuthUnitPrice("sku-1")}], "name", ["unitYuan"], null, null, 180)
+cmpTable = Table(["商品", "规格", "单价", "折合单价", "糖度", "咖啡因"], [["无糖原叶乌龙茶", "1.5L", @Yuan(@AuthPrice("sku-2")), @AuthUnitPriceLabel("sku-2"), "无糖", "低咖啡因"], ["无糖青柑绿茶", "500ml", @Yuan(@AuthPrice("sku-3")), @AuthUnitPriceLabel("sku-3"), "无糖", "低咖啡因"], ["12h冰萃美式", "330ml", @Yuan(@AuthPrice("sku-1")), @AuthUnitPriceLabel("sku-1"), "无糖", "高咖啡因"]])
 pickCard = Card([pickHdr, presets, row1, row2, row3])
 pickHdr = Row([Title("选品与件数调节", "sm"), Badge("合计 " + @Yuan(total), "info")], 2, "center", "between")
 presets = Row([Button("性价比选乌龙", Action([@Set($q1, 0), @Set($q2, 1), @Set($q3, 0)]), "solid", "primary", "sm"), Button("轻巧选青柑绿茶", Action([@Set($q1, 0), @Set($q2, 0), @Set($q3, 1)]), "outline", "primary", "sm"), Button("强提神选美式", Action([@Set($q1, 1), @Set($q2, 0), @Set($q3, 0)]), "outline", "primary", "sm")], 2, "center", "start", true)
@@ -393,7 +393,7 @@ def build_openui_lang_single_stream_prompt(
             "nonSpicy": bool(it.get("nonSpicy")),
             "badge": it.get("badge") or "",
             "reason": it.get("reason") or "",
-            "available": int(it.get("available") or 10),
+            "available": max(0, int(it["available"])) if it.get("available") is not None else 0,
             "initQty": init_qty,
             "imageUrl": it.get("imageUrl") or "",
         })
@@ -440,7 +440,7 @@ def build_openui_lang_single_stream_prompt(
             "1. **开场导语**：1 句简洁自然的中文，严禁出现英文内部字段名（`skuId`、`priceCent`、`MySQL` 等）与 Emoji 刷屏。",
             "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着输出合法 OpenUI Lang 代码（**第一行必须是 `root = Col([...])`**），结束后另起一行顶格输出 `:::end`。",
             "   - 必须使用下方权威快照里真实的 `skuId`、`title`、`storeName`、`initQty`、`imageUrl`、`caffeineMg`、`closingTime`、`pickupZone`（若 `sugarLabel`/`caffeineLabel`/`closingTime`/`pickupZone` 为空则不展示该项，严禁凭空猜测或输出 `—` 占位行）；",
-            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；**强制**使用 `sub1 = @LineTotal(\"sku-1\", $q1)` + `total = @Sum([sub1, sub2])` 计算小计与总价，并统一写成 `CampusProductRow(\"sku-1\", title, subtitle, @AuthPrice(\"sku-1\"), @AuthStock(\"sku-1\"), $q1, imageUrl)`（超预算或库存紧俏 `available <= 5` 时可传第 8 参 `swapHint` 如 `\"平替省钱\"`）；**严禁**在 `@Mul(...)`、`*`、`@Sum([...])`、`p1 = 13.9`、`total = 19.9` 中写数字价格字面量，也严禁在 `Label`/`Button`/`Caption`/`Badge`/`Table`/`Chart` 中硬编码 `¥` 单价或库存数字；",
+            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；**强制**使用 `sub1 = @LineTotal(\"sku-1\", $q1)` + `total = @Sum([sub1, sub2])` 计算小计与总价，并统一写成 `CampusProductRow(\"sku-1\", title, subtitle, @AuthPrice(\"sku-1\"), @AuthStock(\"sku-1\"), $q1, imageUrl)`（超预算或库存紧俏 `available <= 5` 时可传第 8 参 `swapHint` 如 `\"平替省钱\"`）；对比表/单位价图必须使用 `@AuthUnitPrice(\"sku-1\")` 与 `@AuthUnitPriceLabel(\"sku-1\")`；**严禁**在 `@Mul(...)`、`*`、`@Sum([...])`、`p1 = 13.9`、`total = 19.9` 中写数字价格字面量，也严禁在 `Label`/`Button`/`Caption`/`Badge`/`Table`/`Chart` 中硬编码 `¥` 单价或库存数字；",
             "   - 若 `budgetYuan > 0`，定义 `$budget = budgetYuan` 并使用简洁单 `Card` 组合 `CampusBudgetSummary($budget, total)` + `CampusBudgetSlider` + `CampusProductRow`（多人 AA 时传入第 3 参 `$people`）；",
             "   - 若提问涉及熬夜/复习/早八/提神/咖啡/茶/睡得着且商品含 `caffeineMg > 0`，主动渲染 `CampusCaffeineSandbox(items, $sleepHour)`；若跨 ≥2 家门店或询问自提/打烊时间，主动渲染 `CampusPickupRouteBar(stores)`；",
             chart_rule_line,
@@ -483,10 +483,9 @@ class SingleStreamInterleavedSplitter:
     - ZERO line-buffering and ZERO false UI triggering on `<`, `>`, or `:` in prose
       (e.g. `价钱<15`, `甜度 < 30`, `A > B`, `比例 1:2` stream immediately token-by-token).
     - Holds back at most a few chars right at line start ONLY while matching a partial prefix of
-      `:::iui` or fallback `:::js`.
+      `:::iui` or `:::tool`.
     - Strips outer `:::iui` and `:::end` delimiter lines so inner OpenUI Lang source streams cleanly
       line-by-line to the browser renderer.
-    - Tolerates fallback line-start `:::js` (closing on `:::end` or balanced root uppercase tag depth 0).
     """
 
     _IUI_OPEN_LINE_RE = re.compile(r"^[ \t]{0,3}:::iui(?=[ \t\r\n]|$)[^\n]*\n")
@@ -494,28 +493,12 @@ class SingleStreamInterleavedSplitter:
     _IUI_END_LINE_RE = re.compile(r"^[ \t]{0,3}:::end(?=[ \t\r\n]|$)")
     _TOOL_FALLBACK_LINE_RE = re.compile(r"^[ \t]{0,3}:::tool(?=[ \t\r\n]|$)[^\n]*\n")
     _TOOL_FALLBACK_EOF_RE = re.compile(r"^[ \t]{0,3}:::tool(?=[ \t\r]|$)[^\n]*$")
-    _JS_OPEN_LINE_RE = re.compile(r"^[ \t]{0,3}:::js(?=[ \t\r\n]|$)[^\n]*\n")
-    _JS_OPEN_EOF_RE = re.compile(r"^[ \t]{0,3}:::js(?=[ \t\r]|$)[^\n]*$")
-    _JS_OPEN_RE = re.compile(r"^\s*:::js\b")
-    _JS_CLOSE_RE = re.compile(r"^\s*:::\s*$")
-    _OPEN_HEADER_WAIT_NL_RE = re.compile(r"^:::(?:iui|js|tool)(?:[ \t\r][^\n]{0,24})?$")
-    _TAG_TOKEN_RE = re.compile(r"<(/?)([A-Z][A-Za-z0-9]*)(?=[\s/>]|$)")
+    _OPEN_HEADER_WAIT_NL_RE = re.compile(r"^:::(?:iui|tool)(?:[ \t\r][^\n]{0,24})?$")
 
     def __init__(self) -> None:
         self.phase: str = "lead"  # 'lead' | 'ui' | 'tail'
-        self._ui_mode: str = "fenced_iui"  # 'fenced_iui' | 'fallback_js'
         self._buf: str = ""
         self._at_line_start: bool = True
-        self._in_js: bool = False
-        self._jsx_seen: bool = False
-        self._jsx_depth: int = 0
-        self._in_quote: str | None = None
-        self._escaped: bool = False
-        self._in_open_tag: bool = False
-        self._attr_brace_depth: int = 0
-        self._tag_is_closing: bool = False
-        self._tag_name: str = ""
-        self._tag_just_slash: bool = False
         self._lead_buf: list[str] = []
         self._ui_buf: list[str] = []
         self._tail_buf: list[str] = []
@@ -531,80 +514,10 @@ class SingleStreamInterleavedSplitter:
         if not stripped:
             return True
         if len(stripped) <= 7 and (
-            ":::iui".startswith(stripped)
-            or ":::js".startswith(stripped)
-            or ":::tool".startswith(stripped)
+            ":::iui".startswith(stripped) or ":::tool".startswith(stripped)
         ):
             return True
-        if cls._OPEN_HEADER_WAIT_NL_RE.match(stripped):
-            return True
-        return False
-
-    def _scan_jsx_chunk(self, text: str) -> None:
-        i = 0
-        n = len(text)
-        while i < n:
-            ch = text[i]
-            if self._in_quote is not None:
-                if self._escaped:
-                    self._escaped = False
-                elif ch == "\\":
-                    self._escaped = True
-                elif ch == self._in_quote:
-                    self._in_quote = None
-                i += 1
-                continue
-            if ch in ('"', "'", "`"):
-                self._in_quote = ch
-                i += 1
-                continue
-            if self._in_open_tag:
-                if ch == "{":
-                    self._attr_brace_depth += 1
-                    self._tag_just_slash = False
-                    i += 1
-                    continue
-                if ch == "}" and self._attr_brace_depth > 0:
-                    self._attr_brace_depth -= 1
-                    self._tag_just_slash = False
-                    i += 1
-                    continue
-                if self._attr_brace_depth > 0:
-                    i += 1
-                    continue
-                if ch == ">" and not self._tag_is_closing:
-                    if not self._tag_just_slash:
-                        self._jsx_depth += 1
-                        self._jsx_seen = True
-                    else:
-                        self._jsx_seen = True
-                    self._in_open_tag = False
-                    self._tag_just_slash = False
-                    i += 1
-                    continue
-                if ch == ">" and self._tag_is_closing:
-                    if self._jsx_depth > 0:
-                        self._jsx_depth -= 1
-                    self._in_open_tag = False
-                    self._tag_is_closing = False
-                    self._tag_just_slash = False
-                    i += 1
-                    continue
-                if not ch.isspace():
-                    self._tag_just_slash = ch == "/"
-                i += 1
-                continue
-            if ch == "<":
-                m = self._TAG_TOKEN_RE.match(text, i)
-                if m:
-                    self._in_open_tag = True
-                    self._attr_brace_depth = 0
-                    self._tag_is_closing = bool(m.group(1))
-                    self._tag_name = m.group(2)
-                    self._tag_just_slash = False
-                    i = m.end()
-                    continue
-            i += 1
+        return bool(cls._OPEN_HEADER_WAIT_NL_RE.match(stripped))
 
     def _emit_lead(self, events: list[tuple[str, str]], piece: str) -> None:
         if piece:
@@ -639,7 +552,6 @@ class SingleStreamInterleavedSplitter:
                     self._at_line_start = True
                     continue
 
-                # Currently at line start
                 nl = self._buf.find("\n")
                 if nl != -1:
                     line = self._buf[: nl + 1]
@@ -650,21 +562,11 @@ class SingleStreamInterleavedSplitter:
                         continue
                     if self._IUI_OPEN_LINE_RE.match(line):
                         self.phase = "ui"
-                        self._ui_mode = "fenced_iui"
-                        self._in_js = False
-                        continue
-                    if self._JS_OPEN_LINE_RE.match(line):
-                        self.phase = "ui"
-                        self._ui_mode = "fallback_js"
-                        self._in_js = True
-                        self._ui_buf.append(line)
-                        events.append(("ui_chunk", line))
                         continue
                     self._emit_lead(events, line)
                     self._at_line_start = True
                     continue
 
-                # At line start without newline yet: only hold if still a valid prefix of :::iui / :::js
                 if self._is_potential_ui_opener_prefix(self._buf):
                     break
                 self._emit_lead(events, self._buf)
@@ -682,49 +584,10 @@ class SingleStreamInterleavedSplitter:
                     events.append(("ui_end", ""))
                     self.phase = "tail"
                     continue
-                if self._ui_mode == "fenced_iui":
-                    if not self._ui_buf and self._IUI_OPEN_LINE_RE.match(line):
-                        continue
-                    if self._in_js:
-                        self._ui_buf.append(line)
-                        events.append(("ui_chunk", line))
-                        if self._JS_CLOSE_RE.match(line):
-                            self._in_js = False
-                        continue
-                    if self._JS_OPEN_RE.match(line):
-                        self._in_js = True
-                        self._ui_buf.append(line)
-                        events.append(("ui_chunk", line))
-                        continue
-                    stripped_line = line.strip()
-                    if (
-                        self._jsx_seen
-                        and self._jsx_depth == 0
-                        and stripped_line
-                        and not stripped_line.startswith(("<", "{", "}", ")", ";", "/"))
-                    ):
-                        events.append(("ui_end", ""))
-                        self.phase = "tail"
-                        self._emit_tail(events, line)
-                        continue
-                    self._scan_jsx_chunk(line)
-                    self._ui_buf.append(line)
-                    events.append(("ui_chunk", line))
+                if not self._ui_buf and self._IUI_OPEN_LINE_RE.match(line):
                     continue
-
-                # fallback_js mode
-                if self._in_js:
-                    self._ui_buf.append(line)
-                    events.append(("ui_chunk", line))
-                    if self._JS_CLOSE_RE.match(line):
-                        self._in_js = False
-                else:
-                    self._scan_jsx_chunk(line)
-                    self._ui_buf.append(line)
-                    events.append(("ui_chunk", line))
-                    if self._jsx_seen and self._jsx_depth == 0:
-                        events.append(("ui_end", ""))
-                        self.phase = "tail"
+                self._ui_buf.append(line)
+                events.append(("ui_chunk", line))
                 continue
 
             if self.phase == "tail":
@@ -739,13 +602,6 @@ class SingleStreamInterleavedSplitter:
                 if self._at_line_start and self._TOOL_FALLBACK_EOF_RE.match(self._buf):
                     events.append(("tool_fallback", self._buf.strip()))
                 elif self._at_line_start and self._IUI_OPEN_EOF_RE.match(self._buf):
-                    self.phase = "ui"
-                    events.append(("ui_end", ""))
-                    self.phase = "tail"
-                elif self._at_line_start and self._JS_OPEN_EOF_RE.match(self._buf):
-                    self.phase = "ui"
-                    self._ui_buf.append(self._buf)
-                    events.append(("ui_chunk", self._buf))
                     events.append(("ui_end", ""))
                     self.phase = "tail"
                 else:
@@ -1027,7 +883,7 @@ def build_single_pass_fast_lock_prompt(
         "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着严格按以下前两行起手：",
         "   - **第 1 行必须是 `root = Col([...])`**（自顶向下声明提升）；",
         "   - **第 2 行必须是标准 `#` 注释锁价指令**：`# @lock skuId1:qty1,skuId2:qty2 | budget=30元 | title=方案短标题`（也可使用 `budgetCent=3000` 显式传分值，例如 `# @lock sku-1:2,sku-2:1 | budget=30元 | title=30元夜宵搭配`；所选 `skuId` 必须全部来自下方候选池，且若用户有预算上限则必须保证 `sum(priceCent * qty) <= budget`；无明确预算上限时省略 `| budget=...`）；",
-        "   - 后续行依次声明 `$budget` / `$sleepHour` / `$q1..$qN`，**强制**使用 `sub1 = @LineTotal(\"sku-1\", $q1)` + `total = @Sum([sub1, sub2])` 与 `CampusProductRow(\"sku-1\", title, subtitle, @AuthPrice(\"sku-1\"), @AuthStock(\"sku-1\"), $q1, imageUrl)`，结束后另起一行顶格输出 `:::end`；**严禁**在 `@Mul(...)`、`*`、`@Sum([...])`、`p1 = 13.9`、`total = 19.9` 中手写数字价格字面量，也严禁在 `Label`/`Button`/`Caption`/`Badge`/`Table`/`Chart` 中硬编码 `¥` 单价或库存数字；",
+        "   - 后续行依次声明 `$budget` / `$sleepHour` / `$q1..$qN`，**强制**使用 `sub1 = @LineTotal(\"sku-1\", $q1)` + `total = @Sum([sub1, sub2])` 与 `CampusProductRow(\"sku-1\", title, subtitle, @AuthPrice(\"sku-1\"), @AuthStock(\"sku-1\"), $q1, imageUrl)`，对比表/单位价图必须使用 `@AuthUnitPrice(\"sku-1\")` 与 `@AuthUnitPriceLabel(\"sku-1\")`，结束后另起一行顶格输出 `:::end`；**严禁**在 `@Mul(...)`、`*`、`@Sum([...])`、`p1 = 13.9`、`total = 19.9` 中手写数字价格字面量，也严禁在 `Label`/`Button`/`Caption`/`Badge`/`Table`/`Chart` 中硬编码 `¥` 单价或库存数字；",
         "   - 必须使用下方候选池真实 `skuId`、`title`、`storeName`、`imageUrl`、`caffeineMg`、`closingTime`、`pickupZone`（缺失属性直接省略，严禁猜测或输出 `—` 占位行）；",
         "   - 若提问涉及熬夜/复习/早八/提神/咖啡/茶/睡得着且商品含 `caffeineMg > 0`，主动渲染 `CampusCaffeineSandbox(items, $sleepHour)`；若跨 ≥2 家门店或涉及自提/打烊时间，主动渲染 `CampusPickupRouteBar(stores)`；",
         chart_rule_line,
@@ -1083,8 +939,7 @@ def parse_fast_lock_directive(line: str) -> dict[str, Any] | None:
     - `budgetCent` / `budget_cent`：始终按**分**解析为整数（拒绝 `元`/`块` 或带小数分的模糊值）；
     - `budget`：
       1) 带 `分` / `cent` / `cents` 后缀：按**分**解析为整数；
-      2) 带 `元` / `块` 后缀、前导 `¥`/`￥`、或含小数点：按**元**解析并四舍五入为分；
-      3) 裸整数且无单位：仅当 `val >= 1000 and val % 100 == 0` 时按历史兼容**分**解析（如 `budget=3000` -> `3000` 分），其余正整数一律按**元**解析（`val * 100`，消除 `500`/`501` 跳变断崖）。
+      2) 其余情况（带 `元`/`块`、前导 `¥`/`￥`、小数、或任意裸整数）：一律按**元**解析并四舍五入为分（彻底消除 `1000` 跳变断崖）。
     """
     if not line:
         return None
@@ -1181,7 +1036,7 @@ def parse_fast_lock_directive(line: str) -> dict[str, Any] | None:
                     bare_int = int(raw_b)
                     if bare_int <= 0:
                         continue
-                    parsed_cent = bare_int if (bare_int >= 1000 and bare_int % 100 == 0) else bare_int * 100
+                    parsed_cent = bare_int * 100
                 if 1 <= parsed_cent <= 100_000_000:
                     budget_cent = parsed_cent
             except ValueError:
@@ -1202,6 +1057,7 @@ def parse_fast_lock_directive(line: str) -> dict[str, Any] | None:
 from .iui_authority_guard import (  # noqa: E402,F401
     _collect_campus_row_var_bindings,
     _collect_numeric_price_assignments,
+    collect_auth_derived_vars,
     enforce_authoritative_campus_rows,
     sanitize_prose_with_authority,
     verify_and_hotpatch_openui_program,

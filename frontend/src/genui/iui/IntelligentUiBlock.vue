@@ -105,10 +105,29 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
     if (v && typeof v === 'object') {
       const pc = Number((v as any).priceCent || 0);
       const avail = Math.max(0, Math.trunc(Number((v as any).available ?? 0) || 0));
+      const unitPriceCent =
+        typeof (v as any).unitPriceCent === 'number' &&
+        Number.isFinite((v as any).unitPriceCent) &&
+        (v as any).unitPriceCent > 0
+          ? Math.trunc((v as any).unitPriceCent)
+          : typeof (v as any).attributes?.unitPriceCent === 'number' &&
+              Number.isFinite((v as any).attributes.unitPriceCent) &&
+              (v as any).attributes.unitPriceCent > 0
+            ? Math.trunc((v as any).attributes.unitPriceCent)
+            : undefined;
+      const unitPriceLabel =
+        typeof (v as any).unitPriceLabel === 'string' && (v as any).unitPriceLabel.trim()
+          ? (v as any).unitPriceLabel.trim()
+          : typeof (v as any).attributes?.unitPriceLabel === 'string' &&
+              (v as any).attributes.unitPriceLabel.trim()
+            ? (v as any).attributes.unitPriceLabel.trim()
+            : undefined;
       itemsBySku[k] = {
         ...v,
         skuId: String((v as any).skuId || k),
         priceCent: Number.isFinite(pc) ? Math.max(0, Math.trunc(pc)) : 0,
+        ...(unitPriceCent !== undefined ? { unitPriceCent } : {}),
+        ...(unitPriceLabel !== undefined ? { unitPriceLabel } : {}),
         available: avail,
         priceLabel: (v as any).priceLabel || `¥${(pc / 100).toFixed(2)}`,
       };
@@ -133,6 +152,22 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         typeof it.available === 'number' && Number.isFinite(it.available)
           ? Math.max(0, Math.trunc(it.available))
           : 0;
+      const unitPriceCent =
+        typeof it.unitPriceCent === 'number' &&
+        Number.isFinite(it.unitPriceCent) &&
+        it.unitPriceCent > 0
+          ? Math.trunc(it.unitPriceCent)
+          : typeof it.attributes?.unitPriceCent === 'number' &&
+              Number.isFinite(it.attributes.unitPriceCent) &&
+              it.attributes.unitPriceCent > 0
+            ? Math.trunc(it.attributes.unitPriceCent)
+            : undefined;
+      const unitPriceLabel =
+        typeof it.unitPriceLabel === 'string' && it.unitPriceLabel.trim()
+          ? it.unitPriceLabel.trim()
+          : typeof it.attributes?.unitPriceLabel === 'string' && it.attributes.unitPriceLabel.trim()
+            ? it.attributes.unitPriceLabel.trim()
+            : undefined;
       itemsBySku[skuId] = {
         ...it,
         skuId,
@@ -145,6 +180,8 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         specKey: it.specKey || '',
         imageUrl: it.imageUrl || '',
         priceCent,
+        ...(unitPriceCent !== undefined ? { unitPriceCent } : {}),
+        ...(unitPriceLabel !== undefined ? { unitPriceLabel } : {}),
         priceLabel: it.priceLabel || `¥${(priceCent / 100).toFixed(2)}`,
         available,
         quoteVersion: typeof it.quoteVersion === 'number' ? Math.trunc(it.quoteVersion) : 1,
@@ -181,10 +218,46 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
     const tradable = isAlreadyConfirmed
       ? existing?.tradable !== false
       : priceCent > 0 && available > 0;
+    const liveUnitPriceCent =
+      typeof it.unitPriceCent === 'number' &&
+      Number.isFinite(it.unitPriceCent) &&
+      it.unitPriceCent > 0
+        ? Math.trunc(it.unitPriceCent)
+        : typeof it.attributes?.unitPriceCent === 'number' &&
+            Number.isFinite(it.attributes.unitPriceCent) &&
+            it.attributes.unitPriceCent > 0
+          ? Math.trunc(it.attributes.unitPriceCent)
+          : undefined;
+    const liveUnitPriceLabel =
+      typeof it.unitPriceLabel === 'string' && it.unitPriceLabel.trim()
+        ? it.unitPriceLabel.trim()
+        : typeof it.attributes?.unitPriceLabel === 'string' && it.attributes.unitPriceLabel.trim()
+          ? it.attributes.unitPriceLabel.trim()
+          : undefined;
     if (existing) {
+      const priceChanged = priceCent !== Number(existing.priceCent || 0);
+      const mergedUnitPriceCent =
+        liveUnitPriceCent ?? (priceChanged ? undefined : existing.unitPriceCent);
+      const mergedUnitPriceLabel =
+        liveUnitPriceLabel ?? (priceChanged ? undefined : existing.unitPriceLabel);
+      const {
+        unitPriceCent: _prevUnitPriceCent,
+        unitPriceLabel: _prevUnitPriceLabel,
+        ...existingBase
+      } = existing;
+      const mergedAttributes = {
+        ...(existing.attributes || {}),
+        ...(it.attributes || {}),
+      };
+      if (priceChanged && !liveUnitPriceCent && !liveUnitPriceLabel) {
+        delete mergedAttributes.unitPriceCent;
+        delete mergedAttributes.unitPriceLabel;
+      }
       itemsBySku[skuId] = {
-        ...existing,
+        ...existingBase,
         priceCent,
+        ...(mergedUnitPriceCent !== undefined ? { unitPriceCent: mergedUnitPriceCent } : {}),
+        ...(mergedUnitPriceLabel !== undefined ? { unitPriceLabel: mergedUnitPriceLabel } : {}),
         priceLabel: `¥${(priceCent / 100).toFixed(2)}`,
         available,
         quoteVersion,
@@ -195,6 +268,7 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
           it.merchantName || it.storeName || existing.merchantName || existing.storeName || '',
         storeName:
           it.storeName || it.merchantName || existing.storeName || existing.merchantName || '',
+        attributes: mergedAttributes,
       };
     } else if (Object.keys(rawAuth.itemsBySku || {}).length === 0) {
       itemsBySku[skuId] = {
@@ -208,6 +282,8 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         specKey: it.specKey || '',
         imageUrl: it.imageUrl || '',
         priceCent,
+        ...(liveUnitPriceCent !== undefined ? { unitPriceCent: liveUnitPriceCent } : {}),
+        ...(liveUnitPriceLabel !== undefined ? { unitPriceLabel: liveUnitPriceLabel } : {}),
         priceLabel: `¥${(priceCent / 100).toFixed(2)}`,
         available,
         quoteVersion,

@@ -1263,7 +1263,7 @@ def test_single_pass_fast_lock_completes_in_one_llm_call_with_authoritative_rewr
         "已按预算与口味筛选出校内现货组合，可在下方实时调节件数与预算。\n",
         ":::iui\n",
         "root = Col([mainCard])\n",
-        "# @lock sku-1:1,sku-2:1 | budget=3000 | title=30元夜宵搭配\n",
+        "# @lock sku-1:1,sku-2:1 | budgetCent=3000 | title=30元夜宵搭配\n",
         "$budget = 30\n",
         "$q1 = 1\n",
         "$q2 = 1\n",
@@ -1422,7 +1422,7 @@ def test_single_pass_fast_lock_falls_back_cleanly_when_java_rejects_lock(monkeyp
                 # Attempt 1: Single-pass fast lane tries sku-soldout which Java rejects!
                 return iter([
                     AgentStreamChunk(kind="content", text="已按预算筛选校内现货组合，可在下方调节。\n"),
-                    AgentStreamChunk(kind="content", text=":::iui\nroot = Col([mainCard])\n# @lock sku-soldout:1 | budget=2000 | title=夜宵\n$q1 = 1\nmainCard = Card([CampusProductRow(\"sku-soldout\", \"热销泡面\", \"杯装\", 13.9, 1, $q1)])\n:::end\n"),
+                    AgentStreamChunk(kind="content", text=":::iui\nroot = Col([mainCard])\n# @lock sku-soldout:1 | budgetCent=2000 | title=夜宵\n$q1 = 1\nmainCard = Card([CampusProductRow(\"sku-soldout\", \"热销泡面\", \"杯装\", 13.9, 1, $q1)])\n:::end\n"),
                 ])
             if self.calls == 2:
                 # Fallback Round 0: tools enabled, receives rejection feedback, commits sku-backup
@@ -1742,8 +1742,8 @@ def test_p0_3_pre_lock_lead_shield_and_two_pass_swapped_fast_lane(monkeypatch):
     # Two-pass swapped binding: $q1 -> sku-2, $q2 -> sku-1 compiled to canonical @LineTotal!
     assert 'sub1 = @LineTotal("sku-2", $q1)' in final_ui
     assert 'sub2 = @LineTotal("sku-1", $q2)' in final_ui
-    assert '"1.5L · 库存 49"' in final_ui
-    assert '"双杯 · ¥13.90"' in final_ui
+    assert '"1.5L · 实时库存"' in final_ui
+    assert '"双杯 · 实时锁定价"' in final_ui
 
     # Case 2: Lock rejection discards held unverified price/stock prose completely
     class RejectLeadProvider:
@@ -2074,6 +2074,218 @@ def test_desensitized_warning_logging_on_tool_failure_and_fast_lock_reexport(cap
     assert outcome.lock_failed is True
     assert "fast_lock_rpc_failed error_type=RuntimeError" in caplog.text
     assert "super_secret_xyz" not in caplog.text
+
+
+def test_trace_id_in_warning_logs_and_demo_tool_error_desensitized(caplog, monkeypatch):
+    import inspect
+    import logging
+    from fastapi.testclient import TestClient
+    from app import agent_loop
+    from app.agent_fast_lane import CURRENT_TRACE_ID
+    from app.config import Settings
+    from app.main import create_app
+
+    assert "iui_service_key" not in inspect.signature(run_agent_turn).parameters
+
+    # 1. trace_id and conversation_id logged on _execute_single_tool, _run_prefetch_one, and iui_builder errors
+    class TraceTestProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "tc_1",
+                                "type": "function",
+                                "function": {"name": "search_catalog", "arguments": '{"query":"乌龙茶"}'},
+                            },
+                            {
+                                "id": "tc_2",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": '{"planTitle":"t","items":[{"skuId":"sku-1","quantity":1,"reason":"ok"}],"renderMode":"intelligent_ui"}',
+                                },
+                            },
+                        ],
+                    )
+                ])
+            return iter([AgentStreamChunk(kind="content", text="已完成。")])
+
+    def trace_tool_exec(name: str, _args: dict[str, Any]) -> dict[str, Any]:
+        if name == "search_catalog":
+            raise RuntimeError("secret_trace_leak_1")
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_tr_1",
+                "draftHash": "h_tr_1",
+                "planTitle": "t",
+                "renderMode": "intelligent_ui",
+                "totalCent": 500,
+                "items": [{"slot": 1, "skuId": "sku-1", "title": "茶", "priceCent": 500, "available": 5, "quantity": 1}],
+            },
+        }
+
+    def bad_iui_builder(_draft: dict[str, Any], _q: str) -> dict[str, Any]:
+        raise ValueError("secret_iui_leak_2")
+
+    tok = CURRENT_TRACE_ID.set("trace-abc-123")
+    try:
+        with caplog.at_level(logging.WARNING, logger="app.agent_loop"):
+            run_agent_turn(
+                provider=TraceTestProvider(),
+                tool_executor=trace_tool_exec,
+                question="推荐乌龙茶",
+                conversation_id="conv-xyz-9",
+                enable_intelligent_ui=True,
+                enable_catalog_prefetch=True,
+                iui_builder=bad_iui_builder,
+            )
+    finally:
+        CURRENT_TRACE_ID.reset(tok)
+
+    assert "agent_tool_call_failed tool=search_catalog error_type=RuntimeError trace_id=trace-abc-123 conversation_id=conv-xyz-9" in caplog.text
+    assert "agent_iui_builder_failed error_type=ValueError trace_id=trace-abc-123 conversation_id=conv-xyz-9" in caplog.text
+    assert "secret_trace_leak_1" not in caplog.text
+    assert "secret_iui_leak_2" not in caplog.text
+
+    # 2. _run_local_demo_agent_turn never leaks str(exc)
+    demo_res = agent_loop._run_local_demo_agent_turn(
+        question="退款规则是什么",
+        tool_executor=lambda _n, _a: (_ for _ in ()).throw(RuntimeError("db_password=leaked_pw_888")),
+        emit=lambda _e, _p: None,
+        emit_safe_answer=lambda _t: None,
+        flush_answer=lambda: None,
+        answer_parts=[],
+        started=0.0,
+        llm_meta={},
+    )
+    serialized = str(demo_res.tool_trace) + demo_res.answer
+    assert "leaked_pw_888" not in serialized
+
+    # 3. main.py /v1/agent/run binds X-Trace-Id into CURRENT_TRACE_ID and resets afterward
+    seen_trace: list[str] = []
+
+    def spy_run_turn(**kwargs):
+        seen_trace.append(CURRENT_TRACE_ID.get())
+        return agent_loop.AgentTurnResult(answer="ok", mode="AGENT_V5")
+
+    monkeypatch.setattr(agent_loop, "run_agent_turn", spy_run_turn)
+    settings = Settings(
+        api_key="trace-test-api-key-0123456789",
+        llm_url="https://api.deepseek.com/v1",
+        llm_key="sk-dummy",
+        llm_model="deepseek-chat",
+        redis_enabled=False,
+    )
+    client = TestClient(create_app(settings))
+    resp = client.post(
+        "/v1/agent/run",
+        headers={"X-AI-Service-Key": settings.api_key, "X-Trace-Id": "java-trace-777"},
+        json={
+            "question": "推荐无糖茶",
+            "javaToolBaseUrl": "http://127.0.0.1:8080/internal/ai/tools",
+            "capabilityToken": "cap-token-1234567890",
+            "enableIntelligentUi": False,
+        },
+    )
+    assert resp.status_code == 200
+    assert seen_trace == ["java-trace-777"]
+    assert CURRENT_TRACE_ID.get() == "-"
+
+
+def test_hoisted_yuan_variables_restored_at_stream_end(monkeypatch):
+    from app.agent_fast_lane import SinglePassFastLockRunner
+    from app.provider_stream import AgentStreamChunk
+
+    hoisted_stream = (
+        "已为您搭配宿舍分摊方案。\n\n"
+        ":::iui\n"
+        "root = Col([gHdr, gItem1])\n"
+        "# @lock sku-1:2 | budget=50元 | title=宿舍分摊\n"
+        'gHdr = Row([Title("宿舍分摊", "md"), Badge("人均 " + @Yuan(perPerson), "info"), Badge("合计 " + @Yuan(total), "info")])\n'
+        "$people = 4\n"
+        "$q1 = 2\n"
+        'sub1 = @LineTotal("sku-1", $q1)\n'
+        "total = @Sum([sub1])\n"
+        "perPerson = @Round(@Div(total, $people), 2)\n"
+        'gItem1 = CampusProductRow("sku-1", "泡面", "双杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)\n'
+        ":::end\n\n"
+        "可直接调节人数查看分摊变化。"
+    )
+
+    class HoistedProvider:
+        def stream_agent_messages(self, messages, tools=None, tool_choice=None, **kwargs):
+            for line in hoisted_stream.splitlines(keepends=True):
+                yield AgentStreamChunk(kind="content", text=line)
+
+    def fake_exec_tool(call):
+        return (
+            call,
+            {
+                "status": "LOCKED",
+                "draft": {
+                    "draftId": "d-hoist-1",
+                    "draftHash": "h-hoist-1",
+                    "planTitle": "宿舍分摊",
+                    "budgetCent": 5000,
+                    "totalCent": 2780,
+                    "items": [
+                        {
+                            "slot": 1,
+                            "skuId": "sku-1",
+                            "title": "泡面",
+                            "priceCent": 1390,
+                            "available": 10,
+                            "quantity": 2,
+                        }
+                    ],
+                },
+            },
+            {"name": "commit_recommendation_draft", "durationMs": 5.0},
+        )
+
+    events: list[tuple[str, dict]] = []
+    answer_parts: list[str] = []
+    runner = SinglePassFastLockRunner(
+        provider=HoistedProvider(),
+        execute_tool=fake_exec_tool,
+        emit=lambda kind, payload: events.append((kind, payload)),
+        emit_safe_thought=lambda _t: None,
+        check_cancel_and_deadline=lambda _ev: None,
+        question="4人50元买泡面",
+        compact_items=[{"skuId": "sku-1", "title": "泡面", "priceCent": 1390, "available": 10}],
+        fast_messages=[{"role": "user", "content": "4人50元买泡面"}],
+        user_budget_cent=5000,
+        non_public_titles=set(),
+        conversation_id="conv-hoist-1",
+        cancel_event=None,
+        llm_meta={},
+        started=0.0,
+        answer_parts=answer_parts,
+    )
+    outcome = runner.run()
+    assert outcome is not None and runner.buf.final_openui != ""
+    assert "@Yuan(perPerson)" in runner.buf.final_openui
+    assert "@Yuan(total)" in runner.buf.final_openui
+    assert '"实时锁定价"' not in runner.buf.final_openui
+    final_override_frames = [
+        payload
+        for kind, payload in events
+        if kind == "artifact_delta" and payload.get("payload", {}).get("hotpatched") is True
+    ]
+    assert len(final_override_frames) >= 1
+    assert "@Yuan(perPerson)" in final_override_frames[-1]["payload"]["openui"]
+
 
 
 

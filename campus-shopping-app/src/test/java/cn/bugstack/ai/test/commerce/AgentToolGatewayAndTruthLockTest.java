@@ -400,6 +400,31 @@ class AgentToolGatewayAndTruthLockTest {
         // S2: 若实时目录返回空集合（草稿内全部 SKU 均已下架/删除），同样必须拒绝恢复，严禁跳过回填放行旧快照
         when(catalog.availableOffers(anyList())).thenReturn(List.of());
         assertTrue(gw.verifyAndRecoverSignedDraft(claims, delimWire).isEmpty(), "实时目录返回空集合（全部下架）时必须拒绝恢复");
+
+        // 实时目录价格或报价版本已变更时，跨实例恢复必须拒绝旧价快照，防止展示过期价格
+        SkuOfferVO repricedB = offer("sku-b", "m-east", "商品B涨价后", 950L, "low_sugar", "sweet", 350);
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(repricedB));
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, delimWire).isEmpty(), "实时目录价格已变化时必须拒绝恢复旧价草稿");
+
+        SkuOfferVO bumpedVersionB = new SkuOfferVO(
+            "sku-b",
+            "prod-sku-b",
+            "m-east",
+            "store-m-east",
+            "商品B新版本",
+            "350ml",
+            900L,
+            2L,
+            "PUBLISHED",
+            "ACTIVE",
+            "/img/sku-b.png",
+            "desc",
+            "drink",
+            ProductAttributesVO.empty(),
+            null
+        );
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(bumpedVersionB));
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, delimWire).isEmpty(), "实时目录 quoteVersion 已递增时必须拒绝恢复旧版本草稿");
     }
 
     @Test

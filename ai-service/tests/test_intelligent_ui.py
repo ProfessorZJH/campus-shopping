@@ -604,7 +604,7 @@ def test_parse_fast_lock_directive_and_enforce_authoritative_campus_rows():
     )
     from app.tool_schemas import validate_tool_call_args
 
-    parsed = parse_fast_lock_directive("# @lock sku-1:2,sku-2:1 | budget=3000 | title=30元夜宵搭配")
+    parsed = parse_fast_lock_directive("# @lock sku-1:2,sku-2:1 | budgetCent=3000 | title=30元夜宵搭配")
     assert parsed is not None
     assert parsed["planTitle"] == "30元夜宵搭配"
     assert parsed["budgetCent"] == 3000
@@ -659,7 +659,7 @@ def test_verify_and_hotpatch_openui_program_repairs_positional_and_safety_defect
 
     buggy_program = "\n".join([
         "root = Col([mainCard])",
-        "# @lock sku-1:1,sku-2:1 | budget=3000 | title=夜宵",
+        "# @lock sku-1:1,sku-2:1 | budgetCent=3000 | title=夜宵",
         "$budget = 30",
         "$q1 = 1",
         "$q2 = 1",
@@ -755,14 +755,19 @@ def test_p0_1_exemplars_have_no_hardcoded_stock_or_compare_table_prices():
     ):
         ui_block = exemplar.split(":::iui\n", 1)[1].split("\n:::end", 1)[0]
         assert not re.search(r"库存\s*\d+", ui_block), f"{name} exemplar must not hardcode stock counts"
-    # COMPARE Table must not hardcode raw SKU prices like ¥12.00 / ¥5.50 / ¥12.90
+    # COMPARE Table & Chart must use @AuthUnitPrice / @AuthPrice / @AuthUnitPriceLabel with zero literals
+    cmp_chart_line = next(
+        ln for ln in OPENUI_LANG_EXEMPLAR_COMPARE.splitlines() if ln.strip().startswith("unitChart = Chart(")
+    )
     cmp_table_line = next(
         ln for ln in OPENUI_LANG_EXEMPLAR_COMPARE.splitlines() if ln.strip().startswith("cmpTable = Table(")
     )
-    assert "¥12.00" not in cmp_table_line
-    assert "¥5.50" not in cmp_table_line
-    assert "¥12.90" not in cmp_table_line
-    assert "以锁定报价为准" in cmp_table_line
+    for forbidden in ("0.8", "1.1", "3.91", "¥0.80/100ml", "¥1.10/100ml", "¥3.91/100ml", "¥12.00", "¥5.50", "¥12.90"):
+        assert forbidden not in cmp_chart_line
+        assert forbidden not in cmp_table_line
+    assert '@AuthUnitPrice("sku-2")' in cmp_chart_line
+    assert '@Yuan(@AuthPrice("sku-2"))' in cmp_table_line
+    assert '@AuthUnitPriceLabel("sku-2")' in cmp_table_line
 
 
 def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
@@ -855,13 +860,13 @@ def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
     fixed_text = enforce_authoritative_campus_rows(text_prog, authority)
     assert "¥99.00" not in fixed_text and "¥77.00" not in fixed_text and "¥9.90/100ml" not in fixed_text
     assert "库存 999" not in fixed_text and "库存 888" not in fixed_text and "库存 555" not in fixed_text
-    assert '"双杯 · ¥13.90 · 库存 18"' in fixed_text
-    assert '"1.5L · ¥0.80/100ml · 库存 49"' in fixed_text
-    assert '["无糖原叶乌龙茶", "¥12.00", "¥0.80/100ml", "库存 49"]' in fixed_text
+    assert '"双杯 · 实时锁定价 · 实时库存"' in fixed_text
+    assert '"1.5L · ¥0.80/100ml · 实时库存"' in fixed_text
+    assert '["无糖原叶乌龙茶", "实时锁定价", "¥0.80/100ml", "实时库存"]' in fixed_text
     assert '["未知单品", "实时锁定价", "实时锁定价", "实时库存"]' in fixed_text
     assert '["合计", "¥25.90", "-", "-"]' in fixed_text
     assert 'tc = TextContent("限时特价 实时锁定价，实时库存")' in fixed_text
-    assert 'co = Callout("无糖原叶乌龙茶 ¥12.00 仅剩 库存 49", "info")' in fixed_text
+    assert 'co = Callout("无糖原叶乌龙茶 实时锁定价 仅剩 实时库存", "info")' in fixed_text
 
     # Bypass 4 & 6: hallucinated unlocked SKU + zero/missing priceCent MUST be rejected (never rewritten to 0.0 or mis-bound!)
     bad_sku_prog = "\n".join([
@@ -918,7 +923,11 @@ def test_p0_2_parse_fast_lock_directive_budget_unit_disambiguation():
         ("# @lock sku-1:1 | budgetCent=3000 | title=测试", 3000),
         ("# @lock sku-1:1 | budget_cent=3000 | title=测试", 3000),
         ("# @lock sku-1:1 | budget=3000分 | title=测试", 3000),
-        ("# @lock sku-1:1 | budget=3000 | title=测试", 3000),
+        ("# @lock sku-1:1 | budget=3000 | title=测试", 300000),
+        ("# @lock sku-1:1 | budget=999 | title=测试", 99900),
+        ("# @lock sku-1:1 | budget=1000 | title=测试", 100000),
+        ("# @lock sku-1:1 | budget=1001 | title=测试", 100100),
+        ("# @lock sku-1:1 | budget=1500 | title=测试", 150000),
         ("# @lock sku-1:1 | budgetCent=30 | title=测试", 30),
         ("# @lock sku-1:1 | budget=¥25.5 | title=测试", 2550),
         ("# @lock sku-1:1 | budget=500 | title=测试", 50000),
@@ -1046,17 +1055,17 @@ def test_s3_all_six_opus_reaudit_bypasses_and_nfkc_closed():
     assert 'c1 = Caption("只要 实时锁定价")' in patched
     assert 'c2 = Caption("立减后 实时锁定价")' in patched
     assert "9.9 元" not in patched and "8.8块" not in patched
-    # Probe 3: bare numeric total compiled to @Sum([@LineTotal(...)])
+    # Probe 3: bare numeric total NOT in CampusBudgetSummary is desensitized (never lied to @Sum)
     assert "total = 19.9" not in patched and "19.9" not in patched
-    assert 'total = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])' in patched
-    # Probe 4: Chart data object literals corrected/zeroed while keeping chart keys intact
+    assert 'b2 = Badge("合计 " + "实时锁定价", "info")' in patched
+    # Probe 4: Chart matched price corrected, ghost row DROPPED (never written as 0)
     assert 'name: "日式浓汤泡面", priceYuan: 13.9' in patched
-    assert 'name: "幽灵商品", priceYuan: 0' in patched
+    assert "幽灵商品" not in patched and "priceYuan: 0" not in patched
     assert '"bar"' in patched and '"name"' in patched and '["priceYuan"]' in patched
     assert "8.8" not in patched and "3.3" not in patched
-    # Probe 5: nested @Mul & literal-only @Sum compiled
+    # Probe 5: nested @Mul compiled; standalone literal-only @Sum zeroed
     assert 'sub1 = @LineTotal("sku-1", $q1)' in patched
-    assert 'total2 = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])' in patched
+    assert "total2 = 0" in patched
     assert "9.9" not in patched
     # Probe 6: Full-width NFKC digits scrubbed
     assert 'l2 = Label("特惠 实时锁定价")' in patched
@@ -1170,6 +1179,148 @@ def test_s1_exemplar_tails_and_streaming_tail_prose_scrub_unverified_prices(monk
         assert "999" not in text_check
         assert "实时锁定价" in text_check and "实时库存" in text_check
 
+
+def test_grade_a_final_closure_desensitize_only_and_red_team_probes():
+    import ast
+    from pathlib import Path
+    from app.agent_fast_lane import StreamingProseAuthorityGate
+    from app.intelligent_ui import (
+        OPENUI_LANG_COMPONENT_SPEC,
+        SingleStreamInterleavedSplitter,
+        build_openui_lang_single_stream_prompt,
+        build_single_pass_fast_lock_prompt,
+        enforce_authoritative_campus_rows,
+        verify_and_hotpatch_openui_program,
+    )
+
+    # 1. Unit-price variable NEVER rewritten to whole-order @Sum; live @AuthPrice stays intact
+    draft = {
+        "draftId": "d-ga",
+        "draftHash": "h-ga",
+        "budgetCent": 3000,
+        "totalCent": 1940,
+        "items": [
+            {
+                "slot": 1,
+                "skuId": "sku-1",
+                "title": "日式浓汤泡面",
+                "priceCent": 1390,
+                "available": 18,
+                "quantity": 1,
+            },
+            {
+                "slot": 2,
+                "skuId": "sku-2",
+                "title": "无糖原叶乌龙茶",
+                "priceCent": 550,
+                "available": 0,
+                "quantity": 1,
+            },
+        ],
+    }
+    authority = build_authority_from_locked_draft(draft)
+    # Mark sku-2 tradable with available=12 in authority for guard tests while checking prompt available=0 separately
+    authority_live = build_authority_from_locked_draft({
+        **draft,
+        "items": [draft["items"][0], {**draft["items"][1], "available": 12}],
+    })
+
+    probe_prog = "\n".join([
+        "root = Col([mainCard])",
+        "$budget = 30",
+        "$q1 = 1",
+        "$q2 = 1",
+        "p1 = 5.5",
+        "sub1 = @Mul(9.9, $q1)",
+        "sub2 = @Mul(8.8, $q2)",
+        "total = @Sum([sub1, sub2])",
+        "sumTotal = @Sum([9.9, 8.8])",
+        'cUnitFake = Caption("乌龙茶单价 " + @Yuan(p1))',
+        'cUnitAuth = Caption("乌龙茶单价 " + @Yuan(@AuthPrice("sku-2")))',
+        'bTotalAuth = Badge("合计 " + @Yuan(total), "info")',
+        'bSum = CampusBudgetSummary($budget, sumTotal)',
+        'lCross1 = Label("乌龙茶 ¥13.90")',
+        'lCross2 = Label("乌龙茶单价 ¥11.00")',
+        'lCross3 = Label("无糖原叶乌龙茶 ¥13.90")',
+        'lExact = Label("无糖原叶乌龙茶单价 ¥5.50")',
+        'lRmb = Label("RMB 12.8 / CNY 9.9 / 九块九 / 十二元 / 十九块八")',
+        'lStock = Label("还剩 3 件，剩余 2 瓶，只剩1件，剩余 15 分钟")',
+        'splitRow = Row([Label("¥"), Label("12.80")])',
+        'splitTxt = Text(["¥", "0.99"])',
+        'badChart = Chart("bar", [{name: "无糖原叶乌龙茶", value: 8.8}, {name: "无糖原叶乌龙茶", unitYuan: 0.8}, {name: "无糖原叶乌龙茶", unitYuan: @AuthUnitPrice("sku-bad")}], "name", ["value"])',
+        'okChart = Chart("bar", [{name: "无糖原叶乌龙茶", value: 5.5}], "name", ["value"])',
+        'row1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 9.9, 999, $q1, "/a.png")',
+        'row2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 5.5, 12, $q2, "/b.png", "仅需 ¥0.99 平替")',
+        "mainCard = Card([bSum, cUnitFake, cUnitAuth, bTotalAuth, lCross1, lCross2, lCross3, lExact, lRmb, lStock, splitRow, splitTxt, badChart, okChart, row1, row2])",
+    ])
+    patched, _ = verify_and_hotpatch_openui_program(probe_prog, authority_live)
+    assert 'cUnitFake = Caption("乌龙茶单价 " + "实时锁定价")' in patched
+    assert 'cUnitAuth = Caption("乌龙茶单价 " + @Yuan(@AuthPrice("sku-2")))' in patched
+    assert 'bTotalAuth = Badge("合计 " + @Yuan(total), "info")' in patched
+    assert 'sumTotal = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])' in patched
+    assert 'lCross1 = Label("乌龙茶 实时锁定价")' in patched
+    assert 'lCross2 = Label("乌龙茶单价 实时锁定价")' in patched
+    assert 'lCross3 = Label("无糖原叶乌龙茶 实时锁定价")' in patched
+    assert 'lExact = Label("无糖原叶乌龙茶单价 ¥5.50")' in patched
+    assert 'lRmb = Label("实时锁定价 / 实时锁定价 / 实时锁定价 / 实时锁定价 / 实时锁定价")' in patched
+    assert 'lStock = Label("实时库存，实时库存，实时库存，剩余 15 分钟")' in patched
+    assert 'splitRow = Row([Label(""), Label("实时锁定价")])' in patched
+    assert 'splitTxt = Text(["", "实时锁定价"])' in patched
+    assert 'badChart = Caption("")' in patched
+    assert 'okChart = Chart("bar", [{name: "无糖原叶乌龙茶", value: 5.5}], "name", ["value"])' in patched
+    assert '"仅需 实时锁定价 平替"' in patched
+    assert "¥0.99" not in patched and "12.80" not in patched and "0.99" not in patched
+    assert "12.8" not in patched and "九块九" not in patched and "十二元" not in patched
+
+    # 2. Standalone @Sum([9.9, 8.8]) with NO CampusBudgetSummary must drop literals completely
+    lonely_sum = enforce_authoritative_campus_rows("x = @Sum([9.9, 8.8])\nb = Badge(@Yuan(x))", authority_live)
+    assert "9.9" not in lonely_sum and "8.8" not in lonely_sum
+    assert "x = 0" in lonely_sum
+    assert 'b = Badge("实时锁定价")' in lonely_sum
+
+    # 3. 1-char & split-chunk StreamingProseAuthorityGate: zero leak of "库存 999 件" / RMB / colloquial yuan
+    sample = "本品 库存 999 件，还剩 3 件，剩余 15 分钟，RMB 12.8，只要九块九！"
+    gate_1char = StreamingProseAuthorityGate(authority_live, user_budget_cent=3000)
+    out_1char = "".join(gate_1char.feed(ch) for ch in sample) + gate_1char.flush()
+    assert "999" not in out_1char and "3 件" not in out_1char
+    assert "12.8" not in out_1char and "九块九" not in out_1char
+    assert "剩余 15 分钟" in out_1char
+    assert "实时库存" in out_1char and "实时锁定价" in out_1char
+
+    gate_chunks = StreamingProseAuthorityGate(authority_live, user_budget_cent=3000)
+    out_chunks = "".join(gate_chunks.feed(c) for c in ["库存", " ", "999", " ", "件"]) + gate_chunks.flush()
+    assert out_chunks == "实时库存"
+
+    # 4. available=0 preserved as 0 (not 10); @AuthUnitPrice / @AuthUnitPriceLabel documented; JSX dead branch removed
+    auth_zero = dict(authority)
+    auth_zero["items"] = [{**authority["items"][1], "tradable": True, "available": 0}]
+    prompt_zero = build_openui_lang_single_stream_prompt("买乌龙茶", draft, auth_zero)
+    assert '"available":0' in prompt_zero
+    assert '"available":10' not in prompt_zero
+    assert "@AuthUnitPrice(" in OPENUI_LANG_COMPONENT_SPEC
+    assert "@AuthUnitPriceLabel(" in OPENUI_LANG_COMPONENT_SPEC
+    fast_prompt = build_single_pass_fast_lock_prompt("对比无糖茶", draft["items"])
+    assert "@AuthUnitPrice(" in fast_prompt and "@AuthUnitPriceLabel(" in fast_prompt
+    splitter = SingleStreamInterleavedSplitter()
+    assert not hasattr(splitter, "_scan_jsx_chunk")
+    assert not hasattr(splitter, "_ui_mode")
+
+    # 5. Style gate on iui_authority_guard.py: <=115 chars/line, zero __setitem__, zero comprehension mutations, zero nested ternaries
+    guard_path = Path(__file__).resolve().parents[1] / "app" / "iui_authority_guard.py"
+    src = guard_path.read_text(encoding="utf-8")
+    assert "\r\n" not in src
+    for lineno, line in enumerate(src.splitlines(), start=1):
+        assert len(line) <= 115, f"line {lineno} exceeds 115 chars ({len(line)}): {line}"
+    assert "__setitem__" not in src
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.IfExp):
+            assert not isinstance(node.body, ast.IfExp) and not isinstance(node.orelse, ast.IfExp)
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
+                    assert sub.func.attr not in ("append", "add", "update", "setdefault", "extend", "pop")
+
     # 2b. Round 1 2-char streaming tail_md
     class Round1TailProvider:
         is_chat_configured = True
@@ -1223,3 +1374,145 @@ def test_s1_exemplar_tails_and_streaming_tail_prose_scrub_unverified_prices(monk
         assert "¥１２" not in text_check and "１２" not in text_check
         assert "999" not in text_check
         assert "实时锁定价" in text_check and "实时库存" in text_check
+
+
+def test_grade_a_final_closure_desensitize_only_and_red_team_probes():
+    import ast
+    from pathlib import Path
+    from app.agent_fast_lane import StreamingProseAuthorityGate
+    from app.intelligent_ui import (
+        OPENUI_LANG_COMPONENT_SPEC,
+        SingleStreamInterleavedSplitter,
+        build_openui_lang_single_stream_prompt,
+        build_single_pass_fast_lock_prompt,
+        enforce_authoritative_campus_rows,
+        verify_and_hotpatch_openui_program,
+    )
+
+    # 1. Unit-price variable NEVER rewritten to whole-order @Sum; live @AuthPrice stays intact
+    draft = {
+        "draftId": "d-ga",
+        "draftHash": "h-ga",
+        "budgetCent": 3000,
+        "totalCent": 1940,
+        "items": [
+            {
+                "slot": 1,
+                "skuId": "sku-1",
+                "title": "日式浓汤泡面",
+                "priceCent": 1390,
+                "available": 18,
+                "quantity": 1,
+            },
+            {
+                "slot": 2,
+                "skuId": "sku-2",
+                "title": "无糖原叶乌龙茶",
+                "priceCent": 550,
+                "available": 0,
+                "quantity": 1,
+            },
+        ],
+    }
+    authority = build_authority_from_locked_draft(draft)
+    # Mark sku-2 tradable with available=12 in authority for guard tests while checking prompt available=0 separately
+    authority_live = build_authority_from_locked_draft({
+        **draft,
+        "items": [draft["items"][0], {**draft["items"][1], "available": 12}],
+    })
+
+    probe_prog = "\n".join([
+        "root = Col([mainCard])",
+        "$budget = 30",
+        "$q1 = 1",
+        "$q2 = 1",
+        "p1 = 5.5",
+        "sub1 = @Mul(9.9, $q1)",
+        "sub2 = @Mul(8.8, $q2)",
+        "total = @Sum([sub1, sub2])",
+        "sumTotal = @Sum([9.9, 8.8])",
+        'cUnitFake = Caption("乌龙茶单价 " + @Yuan(p1))',
+        'cUnitAuth = Caption("乌龙茶单价 " + @Yuan(@AuthPrice("sku-2")))',
+        'bTotalAuth = Badge("合计 " + @Yuan(total), "info")',
+        'bSum = CampusBudgetSummary($budget, sumTotal)',
+        'lCross1 = Label("乌龙茶 ¥13.90")',
+        'lCross2 = Label("乌龙茶单价 ¥11.00")',
+        'lCross3 = Label("无糖原叶乌龙茶 ¥13.90")',
+        'lExact = Label("无糖原叶乌龙茶单价 ¥5.50")',
+        'lRmb = Label("RMB 12.8 / CNY 9.9 / 九块九 / 十二元 / 十九块八")',
+        'lStock = Label("还剩 3 件，剩余 2 瓶，只剩1件，剩余 15 分钟")',
+        'splitRow = Row([Label("¥"), Label("12.80")])',
+        'splitTxt = Text(["¥", "0.99"])',
+        'badChart = Chart("bar", [{name: "无糖原叶乌龙茶", value: 8.8}, {name: "无糖原叶乌龙茶", unitYuan: 0.8}, {name: "无糖原叶乌龙茶", unitYuan: @AuthUnitPrice("sku-bad")}], "name", ["value"])',
+        'okChart = Chart("bar", [{name: "无糖原叶乌龙茶", value: 5.5}], "name", ["value"])',
+        'row1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 9.9, 999, $q1, "/a.png")',
+        'row2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 5.5, 12, $q2, "/b.png", "仅需 ¥0.99 平替")',
+        "mainCard = Card([bSum, cUnitFake, cUnitAuth, bTotalAuth, lCross1, lCross2, lCross3, lExact, lRmb, lStock, splitRow, splitTxt, badChart, okChart, row1, row2])",
+    ])
+    patched, _ = verify_and_hotpatch_openui_program(probe_prog, authority_live)
+    assert 'cUnitFake = Caption("乌龙茶单价 " + "实时锁定价")' in patched
+    assert 'cUnitAuth = Caption("乌龙茶单价 " + @Yuan(@AuthPrice("sku-2")))' in patched
+    assert 'bTotalAuth = Badge("合计 " + @Yuan(total), "info")' in patched
+    assert 'sumTotal = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])' in patched
+    assert 'lCross1 = Label("乌龙茶 实时锁定价")' in patched
+    assert 'lCross2 = Label("乌龙茶单价 实时锁定价")' in patched
+    assert 'lCross3 = Label("无糖原叶乌龙茶 实时锁定价")' in patched
+    assert 'lExact = Label("无糖原叶乌龙茶单价 ¥5.50")' in patched
+    assert 'lRmb = Label("实时锁定价 / 实时锁定价 / 实时锁定价 / 实时锁定价 / 实时锁定价")' in patched
+    assert 'lStock = Label("实时库存，实时库存，实时库存，剩余 15 分钟")' in patched
+    assert 'splitRow = Row([Label(""), Label("实时锁定价")])' in patched
+    assert 'splitTxt = Text(["", "实时锁定价"])' in patched
+    assert 'badChart = Caption("")' in patched
+    assert 'okChart = Chart("bar", [{name: "无糖原叶乌龙茶", value: 5.5}], "name", ["value"])' in patched
+    assert '"仅需 实时锁定价 平替"' in patched
+    assert "¥0.99" not in patched and "12.80" not in patched and "0.99" not in patched
+    assert "12.8" not in patched and "九块九" not in patched and "十二元" not in patched
+
+    # 2. Standalone @Sum([9.9, 8.8]) with NO CampusBudgetSummary must drop literals completely
+    lonely_sum = enforce_authoritative_campus_rows("x = @Sum([9.9, 8.8])\nb = Badge(@Yuan(x))", authority_live)
+    assert "9.9" not in lonely_sum and "8.8" not in lonely_sum
+    assert "x = 0" in lonely_sum
+    assert 'b = Badge("实时锁定价")' in lonely_sum
+
+    # 3. 1-char & split-chunk StreamingProseAuthorityGate: zero leak of "库存 999 件" / RMB / colloquial yuan
+    sample = "本品 库存 999 件，还剩 3 件，剩余 15 分钟，RMB 12.8，只要九块九！"
+    gate_1char = StreamingProseAuthorityGate(authority_live, user_budget_cent=3000)
+    out_1char = "".join(gate_1char.feed(ch) for ch in sample) + gate_1char.flush()
+    assert "999" not in out_1char and "3 件" not in out_1char
+    assert "12.8" not in out_1char and "九块九" not in out_1char
+    assert "剩余 15 分钟" in out_1char
+    assert "实时库存" in out_1char and "实时锁定价" in out_1char
+
+    gate_chunks = StreamingProseAuthorityGate(authority_live, user_budget_cent=3000)
+    out_chunks = "".join(gate_chunks.feed(c) for c in ["库存", " ", "999", " ", "件"]) + gate_chunks.flush()
+    assert out_chunks == "实时库存"
+
+    # 4. available=0 preserved as 0 (not 10); @AuthUnitPrice / @AuthUnitPriceLabel documented; JSX dead branch removed
+    auth_zero = dict(authority)
+    auth_zero["items"] = [{**authority["items"][1], "tradable": True, "available": 0}]
+    prompt_zero = build_openui_lang_single_stream_prompt("买乌龙茶", draft, auth_zero)
+    assert '"available":0' in prompt_zero
+    assert '"available":10' not in prompt_zero
+    assert "@AuthUnitPrice(" in OPENUI_LANG_COMPONENT_SPEC
+    assert "@AuthUnitPriceLabel(" in OPENUI_LANG_COMPONENT_SPEC
+    fast_prompt = build_single_pass_fast_lock_prompt("对比无糖茶", draft["items"])
+    assert "@AuthUnitPrice(" in fast_prompt and "@AuthUnitPriceLabel(" in fast_prompt
+    splitter = SingleStreamInterleavedSplitter()
+    assert not hasattr(splitter, "_scan_jsx_chunk")
+    assert not hasattr(splitter, "_ui_mode")
+
+    # 5. Style gate on iui_authority_guard.py: <=115 chars/line, zero __setitem__, zero comprehension mutations, zero nested ternaries
+    guard_path = Path(__file__).resolve().parents[1] / "app" / "iui_authority_guard.py"
+    src = guard_path.read_text(encoding="utf-8")
+    assert "\r\n" not in src
+    for lineno, line in enumerate(src.splitlines(), start=1):
+        assert len(line) <= 115, f"line {lineno} exceeds 115 chars ({len(line)}): {line}"
+    assert "__setitem__" not in src
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.IfExp):
+            assert not isinstance(node.body, ast.IfExp) and not isinstance(node.orelse, ast.IfExp)
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
+                    assert sub.func.attr not in ("append", "add", "update", "setdefault", "extend", "pop")

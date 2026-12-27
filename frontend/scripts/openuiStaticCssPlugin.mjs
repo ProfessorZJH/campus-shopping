@@ -32,7 +32,13 @@ const REQUIRED_CSP_TARGETS = [
   'intelligent-ui-library/ThemeProvider.mjs',
   'react-lang/index.mjs',
   'react-components/lucideDynamicImports.mjs',
+  'react-components/dynamicIconImports.mjs',
 ];
+
+const lucideDynamicImportsModule = await import('lucide-react/dynamicIconImports.mjs');
+const ALL_LUCIDE_ICON_NAMES_CSV = Object.keys(
+  lucideDynamicImportsModule.default || lucideDynamicImportsModule,
+).join(',');
 
 /**
  * Curated static Lucide icon catalog (~96 icons):
@@ -370,6 +376,22 @@ export function openuiStaticCssPlugin() {
         }
         cspHits['react-components/lucideDynamicImports.mjs'] += 1;
         return { code: CURATED_LUCIDE_DYNAMIC_IMPORTS_CODE, map: null };
+      }
+
+      if (
+        id.endsWith(
+          '@openuidev/react-components/dist/components/_shared/icons/dynamicIconImports.mjs',
+        )
+      ) {
+        const targetPattern =
+          'const isLucideIconName = (name) => Object.hasOwn(exactDynamicIconImports, name);';
+        const replacement = [
+          `const ALL_LUCIDE_NAMES = new Set(${JSON.stringify(ALL_LUCIDE_ICON_NAMES_CSV)}.split(","));`,
+          'const isLucideIconName = (name) => ALL_LUCIDE_NAMES.has(name) || Object.hasOwn(exactDynamicIconImports, name);',
+        ].join('\n');
+        const replaced = assertPatternReplaced(id, code, code.replace(targetPattern, replacement));
+        cspHits['react-components/dynamicIconImports.mjs'] += 1;
+        return { code: replaced, map: null };
       }
 
       return null;

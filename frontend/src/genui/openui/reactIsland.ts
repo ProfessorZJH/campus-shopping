@@ -21,8 +21,8 @@ import {
 import { black, swatch, white, withAlpha } from '@openuidev/react-components';
 import { buildCampusDarkThemeTokens, buildCampusLightThemeTokens } from './themeTokens.js';
 import {
-  GUARDED_DISPLAY_COMPONENTS,
   computeAllowedAuthorityNumbers,
+  getSkuUnitPriceCent,
   normalizeAuthorityItemsBySku,
   sanitizeComponentProps,
   toNum,
@@ -118,10 +118,26 @@ function readBudgetCentFromVars(vars: Record<string, unknown>): number | null {
 }
 
 function readDeclaredBudgetCentFromCode(code: string): number | null {
-  const m = /^\s*\$budget\s*=\s*(\d+(?:\.\d+)?)\b/m.exec(String(code || ''));
+  const m = /^\s*\$?budget\s*=\s*(\d+(?:\.\d+)?)\b/m.exec(String(code || ''));
   if (!m) return null;
   const yuan = Number(m[1]);
   return Number.isFinite(yuan) && yuan > 0 ? Math.round(yuan * 100) : null;
+}
+
+function readPeopleFromVars(vars: Record<string, unknown>): number | null {
+  for (const key of ['$people', 'people']) {
+    if (!(key in vars)) continue;
+    const count = Math.trunc(toNum(vars[key], 0));
+    if (count > 0) return count;
+  }
+  return null;
+}
+
+function readDeclaredPeopleFromCode(code: string): number | null {
+  const m = /^\s*\$?people\s*=\s*(\d+)\b/m.exec(String(code || ''));
+  if (!m) return null;
+  const count = Number.parseInt(m[1], 10);
+  return Number.isFinite(count) && count > 0 ? count : null;
 }
 
 export function computeAuthorityTruthSignature(authority?: OpenUiAuthoritySnapshot | null): string {
@@ -130,11 +146,13 @@ export function computeAuthorityTruthSignature(authority?: OpenUiAuthoritySnapsh
   if (keys.length === 0) return 'none';
   const parts = keys.map((k) => {
     const r = itemsBySku[k];
-    const unitCent =
-      typeof r.unitPriceCent === 'number' && Number.isFinite(r.unitPriceCent)
-        ? Math.trunc(r.unitPriceCent)
-        : '';
-    return `${k}:${r.priceCent}:${r.available}:${r.tradable === false ? 0 : 1}:${unitCent}`;
+    const unitCent = getSkuUnitPriceCent(r) || '';
+    const unitLabel = String(
+      r.unitPriceLabel ||
+        (typeof r.attributes?.unitPriceLabel === 'string' ? r.attributes.unitPriceLabel : '') ||
+        '',
+    ).trim();
+    return `${k}:${r.priceCent}:${r.available}:${r.tradable === false ? 0 : 1}:${unitCent}:${unitLabel}`;
   });
   return `${parts.join('|')}#${authority?.totalCent ?? ''}#${authority?.budgetMaxCent ?? ''}#${authority?.remainingBudgetCent ?? ''}`;
 }
@@ -274,7 +292,42 @@ function buildAuthoritativeHostFunctions(
     },
   });
 
-  return [AuthPrice, LineTotal, AuthStock] as const;
+  const AuthUnitPrice = defineFunction({
+    name: 'AuthUnitPrice',
+    description:
+      'Return authoritative normalized unit price in yuan (e.g. per 100ml/100g) from locked catalog, falling back to SKU price (0 if unlocked)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.number(),
+    fn: ({ skuId }) => {
+      const row = lookupTradableRow(skuId);
+      if (!row) return 0;
+      const unitCent = getSkuUnitPriceCent(row);
+      if (unitCent > 0) return unitCent / 100;
+      return Math.max(0, Math.trunc(toNum(row.priceCent, 0))) / 100;
+    },
+  });
+
+  const AuthUnitPriceLabel = defineFunction({
+    name: 'AuthUnitPriceLabel',
+    description:
+      'Return authoritative unit price display label (e.g. ¥0.80/100ml) from locked catalog, falling back to formatted SKU price (empty if unlocked)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.string(),
+    fn: ({ skuId }) => {
+      const row = lookupTradableRow(skuId);
+      if (!row) return '';
+      const directLabel = typeof row.unitPriceLabel === 'string' ? row.unitPriceLabel.trim() : '';
+      if (directLabel) return directLabel;
+      const attrLabel =
+        typeof row.attributes?.unitPriceLabel === 'string'
+          ? row.attributes.unitPriceLabel.trim()
+          : '';
+      if (attrLabel) return attrLabel;
+      return `¥${(Math.max(0, Math.trunc(toNum(row.priceCent, 0))) / 100).toFixed(2)}`;
+    },
+  });
+
+  return [AuthPrice, LineTotal, AuthStock, AuthUnitPrice, AuthUnitPriceLabel] as const;
 }
 
 function wrapDisplayComponent(
@@ -319,23 +372,25 @@ export function createCampusOpenUiLibrary(
     guardRef ?? ({ current: { evaluatedQtyBySku: {} } } as { current: AuthorityGuardRuntimeState });
   const baseComponents = Object.values(baseIntelligentLibrary.components)
     .filter((comp) => !REMOVED_OPENUI_COMPONENTS.has(comp.name))
-    .map((comp) =>
-      GUARDED_DISPLAY_COMPONENTS.has(comp.name)
-        ? wrapDisplayComponent(comp, authorityRef, effectiveGuardRef)
-        : comp,
-    );
+    .map((comp) => wrapDisplayComponent(comp, authorityRef, effectiveGuardRef));
 
   const baseFunctions = Object.values(baseIntelligentLibrary.functions || {});
   const baseActions = Object.values(baseIntelligentLibrary.actions || {});
-  const [AuthPrice, LineTotal, AuthStock] = buildAuthoritativeHostFunctions(
-    authorityRef,
-    effectiveGuardRef,
-  );
+  const [AuthPrice, LineTotal, AuthStock, AuthUnitPrice, AuthUnitPriceLabel] =
+    buildAuthoritativeHostFunctions(authorityRef, effectiveGuardRef);
 
   return createLibrary({
     root: baseIntelligentLibrary.root,
     components: [...baseComponents, ...campusMicroToolComponents],
-    functions: [...baseFunctions, ...CAMPUS_PURE_FUNCTIONS, AuthPrice, LineTotal, AuthStock],
+    functions: [
+      ...baseFunctions,
+      ...CAMPUS_PURE_FUNCTIONS,
+      AuthPrice,
+      LineTotal,
+      AuthStock,
+      AuthUnitPrice,
+      AuthUnitPriceLabel,
+    ],
     ...(baseActions.length > 0 ? { actions: baseActions } : {}),
     componentGroups: baseIntelligentLibrary.componentGroups,
   });
@@ -375,12 +430,14 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
   const activeItemsRef = useRef<Map<string, ActiveSkuItemSummary>>(new Map());
   const reportedAuthoritativeSkusRef = useRef<Set<string>>(new Set());
   const activeBudgetCentRef = useRef<number | null>(null);
+  const activePeopleRef = useRef<number | null>(null);
   const evaluatedQtyMapRef = useRef<Record<string, number>>({});
   const lastDraftIdRef = useRef<string>('');
   const authorityRef = useRef<OpenUiAuthoritySnapshot | null>(p.authority ?? null);
   const guardRef = useRef<AuthorityGuardRuntimeState>({
     activeItems: [],
     activeBudgetCent: null,
+    activePeople: null,
     evaluatedQtyBySku: evaluatedQtyMapRef.current,
   });
   const [overBudget, setOverBudget] = useState(false);
@@ -400,12 +457,21 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
 
   const declaredCodeBudgetCent = readDeclaredBudgetCentFromCode(p.code);
   const effectiveActiveBudgetCent = activeBudgetCentRef.current ?? declaredCodeBudgetCent;
+  const declaredCodePeople = readDeclaredPeopleFromCode(p.code);
+  const authorityHeadcount =
+    typeof resolvedAuthority?.headcount === 'number' &&
+    Number.isFinite(resolvedAuthority.headcount) &&
+    resolvedAuthority.headcount > 0
+      ? Math.trunc(resolvedAuthority.headcount)
+      : null;
+  const effectiveActivePeople = activePeopleRef.current ?? declaredCodePeople ?? authorityHeadcount;
 
   // Keep per-island refs synchronously current during render for @Auth* functions & display guards.
   authorityRef.current = resolvedAuthority;
   guardRef.current = {
     activeItems: Array.from(activeItemsRef.current.values()),
     activeBudgetCent: effectiveActiveBudgetCent,
+    activePeople: effectiveActivePeople,
     evaluatedQtyBySku: evaluatedQtyMapRef.current,
   };
 
@@ -421,9 +487,16 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
   );
 
   const syncGuardState = () => {
+    const authHeadcount =
+      typeof authorityRef.current?.headcount === 'number' &&
+      Number.isFinite(authorityRef.current.headcount) &&
+      authorityRef.current.headcount > 0
+        ? Math.trunc(authorityRef.current.headcount)
+        : null;
     guardRef.current = {
       activeItems: Array.from(activeItemsRef.current.values()),
       activeBudgetCent: activeBudgetCentRef.current ?? readDeclaredBudgetCentFromCode(p.code),
+      activePeople: activePeopleRef.current ?? readDeclaredPeopleFromCode(p.code) ?? authHeadcount,
       evaluatedQtyBySku: evaluatedQtyMapRef.current,
     };
   };
@@ -435,6 +508,14 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
       activeBudgetCentRef.current !== nextBudgetCent
     ) {
       activeBudgetCentRef.current = nextBudgetCent;
+      syncGuardState();
+      setCartTick((t) => t + 1);
+    }
+  };
+
+  const updateActivePeople = (nextPeople: number | null) => {
+    if (nextPeople !== null && nextPeople > 0 && activePeopleRef.current !== nextPeople) {
+      activePeopleRef.current = nextPeople;
       syncGuardState();
       setCartTick((t) => t + 1);
     }
@@ -527,6 +608,7 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
         const unwrapped = unwrapOpenUiStateMap(vars);
         Object.assign(latestVariablesRef.current, unwrapped);
         updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
+        updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
         p.bridge.reportVariables?.({ ...latestVariablesRef.current });
       }
     },
@@ -565,6 +647,7 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
       }
     }
     updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
+    updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
     if (changed) {
       p.bridge.reportVariables?.({ ...latestVariablesRef.current });
     }
@@ -574,6 +657,7 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
     const unwrapped = unwrapOpenUiStateMap(state);
     Object.assign(latestVariablesRef.current, unwrapped);
     updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
+    updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
     p.bridge.reportVariables?.({ ...latestVariablesRef.current });
   };
 

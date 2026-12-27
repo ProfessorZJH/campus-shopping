@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { join, relative } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import 'react-dom';
 import * as VueRuntime from 'vue';
 import { renderToString } from 'vue/server-renderer';
 import { compileScript, parse as parseSfc } from '@vue/compiler-sfc';
@@ -11,26 +11,6 @@ import ts from 'typescript';
 import { createParser, createStreamingParser } from '@openuidev/lang-core';
 import { openuiStaticCssPlugin } from '../scripts/openuiStaticCssPlugin.mjs';
 import { registerSfcTestHooks } from './sfc-loader.mjs';
-
-// Stub browser-only `react-dom/client` so `reactIsland.ts` can be verified in Node 22 ESM.
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === 'react-dom/client') {
-      return { url: 'campus-test:react-dom-client-stub', shortCircuit: true };
-    }
-    return nextResolve(specifier, context);
-  },
-  load(url, context, nextLoad) {
-    if (url === 'campus-test:react-dom-client-stub') {
-      return {
-        format: 'module',
-        shortCircuit: true,
-        source: 'export const createRoot = () => ({ render() {}, unmount() {} });',
-      };
-    }
-    return nextLoad(url, context);
-  },
-});
 
 registerSfcTestHooks();
 
@@ -309,6 +289,10 @@ test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules fil
     nodeModulesRoot,
     '@openuidev/react-components/dist/components/_shared/icons/lucide/lucideDynamicImports.mjs',
   );
+  const dynamicIconsTarget = join(
+    nodeModulesRoot,
+    '@openuidev/react-components/dist/components/_shared/icons/dynamicIconImports.mjs',
+  );
   const realTargets = [
     join(nodeModulesRoot, '@openuidev/react-components/dist/styles/defaults.mjs'),
     join(nodeModulesRoot, '@openuidev/react-components/dist/styles/css.mjs'),
@@ -322,6 +306,7 @@ test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules fil
     ),
     join(nodeModulesRoot, '@openuidev/react-lang/dist/index.mjs'),
     lucideTarget,
+    dynamicIconsTarget,
   ];
 
   const plugin = openuiStaticCssPlugin();
@@ -349,8 +334,24 @@ test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules fil
       assert.match(transformed.code, /lucide-react\/dist\/esm\/icons\/circle-dot\.js/);
       assert.match(transformed.code, /"circle": \(\) => Promise\.resolve\(\{ default:/);
     }
+    if (absTarget === dynamicIconsTarget) {
+      assert.match(transformed.code, /ALL_LUCIDE_NAMES = new Set\(/);
+      assert.match(transformed.code, /ALL_LUCIDE_NAMES\.has\(name\)/);
+      const setMatch = /const ALL_LUCIDE_NAMES = new Set\(("[^"]+")\.split\(","\)\);/.exec(
+        transformed.code,
+      );
+      assert.ok(setMatch, 'Transformed dynamicIconImports.mjs must embed ALL_LUCIDE_NAMES set');
+      const allLucideSet = new Set(JSON.parse(setMatch[1]).split(','));
+      assert.ok(allLucideSet.size > 1500, 'ALL_LUCIDE_NAMES must include all Lucide icon names');
+      assert.equal(
+        allLucideSet.has('pizza'),
+        true,
+        'isLucideIconName("pizza") must be true so List falls back cleanly instead of printing literal "pizza"',
+      );
+      assert.equal(allLucideSet.has('not-a-real-lucide-icon-xyz'), false);
+    }
   }
-  // All 6 real targets hit -> buildEnd succeeds cleanly
+  // All 7 real targets hit -> buildEnd succeeds cleanly
   assert.doesNotThrow(() => plugin.buildEnd());
 
   // Unused katex & PrismRenderer transitive bloat are stubbed out
@@ -1716,4 +1717,766 @@ test('Plan B Track 1: explicit per-island authority isolation, all 6 Opus S3 ren
     }),
   );
   assert.match(soldOutHtml, /合计 ¥13\.00/, 'Sold-out SKU must clamp @LineTotal to 0');
+});
+
+test('Grade A- Final Closure Track 1: @AuthUnitPrice, universal component guard, cross-SKU collision, synonyms, split nodes, Chart drop, and real reactive $q1/$people/$budget store', async () => {
+  const React = (await import('react')).default;
+  const { act } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const {
+    OpenUiIslandRuntime,
+    computeAuthorityTruthSignature,
+    sanitizeChartRows,
+    computeAllowedAuthorityNumbers,
+  } = await import('../src/genui/openui/reactIsland.ts');
+  const { getSkuUnitPriceCent } = await import('../src/genui/openui/authorityGuard.ts');
+
+  const noopBridge = {
+    reportSkuQty() {},
+    reportBudgetYuan() {},
+    reportVariables() {},
+  };
+
+  const authClosure = {
+    proposalId: 'draft-grade-a-1',
+    budgetMaxCent: 6000,
+    totalCent: 2590,
+    defaultSkuIds: ['sku-1', 'sku-2'],
+    proposalQuantities: { 'sku-1': 1, 'sku-2': 1 },
+    itemsBySku: {
+      'sku-1': {
+        skuId: 'sku-1',
+        title: '招牌冰美式',
+        priceCent: 1290,
+        available: 6,
+        tradable: true,
+        attributes: { caffeineMg: 95, sugarScore: 1 },
+      },
+      'sku-2': {
+        skuId: 'sku-2',
+        title: '抹茶贝果',
+        priceCent: 1300,
+        available: 3,
+        tradable: true,
+      },
+      'sku-3': {
+        skuId: 'sku-3',
+        title: '无糖原叶乌龙茶',
+        priceCent: 550,
+        unitPriceLabel: '¥0.80/100ml',
+        available: 12,
+        tradable: true,
+      },
+      'sku-4': {
+        skuId: 'sku-4',
+        title: '高蛋白牛奶',
+        priceCent: 680,
+        unitPriceCent: 136,
+        unitPriceLabel: '¥1.36/100ml',
+        available: 10,
+        tradable: true,
+      },
+    },
+  };
+
+  // 0. getSkuUnitPriceCent parses unitPriceLabel when unitPriceCent is omitted, and signature tracks unitPrice changes
+  assert.equal(getSkuUnitPriceCent(authClosure.itemsBySku['sku-3']), 80);
+  assert.equal(getSkuUnitPriceCent(authClosure.itemsBySku['sku-4']), 136);
+  const authUnitLabelChanged = {
+    ...authClosure,
+    itemsBySku: {
+      ...authClosure.itemsBySku,
+      'sku-3': { ...authClosure.itemsBySku['sku-3'], unitPriceLabel: '¥0.90/100ml' },
+    },
+  };
+  assert.notEqual(
+    computeAuthorityTruthSignature(authClosure),
+    computeAuthorityTruthSignature(authUnitLabelChanged),
+  );
+
+  // 1. Cross-SKU price & stock collision guard
+  const crossSkuProgram = [
+    'root = Col([c1, c2, c3, c4, c5, ok1, ok2])',
+    'c1 = Label("招牌冰美式 ¥13.00")',
+    'c2 = Label("招牌冰美式单价 ¥25.80")',
+    'c3 = Label("原叶乌龙茶单价 ¥11.00")',
+    'c4 = Label("无糖原叶乌龙茶 ¥13.00")',
+    'c5 = Label("招牌冰美式 仅剩 3 件")',
+    'ok1 = Label("招牌冰美式 ¥12.90")',
+    'ok2 = Label("招牌冰美式 仅剩 6 件")',
+  ].join('\n');
+  const crossSkuHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: crossSkuProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  assert.equal(crossSkuHtml.includes('招牌冰美式 ¥13.00'), false);
+  assert.equal(crossSkuHtml.includes('招牌冰美式单价 ¥25.80'), false);
+  assert.equal(crossSkuHtml.includes('原叶乌龙茶单价 ¥11.00'), false);
+  assert.equal(crossSkuHtml.includes('无糖原叶乌龙茶 ¥13.00'), false);
+  assert.equal(crossSkuHtml.includes('招牌冰美式 仅剩 3 件'), false);
+  assert.match(crossSkuHtml, /招牌冰美式 实时锁定价/);
+  assert.match(crossSkuHtml, /招牌冰美式单价 实时锁定价/);
+  assert.match(crossSkuHtml, /原叶乌龙茶单价 实时锁定价/);
+  assert.match(crossSkuHtml, /无糖原叶乌龙茶 实时锁定价/);
+  assert.match(crossSkuHtml, /招牌冰美式 实时库存/);
+  assert.match(crossSkuHtml, /招牌冰美式 ¥12\.90/);
+  assert.match(crossSkuHtml, /招牌冰美式 仅剩 6 件/);
+
+  // 2. Chart value/unitYuan/Chinese keys & unverified row dropping (never write 0!)
+  const allowed = computeAllowedAuthorityNumbers(authClosure);
+  const sanitizedChart = sanitizeChartRows(
+    [
+      { name: '招牌冰美式', value: 8.8 },
+      { name: '招牌冰美式', unitYuan: 0.99 },
+      { name: '无糖原叶乌龙茶', unitYuan: 9.99 },
+      { 名称: '招牌冰美式', 价格: 1.99 },
+      { name: '招牌冰美式', value: 95 },
+      { 名称: '幻觉新品', 金额: 8.8 },
+    ],
+    allowed,
+  );
+  assert.deepEqual(sanitizedChart, [
+    { name: '无糖原叶乌龙茶', unitYuan: 0.8 },
+    { 名称: '招牌冰美式', 价格: 12.9 },
+    { name: '招牌冰美式', value: 95 },
+  ]);
+
+  const chartProgram = [
+    'root = Col([ch1])',
+    'ch1 = Chart([{name: "招牌冰美式", value: 8.8}, {name: "招牌冰美式", unitYuan: 0.99}], "bar", "name", ["value"])',
+  ].join('\n');
+  const chartHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: chartProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  assert.equal(chartHtml.includes('8.8'), false);
+  assert.equal(chartHtml.includes('0.99'), false);
+
+  // 3. RMB/CNY, colloquial Chinese currency, stock synonyms (还剩/剩余/只剩/余量), without false positives
+  const synonymProgram = [
+    'root = Col([s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, safe1, safe2])',
+    's1 = Label("特惠 RMB 12.8")',
+    's2 = Label("特价 CNY 9.9")',
+    's3 = Label("只要九块九")',
+    's4 = Label("限时十二元")',
+    's5 = Label("优惠十九块八")',
+    's6 = Label("还剩 99 件")',
+    's7 = Label("剩余 88 瓶")',
+    's8 = Label("只剩 77 件")',
+    's9 = Label("余量 66")',
+    's10 = Label("还剩十五瓶")',
+    's11 = Label("招牌冰美式还剩十二瓶")',
+    'safe1 = Label("室友一块买更划算")',
+    'safe2 = Label("取餐还剩 5 分钟")',
+  ].join('\n');
+  const synonymHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: synonymProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  for (const leaked of [
+    'RMB 12.8',
+    'CNY 9.9',
+    '九块九',
+    '十二元',
+    '十九块八',
+    '还剩 99 件',
+    '剩余 88 瓶',
+    '只剩 77 件',
+    '余量 66',
+    '还剩十五瓶',
+    '还剩十二瓶',
+  ]) {
+    assert.equal(synonymHtml.includes(leaked), false, `Synonym probe "${leaked}" must be scrubbed`);
+  }
+  assert.match(synonymHtml, /室友一块买更划算/);
+  assert.match(synonymHtml, /取餐还剩 5 分钟/);
+
+  // 4. Split-node currency bypasses in Row and Text array
+  const splitProgram = [
+    'root = Col([r1, r2, r3, t1])',
+    'r1 = Row([Label("¥"), Label("12.80")])',
+    'r2 = Row([Text("RMB"), Text("9.9")])',
+    'r3 = Row([Label("12.80"), Label("元")])',
+    't1 = Text(["¥", "0.99"])',
+  ].join('\n');
+  const splitHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: splitProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  for (const leaked of ['12.80', '9.9', '0.99']) {
+    assert.equal(
+      splitHtml.includes(leaked),
+      false,
+      `Split-node probe "${leaked}" must be scrubbed`,
+    );
+  }
+  assert.match(splitHtml, /实时锁定价/);
+
+  // 5. Universal guard on Checkbox / Slider / Select / RadioGroup / SegmentedControl + swapHint + 0-row CampusBudgetSummary
+  const controlsProgram = [
+    'root = Col([cb, sl, sel, rg, seg, rowSwap1, rowSwap2])',
+    'cb = Checkbox("加购立减 ¥9.90", false)',
+    'sl = Slider("补贴上限 ¥9.90", 1, 10, 1, "元", 5)',
+    'sel = Select("套餐 ¥9.90", ["A ¥9.90", "B ¥19.90"], "A ¥9.90")',
+    'rg = RadioGroup("规格 ¥9.90", ["小杯 ¥8.80", "大杯 ¥18.80"], "小杯 ¥8.80")',
+    'seg = SegmentedControl(["特价 ¥7.70", "原价 ¥12.90"], "特价 ¥7.70")',
+    'rowSwap1 = CampusProductRow("sku-1", "招牌冰美式", "中杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), 1, "", "仅需 ¥0.99 平替")',
+    'rowSwap2 = CampusProductRow("sku-2", "抹茶贝果", "单个", @AuthPrice("sku-2"), @AuthStock("sku-2"), 1, "", "仅需 ¥12.90 平替")',
+  ].join('\n');
+  const controlsHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: controlsProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  for (const leaked of [
+    '¥9.90',
+    '¥19.90',
+    '¥8.80',
+    '¥18.80',
+    '¥7.70',
+    '¥0.99',
+    '仅需 ¥12.90 平替',
+  ]) {
+    assert.equal(
+      controlsHtml.includes(leaked),
+      false,
+      `Control / swapHint probe "${leaked}" must be scrubbed`,
+    );
+  }
+  assert.match(controlsHtml, /仅需 实时锁定价 平替/);
+
+  // CampusBudgetSummary with 0 product rows must NEVER trust fake totalYuan=999
+  const zeroRowSummaryProgram = [
+    'root = Col([summary])',
+    'summary = CampusBudgetSummary(60, 999, 2)',
+  ].join('\n');
+  const zeroRowSummaryHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: zeroRowSummaryProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  assert.equal(
+    zeroRowSummaryHtml.includes('999'),
+    false,
+    '0-row CampusBudgetSummary must ignore fake totalYuan',
+  );
+  assert.match(
+    zeroRowSummaryHtml,
+    /¥25\.90/,
+    '0-row CampusBudgetSummary must fall back to authoritative total',
+  );
+
+  // 6. @AuthUnitPrice, @AuthUnitPriceLabel, $people = 30 AA, and per-person budget ($budget / $people)
+  const unitAndLargeGroupProgram = [
+    'root = Col([u1, u2, u3, aa30, budgetPer30])',
+    '$budget = 60',
+    '$people = 30',
+    'total = @Sum([@LineTotal("sku-1", 1), @LineTotal("sku-2", 1)])',
+    'u1 = Badge("折合单价 " + @Yuan(@AuthUnitPrice("sku-3")))',
+    'u2 = Badge("标签 " + @AuthUnitPriceLabel("sku-3"))',
+    'u3 = Badge("回退标签 " + @AuthUnitPriceLabel("sku-1"))',
+    'aa30 = Badge("30人人均 " + @Yuan(@Div(total, 30)))',
+    'budgetPer30 = Badge("人均预算 " + @Yuan(@Div(60, 30)))',
+  ].join('\n');
+  const unitAndLargeGroupHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: unitAndLargeGroupProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  assert.match(unitAndLargeGroupHtml, /折合单价 ¥0\.80/);
+  assert.match(unitAndLargeGroupHtml, /标签 ¥0\.80\/100ml/);
+  assert.match(unitAndLargeGroupHtml, /回退标签 ¥12\.90/);
+  assert.match(unitAndLargeGroupHtml, /30人人均 ¥0\.86/);
+  assert.match(unitAndLargeGroupHtml, /人均预算 ¥2\.00/);
+  assert.equal(unitAndLargeGroupHtml.includes('实时锁定价'), false);
+
+  // 7. IntelligentUiBlock.vue preserves unitPriceCent & unitPriceLabel across live overlays
+  const { component: blockComponent } = await loadSetupSfcModule(
+    'genui/iui/IntelligentUiBlock.vue',
+    {
+      vue: {
+        ...VueRuntime,
+        provide: () => {},
+        onBeforeUnmount: () => {},
+      },
+      './intelligent-ui.css': {},
+    },
+  );
+  const blockInstance = blockComponent.setup(
+    {
+      block: {
+        id: 'blk-unit-1',
+        type: 'intelligent_ui',
+        props: {
+          openui: 'root = Col([Badge(@AuthUnitPriceLabel("sku-3"))])',
+          authority: {
+            proposalId: 'prop-unit-1',
+            itemsBySku: {
+              'sku-3': {
+                skuId: 'sku-3',
+                title: '无糖原叶乌龙茶',
+                priceCent: 550,
+                unitPriceCent: 80,
+                unitPriceLabel: '¥0.80/100ml',
+                available: 12,
+                tradable: true,
+              },
+            },
+            defaultSkuIds: ['sku-3'],
+            selectableSkuIds: ['sku-3'],
+            proposalQuantities: { 'sku-3': 1 },
+          },
+        },
+      },
+      displayItems: [
+        {
+          skuId: 'sku-3',
+          priceCent: 550,
+          available: 9,
+          quoteVersion: 2,
+        },
+      ],
+      knownItems: [],
+      selectedIds: ['sku-3'],
+      itemQuantities: { 'sku-3': 1 },
+      activeOwner: true,
+    },
+    { emit() {}, expose() {} },
+  );
+  const overlaidSku3 = blockInstance.effectiveAuthority.value.itemsBySku['sku-3'];
+  assert.equal(overlaidSku3.unitPriceCent, 80);
+  assert.equal(overlaidSku3.unitPriceLabel, '¥0.80/100ml');
+  assert.equal(overlaidSku3.available, 9);
+
+  // 8. Real reactive $q1 / $people / $budget store behavioral test (useEffect + store.initialize + live stepper mutation)
+  const createMiniDom = () => {
+    const createNode = (nodeType, tagOrText) => {
+      const listeners = new Map();
+      const attrs = new Map();
+      const node = {
+        nodeType,
+        tagName: nodeType === 1 ? String(tagOrText).toUpperCase() : undefined,
+        nodeName:
+          nodeType === 1 ? String(tagOrText).toUpperCase() : nodeType === 3 ? '#text' : '#document',
+        nodeValue: nodeType === 3 ? String(tagOrText ?? '') : null,
+        childNodes: [],
+        parentNode: null,
+        ownerDocument: null,
+        style: {
+          setProperty(k, v) {
+            this[k] = String(v);
+          },
+          removeProperty(k) {
+            delete this[k];
+          },
+          getPropertyValue(k) {
+            return this[k] || '';
+          },
+        },
+        classList: {
+          add() {},
+          remove() {},
+          toggle() {},
+          contains: () => false,
+        },
+        className: '',
+        namespaceURI: 'http://www.w3.org/1999/xhtml',
+        get firstChild() {
+          return this.childNodes[0] ?? null;
+        },
+        get lastChild() {
+          return this.childNodes[this.childNodes.length - 1] ?? null;
+        },
+        get nextSibling() {
+          if (!this.parentNode) return null;
+          const idx = this.parentNode.childNodes.indexOf(this);
+          return idx >= 0 && idx + 1 < this.parentNode.childNodes.length
+            ? this.parentNode.childNodes[idx + 1]
+            : null;
+        },
+        get previousSibling() {
+          if (!this.parentNode) return null;
+          const idx = this.parentNode.childNodes.indexOf(this);
+          return idx > 0 ? this.parentNode.childNodes[idx - 1] : null;
+        },
+        get textContent() {
+          if (this.nodeType === 3) return this.nodeValue ?? '';
+          return this.childNodes.map((c) => c.textContent).join('');
+        },
+        set textContent(v) {
+          if (this.nodeType === 3) {
+            this.nodeValue = String(v ?? '');
+            return;
+          }
+          for (const c of this.childNodes) c.parentNode = null;
+          this.childNodes = [];
+          if (v !== '' && v != null) {
+            this.appendChild(doc.createTextNode(String(v)));
+          }
+        },
+        appendChild(child) {
+          if (child.parentNode) child.parentNode.removeChild(child);
+          child.parentNode = this;
+          child.ownerDocument = doc;
+          this.childNodes.push(child);
+          return child;
+        },
+        insertBefore(child, ref) {
+          if (!ref) return this.appendChild(child);
+          if (child.parentNode) child.parentNode.removeChild(child);
+          const idx = this.childNodes.indexOf(ref);
+          child.parentNode = this;
+          child.ownerDocument = doc;
+          if (idx === -1) this.childNodes.push(child);
+          else this.childNodes.splice(idx, 0, child);
+          return child;
+        },
+        removeChild(child) {
+          const idx = this.childNodes.indexOf(child);
+          if (idx >= 0) this.childNodes.splice(idx, 1);
+          child.parentNode = null;
+          return child;
+        },
+        setAttribute(k, v) {
+          attrs.set(String(k), String(v));
+          if (k === 'class') this.className = String(v);
+        },
+        getAttribute(k) {
+          return attrs.has(String(k)) ? attrs.get(String(k)) : null;
+        },
+        removeAttribute(k) {
+          attrs.delete(String(k));
+        },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, new Set());
+          listeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+          listeners.get(type)?.delete(fn);
+        },
+        dispatchEvent(evt) {
+          const path = [];
+          let cur = this;
+          while (cur) {
+            path.push(cur);
+            cur = cur.parentNode;
+          }
+          evt.target = this;
+          for (const target of path) {
+            evt.currentTarget = target;
+            const fns = listeners.get(evt.type);
+            if (fns) {
+              for (const fn of [...fns]) fn(evt);
+            }
+          }
+          return true;
+        },
+        focus() {},
+        blur() {},
+        remove() {
+          if (this.parentNode) this.parentNode.removeChild(this);
+        },
+        prepend(child) {
+          return this.insertBefore(child, this.firstChild);
+        },
+        querySelector() {
+          return null;
+        },
+        querySelectorAll() {
+          return [];
+        },
+        getElementsByTagName() {
+          return [];
+        },
+        contains(other) {
+          let cur = other;
+          while (cur) {
+            if (cur === this) return true;
+            cur = cur.parentNode;
+          }
+          return false;
+        },
+      };
+      return node;
+    };
+
+    const doc = createNode(9, '#document');
+    doc.defaultView = null;
+    doc.documentElement = createNode(1, 'html');
+    doc.head = createNode(1, 'head');
+    doc.body = createNode(1, 'body');
+    doc.documentElement.ownerDocument = doc;
+    doc.head.ownerDocument = doc;
+    doc.body.ownerDocument = doc;
+    doc.documentElement.appendChild(doc.head);
+    doc.documentElement.appendChild(doc.body);
+    doc.getElementById = () => null;
+    doc.createElement = (tag) => {
+      const el = createNode(1, tag);
+      el.ownerDocument = doc;
+      return el;
+    };
+    doc.createElementNS = (_ns, tag) => doc.createElement(tag);
+    doc.createTextNode = (txt) => {
+      const t = createNode(3, txt);
+      t.ownerDocument = doc;
+      return t;
+    };
+    doc.createComment = (txt) => {
+      const c = createNode(8, txt);
+      c.ownerDocument = doc;
+      return c;
+    };
+    doc.createDocumentFragment = () => {
+      const f = createNode(11, '#document-fragment');
+      f.ownerDocument = doc;
+      return f;
+    };
+    doc.activeElement = doc.body;
+    const win = {
+      document: doc,
+      HTMLElement: class MiniHTMLElement {},
+      HTMLIFrameElement: class MiniHTMLIFrameElement {},
+      Element: class MiniElement {},
+      SVGElement: class MiniSVGElement {},
+      Node: { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9 },
+      Event: class MiniEvent {
+        constructor(type, opts = {}) {
+          this.type = type;
+          this.bubbles = Boolean(opts.bubbles);
+          this.cancelable = Boolean(opts.cancelable);
+          this.defaultPrevented = false;
+        }
+        preventDefault() {
+          this.defaultPrevented = true;
+        }
+        stopPropagation() {}
+      },
+      MouseEvent: class MiniMouseEvent {
+        constructor(type, opts = {}) {
+          this.type = type;
+          this.bubbles = Boolean(opts.bubbles);
+          this.cancelable = Boolean(opts.cancelable);
+          this.defaultPrevented = false;
+          this.button = 0;
+        }
+        preventDefault() {
+          this.defaultPrevented = true;
+        }
+        stopPropagation() {}
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      getComputedStyle: () => ({ getPropertyValue: () => '' }),
+      matchMedia: () => ({
+        matches: false,
+        addEventListener() {},
+        removeEventListener() {},
+      }),
+    };
+    doc.defaultView = win;
+    return { doc, win };
+  };
+
+  const prevGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    Node: globalThis.Node,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  const { doc, win } = createMiniDom();
+  globalThis.window = win;
+  globalThis.document = doc;
+  globalThis.HTMLElement = win.HTMLElement;
+  globalThis.Node = win.Node;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  try {
+    const { createRoot } = await import('react-dom/client');
+    const container = doc.createElement('div');
+    doc.body.appendChild(container);
+    const root = createRoot(container, {
+      onUncaughtError(err) {
+        throw err;
+      },
+      onCaughtError(err) {
+        throw err;
+      },
+    });
+
+    const reactiveProgram = [
+      'root = Col([sumBadge, aaBadge, budgetPerBadge, r1, r2])',
+      '$budget = 60',
+      '$people = 30',
+      '$q1 = 1',
+      '$q2 = 1',
+      'total = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])',
+      'perPerson = @Round(@Div(total, $people), 2)',
+      'budgetPer = @Round(@Div($budget, $people), 2)',
+      'sumBadge = Badge("实算合计 " + @Yuan(total))',
+      'aaBadge = Badge("30人人均 " + @Yuan(perPerson))',
+      'budgetPerBadge = Badge("人均预算 " + @Yuan(budgetPer))',
+      'r1 = CampusProductRow("sku-1", "招牌冰美式", "中杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)',
+      'r2 = CampusProductRow("sku-2", "抹茶贝果", "单个", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2)',
+    ].join('\n');
+
+    const reportedQtyHistory = [];
+    const reactiveBridge = {
+      reportSkuQty(skuId, qty) {
+        reportedQtyHistory.push({ skuId, qty });
+      },
+      reportBudgetYuan() {},
+      reportVariables() {},
+    };
+
+    await act(async () => {
+      root.render(
+        React.createElement(OpenUiIslandRuntime, {
+          p: {
+            code: reactiveProgram,
+            streaming: false,
+            mode: 'light',
+            bridge: reactiveBridge,
+            authority: authClosure,
+          },
+        }),
+      );
+    });
+
+    const initialText = container.textContent;
+    assert.match(initialText, /实算合计 ¥25\.90/, 'Real reactive $q1=1 store must compute ¥25.90');
+    assert.match(initialText, /30人人均 ¥0\.86/, 'Real reactive $people=30 AA must compute ¥0.86');
+    assert.match(
+      initialText,
+      /人均预算 ¥2\.00/,
+      'Real reactive $budget/$people must compute ¥2.00',
+    );
+    assert.equal(initialText.includes('实时锁定价'), false);
+
+    // Find the first "+" stepper button (for sku-1 $q1) and trigger a real click to mutate $q1: 1 -> 2
+    const findButtons = (node, out = []) => {
+      if (node.tagName === 'BUTTON') out.push(node);
+      for (const child of node.childNodes || []) findButtons(child, out);
+      return out;
+    };
+    const plusBtn = findButtons(container).find((b) => b.getAttribute('aria-label') === '增加');
+    assert.ok(plusBtn, 'Must find + stepper button for $q1');
+    const reactPropsKey = Object.keys(plusBtn).find((k) => k.startsWith('__reactProps$'));
+    assert.ok(reactPropsKey && typeof plusBtn[reactPropsKey]?.onClick === 'function');
+
+    await act(async () => {
+      plusBtn[reactPropsKey].onClick({
+        preventDefault() {},
+        stopPropagation() {},
+      });
+    });
+
+    const updatedText = container.textContent;
+    assert.match(
+      updatedText,
+      /实算合计 ¥38\.80/,
+      'Mutating reactive $q1 1->2 via stepper click must recompute @LineTotal & total without scrubbing',
+    );
+    assert.match(
+      updatedText,
+      /30人人均 ¥1\.29/,
+      'Mutating reactive $q1 1->2 must recompute 30-person AA share ¥1.29 without scrubbing',
+    );
+    assert.equal(updatedText.includes('实时锁定价'), false);
+    assert.ok(
+      reportedQtyHistory.some((entry) => entry.skuId === 'sku-1' && entry.qty === 2),
+      'Stepper mutation must propagate $q1=2 through runtimeBridge.reportSkuQty',
+    );
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    if (prevGlobals.window === undefined) delete globalThis.window;
+    else globalThis.window = prevGlobals.window;
+    if (prevGlobals.document === undefined) delete globalThis.document;
+    else globalThis.document = prevGlobals.document;
+    if (prevGlobals.HTMLElement === undefined) delete globalThis.HTMLElement;
+    else globalThis.HTMLElement = prevGlobals.HTMLElement;
+    if (prevGlobals.Node === undefined) delete globalThis.Node;
+    else globalThis.Node = prevGlobals.Node;
+    if (prevGlobals.IS_REACT_ACT_ENVIRONMENT === undefined) {
+      delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    } else {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = prevGlobals.IS_REACT_ACT_ENVIRONMENT;
+    }
+  }
+
+  // Verify @AuthUnitPrice fallback Chart bar survives when unitPriceLabel is absent, while
+  // fabricated unitYuan literal (0.99) on a no-unit-label SKU is still dropped
+  const noUnitSkuAuth = {
+    proposalId: 'draft-no-unit-1',
+    itemsBySku: {
+      'sku-plain': {
+        skuId: 'sku-plain',
+        title: '经典原味贝果',
+        priceCent: 1290,
+        unitPriceCent: 1290,
+        unitPriceLabel: '',
+        available: 8,
+        tradable: true,
+      },
+    },
+  };
+  const fallbackUnitChartRows = sanitizeChartRows(
+    [
+      { name: '经典原味贝果', unitYuan: 12.9 },
+      { name: '经典原味贝果', unitYuan: 0.99 },
+    ],
+    computeAllowedAuthorityNumbers(noUnitSkuAuth),
+  );
+  assert.equal(fallbackUnitChartRows.length, 1);
+  assert.equal(fallbackUnitChartRows[0].unitYuan, 12.9);
 });
