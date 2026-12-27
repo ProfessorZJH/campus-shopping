@@ -17,6 +17,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  (e: 'ready'): void;
   (
     e: 'draft-change',
     payload: {
@@ -30,9 +31,16 @@ const containerRef = ref<HTMLElement | null>(null);
 const qtyBySku: Record<string, number> = {};
 let budgetCentVal: number | undefined;
 let lastEmittedSig = '';
+let hasEmittedReady = false;
 let islandHandle: OpenUiIslandHandle | null = null;
 let themeObserver: MutationObserver | null = null;
 let pendingRafId: number | null = null;
+
+function handleIslandReady() {
+  if (hasEmittedReady) return;
+  hasEmittedReady = true;
+  emit('ready');
+}
 
 function readColorMode(): 'light' | 'dark' {
   if (typeof document === 'undefined') return 'light';
@@ -78,6 +86,7 @@ function syncIslandImmediate() {
     streaming: Boolean(props.streaming),
     mode: readColorMode(),
     bridge,
+    onReady: handleIslandReady,
   });
 }
 
@@ -105,6 +114,7 @@ onMounted(() => {
     streaming: Boolean(props.streaming),
     mode: readColorMode(),
     bridge,
+    onReady: handleIslandReady,
   });
   if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
     themeObserver = new MutationObserver(() => syncIslandImmediate());

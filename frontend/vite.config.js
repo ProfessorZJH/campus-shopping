@@ -1,29 +1,9 @@
 import { defineConfig } from 'vite';
 import vue from '@vitejs/plugin-vue';
-import { fileURLToPath } from 'node:url';
-import { resolve } from 'node:path';
-
-const rootDir = fileURLToPath(new URL('./', import.meta.url));
+import { openuiStaticCssPlugin } from './scripts/openuiStaticCssPlugin.mjs';
 
 export default defineConfig({
-  plugins: [vue()],
-  resolve: {
-    alias: [
-      { find: '@iui/protocol', replacement: resolve(rootDir, '../genui-engine/protocol') },
-      { find: '@iui/runtime', replacement: resolve(rootDir, '../genui-engine/runtime') },
-      {
-        find: /^quickjs-emscripten-core$/,
-        replacement: resolve(rootDir, 'node_modules/quickjs-emscripten-core/dist/index.mjs'),
-      },
-      {
-        find: /^@jitl\/quickjs-ng-wasmfile-release-sync$/,
-        replacement: resolve(
-          rootDir,
-          'node_modules/@jitl/quickjs-ng-wasmfile-release-sync/dist/index.mjs',
-        ),
-      },
-    ],
-  },
+  plugins: [openuiStaticCssPlugin(), vue()],
   worker: {
     format: 'es',
   },
@@ -31,12 +11,12 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': { target: 'http://127.0.0.1:8091', changeOrigin: false },
-      '/media': { target: 'http://127.0.0.1:8091', changeOrigin: false }
-    }
+      '/media': { target: 'http://127.0.0.1:8091', changeOrigin: false },
+    },
   },
   base: './',
   build: {
     outDir: 'dist',
-    emptyOutDir: true
-  }
-})
+    emptyOutDir: true,
+  },
+});

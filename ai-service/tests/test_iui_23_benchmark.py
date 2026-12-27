@@ -54,7 +54,7 @@ def test_multi_layout_routing_lifts_single_white_card_constraint():
     }
     prompt = build_single_stream_interleaved_prompt("对比两款无糖茶哪个更划算", draft, authority)
     assert "side_by_side_editorial" in prompt
-    assert "<Grid columns={2}" in prompt
+    assert "Grid([" in prompt
     assert "无需千篇一律套厚白底卡片" in prompt
 
 

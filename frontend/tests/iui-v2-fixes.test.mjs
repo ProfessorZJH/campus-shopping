@@ -12,93 +12,6 @@ registerSfcTestHooks();
 
 const FRONTEND_SRC_ROOT = fileURLToPath(new URL('../src', import.meta.url));
 
-const { createStateIdentity, isolateKeyOf } = await import('@iui/protocol/index.ts');
-const {
-  acquireSharedSandboxClient,
-  cancelScheduledIsolateDispose,
-  getSharedSandboxLifecycleStats,
-  releaseSharedSandboxClient,
-  resetSharedSandboxClientForTest,
-  scheduleIsolateDispose,
-  setSharedSandboxClientFactoryForTest,
-} = await import('../src/genui/iui/sharedClient.ts');
-
-function createFakeSandboxClient() {
-  const calls = {
-    loadProgram: [],
-    dispatchEvent: [],
-    setAuthority: [],
-    dispose: [],
-    terminate: 0,
-  };
-  let nextLoadDeferred = null;
-  const client = {
-    calls,
-    deferNextLoad() {
-      let resolve;
-      let reject;
-      const promise = new Promise((res, rej) => {
-        resolve = res;
-        reject = rej;
-      });
-      nextLoadDeferred = { promise, resolve, reject };
-      return nextLoadDeferred;
-    },
-    async loadProgram(program, _limits, opts) {
-      calls.loadProgram.push({ program, opts });
-      if (nextLoadDeferred) {
-        const d = nextLoadDeferred;
-        nextLoadDeferred = null;
-        return d.promise;
-      }
-      return {
-        protocolVersion: 'genui-proto/1.0.0',
-        identity: program.identity,
-        programVersion: program.programVersion || 1,
-        renderSequence: calls.loadProgram.length,
-        tree: { id: 'root', component: 'Stack', props: {}, children: [] },
-        activeEventIds: [],
-        patches: [],
-        reconcileStats: { patchedNodes: 0, replacedNodes: 0, totalNodes: 1 },
-        executionMs: 1,
-        stateKeys: [],
-        warnings: [],
-        proposalDraft: [{ skuId: 'sku-1', quantity: 2 }],
-        proposalBudgetCent: 1000,
-      };
-    },
-    async setAuthority(identity, authority) {
-      calls.setAuthority.push({ identity, authority });
-      return null;
-    },
-    async dispatchEvent(dispatch) {
-      calls.dispatchEvent.push(dispatch);
-      return {
-        protocolVersion: 'genui-proto/1.0.0',
-        identity: dispatch.identity,
-        programVersion: dispatch.programVersion,
-        renderSequence: 99,
-        tree: { id: 'root', component: 'Stack', props: {}, children: [] },
-        activeEventIds: [],
-        patches: [],
-        reconcileStats: { patchedNodes: 0, replacedNodes: 0, totalNodes: 1 },
-        executionMs: 1,
-        stateKeys: [],
-        warnings: [],
-        proposalDraft: [{ skuId: 'sku-1', quantity: 1 }],
-        proposalBudgetCent: 2000,
-      };
-    },
-    async dispose(identity) {
-      calls.dispose.push(isolateKeyOf(identity));
-    },
-    terminate() {
-      calls.terminate += 1;
-    },
-  };
-  return client;
-}
-
 /**
  * Compiles a Vue 3 `<script setup>` SFC with `@vue/compiler-sfc` + TypeScript so tests
  * execute the REAL component script logic with controlled dependency injection.
@@ -134,76 +47,7 @@ async function loadSetupSfcModule(relPath, extraDeps = {}) {
   };
 }
 
-test('sharedClient: ref-counted lifecycle, grace-window remount cancel, isolate dispose, and idle worker recycle', async (t) => {
-  resetSharedSandboxClientForTest();
-  t.after(() => resetSharedSandboxClientForTest());
-
-  const fakeClients = [];
-  setSharedSandboxClientFactoryForTest(() => {
-    const c = createFakeSandboxClient();
-    fakeClients.push(c);
-    return c;
-  });
-
-  const idA = createStateIdentity({ conversationId: 'c1', messageId: 'm1', instanceId: 'iui-1' });
-  const idB = createStateIdentity({ conversationId: 'c1', messageId: 'm2', instanceId: 'iui-1' });
-
-  const c1 = acquireSharedSandboxClient();
-  const c2 = acquireSharedSandboxClient();
-  assert.equal(c1, c2);
-  assert.equal(getSharedSandboxLifecycleStats().activeRefCount, 2);
-
-  // Grace-window cancellation (streaming -> completed handoff with same isolateKey)
-  scheduleIsolateDispose(idA, 40);
-  assert.equal(getSharedSandboxLifecycleStats().pendingDisposeCount, 1);
-  assert.equal(cancelScheduledIsolateDispose(idA), true);
-  assert.equal(getSharedSandboxLifecycleStats().pendingDisposeCount, 0);
-  await new Promise((r) => setTimeout(r, 60));
-  assert.deepEqual(c1.calls.dispose, []);
-
-  // Grace-window expiration disposes isolate cleanly
-  scheduleIsolateDispose(idB, 25);
-  await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(c1.calls.dispose, [isolateKeyOf(idB)]);
-
-  // Releasing 1 of 2 refs does NOT trigger idle recycle
-  releaseSharedSandboxClient(40);
-  assert.equal(getSharedSandboxLifecycleStats().activeRefCount, 1);
-  assert.equal(getSharedSandboxLifecycleStats().hasIdleRecycleTimer, false);
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal(c1.calls.terminate, 0);
-
-  // Releasing last ref starts idle recycle, but re-acquiring before timeout cancels recycle
-  releaseSharedSandboxClient(50);
-  assert.equal(getSharedSandboxLifecycleStats().activeRefCount, 0);
-  assert.equal(getSharedSandboxLifecycleStats().hasIdleRecycleTimer, true);
-  const c3 = acquireSharedSandboxClient();
-  assert.equal(c3, c1);
-  assert.equal(getSharedSandboxLifecycleStats().hasIdleRecycleTimer, false);
-  await new Promise((r) => setTimeout(r, 70));
-  assert.equal(c1.calls.terminate, 0);
-
-  // Releasing last ref and letting idle recycle fire terminates worker & clears singleton
-  releaseSharedSandboxClient(30);
-  await new Promise((r) => setTimeout(r, 60));
-  assert.equal(c1.calls.terminate, 1);
-  assert.equal(getSharedSandboxLifecycleStats().hasClient, false);
-
-  // Next mount creates a fresh worker client cleanly
-  const fresh = acquireSharedSandboxClient();
-  assert.notEqual(fresh, c1);
-  assert.equal(fakeClients.length, 2);
-});
-
-test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on change, and unmount async guard', async (t) => {
-  resetSharedSandboxClientForTest();
-  t.after(() => resetSharedSandboxClientForTest());
-
-  const fakeClient = createFakeSandboxClient();
-  setSharedSandboxClientFactoryForTest(() => fakeClient);
-
-  const protocolMod = await import('@iui/protocol/index.ts');
-  const sharedClientMod = await import('../src/genui/iui/sharedClient.ts');
+test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on change, and unmount async guard', async () => {
   const unmountCallbacks = [];
   const vueHarness = {
     ...VueRuntime,
@@ -213,10 +57,6 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
 
   const { component } = await loadSetupSfcModule('genui/iui/IntelligentUiBlock.vue', {
     vue: vueHarness,
-    '@iui/protocol/index.ts': protocolMod,
-    './sharedClient.ts': sharedClientMod,
-    './renderer/GenUiNodeRenderer.vue': { default: {} },
-    './renderer/context.ts': { IUI_AUTHORITY_KEY: Symbol('auth') },
     './intelligent-ui.css': {},
   });
 
@@ -228,13 +68,7 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
         conversationId: 'c-iui',
         messageId: 'm-iui',
         commitReady: true,
-        program: {
-          protocolVersion: 'genui-proto/1.0.0',
-          programVersion: 1,
-          codeHash: 'h1',
-          code: '/* compiled */',
-          completed: true,
-        },
+        openui: 'root = Col([Title("无糖茶")])',
         authority: {
           itemsBySku: {
             'sku-1': {
@@ -272,9 +106,12 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
     expose: () => {},
   });
 
-  // Wait for initial loadProgram to resolve:
-  // Fake client returns proposalDraft [{ skuId: 'sku-1', quantity: 2 }] (total 1200c) and proposalBudgetCent = 1000c!
-  await new Promise((r) => setTimeout(r, 10));
+  // Trigger OpenUI island draft report: sku-1 x2 = 1200c against budget 1000c!
+  setupState.handleOpenUiDraftChange({
+    items: [{ skuId: 'sku-1', quantity: 2 }],
+    budgetCent: 1000,
+  });
+  await VueRuntime.nextTick();
 
   assert.equal(setupState.reportedBudgetCent.value, 1000);
   assert.equal(setupState.activeBudgetCent.value, 1000);
@@ -287,8 +124,11 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
   assert.equal(setupState.overBudgetArmed.value, true);
   assert.equal(emitted.filter((e) => e.event === 'confirm').length, 0);
 
-  // Changing budget or selection auto-resets overBudgetArmed to false!
-  setupState.reportedBudgetCent.value = 1100;
+  // Changing budget auto-resets overBudgetArmed to false!
+  setupState.handleOpenUiDraftChange({
+    items: [{ skuId: 'sku-1', quantity: 2 }],
+    budgetCent: 1100,
+  });
   await VueRuntime.nextTick();
   assert.equal(setupState.overBudgetArmed.value, false);
   assert.equal(setupState.overBudgetCent.value, 100);
@@ -306,105 +146,35 @@ test('IntelligentUiBlock: over-budget 2-step danger confirmation, auto-reset on 
   });
 
   // When within budget (overBudgetCent === 0), single click emits confirm immediately
-  setupState.reportedBudgetCent.value = 1500;
+  setupState.handleOpenUiDraftChange({
+    items: [{ skuId: 'sku-1', quantity: 2 }],
+    budgetCent: 1500,
+  });
   await VueRuntime.nextTick();
   assert.equal(setupState.overBudgetCent.value, 0);
   setupState.handleConfirmClick();
   assert.equal(emitted.filter((e) => e.event === 'confirm').length, 2);
 
-  // Unmount schedules isolate disposal, releases refCount, and guards late-resolving async program loads
-  const deferred = fakeClient.deferNextLoad();
-  props.block = {
-    ...props.block,
-    props: {
-      ...props.block.props,
-      program: {
-        protocolVersion: 'genui-proto/1.0.0',
-        programVersion: 2,
-        codeHash: 'h2',
-        code: '/* v2 */',
-        completed: true,
-      },
-    },
-  };
-  await VueRuntime.nextTick();
+  // After unmount runs, late draft-change callbacks must be ignored cleanly
   assert.equal(unmountCallbacks.length, 1);
   unmountCallbacks[0]();
 
-  assert.equal(getSharedSandboxLifecycleStats().activeRefCount, 0);
-  assert.equal(getSharedSandboxLifecycleStats().pendingDisposeCount, 1);
-  assert.equal(getSharedSandboxLifecycleStats().hasIdleRecycleTimer, true);
-
   const emittedCountAtUnmount = emitted.length;
-  deferred.resolve({
-    protocolVersion: 'genui-proto/1.0.0',
-    identity: createStateIdentity({
-      conversationId: 'c-iui',
-      messageId: 'm-iui',
-      instanceId: 'iui-1',
-    }),
-    programVersion: 2,
-    renderSequence: 2,
-    tree: { id: 'late-root', component: 'Stack', props: {}, children: [] },
-    activeEventIds: [],
-    patches: [],
-    reconcileStats: { patchedNodes: 0, replacedNodes: 0, totalNodes: 1 },
-    executionMs: 1,
-    stateKeys: [],
-    warnings: [],
-    proposalDraft: [{ skuId: 'sku-1', quantity: 5 }],
-    proposalBudgetCent: 9999,
+  setupState.handleOpenUiDraftChange({
+    items: [{ skuId: 'sku-1', quantity: 5 }],
+    budgetCent: 9999,
   });
-  await new Promise((r) => setTimeout(r, 10));
+  await VueRuntime.nextTick();
   assert.equal(
     setupState.reportedBudgetCent.value,
     1500,
-    'late async response after unmount must not mutate refs',
+    'late draft change after unmount must not mutate refs',
   );
   assert.equal(
     emitted.length,
     emittedCountAtUnmount,
-    'late async response after unmount must not emit',
+    'late draft change after unmount must not emit',
   );
-});
-
-test('IuiSlider: unmount cancels pending trailing throttle timer cleanly', async () => {
-  const unmountCallbacks = [];
-  const vueHarness = {
-    ...VueRuntime,
-    onBeforeUnmount: (cb) => unmountCallbacks.push(cb),
-  };
-  const { component } = await loadSetupSfcModule('genui/iui/renderer/primitives/IuiSlider.vue', {
-    vue: vueHarness,
-  });
-
-  const emitted = [];
-  const state = component.setup(
-    {
-      id: 'sl-1',
-      min: 0,
-      max: 100,
-      step: 1,
-      value: 20,
-      disabled: false,
-      eventId: 'evt-sl',
-    },
-    {
-      emit: (e, id, val) => emitted.push([e, id, val]),
-      expose: () => {},
-    },
-  );
-
-  // Leading emit immediately, second call schedules trailing timer
-  state.onInput({ target: { value: '30' } });
-  state.onInput({ target: { value: '40' } });
-  assert.deepEqual(emitted, [['dispatch', 'evt-sl', 30]]);
-
-  // Unmount before 40ms timer fires -> trailing emit must NEVER fire
-  assert.equal(unmountCallbacks.length, 1);
-  unmountCallbacks[0]();
-  await new Promise((r) => setTimeout(r, 80));
-  assert.deepEqual(emitted, [['dispatch', 'evt-sl', 30]]);
 });
 
 test('Guide.vue: memory deletion/clear failures rollback userMemory and notify with traceId, and guest skips /cart & /orders', async (t) => {
@@ -536,8 +306,7 @@ test('Guide.vue: memory deletion/clear failures rollback userMemory and notify w
 test('Visual/layout collision & zero-<style scoped> regression guards', () => {
   const checkedVueFiles = [
     'genui/iui/IntelligentUiBlock.vue',
-    'genui/iui/renderer/primitives/IuiProgress.vue',
-    'genui/iui/renderer/primitives/IuiSlider.vue',
+    'genui/openui/OpenUiHost.vue',
     'components/GuideComposer.vue',
     'components/GuideRecommendations.vue',
     'pages/Guide.vue',

@@ -37,8 +37,8 @@
   --g-shadow-hover: none;
   --g-shadow-float: 0 1px 2px rgba(0, 0, 0, 0.12);
   --g-font:
-    -apple-system-body, ui-sans-serif, -apple-system, system-ui, 'PingFang SC',
-    'HarmonyOS Sans SC', 'Segoe UI', Helvetica, Arial, sans-serif;
+    -apple-system-body, ui-sans-serif, -apple-system, system-ui, 'PingFang SC', 'HarmonyOS Sans SC',
+    'Segoe UI', Helvetica, Arial, sans-serif;
   --g-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 
   --iui-bg: transparent;
@@ -88,6 +88,26 @@
 
 .iui-root .iui-canvas-flow {
   animation: iuiFadeIn 0.24s var(--g-ease) both;
+}
+
+.iui-root .iui-canvas-flow.is-loading-island {
+  min-height: 112px;
+}
+
+.iui-openui-scope .openui-intelligent-col > * {
+  animation: iuiFadeIn 0.24s var(--g-ease) both;
+}
+
+.iui-openui-scope .openui-intelligent-col > *:nth-child(2) {
+  animation-delay: 0.03s;
+}
+
+.iui-openui-scope .openui-intelligent-col > *:nth-child(3) {
+  animation-delay: 0.06s;
+}
+
+.iui-openui-scope .openui-intelligent-col > *:nth-child(n + 4) {
+  animation-delay: 0.09s;
 }
 
 @keyframes iuiPulse {
@@ -1948,8 +1968,12 @@
   border-radius: 9999px;
   background: #ffffff;
   border: 2px solid var(--iui-ink);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18), 0 1px 2px rgba(15, 23, 42, 0.08);
-  transition: transform 0.16s var(--iui-ease), box-shadow 0.16s var(--iui-ease);
+  box-shadow:
+    0 2px 8px rgba(15, 23, 42, 0.18),
+    0 1px 2px rgba(15, 23, 42, 0.08);
+  transition:
+    transform 0.16s var(--iui-ease),
+    box-shadow 0.16s var(--iui-ease);
 }
 
 .iui-root .iui-slider-native:hover::-webkit-slider-thumb {
@@ -2448,16 +2472,36 @@
   background: #059669;
 }
 
-.iui-root .iui-tbl-bar--10 { width: 10%; }
-.iui-root .iui-tbl-bar--20 { width: 20%; }
-.iui-root .iui-tbl-bar--30 { width: 30%; }
-.iui-root .iui-tbl-bar--40 { width: 40%; }
-.iui-root .iui-tbl-bar--50 { width: 50%; }
-.iui-root .iui-tbl-bar--60 { width: 60%; }
-.iui-root .iui-tbl-bar--70 { width: 70%; }
-.iui-root .iui-tbl-bar--80 { width: 80%; }
-.iui-root .iui-tbl-bar--90 { width: 90%; }
-.iui-root .iui-tbl-bar--100 { width: 100%; }
+.iui-root .iui-tbl-bar--10 {
+  width: 10%;
+}
+.iui-root .iui-tbl-bar--20 {
+  width: 20%;
+}
+.iui-root .iui-tbl-bar--30 {
+  width: 30%;
+}
+.iui-root .iui-tbl-bar--40 {
+  width: 40%;
+}
+.iui-root .iui-tbl-bar--50 {
+  width: 50%;
+}
+.iui-root .iui-tbl-bar--60 {
+  width: 60%;
+}
+.iui-root .iui-tbl-bar--70 {
+  width: 70%;
+}
+.iui-root .iui-tbl-bar--80 {
+  width: 80%;
+}
+.iui-root .iui-tbl-bar--90 {
+  width: 90%;
+}
+.iui-root .iui-tbl-bar--100 {
+  width: 100%;
+}
 
 .iui-root .iui-tbl-pill {
   display: inline-flex;
@@ -2538,6 +2582,12 @@
 .iui-root .iui-over-budget-note {
   font-size: 11.5px;
   color: var(--g-danger);
+  line-height: 1.35;
+}
+
+.iui-root .iui-action-micro-note {
+  font-size: 11.5px;
+  color: var(--g-subtle);
   line-height: 1.35;
 }
 
@@ -3416,18 +3466,115 @@
   border-color: #0d0d0d;
 }
 
-/* OpenUI React Island Editorial Framing & Dark Mode Parity */
+/* OpenUI React Island Editorial Framing & OpenAI DIL Minimalist Polish */
 .iui-root .iui-openui-scope .openui-card-card {
   background: var(--iui-surface-card);
-  border: 1px solid var(--iui-border);
+  border: 1px solid rgba(0, 0, 0, 0.09);
   border-radius: 16px;
-  padding: 18px;
+  padding: 20px;
   box-shadow: none;
 }
 
 .iui-root .iui-openui-scope .openui-card-sunk {
   box-shadow: none;
   border: 1px solid transparent;
+  background: #fcfcfc;
+}
+
+.iui-root .iui-dil-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+
+.iui-root .iui-dil-summary__grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.iui-root .iui-dil-summary__cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.iui-root .iui-dil-summary__label {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--iui-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iui-root .iui-dil-summary__val {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--iui-ink);
+}
+
+.iui-root .iui-dil-summary__val.is-success {
+  color: #00692a;
+}
+
+.iui-root .iui-dil-summary__val.is-danger {
+  color: #fa423e;
+}
+
+.iui-root .iui-dil-summary__track {
+  width: 100%;
+  height: 3px;
+  border-radius: 9999px;
+  background: #f3f3f3;
+  overflow: hidden;
+}
+
+.iui-root .iui-dil-summary__fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: #459b78;
+  transition:
+    width 0.2s var(--g-ease),
+    background-color 0.2s var(--g-ease);
+}
+
+.iui-root .iui-dil-summary__fill.is-danger {
+  background: #dc4444;
+}
+
+.iui-root .iui-dil-summary__over {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: #fa423e;
+  background: transparent;
+  padding: 0;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-openui-scope .openui-card-card {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-openui-scope .openui-card-sunk {
+  background: #1f232d;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-dil-summary__val.is-success {
+  color: #34d399;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-dil-summary__val.is-danger,
+html[data-color-mode='dark'] .iui-root .iui-dil-summary__over {
+  color: #f87171;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-dil-summary__track {
+  background: rgba(255, 255, 255, 0.1);
 }
 
 html[data-color-mode='dark'] .iui-root .iui-action-bar {

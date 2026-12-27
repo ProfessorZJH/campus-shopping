@@ -10,7 +10,28 @@ html:has(.ai-guide-mode),
 html:has(.consumer-page-ai) {
   scrollbar-gutter: auto;
 }
-.consumer-shell.consumer-page-ai {
+html .consumer-shell.consumer-page-ai,
+html[data-consumer-theme] .consumer-shell.consumer-page-ai {
+  --bg-canvas: #ffffff;
+  --bg-canvas-end: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f7f7f8;
+  --bg-hover: #efefef;
+  --ink-primary: #0d0d0d;
+  --ink-secondary: #5d5d5d;
+  --ink-muted: #8f8f8f;
+  --border-subtle: rgba(0, 0, 0, 0.06);
+  --border-default: rgba(0, 0, 0, 0.09);
+  --border-control: rgba(0, 0, 0, 0.14);
+  --color-brand: #10a37f;
+  --color-brand-hover: #0d8a6a;
+  --color-brand-strong: #0a6e55;
+  --color-brand-soft: rgba(16, 163, 127, 0.08);
+  --color-brand-border: rgba(16, 163, 127, 0.22);
+  --color-focus: #0d0d0d;
+  --color-price: #0d0d0d;
+  --gradient-brand: linear-gradient(180deg, #1a1a1a 0%, #0d0d0d 100%);
+  --gradient-buy: linear-gradient(180deg, #1a1a1a 0%, #0d0d0d 100%);
   --ai-bg-canvas: #ffffff;
   --ai-bg-sidebar: #f9f9f9;
   --ai-bg-surface: #f4f4f4;
@@ -61,6 +82,46 @@ html:has(.consumer-page-ai) {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+}
+html[data-color-mode='dark'] .consumer-shell.consumer-page-ai,
+html[data-color-mode='dark'][data-consumer-theme] .consumer-shell.consumer-page-ai {
+  --bg-canvas: #14161b;
+  --bg-canvas-end: #14161b;
+  --bg-surface: #181b22;
+  --bg-subtle: #20242e;
+  --bg-hover: #282d3a;
+  --ink-primary: #f3f4f6;
+  --ink-secondary: #cbd5e1;
+  --ink-muted: #94a3b8;
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.09);
+  --border-control: rgba(255, 255, 255, 0.16);
+  --color-brand: #34d399;
+  --color-brand-hover: #10b981;
+  --color-brand-strong: #6ee7b7;
+  --color-brand-soft: rgba(52, 211, 153, 0.14);
+  --color-brand-border: rgba(52, 211, 153, 0.28);
+  --color-focus: #f3f4f6;
+  --color-price: #f3f4f6;
+  --gradient-brand: linear-gradient(180deg, #ffffff 0%, #e5e7eb 100%);
+  --gradient-buy: linear-gradient(180deg, #ffffff 0%, #e5e7eb 100%);
+  --ai-bg-canvas: #14161b;
+  --ai-bg-sidebar: #111318;
+  --ai-bg-surface: #1f232d;
+  --ai-bg-hover: #282d3a;
+  --ai-border: rgba(255, 255, 255, 0.09);
+  --ai-border-strong: rgba(255, 255, 255, 0.16);
+  --ai-ink-primary: #f3f4f6;
+  --ai-ink-secondary: #cbd5e1;
+  --ai-ink-muted: #94a3b8;
+  --ai-cta-bg: #f3f4f6;
+  --ai-cta-hover: #ffffff;
+  --ai-cta-ink: #111318;
+  --ai-accent: #34d399;
+  --ai-accent-soft: rgba(52, 211, 153, 0.14);
+  --ai-accent-border: rgba(52, 211, 153, 0.28);
+  background: var(--ai-bg-canvas);
+  color: var(--ai-ink-primary);
 }
 .consumer-shell.consumer-page-ai .consumer-ai-fullbleed,
 .guide-chatgpt-shell {
@@ -477,7 +538,6 @@ html:has(.consumer-page-ai) {
   font: 600 11px/1.3 var(--font-sans);
   white-space: nowrap;
 }
-.guide-topbar-live-pill,
 .genui-widget-badge.is-live,
 .genui-tag.is-best,
 .genui-tag.is-stock,
@@ -487,6 +547,61 @@ html:has(.consumer-page-ai) {
 .canvas-stock-pill {
   background: var(--ai-accent-soft);
   color: var(--ai-accent);
+}
+.guide-topbar-live-pill {
+  gap: 5px;
+  padding: 2px 6px;
+  background: transparent;
+  color: var(--ai-ink-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.guide-topbar-cart-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--ai-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ai-ink-secondary);
+  font: 500 12.5px/1 var(--font-sans);
+  white-space: nowrap;
+  transition:
+    background-color 0.14s ease,
+    border-color 0.14s ease,
+    color 0.14s ease;
+}
+.guide-topbar-cart-pill:hover {
+  background: var(--ai-bg-surface);
+  border-color: var(--ai-border-strong);
+  color: var(--ai-ink-primary);
+}
+.guide-constraint-bar.is-minimal-actions {
+  gap: 4px;
+}
+.guide-composer-quiet-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ai-ink-muted);
+  font: 500 12.5px/1 var(--font-sans);
+  white-space: nowrap;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease;
+}
+.guide-composer-quiet-action:hover:not(:disabled) {
+  background: var(--ai-bg-surface);
+  color: var(--ai-ink-primary);
 }
 .rec-same-store-ok {
   background: #f4f5f7;
@@ -1101,6 +1216,10 @@ details.citation-chip > summary::-webkit-details-marker {
   height: 6px;
   border-radius: 999px;
   background: var(--ai-accent);
+}
+.guide-topbar-dot {
+  width: 5px;
+  height: 5px;
 }
 .guide-chatgpt-shell .account-pill.guide-topbar-account,
 .guide-scroll-bottom-btn {

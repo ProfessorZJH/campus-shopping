@@ -1,35 +1,30 @@
 <script setup lang="ts">
-import {
-  computed,
-  defineAsyncComponent,
-  onBeforeUnmount,
-  provide,
-  ref,
-  shallowRef,
-  watch,
-} from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
 import type { GenUiBlock } from '../../components/genui/types';
-import {
-  createStateIdentity,
-  HostReconciler,
-  isolateKeyOf,
-  type AuthoritySnapshot,
-  type ProgramUpdate,
-  type ProposalDraftItem,
-  type RenderInstruction,
-  type SafePropValue,
-  type StateIdentity,
-  type VNode,
-} from '@iui/protocol/index.ts';
-import {
-  acquireSharedSandboxClient,
-  cancelScheduledIsolateDispose,
-  releaseSharedSandboxClient,
-  scheduleIsolateDispose,
-} from './sharedClient.ts';
-import GenUiNodeRenderer from './renderer/GenUiNodeRenderer.vue';
-import { IUI_AUTHORITY_KEY } from './renderer/context.ts';
 import './intelligent-ui.css';
+
+export interface ProposalDraftItem {
+  skuId: string;
+  quantity: number;
+}
+
+export interface AuthoritySnapshot {
+  itemsBySku: Record<string, Record<string, any>>;
+  items: Array<Record<string, any>>;
+  planTitle?: string;
+  citationsByDocId: Record<string, any>;
+  defaultSkuIds: string[];
+  selectableSkuIds: string[];
+  proposalQuantities: Record<string, number>;
+  budgetMaxCent: number | null;
+  headcount: number | null;
+  proposalId: string | null;
+  proposalRevision: number | null;
+  proposalStatus: string;
+  expiresAt: string | null;
+  commitReady: boolean;
+  sameStoreUnavailable: boolean;
+}
 
 const OpenUiHost = defineAsyncComponent(() => import('../openui/OpenUiHost.vue'));
 
@@ -85,63 +80,18 @@ const emit = defineEmits<{
   'inspect-sku': [skuId: string, label: string];
 }>();
 
-const client = acquireSharedSandboxClient();
-const rootTree = shallowRef<VNode | null>(null);
+const islandReady = ref(false);
 const runtimeError = ref<string | null>(null);
 const draftItems = ref<ProposalDraftItem[] | null>(null);
 const reportedBudgetCent = ref<number | null>(null);
 const overBudgetArmed = ref(false);
-const lastLoadedVersion = ref(0);
-const lastLoadedHash = ref('');
-const lastAuthoritySig = ref('');
 
-let reconciler: HostReconciler | null = null;
-let reconcilerKey = '';
-let eventSeq = 0;
-let syncInFlight = false;
-let syncQueued = false;
 let isUnmounted = false;
-let activeTrackedIdentity: StateIdentity | null = null;
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (err instanceof Error && err.message) return err.message;
-  if (err && typeof err === 'object') {
-    const rec = err as Record<string, unknown>;
-    if (typeof rec.message === 'string' && rec.message.trim()) return rec.message.trim();
-    if (typeof rec.errorCode === 'string' && rec.errorCode.trim()) return rec.errorCode.trim();
-  }
-  return fallback;
-}
-
-function normalizeSafeId(raw: unknown, fallback: string): string {
-  const s = String(raw || '').trim();
-  const cleaned = s.replace(/[^A-Za-z0-9._:-]/g, '_').slice(0, 100);
-  if (!cleaned || !/^[A-Za-z0-9]/.test(cleaned)) return fallback;
-  return cleaned;
-}
-
-const resolvedIdentity = computed<StateIdentity>(() => {
-  const p = (props.block.props || {}) as Record<string, any>;
-  const incoming = p.program?.identity;
-  if (incoming && typeof incoming === 'object' && incoming.messageId) {
-    return createStateIdentity({
-      conversationId: normalizeSafeId(incoming.conversationId, 'guide'),
-      messageId: normalizeSafeId(incoming.messageId, normalizeSafeId(props.block.id, 'iui-msg')),
-      instanceId: 'iui-1',
-    });
-  }
-  const msgKey = normalizeSafeId(p.messageId || props.block.id, 'iui-msg');
-  return createStateIdentity({
-    conversationId: normalizeSafeId(p.conversationId, 'guide'),
-    messageId: msgKey,
-    instanceId: 'iui-1',
-  });
-});
 
 // Build immutable authoritative catalog snapshot by merging Java hydration + LIVE price/inventory updates
-const effectiveAuthority = computed<AuthoritySnapshot & { planTitle?: string }>(() => {
+const effectiveAuthority = computed<AuthoritySnapshot>(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
-  const rawAuth = (bp.authority || {}) as Partial<AuthoritySnapshot> & { planTitle?: string };
+  const rawAuth = (bp.authority || {}) as Partial<AuthoritySnapshot>;
   const itemsBySku: Record<string, any> = {};
   for (const [k, v] of Object.entries(rawAuth.itemsBySku || {})) {
     if (v && typeof v === 'object') {
@@ -191,7 +141,7 @@ const effectiveAuthority = computed<AuthoritySnapshot & { planTitle?: string }>(
       };
     }
   }
-  // Overlay live truth from active displayItems / knownItems so price/inventory changes never drift in canvas
+  // Overlay live truth from active displayItems / knownItems so price/inventory changes never drift
   const liveSources = [
     ...(Array.isArray(props.knownItems) ? props.knownItems : []),
     ...(Array.isArray(props.displayItems) ? props.displayItems : []),
@@ -269,7 +219,6 @@ const effectiveAuthority = computed<AuthoritySnapshot & { planTitle?: string }>(
     Array.isArray(rawAuth.selectableSkuIds) && rawAuth.selectableSkuIds.length
       ? rawAuth.selectableSkuIds
       : Object.keys(itemsBySku);
-  // Keep selectableSkuIds synchronized with live tradable truth
   const selectableSkuIds = baseSelectable.filter((id) => itemsBySku[id]?.tradable !== false);
   const resolvedPlanTitle = String(
     rawAuth.planTitle ?? bp.planTitle ?? bp.lockedDraft?.planTitle ?? '',
@@ -298,8 +247,6 @@ const effectiveAuthority = computed<AuthoritySnapshot & { planTitle?: string }>(
   };
 });
 
-provide(IUI_AUTHORITY_KEY, effectiveAuthority);
-
 const skeletonPreviewItems = computed<Array<Record<string, any>>>(() =>
   ((effectiveAuthority.value.items || []) as Array<Record<string, any>>).slice(0, 5),
 );
@@ -311,31 +258,15 @@ const openuiCode = computed(() => {
 
 const isOpenUiMode = computed(() => Boolean(openuiCode.value));
 
-const isStreamingProgram = computed(() => {
-  const bp = (props.block.props || {}) as Record<string, any>;
-  if (isOpenUiMode.value) {
-    return Boolean(props.streaming || bp.streaming);
+watch(isOpenUiMode, (next) => {
+  if (!next) {
+    islandReady.value = false;
   }
-  return Boolean(props.streaming || bp.streaming || (bp.program && bp.program.completed === false));
 });
 
-const authoritySignature = computed(() => {
-  const auth = effectiveAuthority.value;
-  const itemSigs = Object.keys(auth.itemsBySku || {})
-    .sort()
-    .map((id) => {
-      const it = auth.itemsBySku[id];
-      return `${id}:${it.priceCent}:${it.available}:${it.tradable ? 1 : 0}:${it.quoteVersion ?? 0}`;
-    });
-  // Do NOT include proposalStatus in authoritySignature: confirming/rejecting a proposal
-  // only updates the host action bar and must NEVER trigger a QuickJS rerender that wipes
-  // charts or resets user-adjusted interactive state.
-  return JSON.stringify({
-    p: auth.proposalId,
-    r: auth.proposalRevision,
-    b: auth.budgetMaxCent,
-    items: itemSigs,
-  });
+const isStreamingProgram = computed(() => {
+  const bp = (props.block.props || {}) as Record<string, any>;
+  return Boolean(props.streaming || bp.streaming || bp.skeleton);
 });
 
 const statusLabel = computed(() => {
@@ -429,62 +360,6 @@ function syncDraftToHost(nextDraft: ProposalDraftItem[] | null | undefined) {
   }
 }
 
-function ensureReconciler(identity: StateIdentity): HostReconciler {
-  const key = isolateKeyOf(identity);
-  if (!reconciler || reconcilerKey !== key) {
-    reconciler = new HostReconciler(identity);
-    reconcilerKey = key;
-  }
-  return reconciler;
-}
-
-function applyInstruction(inst: RenderInstruction) {
-  if (isUnmounted) return;
-  const rec = ensureReconciler(resolvedIdentity.value);
-  const applied = rec.applyInstruction(inst);
-  if (applied.ok) {
-    rootTree.value = applied.tree;
-    runtimeError.value = null;
-  } else {
-    rootTree.value = inst.tree;
-  }
-  if (
-    typeof inst.proposalBudgetCent === 'number' &&
-    Number.isFinite(inst.proposalBudgetCent) &&
-    Number.isInteger(inst.proposalBudgetCent) &&
-    inst.proposalBudgetCent > 0
-  ) {
-    reportedBudgetCent.value = inst.proposalBudgetCent;
-  } else if (inst.proposalBudgetCent === null) {
-    reportedBudgetCent.value = null;
-  }
-  if (inst.proposalDraft !== undefined && inst.proposalDraft !== null) {
-    syncDraftToHost(inst.proposalDraft);
-  }
-}
-
-function toPlainJson<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
-async function syncProgramAndAuthority() {
-  if (isUnmounted) return;
-  if (syncInFlight) {
-    syncQueued = true;
-    return;
-  }
-  syncInFlight = true;
-  try {
-    do {
-      syncQueued = false;
-      if (isUnmounted) return;
-      await runSyncProgramOnce();
-    } while (syncQueued && !isUnmounted);
-  } finally {
-    syncInFlight = false;
-  }
-}
-
 function handleOpenUiDraftChange(payload: {
   items: Array<{ skuId: string; quantity: number }>;
   budgetCent?: number;
@@ -499,98 +374,6 @@ function handleOpenUiDraftChange(payload: {
   }
   if (Array.isArray(payload.items)) {
     syncDraftToHost(payload.items);
-  }
-}
-
-async function runSyncProgramOnce() {
-  if (isUnmounted || isOpenUiMode.value) return;
-  const bp = (props.block.props || {}) as Record<string, any>;
-  const rawProgram = bp.program as ProgramUpdate | undefined;
-  if (!rawProgram || typeof rawProgram.code !== 'string' || !rawProgram.code.trim()) {
-    return;
-  }
-  const identity = toPlainJson(resolvedIdentity.value);
-  cancelScheduledIsolateDispose(identity);
-  const plainAuthority = toPlainJson(effectiveAuthority.value);
-  const normalizedProgram: ProgramUpdate = toPlainJson({
-    ...rawProgram,
-    identity,
-    authority: plainAuthority,
-  });
-  const authSig = authoritySignature.value;
-
-  const rawVersion = Number(normalizedProgram.programVersion || 1);
-  const hash = String(normalizedProgram.codeHash || '');
-  const isStreamingFrame = Boolean(bp.streaming || !normalizedProgram.completed);
-
-  if (rawVersion === lastLoadedVersion.value && hash === lastLoadedHash.value) {
-    if (authSig !== lastAuthoritySig.value) {
-      lastAuthoritySig.value = authSig;
-      try {
-        const updated = await client.setAuthority(
-          identity,
-          plainAuthority as unknown as Record<string, unknown>,
-        );
-        if (isUnmounted) return;
-        if (updated && 'tree' in updated) {
-          applyInstruction(updated as RenderInstruction);
-        }
-      } catch {
-        // Keep current rendered tree on transient authority sync failure
-      }
-    }
-    return;
-  }
-  // 流式帧允许版本乱序跳过；已完成终态帧（含自修第二轮新编译会话）若 codeHash 变更则保证版本号严格单调递增，避免沙箱 VERSION_REGRESSION / VERSION_CONTENT_CONFLICT
-  if (rawVersion < lastLoadedVersion.value && isStreamingFrame) return;
-  const effectiveVersion =
-    !isStreamingFrame && rawVersion <= lastLoadedVersion.value && hash !== lastLoadedHash.value
-      ? lastLoadedVersion.value + 1
-      : rawVersion;
-  const loadableProgram: ProgramUpdate =
-    effectiveVersion !== normalizedProgram.programVersion
-      ? { ...normalizedProgram, programVersion: effectiveVersion }
-      : normalizedProgram;
-
-  try {
-    const inst = await client.loadProgram(loadableProgram, undefined, {
-      lane: loadableProgram.completed ? 'interactive' : 'streaming',
-    });
-    if (isUnmounted) return;
-    lastLoadedVersion.value = Math.max(lastLoadedVersion.value, effectiveVersion);
-    lastLoadedHash.value = hash;
-    lastAuthoritySig.value = authSig;
-    applyInstruction(inst);
-  } catch (err) {
-    if (isUnmounted) return;
-    // 流式中间态失败时不展示降级错误，保留上一帧有效界面或 shimmer 等待终态帧
-    if (!isStreamingFrame && !rootTree.value) {
-      runtimeError.value = extractErrorMessage(err, '交互模块渲染失败');
-    }
-  }
-}
-
-async function handleDispatch(eventId: string, payload?: SafePropValue) {
-  if (isUnmounted || !eventId) return;
-  const identity = toPlainJson(resolvedIdentity.value);
-  eventSeq += 1;
-  try {
-    const inst = await client.dispatchEvent({
-      protocolVersion: 'genui-proto/1.0.0',
-      identity,
-      programVersion: lastLoadedVersion.value || 1,
-      eventId,
-      eventSequence: eventSeq,
-      dispatchedAt: Date.now(),
-      ...(payload !== undefined ? { payload: toPlainJson(payload) } : {}),
-    });
-    if (isUnmounted) return;
-    applyInstruction(inst);
-  } catch (err) {
-    if (isUnmounted) return;
-    if (!rootTree.value) {
-      runtimeError.value = extractErrorMessage(err, '交互更新失败');
-    }
   }
 }
 
@@ -617,73 +400,72 @@ function handleConfirmClick() {
   emit('confirm', { selectedSkuIds: ids, itemQuantities: qtyMap });
 }
 
-watch(
-  resolvedIdentity,
-  (nextIdentity) => {
-    if (isUnmounted) return;
-    const plainNext = toPlainJson(nextIdentity);
-    const nextKey = isolateKeyOf(plainNext);
-    cancelScheduledIsolateDispose(nextKey);
-    if (activeTrackedIdentity) {
-      const prevKey = isolateKeyOf(activeTrackedIdentity);
-      if (prevKey !== nextKey) {
-        scheduleIsolateDispose(activeTrackedIdentity);
-        reportedBudgetCent.value = null;
-        overBudgetArmed.value = false;
-        lastLoadedVersion.value = 0;
-        lastLoadedHash.value = '';
-        lastAuthoritySig.value = '';
-        eventSeq = 0;
-      }
-    }
-    activeTrackedIdentity = plainNext;
-  },
-  { immediate: true },
-);
-
-watch(
-  () => [props.block.props, authoritySignature.value],
-  () => {
-    void syncProgramAndAuthority();
-  },
-  { immediate: true, deep: false },
-);
-
 onBeforeUnmount(() => {
   isUnmounted = true;
   overBudgetArmed.value = false;
-  if (activeTrackedIdentity) {
-    scheduleIsolateDispose(activeTrackedIdentity);
-    activeTrackedIdentity = null;
-  }
-  releaseSharedSandboxClient();
 });
 </script>
 
 <template>
   <div class="iui-root" data-testid="intelligent-ui-block">
-    <div v-if="isOpenUiMode" class="iui-canvas-flow">
+    <div
+      v-if="isOpenUiMode"
+      class="iui-canvas-flow"
+      :class="{ 'is-loading-island': !islandReady || isStreamingProgram }"
+    >
       <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
         <span class="iui-streaming-dot" />
         <span>实时构建交互界面</span>
       </div>
+
+      <template v-if="!islandReady">
+        <div
+          v-if="skeletonPreviewItems.length > 0"
+          class="iui-truth-skeleton"
+          data-testid="iui-locked-skeleton"
+          aria-live="polite"
+          aria-busy="true"
+        >
+          <div class="iui-truth-skeleton__head">
+            <div class="iui-truth-skeleton__title-group">
+              <span class="iui-truth-skeleton__title">
+                {{ effectiveAuthority.planTitle || '校内实时核验方案' }}
+              </span>
+              <span
+                v-if="activeBudgetCent && activeBudgetCent > 0"
+                class="iui-truth-skeleton__budget"
+              >
+                预算 ¥{{ formatYuan(activeBudgetCent) }}
+              </span>
+            </div>
+            <span class="iui-truth-skeleton__badge">
+              <span class="iui-streaming-dot" />
+              <span>正在构建交互控件…</span>
+            </span>
+          </div>
+
+          <div class="iui-truth-skeleton__workbench" aria-hidden="true">
+            <div class="iui-truth-skeleton__bar is-wide" />
+            <div class="iui-truth-skeleton__bar is-mid" />
+          </div>
+        </div>
+
+        <div v-else class="iui-loading-shimmer" aria-label="正在生成交互界面">
+          <div class="iui-shimmer-line is-wide" />
+          <div class="iui-shimmer-line is-mid" />
+        </div>
+      </template>
+
       <OpenUiHost
         :code="openuiCode"
         :streaming="isStreamingProgram"
+        @ready="islandReady = true"
         @draft-change="handleOpenUiDraftChange"
       />
     </div>
 
-    <div v-else-if="rootTree" class="iui-canvas-flow">
-      <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
-        <span class="iui-streaming-dot" />
-        <span>实时构建交互界面</span>
-      </div>
-      <GenUiNodeRenderer :node="rootTree" @dispatch="handleDispatch" />
-    </div>
-
     <div
-      v-else-if="runtimeError && effectiveAuthority.items?.length"
+      v-else-if="!isStreamingProgram && effectiveAuthority.items?.length"
       class="iui-fallback-card"
       data-testid="iui-truth-fallback"
     >
@@ -706,7 +488,11 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div v-else-if="runtimeError" class="iui-alert iui-alert-warning" role="note">
+    <div
+      v-else-if="!isStreamingProgram && runtimeError"
+      class="iui-alert iui-alert-warning"
+      role="note"
+    >
       <span class="iui-alert-title">交互界面已回退</span>
       <span class="iui-alert-text">{{ runtimeError }}</span>
     </div>
@@ -789,6 +575,7 @@ onBeforeUnmount(() => {
           >
             当前超出预算 ¥{{ formatYuan(overBudgetCent) }}，请再次点击右侧按钮确认加购
           </span>
+          <span class="iui-action-micro-note">确认后仅加入购物车，不会自动下单</span>
         </div>
         <div class="iui-action-btns">
           <button

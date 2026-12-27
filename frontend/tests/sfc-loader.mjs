@@ -33,16 +33,6 @@ export function registerSfcTestHooks() {
       if (specifier === 'vue' && globalThis.Vue) {
         return { url: 'campus-test:vue-stub', shortCircuit: true };
       }
-      if (specifier.startsWith('@iui/protocol/')) {
-        const rel = specifier.slice('@iui/protocol/'.length);
-        const targetUrl = new URL(`../../genui-engine/protocol/${rel}`, import.meta.url);
-        return { url: targetUrl.href, shortCircuit: true };
-      }
-      if (specifier.startsWith('@iui/runtime/')) {
-        const rel = specifier.slice('@iui/runtime/'.length);
-        const targetUrl = new URL(`../../genui-engine/runtime/${rel}`, import.meta.url);
-        return { url: targetUrl.href, shortCircuit: true };
-      }
       if (specifier.endsWith('.css')) {
         return { url: 'campus-test:empty-css', shortCircuit: true };
       }

@@ -21,9 +21,12 @@ if _AI_ROOT not in sys.path:
 
 from app.agent_loop import build_agent_messages, run_agent_turn
 from app.intelligent_ui import (
-    GOLDEN_EXEMPLARS,
+    OPENUI_LANG_EXEMPLAR_BUDGET,
+    OPENUI_LANG_EXEMPLAR_COMPARE,
+    OPENUI_LANG_EXEMPLAR_GROUP,
     build_authority_from_locked_draft,
-    build_locked_intelligent_ui_program,
+    has_valid_openui_root,
+    is_openui_lang_enabled,
 )
 from app.provider_stream import AgentStreamChunk
 from app.stream_security import StreamSecurityBuffer
@@ -163,83 +166,96 @@ def test_authority_schema_complete_and_exemplars_have_no_falsy_zero_bug():
     assert it["merchantId"] == "m-east"
     assert it["categoryCode"] == "drink"
     assert it["unitPriceCent"] == 900
+    assert it["sugarLabel"] == "无糖"
     assert it["sugarScore"] == 0
+    assert it["caffeineLabel"] == "无咖啡因"
     assert it["caffeineScore"] == 0
 
-    for ex in GOLDEN_EXEMPLARS:
-        assert "sugarScore ||" not in ex.snippet, f"falsy-0 bug in {ex.id}"
-        assert "caffeineScore ||" not in ex.snippet, f"falsy-0 bug in {ex.id}"
+    for exemplar in (OPENUI_LANG_EXEMPLAR_BUDGET, OPENUI_LANG_EXEMPLAR_COMPARE, OPENUI_LANG_EXEMPLAR_GROUP):
+        assert "root = Col([" in exemplar
+        assert has_valid_openui_root(exemplar.split(":::iui\n", 1)[1].split(":::end", 1)[0])
 
 
 def test_true_streaming_intelligent_ui_emits_progressive_deltas_before_completion(monkeypatch):
-    from app import intelligent_ui as iui_mod
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
 
-    monkeypatch.setattr(iui_mod, "compiler_available", lambda timeout_sec=0.6: True)
-
-    push_calls: list[dict[str, Any]] = []
-    ver_counter = {"n": 0}
-
-    class FakeCompileClient:
-        def __init__(self, session_id, conversation_id, message_id, base_url=None, service_key=None):
-            self.session_id = session_id
-
-        def push_chunk(self, chunk: str, *, is_final: bool = False):
-            ver_counter["n"] += 1
-            push_calls.append({"chunk": chunk, "is_final": is_final})
-            return {
-                "program": {
-                    "programVersion": ver_counter["n"],
-                    "code": "function __program(__rt){__push(__h('Box','b1',{},[]));}",
-                    "codeHash": f"h{ver_counter['n']}",
-                    "completed": is_final,
-                },
-                "staticVerify": {"ok": True, "executesModelJs": False} if is_final else None,
-            }
-
-        def dispose(self):
-            pass
-
-    monkeypatch.setattr(iui_mod, "IncrementalCompileClient", FakeCompileClient)
-
-    tokens = [
+    openui_tokens = [
         "给你搭好交互工作台。\n",
-        ":::js\n",
-        "const [b, setB] = useState(20);\n",
-        ":::\n",
-        "<Box surface=\"card\">\n",
-        "  <Text>标题</Text>\n",
-        "  <Slider label=\"预算\" min={10} max={50} value={b} onChange={setB} />\n",
-        "  <Text>合计</Text>\n",
-        "  <Text>明细</Text>\n",
-        "</Box>\n",
+        ":::iui\n",
+        "root = Col([mainCard], 12)\n",
+        "$budget = 30\n",
+        "$q1 = 1\n",
+        "total = @Mul(4.5, $q1)\n",
+        'mainCard = Card([hdr, summary, slider, item1], 16, 12)\n',
+        'hdr = Title("预算方案", "md")\n',
+        "summary = CampusBudgetSummary($budget, total)\n",
+        'slider = CampusBudgetSlider("预算", 10, 50, 5, "元", $budget)\n',
+        'item1 = CampusProductRow("sku-1", "乌龙茶", "500ml", 4.5, 10, $q1)\n',
+        ":::end\n",
+        "已为您锁定乌龙茶，可直接在上方拖动预算滑块微调。",
     ]
 
     class StreamProvider:
-        def stream_complete(self, prompt, payload, json_mode=False):
-            for tok in tokens:
-                yield tok
+        def __init__(self):
+            self.calls = 0
 
-    emitted_deltas: list[dict[str, Any]] = []
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c_lock",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": json.dumps({
+                                        "planTitle": "预算方案",
+                                        "items": [{"skuId": "sku-1", "quantity": 1, "reason": "清爽无糖"}],
+                                        "budgetCent": 3000,
+                                        "renderMode": "intelligent_ui",
+                                    }),
+                                },
+                            }
+                        ],
+                    )
+                ])
+            return (AgentStreamChunk(kind="content", text=tok) for tok in openui_tokens)
+
     draft = {
         "draftId": "drf_stream_1",
         "draftHash": "h1",
         "planTitle": "预算方案",
+        "renderMode": "intelligent_ui",
         "budgetCent": 3000,
-        "totalCent": 1200,
+        "totalCent": 450,
+        "totalYuan": "¥4.50",
         "items": [{"slot": 1, "skuId": "sku-1", "title": "乌龙茶", "priceCent": 450, "available": 10, "quantity": 1}],
     }
-    out = build_locked_intelligent_ui_program(
-        StreamProvider(),
-        draft,
-        "预算30元买茶",
-        emit_delta=emitted_deltas.append,
+    emitted: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=StreamProvider(),
+        tool_executor=lambda _n, _a: {"status": "LOCKED", "draft": draft},
+        question="预算30元买茶",
+        emit_event=lambda ev, p: emitted.append((ev, p)),
+        enable_intelligent_ui=True,
     )
-    assert out is not None
-    assert len(push_calls) >= 2, "must push incremental chunks before final frame (no ''.join buffering)"
-    assert any(not c["is_final"] for c in push_calls)
-    assert len(emitted_deltas) >= 1, "must emit progressive artifact_delta frames while streaming"
-    assert out["telemetry"]["firstCompileOk"] is True
-    assert out["telemetry"]["executesModelJs"] is False
+    openui_deltas = [
+        p for ev, p in emitted
+        if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is False
+    ]
+    assert len(openui_deltas) >= 2, "must emit progressive OpenUI artifact_delta frames while streaming"
+    assert all(d["payload"]["protocolVersion"] == "openui-lang-v1" for d in openui_deltas)
+    assert all(d["payload"]["format"] == "openui-lang" for d in openui_deltas)
+    assert len(res.artifacts) == 1
+    assert res.artifacts[0]["payload"]["protocolVersion"] == "openui-lang-v1"
+    assert res.artifacts[0]["payload"]["telemetry"]["firstCompileOk"] is True
+    assert res.artifacts[0]["payload"]["telemetry"]["executesModelJs"] is False
+    assert "确认后仅加入购物车" not in res.answer
 
 
 def test_stream_security_handles_chinese_negations_without_false_positive_and_blocks_real_fake_exec():
@@ -256,91 +272,13 @@ def test_stream_security_handles_chinese_negations_without_false_positive_and_bl
     assert bad_buf.abort_reason == "FAKE_EXECUTION_BLOCKED"
 
 
-def test_self_repair_program_version_is_strictly_greater_than_pass1_emitted_version(monkeypatch):
-    from app import intelligent_ui as iui_mod
+def test_openui_single_engine_tracks_intelligent_ui_enabled_flag(monkeypatch):
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+    assert is_openui_lang_enabled() is True
 
-    monkeypatch.setattr(iui_mod, "compiler_available", lambda timeout_sec=0.6: True)
-
-    class TwoPassCompileClient:
-        def __init__(self, session_id, conversation_id, message_id, base_url=None, service_key=None):
-            self.session_id = session_id
-            self.ver = 0
-
-        def push_chunk(self, chunk: str, *, is_final: bool = False):
-            self.ver += 1
-            is_repair = self.session_id.endswith("-r1")
-            return {
-                "program": {
-                    "programVersion": 1 if is_repair else self.ver + 10,
-                    "code": "function __program(__rt){__push(__h('Box','b1',{},[]));}",
-                    "codeHash": "repaired-hash" if is_repair else f"pass1-h{self.ver}",
-                    "completed": is_final,
-                },
-                "staticVerify": (
-                    {"ok": True, "executesModelJs": False}
-                    if (is_final and is_repair)
-                    else ({"ok": False, "errorCode": "UNDECLARED_IDENTIFIER", "message": "x is not defined", "executesModelJs": False} if is_final else None)
-                ),
-            }
-
-        def dispose(self):
-            pass
-
-    monkeypatch.setattr(iui_mod, "IncrementalCompileClient", TwoPassCompileClient)
-
-    class RepairProvider:
-        def __init__(self):
-            self.calls = 0
-
-        def stream_complete(self, prompt, payload, json_mode=False):
-            self.calls += 1
-            for tok in [
-                ":::js\nconst [b, setB] = useState(20);\n:::\n",
-                "<Box surface=\"card\">\n",
-                "  <Text>line1</Text>\n",
-                "  <Text>line2</Text>\n",
-                "  <Text>line3</Text>\n",
-                "</Box>\n",
-            ]:
-                yield tok
-
-    emitted_deltas: list[dict[str, Any]] = []
-    draft = {
-        "draftId": "drf_repair_ver",
-        "draftHash": "h-rv",
-        "planTitle": "预算方案",
-        "budgetCent": 3000,
-        "totalCent": 1200,
-        "items": [{"slot": 1, "skuId": "sku-1", "title": "乌龙茶", "priceCent": 450, "available": 10, "quantity": 1}],
-    }
-    out = build_locked_intelligent_ui_program(
-        RepairProvider(),
-        draft,
-        "预算30元买茶",
-        emit_delta=emitted_deltas.append,
-    )
-    assert out is not None
-    assert out["telemetry"]["firstCompileOk"] is False
-    assert out["telemetry"]["repaired"] is True
-    max_delta_ver = max(int(d["payload"]["program"]["programVersion"]) for d in emitted_deltas)
-    assert out["program"]["programVersion"] > max_delta_ver, (
-        f"repaired programVersion ({out['program']['programVersion']}) must strictly exceed Pass 1 max delta version ({max_delta_ver})"
-    )
-
-
-def test_compiler_service_key_prefers_dedicated_genui_env_over_ai_fallback(monkeypatch):
-    from app.intelligent_ui import compiler_service_key
-
-    monkeypatch.setenv("GENUI_SERVICE_KEY", "dedicated-genui-key")
-    monkeypatch.delenv("IUI_COMPILER_SERVICE_KEY", raising=False)
-    assert compiler_service_key(fallback="ai-service-key") == "dedicated-genui-key"
-
-    monkeypatch.setenv("IUI_COMPILER_SERVICE_KEY", "explicit-iui-env-key")
-    assert compiler_service_key(fallback="ai-service-key") == "explicit-iui-env-key"
-
-    monkeypatch.delenv("IUI_COMPILER_SERVICE_KEY", raising=False)
-    monkeypatch.delenv("GENUI_SERVICE_KEY", raising=False)
-    assert compiler_service_key(fallback="ai-service-key") == "ai-service-key"
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "0")
+    assert is_openui_lang_enabled() is False
 
 
 def test_stream_security_allows_refund_policy_order_state_across_chunks_and_still_blocks_fake_claims():
@@ -438,34 +376,8 @@ def test_stream_security_blocks_adversarial_clause_and_policy_wrapped_fake_claim
 
 
 def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_lock_llm_call(monkeypatch):
-    from app import intelligent_ui as iui_mod
-
-    monkeypatch.setattr(iui_mod, "compiler_available", lambda timeout_sec=0.6: True)
-
-    pushed_chunks: list[dict[str, Any]] = []
-    ver_seq = {"n": 0}
-
-    class FakeSingleStreamCompiler:
-        def __init__(self, session_id, conversation_id, message_id, base_url=None, service_key=None):
-            self.session_id = session_id
-
-        def push_chunk(self, chunk: str, *, is_final: bool = False):
-            ver_seq["n"] += 1
-            pushed_chunks.append({"chunk": chunk, "is_final": is_final})
-            return {
-                "program": {
-                    "programVersion": ver_seq["n"],
-                    "code": f"function __program(__rt){{return {ver_seq['n']};}}",
-                    "codeHash": f"ss-h{ver_seq['n']}",
-                    "completed": is_final,
-                },
-                "staticVerify": {"ok": True, "executesModelJs": False} if is_final else None,
-            }
-
-        def dispose(self):
-            pass
-
-    monkeypatch.setattr(iui_mod, "IncrementalCompileClient", FakeSingleStreamCompiler)
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
 
     call_log: list[dict[str, Any]] = []
     lock_happened = {"locked": False, "llm_calls_after_lock": 0}
@@ -518,25 +430,26 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
                     ),
                 ])
 
-            # Call 3: SINGLE post-lock interleaved stream (lead_md + :::iui ... :::end + tail_md)
+            # Call 3: SINGLE post-lock interleaved stream (lead_md + :::iui OpenUI Lang :::end + tail_md)
             single_stream_tokens = [
                 "已锁定无糖茶采购方案，单瓶价钱<15元，甜度 < 30，性价比 A > B，冲泡比例 1:2。\n",
                 ":::iui\n",
-                ":::js\n",
-                "const [budget, setBudget] = useState(20);\n",
-                ":::\n",
-                '<Box surface="card" border="hairline" radius="xl" p="xl">\n',
-                "  <Text>无糖茶工作台</Text>\n",
-                '  <Slider label="本轮预算上限" min={10} max={50} value={budget} onChange={setBudget} />\n',
-                "  <Text>¥9.00</Text>\n",
-                "</Box>\n",
+                "root = Col([mainCard], 12)\n",
+                "$budget = 20\n",
+                "$q1 = 2\n",
+                "total = @Mul(4.5, $q1)\n",
+                'mainCard = Card([hdr, summary, slider, item1], 16, 12)\n',
+                'hdr = Title("无糖茶工作台", "md")\n',
+                "summary = CampusBudgetSummary($budget, total)\n",
+                'slider = CampusBudgetSlider("本轮预算上限", 10, 50, 5, "元", $budget)\n',
+                'item1 = CampusProductRow("sku-tea-1", "东方树叶无糖乌龙茶", "500ml · 无糖", 4.5, 10, $q1)\n',
                 ":::end\n",
-                "已为您锁定 **[#1] 东方树叶无糖乌龙茶** ×2（¥4.50/瓶），实算合计 ¥9.00。确认后仅加入购物车，不会自动下单或付款。",
+                "已为您锁定 **[#1] 东方树叶无糖乌龙茶** ×2（¥4.50/瓶），实算合计 ¥9.00。",
             ]
             return (AgentStreamChunk(kind="content", text=t) for t in single_stream_tokens)
 
         def stream_complete(self, *args, **kwargs):
-            raise AssertionError("stream_complete repair must NOT be called when first staticVerify succeeds!")
+            raise AssertionError("stream_complete must NOT be called in OpenUI Lang single-stream mode!")
 
     def tool_exec(name: str, args: dict[str, Any]) -> dict[str, Any]:
         if name == "search_catalog":
@@ -587,7 +500,7 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
     assert len(call_log) == 3
     assert call_log[2]["tools_enabled"] is False
 
-    # 2. Natural ChatGPT order: lead prose streams FIRST, then lightweight skeleton on :::iui entry, then compiled program frames
+    # 2. Natural ChatGPT order: lead prose streams FIRST, then lightweight skeleton on :::iui entry, then progressive OpenUI frames
     skeleton_idx = next(
         i for i, (ev, p) in enumerate(events)
         if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is True
@@ -599,24 +512,28 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
     )
     assert first_answer_idx < skeleton_idx < first_prog_idx
     assert events[skeleton_idx][1]["payload"]["lockedDraft"]["draftId"] == "drf_ss_01"
+    assert events[skeleton_idx][1]["payload"]["protocolVersion"] == "openui-lang-v1"
 
-    # 3. Outer :::iui / :::end delimiters stripped before hitting 4192 compiler; progressive frames emitted
-    joined_compiler_input = "".join(c["chunk"] for c in pushed_chunks)
-    assert ":::iui" not in joined_compiler_input
-    assert ":::end" not in joined_compiler_input
-    assert "<Box" in joined_compiler_input and "</Box>" in joined_compiler_input
+    # 3. Outer :::iui / :::end delimiters stripped; progressive OpenUI frames emitted
     prog_deltas = [
         p for ev, p in events
         if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is False
     ]
     assert len(prog_deltas) >= 2
+    assert all(p["payload"]["protocolVersion"] == "openui-lang-v1" for p in prog_deltas)
+    assert all(":::iui" not in p["payload"]["openui"] and ":::end" not in p["payload"]["openui"] for p in prog_deltas)
 
-    # 4. Final artifact_locked carries leadMarkdown & tailMarkdown matching final_answer
+    # 4. Final artifact_locked carries leadMarkdown & tailMarkdown matching final_answer with ZERO mechanical disclaimer boilerplate
     assert len(res.artifacts) == 1
     art_payload = res.artifacts[0]["payload"]
     assert res.artifacts[0]["artifactType"] == "intelligent_ui"
+    assert art_payload["protocolVersion"] == "openui-lang-v1"
+    assert art_payload["format"] == "openui-lang"
+    assert art_payload["openui"].startswith("root = Col([mainCard], 12)")
     assert "价钱<15元" in art_payload["leadMarkdown"]
     assert "[#1] 东方树叶无糖乌龙茶" in art_payload["tailMarkdown"]
+    assert "确认后仅加入购物车" not in art_payload["tailMarkdown"]
+    assert "确认后仅加入购物车" not in res.answer
     assert f"{art_payload['leadMarkdown']}\n\n{art_payload['tailMarkdown']}" == res.answer
     assert res.diagnostics["iuiFirstCompileOk"] is True
     assert res.diagnostics["iuiRepaired"] is False
@@ -626,50 +543,11 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
     assert isinstance(pt["e2eIuiFirstFrameMs"], int) and pt["e2eIuiFirstFrameMs"] >= 0
 
 
-def test_single_stream_post_lock_surgical_ui_self_repair_never_retracts_or_duplicates_prose(monkeypatch):
-    from app import intelligent_ui as iui_mod
+def test_single_stream_post_lock_invalid_openui_graceful_fallback_never_retracts_or_duplicates_prose(monkeypatch):
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
 
-    monkeypatch.setattr(iui_mod, "compiler_available", lambda timeout_sec=0.6: True)
-
-    class TwoPassSingleStreamCompiler:
-        def __init__(self, session_id, conversation_id, message_id, base_url=None, service_key=None):
-            self.session_id = session_id
-            self.ver = 0
-
-        def push_chunk(self, chunk: str, *, is_final: bool = False):
-            self.ver += 1
-            is_repair = self.session_id.endswith("-r1")
-            return {
-                "program": {
-                    "programVersion": 1 if is_repair else self.ver + 10,
-                    "code": "function __program(__rt){return 1;}",
-                    "codeHash": "rep-ok" if is_repair else f"bad-{self.ver}",
-                    "completed": is_final,
-                },
-                "staticVerify": (
-                    {"ok": True, "executesModelJs": False}
-                    if (is_final and is_repair)
-                    else (
-                        {
-                            "ok": False,
-                            "errorCode": "UNDECLARED_IDENTIFIER",
-                            "message": "[L4:C12] undeclaredPrice is not defined",
-                            "executesModelJs": False,
-                        }
-                        if is_final
-                        else None
-                    )
-                ),
-            }
-
-        def dispose(self):
-            pass
-
-    monkeypatch.setattr(iui_mod, "IncrementalCompileClient", TwoPassSingleStreamCompiler)
-
-    repair_prompts: list[str] = []
-
-    class SurgicalRepairProvider:
+    class InvalidOpenUiProvider:
         is_chat_configured = True
 
         def __init__(self):
@@ -699,20 +577,11 @@ def test_single_stream_post_lock_surgical_ui_self_repair_never_retracts_or_dupli
                         ],
                     )
                 ])
-            # Post-lock single stream with broken UI reference + tail prose WITHOUT disclaimer (to also test disclaimer sync)
             return iter([
                 AgentStreamChunk(kind="content", text="先看价格×甜度象限分布（价钱<15元，甜度 < 30）：\n"),
-                AgentStreamChunk(kind="content", text=":::iui\n:::js\nconst a = 1;\n:::\n"),
-                AgentStreamChunk(kind="content", text='<Box surface="card">\n  <Text>{a}</Text>\n'),
-                AgentStreamChunk(kind="content", text="  <Text>{undeclaredPrice}</Text>\n</Box>\n:::end\n"),
+                AgentStreamChunk(kind="content", text=":::iui\nmalformed_without_root = 123\n:::end\n"),
                 AgentStreamChunk(kind="content", text="锁定清单：**[#1] 三得利无糖乌龙茶** ×1，合计 ¥5.00。"),
             ])
-
-        def stream_complete(self, prompt, payload, json_mode=False):
-            repair_prompts.append(prompt)
-            # Surgical UI-only repair: returns ONLY :::iui ... :::end without lead or tail prose!
-            yield ":::iui\n:::js\nconst fixedPrice = '¥5.00';\n:::\n"
-            yield '<Box surface="card"><Text>{fixedPrice}</Text></Box>\n:::end\n'
 
     def tool_exec(name: str, _args: dict[str, Any]) -> dict[str, Any]:
         assert name == "commit_recommendation_draft"
@@ -732,39 +601,26 @@ def test_single_stream_post_lock_surgical_ui_self_repair_never_retracts_or_dupli
 
     events: list[tuple[str, dict[str, Any]]] = []
     res = run_agent_turn(
-        provider=SurgicalRepairProvider(),
+        provider=InvalidOpenUiProvider(),
         tool_executor=tool_exec,
         question="画价格甜度象限工作台推荐15元内乌龙茶",
         emit_event=lambda ev, p: events.append((ev, p)),
         enable_intelligent_ui=True,
     )
 
-    # 1. Surgical repair prompt received exact [L4:C12] diagnostic and ran once
-    assert len(repair_prompts) == 1
-    assert "[L4:C12] undeclaredPrice is not defined" in repair_prompts[0]
-
-    # 2. Lead and tail prose emitted ONCE via answer_delta, NEVER reset/retracted/duplicated
+    # 1. Lead and tail prose emitted ONCE via answer_delta, NEVER reset/retracted/duplicated
     assert not any(ev == "reset" for ev, _ in events)
     streamed_answer = "".join(p["text"] for ev, p in events if ev == "answer_delta").strip()
     assert streamed_answer == res.answer
     assert streamed_answer.count("先看价格×甜度象限分布") == 1
     assert streamed_answer.count("锁定清单：**[#1] 三得利无糖乌龙茶**") == 1
 
-    # 3. Disclaimer appended once and synced into tailMarkdown so lead + "\n\n" + tail == final_answer
-    art_payload = res.artifacts[0]["payload"]
-    assert "确认后仅加入购物车，不会自动下单或付款。" in art_payload["tailMarkdown"]
-    assert f"{art_payload['leadMarkdown']}\n\n{art_payload['tailMarkdown']}" == res.answer
-
-    # 4. Repaired programVersion strictly exceeds Pass 1 max emitted delta version
-    prog_deltas = [
-        int(p["payload"]["program"]["programVersion"])
-        for ev, p in events
-        if ev == "artifact_delta" and isinstance(p.get("payload", {}).get("program"), dict)
-    ]
-    assert prog_deltas and art_payload["program"]["programVersion"] > max(prog_deltas)
+    # 2. Gracefully fell back to native recommendation artifact without crashing
+    assert len(res.artifacts) == 1
+    assert res.artifacts[0]["artifactType"] == "recommendation"
     assert res.diagnostics["iuiFirstCompileOk"] is False
-    assert res.diagnostics["iuiRepaired"] is True
-    assert res.diagnostics["iuiFallback"] is False
+    assert res.diagnostics["iuiRepaired"] is False
+    assert res.diagnostics["iuiFallback"] is True
 
 
 def test_java_tool_rpc_keepalive_pool_and_semantic_recall_budget_timeout(monkeypatch):

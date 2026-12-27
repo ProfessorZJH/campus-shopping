@@ -630,34 +630,15 @@ def run_agent_turn(
             native_art = ctx["native_art"]
             cur_locked_draft = ctx["locked_draft"]
 
-            use_openui = _iui_mod.is_openui_lang_enabled()
-            iui_prompt_text = (
-                _iui_mod.build_openui_lang_single_stream_prompt(question, cur_locked_draft, authority)
-                if use_openui
-                else _iui_mod.build_single_stream_interleaved_prompt(question, cur_locked_draft, authority)
-            )
-            if use_openui:
-                # Lean Round 1 messages: avoid sending duplicate Round 0 prefetch & tool trajectory
-                round1_messages = [
-                    {"role": "system", "content": iui_prompt_text},
-                    {"role": "user", "content": question},
-                ]
-            else:
-                messages.append({"role": "system", "content": iui_prompt_text})
-                round1_messages = messages
+            iui_prompt_text = _iui_mod.build_openui_lang_single_stream_prompt(question, cur_locked_draft, authority)
+            # Lean Round 1 messages: avoid sending duplicate Round 0 prefetch & tool trajectory
+            round1_messages = [
+                {"role": "system", "content": iui_prompt_text},
+                {"role": "user", "content": question},
+            ]
             active_post_provider = iui_provider if iui_provider is not None else provider
 
             splitter = _iui_mod.SingleStreamInterleavedSplitter()
-            compile_client = (
-                None
-                if use_openui
-                else _iui_mod.IncrementalCompileClient(
-                    msg_id,
-                    conversation_id,
-                    msg_id,
-                    service_key=iui_service_key,
-                )
-            )
             openui_lines: list[str] = []
             lead_sec = StreamSecurityBuffer(
                 non_public_titles=non_public_titles or set(),
@@ -676,13 +657,9 @@ def run_agent_turn(
             pending_ui_lines: list[str] = []
             post_lock_start = time.perf_counter()
             last_push_mono = post_lock_start
-            last_emitted_ver = 0
             stream_frames = 0
-            latest_program: dict[str, Any] | None = None
-            static_verify: dict[str, Any] | None = None
             ui_seen = False
             ui_finalized = False
-            compiler_failed = False
             ui_compile_done_mono: float | None = None
             security_aborted = False
 
@@ -752,106 +729,48 @@ def run_agent_turn(
                     emit("answer_delta", {"text": rem})
                 return True
 
-            def _flush_ui_to_compiler(is_final: bool) -> None:
-                nonlocal last_push_mono, last_emitted_ver, latest_program, static_verify
-                nonlocal iui_compile_first_frame_ms, e2e_iui_first_frame_ms, stream_frames
-                nonlocal compiler_failed, ui_finalized, ui_compile_done_mono
-                if use_openui:
-                    chunk_text = "".join(pending_ui_lines)
-                    pending_ui_lines.clear()
-                    if chunk_text:
-                        openui_lines.append(chunk_text)
-                    now_mono = time.perf_counter()
-                    last_push_mono = now_mono
-                    if is_final:
-                        ui_finalized = True
-                        ui_compile_done_mono = now_mono
-                    full_openui = "".join(openui_lines)
-                    if full_openui.strip() and _iui_mod.has_valid_openui_root(full_openui):
-                        stream_frames += 1
-                        if iui_compile_first_frame_ms is None:
-                            iui_compile_first_frame_ms = round((now_mono - post_lock_start) * 1000)
-                        if e2e_iui_first_frame_ms is None:
-                            e2e_iui_first_frame_ms = round((now_mono - started) * 1000)
-                        delta_payload: dict[str, Any] = {
-                            "protocolVersion": "openui-lang-v1",
-                            "format": "openui-lang",
-                            "openui": full_openui,
-                            "messageId": msg_id,
-                            "conversationId": conversation_id,
-                            "draftId": authority["draftId"],
-                            "draftHash": authority["draftHash"],
-                            "skeleton": False,
-                            "streaming": True,
-                            "leadMarkdown": "".join(lead_safe_parts).strip(),
-                        }
-                        if stream_frames == 1:
-                            delta_payload["authority"] = authority
-                            delta_payload["lockedDraft"] = cur_locked_draft
-                        emit("artifact_delta", {
-                            "draftId": cur_locked_draft.get("draftId"),
-                            "artifactType": "intelligent_ui",
-                            "payload": delta_payload,
-                        })
-                    return
-                if compiler_failed or ui_finalized:
-                    pending_ui_lines.clear()
-                    return
+            def _flush_openui_delta(is_final: bool) -> None:
+                nonlocal last_push_mono, iui_compile_first_frame_ms, e2e_iui_first_frame_ms
+                nonlocal stream_frames, ui_finalized, ui_compile_done_mono
                 chunk_text = "".join(pending_ui_lines)
                 pending_ui_lines.clear()
-                if not chunk_text and not is_final:
-                    return
-                if is_final and not ui_seen and not chunk_text:
-                    return
-                if is_final:
-                    ui_finalized = True
-                try:
-                    assert compile_client is not None
-                    compiled = compile_client.push_chunk(chunk_text, is_final=is_final)
-                except Exception:
-                    compiler_failed = True
-                    ui_compile_done_mono = time.perf_counter()
-                    return
+                if chunk_text:
+                    openui_lines.append(chunk_text)
                 now_mono = time.perf_counter()
                 last_push_mono = now_mono
                 if is_final:
+                    ui_finalized = True
                     ui_compile_done_mono = now_mono
-                if not isinstance(compiled, dict):
-                    return
-                if is_final and isinstance(compiled.get("staticVerify"), dict):
-                    static_verify = compiled["staticVerify"]
-                prog = compiled.get("program")
-                if isinstance(prog, dict) and prog.get("code"):
-                    latest_program = prog
-                    ver = int(prog.get("programVersion") or 0)
-                    final_failed = is_final and isinstance(static_verify, dict) and not static_verify.get("ok")
-                    if ver > last_emitted_ver and not final_failed:
-                        last_emitted_ver = ver
-                        stream_frames += 1
-                        if iui_compile_first_frame_ms is None:
-                            iui_compile_first_frame_ms = round((now_mono - post_lock_start) * 1000)
-                        if e2e_iui_first_frame_ms is None:
-                            e2e_iui_first_frame_ms = round((now_mono - started) * 1000)
-                        emit("artifact_delta", {
-                            "draftId": cur_locked_draft.get("draftId"),
-                            "artifactType": "intelligent_ui",
-                            "payload": {
-                                "protocolVersion": "genui-iui-v1",
-                                "messageId": msg_id,
-                                "conversationId": conversation_id,
-                                "draftId": authority["draftId"],
-                                "draftHash": authority["draftHash"],
-                                "authority": authority,
-                                "lockedDraft": cur_locked_draft,
-                                "program": prog,
-                                "skeleton": False,
-                                "streaming": True,
-                                "leadMarkdown": "".join(lead_safe_parts).strip(),
-                            },
-                        })
+                full_openui = "".join(openui_lines)
+                if full_openui.strip() and _iui_mod.has_valid_openui_root(full_openui):
+                    stream_frames += 1
+                    if iui_compile_first_frame_ms is None:
+                        iui_compile_first_frame_ms = round((now_mono - post_lock_start) * 1000)
+                    if e2e_iui_first_frame_ms is None:
+                        e2e_iui_first_frame_ms = round((now_mono - started) * 1000)
+                    delta_payload: dict[str, Any] = {
+                        "protocolVersion": "openui-lang-v1",
+                        "format": "openui-lang",
+                        "openui": full_openui,
+                        "messageId": msg_id,
+                        "conversationId": conversation_id,
+                        "draftId": authority["draftId"],
+                        "draftHash": authority["draftHash"],
+                        "skeleton": False,
+                        "streaming": True,
+                        "leadMarkdown": "".join(lead_safe_parts).strip(),
+                    }
+                    if stream_frames == 1:
+                        delta_payload["authority"] = authority
+                        delta_payload["lockedDraft"] = cur_locked_draft
+                    emit("artifact_delta", {
+                        "draftId": cur_locked_draft.get("draftId"),
+                        "artifactType": "intelligent_ui",
+                        "payload": delta_payload,
+                    })
 
             def _handle_splitter_events(ev_list: list[tuple[str, str]]) -> bool:
-                nonlocal ui_seen, static_verify, skeleton_emitted_ms
+                nonlocal ui_seen, skeleton_emitted_ms
                 for kind, piece in ev_list:
                     if kind == "lead_md":
                         if not _feed_lead_prose(piece):
@@ -868,7 +787,8 @@ def run_agent_turn(
                                     "draftId": cur_locked_draft.get("draftId"),
                                     "artifactType": "intelligent_ui",
                                     "payload": {
-                                        "protocolVersion": "genui-iui-v1",
+                                        "protocolVersion": "openui-lang-v1",
+                                        "format": "openui-lang",
                                         "messageId": msg_id,
                                         "conversationId": conversation_id,
                                         "draftId": authority["draftId"],
@@ -882,30 +802,13 @@ def run_agent_turn(
                                 })
                             pending_ui_lines.append(piece)
                             now_mono = time.perf_counter()
-                            if use_openui:
-                                if (now_mono - last_push_mono >= 0.08) or ("\n" in piece and len(pending_ui_lines) >= 2):
-                                    _flush_ui_to_compiler(is_final=False)
-                            elif (
-                                not splitter._in_js
-                                and splitter._jsx_seen
-                                and (now_mono - last_push_mono >= 0.08 or len(pending_ui_lines) >= 2)
-                            ) or len(pending_ui_lines) >= 5:
-                                _flush_ui_to_compiler(is_final=False)
+                            if (now_mono - last_push_mono >= 0.08) or ("\n" in piece and len(pending_ui_lines) >= 2):
+                                _flush_openui_delta(is_final=False)
                     elif kind == "ui_end":
                         if not _flush_lead_prose():
                             return False
                         if ui_seen:
-                            _flush_ui_to_compiler(is_final=True)
-                            if not use_openui and latest_program is not None and static_verify is None and not compiler_failed:
-                                if iui_service_key:
-                                    try:
-                                        static_verify = _iui_mod.verify_program_in_quickjs(
-                                            latest_program, authority, service_key=iui_service_key
-                                        )
-                                    except TypeError:
-                                        static_verify = _iui_mod.verify_program_in_quickjs(latest_program, authority)
-                                else:
-                                    static_verify = _iui_mod.verify_program_in_quickjs(latest_program, authority)
+                            _flush_openui_delta(is_final=True)
                     elif kind == "tail_md":
                         if not _flush_lead_prose():
                             return False
@@ -947,7 +850,7 @@ def run_agent_turn(
                                 security_aborted = True
                                 break
                 except ValueError as stream_val_err:
-                    # 若 UI 代码块已完成流式推送，仅尾部散文触碰上游 max_tokens (finish_reason=length)，保留已编译 UI 与已推散文
+                    # 若 UI 代码块已完成流式推送，仅尾部散文触碰上游 max_tokens (finish_reason=length)，保留已流式 UI 与已推散文
                     if not (ui_seen and ("length" in str(stream_val_err) or "超限" in str(stream_val_err))):
                         raise
 
@@ -957,26 +860,14 @@ def run_agent_turn(
                     if not security_aborted:
                         if not _flush_lead_prose() or not _flush_tail_prose():
                             security_aborted = True
-                if not security_aborted and ui_seen and not ui_finalized and not compiler_failed:
-                    _flush_ui_to_compiler(is_final=True)
-                if not use_openui and not security_aborted and ui_seen and latest_program is not None and static_verify is None and not compiler_failed:
-                    if iui_service_key:
-                        try:
-                            static_verify = _iui_mod.verify_program_in_quickjs(
-                                latest_program, authority, service_key=iui_service_key
-                            )
-                        except TypeError:
-                            static_verify = _iui_mod.verify_program_in_quickjs(latest_program, authority)
-                    else:
-                        static_verify = _iui_mod.verify_program_in_quickjs(latest_program, authority)
+                if not security_aborted and ui_seen and not ui_finalized:
+                    _flush_openui_delta(is_final=True)
             finally:
                 if security_aborted and stream_iter is not None and hasattr(stream_iter, "close"):
                     try:
                         stream_iter.close()
                     except Exception:
                         pass
-                if compile_client is not None:
-                    compile_client.dispose()
 
             final_prose_ms = round((time.perf_counter() - post_lock_start) * 1000)
             if llm_first_round_ms is None:
@@ -986,23 +877,9 @@ def run_agent_turn(
 
             lead_md_final = "".join(lead_safe_parts).strip()
             tail_md_final = "".join(tail_safe_parts).strip()
-            cur_ans = "".join(answer_parts).strip()
-            if (
-                post_lock_abort_reason is None
-                and cur_ans
-                and "不会自动下单" not in cur_ans
-                and "仅加入购物车" not in cur_ans
-                and "只加入购物车" not in cur_ans
-            ):
-                disc_text = "确认后仅加入购物车，不会自动下单或付款。"
-                disc_delta = "\n\n" + disc_text
-                answer_parts.append(disc_delta)
-                emit("answer_delta", {"text": disc_delta})
-                tail_md_final = f"{tail_md_final}\n\n{disc_text}".strip() if tail_md_final else disc_text
-                disclaimer_already_appended = True
 
             ui_src_clean = splitter.ui_source.strip()
-            if use_openui and post_lock_abort_reason is None and ui_seen and _iui_mod.has_valid_openui_root(ui_src_clean):
+            if post_lock_abort_reason is None and ui_seen and _iui_mod.has_valid_openui_root(ui_src_clean):
                 iui_first_compile_ok = True
                 iui_repaired = False
                 iui_fallback = False
@@ -1044,109 +921,16 @@ def run_agent_turn(
                 ] + [iui_art]
                 emit("artifact_locked", iui_art)
                 break
-            valid_first_pass = (
-                not use_openui
-                and post_lock_abort_reason is None
-                and ui_seen
-                and not compiler_failed
-                and bool(ui_src_clean)
-                and _iui_mod.has_interactive_markup(ui_src_clean)
-                and isinstance(latest_program, dict)
-                and bool(latest_program.get("code"))
-            )
-            if valid_first_pass and isinstance(static_verify, dict) and static_verify.get("ok"):
-                iui_first_compile_ok = True
-                iui_repaired = False
-                iui_fallback = False
-                done_mono = ui_compile_done_mono or time.perf_counter()
-                iui_compile_total_ms = round((done_mono - post_lock_start) * 1000)
-                if iui_compile_first_frame_ms is None:
-                    iui_compile_first_frame_ms = iui_compile_total_ms
-                if e2e_iui_first_frame_ms is None:
-                    e2e_iui_first_frame_ms = round((done_mono - started) * 1000)
-                iui_art = {
-                    "draftId": cur_locked_draft.get("draftId"),
-                    "artifactType": "intelligent_ui",
-                    "payload": {
-                        "protocolVersion": "genui-iui-v1",
-                        "messageId": msg_id,
-                        "conversationId": conversation_id,
-                        "draftId": authority["draftId"],
-                        "draftHash": authority["draftHash"],
-                        "authority": authority,
-                        "lockedDraft": cur_locked_draft,
-                        "program": latest_program,
-                        "skeleton": False,
-                        "streaming": False,
-                        "leadMarkdown": lead_md_final,
-                        "tailMarkdown": tail_md_final,
-                        "telemetry": {
-                            "ttfpMs": iui_compile_first_frame_ms,
-                            "totalMs": iui_compile_total_ms,
-                            "streamFrames": stream_frames,
-                            "firstCompileOk": True,
-                            "repaired": False,
-                            "executesModelJs": False,
-                        },
-                    },
-                }
-                artifacts = [a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")] + [iui_art]
-                emit("artifact_locked", iui_art)
-            elif valid_first_pass and not (isinstance(static_verify, dict) and static_verify.get("errorCode") == "VERIFY_UNREACHABLE"):
-                iui_first_compile_ok = False
-                pass1_high_ver = max(
-                    last_emitted_ver,
-                    int(latest_program.get("programVersion") or 0) if isinstance(latest_program, dict) else 0,
-                )
-                repaired_payload = _iui_mod.repair_intelligent_ui_block_only(
-                    active_post_provider,
-                    question=question,
-                    broken_ui_source=ui_src_clean,
-                    error_code=str((static_verify or {}).get("errorCode") or "STATIC_VERIFY_ERROR"),
-                    error_message=str((static_verify or {}).get("message") or "static verification error"),
-                    authority=authority,
-                    locked_draft=cur_locked_draft,
-                    msg_id=msg_id,
-                    conversation_id=conversation_id,
-                    pass1_high_ver=pass1_high_ver,
-                    lead_markdown=lead_md_final,
-                    tail_markdown=tail_md_final,
-                    ttfp_ms=iui_compile_first_frame_ms,
-                    stream_frames=stream_frames,
-                    started_mono=post_lock_start,
-                    service_key=iui_service_key,
-                    cancel_event=cancel_event,
-                    llm_meta=llm_meta,
-                )
-                now_after_repair = time.perf_counter()
-                iui_compile_total_ms = round((now_after_repair - post_lock_start) * 1000)
-                if isinstance(repaired_payload, dict) and isinstance(repaired_payload.get("program"), dict):
-                    iui_repaired = True
-                    iui_fallback = False
-                    if iui_compile_first_frame_ms is None:
-                        iui_compile_first_frame_ms = iui_compile_total_ms
-                    if e2e_iui_first_frame_ms is None:
-                        e2e_iui_first_frame_ms = round((now_after_repair - started) * 1000)
-                    iui_art = {
-                        "draftId": cur_locked_draft.get("draftId"),
-                        "artifactType": "intelligent_ui",
-                        "payload": repaired_payload,
-                    }
-                    artifacts = [a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")] + [iui_art]
-                    emit("artifact_locked", iui_art)
-                else:
-                    iui_repaired = False
-                    iui_fallback = True
-                    artifacts = [a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")] + [native_art]
-                    emit("artifact_locked", native_art)
-            else:
-                iui_first_compile_ok = False
-                iui_repaired = False
-                iui_fallback = True
-                if ui_seen:
-                    iui_compile_total_ms = round(((ui_compile_done_mono or time.perf_counter()) - post_lock_start) * 1000)
-                artifacts = [a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")] + [native_art]
-                emit("artifact_locked", native_art)
+
+            iui_first_compile_ok = False
+            iui_repaired = False
+            iui_fallback = True
+            if ui_seen:
+                iui_compile_total_ms = round(((ui_compile_done_mono or time.perf_counter()) - post_lock_start) * 1000)
+            artifacts = [
+                a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")
+            ] + [native_art]
+            emit("artifact_locked", native_art)
             break
 
         allow_tools = (round_idx < eff_max_rounds) and (total_tool_calls < eff_max_calls)
@@ -1308,12 +1092,7 @@ def run_agent_turn(
                             k in (question or "")
                             for k in ("工作台", "滑块", "滑杆", "象限", "柱状图", "折线图", "环形图", "BarChart", "LineChart", "DonutChart")
                         )
-                        from . import intelligent_ui as _iui_mod_chk
-                        is_legacy_iui_monkeypatched = (
-                            getattr(_iui_mod_chk, "build_locked_intelligent_ui_program", None)
-                            is not getattr(_iui_mod_chk, "_ORIG_BUILD_LOCKED_IUI_PROGRAM", None)
-                        )
-                        if use_single_stream_iui and not is_legacy_iui_monkeypatched:
+                        if use_single_stream_iui:
                             from . import intelligent_ui as _iui_mod
 
                             authority = _iui_mod.build_authority_from_locked_draft(locked_draft)
@@ -1323,7 +1102,7 @@ def run_agent_turn(
                             )
                             want_iui = bool(
                                 enable_intelligent_ui
-                                and (_iui_mod.is_openui_lang_enabled() or _iui_mod.compiler_available())
+                                and _iui_mod.is_openui_lang_enabled()
                                 and bool(authority["items"])
                                 and (
                                     locked_draft.get("renderMode") == "intelligent_ui"
@@ -1349,33 +1128,16 @@ def run_agent_turn(
                                 emit("artifact_locked", native_art)
                                 result = _format_locked_draft_for_llm(locked_draft, actual_render_mode="native")
                         else:
-                            # 兼容传入自定义 iui_builder 回调或 monkeypatch build_locked_intelligent_ui_program 的既有调用方与单测
-                            eff_iui_builder = iui_builder
-                            if eff_iui_builder is None and enable_intelligent_ui and is_legacy_iui_monkeypatched:
-                                def _legacy_patched_builder(d: dict[str, Any], q: str) -> dict[str, Any] | None:
-                                    active_p = iui_provider if iui_provider is not None else provider
-                                    try:
-                                        return _iui_mod_chk.build_locked_intelligent_ui_program(
-                                            active_p,
-                                            d,
-                                            q,
-                                            conversation_id=conversation_id,
-                                            emit_delta=lambda delta_ev: emit("artifact_delta", delta_ev),
-                                            cancel_event=cancel_event,
-                                            service_key=iui_service_key,
-                                        )
-                                    except TypeError:
-                                        return _iui_mod_chk.build_locked_intelligent_ui_program(active_p, d, q)
-                                eff_iui_builder = _legacy_patched_builder
+                            # 兼容显式传入自定义 iui_builder 回调的调用方
                             emitted_art = native_art
                             skeleton_emitted_ms = round((time.perf_counter() - started) * 1000)
-                            if (locked_draft.get("renderMode") == "intelligent_ui" or explicit_iui_ask) and eff_iui_builder is not None:
+                            if (locked_draft.get("renderMode") == "intelligent_ui" or explicit_iui_ask) and iui_builder is not None:
                                 t_iui_start = time.perf_counter()
                                 try:
-                                    iui_payload = eff_iui_builder(locked_draft, question)
+                                    iui_payload = iui_builder(locked_draft, question)
                                     iui_elapsed = round((time.perf_counter() - t_iui_start) * 1000)
                                     iui_compile_total_ms = iui_elapsed
-                                    if isinstance(iui_payload, dict) and iui_payload.get("program"):
+                                    if isinstance(iui_payload, dict) and (iui_payload.get("openui") or iui_payload.get("program")):
                                         tel = iui_payload.get("telemetry") if isinstance(iui_payload.get("telemetry"), dict) else {}
                                         if isinstance(tel.get("ttfpMs"), (int, float)):
                                             iui_compile_first_frame_ms = round(float(tel["ttfpMs"]))
@@ -1423,8 +1185,10 @@ def run_agent_turn(
     final_answer = "".join(answer_parts).strip()
     if effective_abort_reason is not None and not final_answer:
         final_answer = "已触发输出安全护栏，部分受限内容已拦截；请基于上方已核验卡片操作，确认后仅加入购物车，不会自动下单或付款。"
+    has_iui_artifact = any(a.get("artifactType") == "intelligent_ui" for a in artifacts)
     if (
         not disclaimer_already_appended
+        and not has_iui_artifact
         and effective_abort_reason is None
         and locked_draft is not None
         and final_answer

@@ -134,7 +134,21 @@ def test_fastapi_agent_stream_sse_v3_and_locked_iui_parity(monkeypatch):
             ),
         ],
         [
-            AgentStreamChunk(kind="content", text="推荐 **[#1] 东方树叶**（¥4.50）与 **[#2] 气泡水**（¥5.50），合计 ¥10。"),
+            AgentStreamChunk(
+                kind="content",
+                text=(
+                    "已基于实时报价锁定两款无糖饮品对比方案：\n"
+                    ":::iui\n"
+                    "root = Col([mainCard], 12)\n"
+                    "$budget = 15\n"
+                    "$q1 = 1\n"
+                    "$q2 = 1\n"
+                    "total = @Sum([@Mul(4.5, $q1), @Mul(5.5, $q2)])\n"
+                    'mainCard = Card([CampusBudgetSummary($budget, total), CampusProductRow("sku-a", "东方树叶", "500ml", 4.5, 9, $q1), CampusProductRow("sku-b", "气泡水", "480ml", 5.5, 7, $q2)], 16, 12)\n'
+                    ":::end\n"
+                    "推荐 **[#1] 东方树叶**（¥4.50）与 **[#2] 气泡水**（¥5.50），合计 ¥10。"
+                ),
+            ),
             AgentStreamChunk(kind="done", finish_reason="stop"),
         ],
     ])
@@ -167,20 +181,11 @@ def test_fastapi_agent_stream_sse_v3_and_locked_iui_parity(monkeypatch):
             }
         return {}
 
-    from app import intelligent_ui as iui_mod
     from app import tool_rpc_client as rpc_mod
 
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
     monkeypatch.setattr(rpc_mod.JavaToolRpcClient, "call_tool", _fake_rpc_call)
-    monkeypatch.setattr(
-        iui_mod,
-        "build_locked_intelligent_ui_program",
-        lambda _prov, draft, _q: {
-            "protocolVersion": "genui-iui-v1",
-            "draftId": draft["draftId"],
-            "program": {"code": "export default () => null;"},
-            "authority": iui_mod.build_authority_from_locked_draft(draft),
-        },
-    )
 
     client = TestClient(app)
     with client.stream(
@@ -215,11 +220,15 @@ def test_fastapi_agent_stream_sse_v3_and_locked_iui_parity(monkeypatch):
     assert names[-1] == "done"
     assert "reset" not in names
 
-    # 验证 Intelligent UI 权威数据集顺序与锁定槽位 100% 一致
+    # 验证 Intelligent UI 权威数据集顺序与锁定槽位 100% 一致且采用 openui-lang-v1 单引擎
     locked_art = next(p for ev, p in parsed_events if ev == "artifact_locked")
     assert locked_art["artifactType"] == "intelligent_ui"
+    assert locked_art["payload"]["protocolVersion"] == "openui-lang-v1"
+    assert locked_art["payload"]["format"] == "openui-lang"
+    assert locked_art["payload"]["openui"].startswith("root = Col(")
     assert [it["skuId"] for it in locked_art["payload"]["authority"]["items"]] == ["sku-a", "sku-b"]
     done_payload = parsed_events[-1][1]
     assert done_payload["lockedDraft"]["draftId"] == "drf_e2e_1"
     assert "[#1] 东方树叶" in done_payload["answer"]
     assert "[#2] 气泡水" in done_payload["answer"]
+    assert "确认后仅加入购物车" not in done_payload["answer"]
