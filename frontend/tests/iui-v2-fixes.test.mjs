@@ -307,6 +307,8 @@ test('Visual/layout collision & zero-<style scoped> regression guards', () => {
   const checkedVueFiles = [
     'genui/iui/IntelligentUiBlock.vue',
     'genui/openui/OpenUiHost.vue',
+    'components/genui/GenUiBlockList.vue',
+    'components/GuideConversation.vue',
     'components/GuideComposer.vue',
     'components/GuideRecommendations.vue',
     'pages/Guide.vue',
@@ -318,6 +320,7 @@ test('Visual/layout collision & zero-<style scoped> regression guards', () => {
       false,
       `${rel} must NEVER use <style scoped>`,
     );
+    assert.equal(/\bv-html\b/.test(src), false, `${rel} must NEVER use v-html`);
   }
 
   const composerSrc = readFileSync(join(FRONTEND_SRC_ROOT, 'components/GuideComposer.vue'), 'utf8');
@@ -344,4 +347,8 @@ test('Visual/layout collision & zero-<style scoped> regression guards', () => {
   assert.match(iuiCss, /\.iui-root \.iui-progress__pct\.is-over\s*\{/);
   assert.match(iuiCss, /\.iui-root \.iui-action-total\.is-over-budget\s*\{/);
   assert.match(iuiCss, /\.iui-root \.iui-btn-danger\.is-armed\s*\{/);
+  assert.match(iuiCss, /\.iui-root \.iui-confirmed-pass\s*\{/);
+  assert.match(iuiCss, /\.iui-root \.iui-history-pill\s*\{[^}]*height:\s*40px;/s);
+  assert.match(iuiCss, /\.iui-root \.iui-caffeine-sandbox\s*\{/);
+  assert.match(iuiCss, /\.iui-root \.iui-pickup-route-bar\s*\{/);
 });

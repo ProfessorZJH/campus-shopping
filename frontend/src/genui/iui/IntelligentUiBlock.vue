@@ -48,6 +48,7 @@ const props = withDefaults(
     thinking?: boolean;
     liveStream?: boolean;
     isMobile?: boolean;
+    historicalCollapsed?: boolean;
   }>(),
   {
     streaming: false,
@@ -67,6 +68,7 @@ const props = withDefaults(
     thinking: false,
     liveStream: false,
     isMobile: false,
+    historicalCollapsed: false,
   },
 );
 
@@ -78,6 +80,7 @@ const emit = defineEmits<{
   cart: [];
   'sync-draft': [payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
   'inspect-sku': [skuId: string, label: string];
+  'assistant-action': [payload: { prompt: string; variables?: Record<string, unknown> }];
 }>();
 
 const islandReady = ref(false);
@@ -85,6 +88,8 @@ const runtimeError = ref<string | null>(null);
 const draftItems = ref<ProposalDraftItem[] | null>(null);
 const reportedBudgetCent = ref<number | null>(null);
 const overBudgetArmed = ref(false);
+const expandedAfterConfirm = ref(false);
+const manualHistoryExpanded = ref(false);
 
 let isUnmounted = false;
 
@@ -258,16 +263,58 @@ const openuiCode = computed(() => {
 
 const isOpenUiMode = computed(() => Boolean(openuiCode.value));
 
-watch(isOpenUiMode, (next) => {
-  if (!next) {
-    islandReady.value = false;
-  }
-});
-
 const isStreamingProgram = computed(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
   return Boolean(props.streaming || bp.streaming || bp.skeleton);
 });
+
+const isConfirmedStatus = computed(
+  () => String(effectiveAuthority.value.proposalStatus || '').toUpperCase() === 'CONFIRMED',
+);
+
+watch(isConfirmedStatus, (confirmed) => {
+  if (!confirmed) {
+    expandedAfterConfirm.value = false;
+  }
+});
+
+watch(
+  () => props.historicalCollapsed,
+  (collapsed) => {
+    if (collapsed) {
+      manualHistoryExpanded.value = false;
+    }
+  },
+);
+
+const isConfirmedPassCollapsed = computed(
+  () => isConfirmedStatus.value && !expandedAfterConfirm.value,
+);
+
+const isHistoryCollapsedView = computed(
+  () =>
+    Boolean(props.historicalCollapsed) &&
+    !manualHistoryExpanded.value &&
+    !isStreamingProgram.value &&
+    !isConfirmedStatus.value,
+);
+
+const showHistoryFoldBar = computed(
+  () =>
+    Boolean(props.historicalCollapsed) &&
+    manualHistoryExpanded.value &&
+    !isStreamingProgram.value &&
+    !isConfirmedStatus.value,
+);
+
+watch(
+  [isOpenUiMode, isConfirmedPassCollapsed, isHistoryCollapsedView],
+  ([openUi, confirmedCollapsed, historyCollapsed]) => {
+    if (!openUi || confirmedCollapsed || historyCollapsed) {
+      islandReady.value = false;
+    }
+  },
+);
 
 const statusLabel = computed(() => {
   const st = String(effectiveAuthority.value.proposalStatus || 'PENDING').toUpperCase();
@@ -278,6 +325,8 @@ const statusLabel = computed(() => {
 });
 
 const showActionBar = computed(() => {
+  if (isConfirmedPassCollapsed.value || isHistoryCollapsedView.value) return false;
+  if (isConfirmedStatus.value) return true;
   const auth = effectiveAuthority.value;
   if (!auth.commitReady || !auth.proposalId) return false;
   if (statusLabel.value) return true;
@@ -315,6 +364,22 @@ const authoritativeTotalCent = computed(() => {
 const totalQty = computed(() =>
   activeDraftSelection.value.reduce((sum, it) => sum + Math.max(1, it.quantity), 0),
 );
+
+const confirmedStoreSummary = computed(() => {
+  const map = effectiveAuthority.value.itemsBySku || {};
+  const selectedRows = activeDraftSelection.value.map((it) => map[it.skuId]).filter(Boolean);
+  const sourceRows = selectedRows.length > 0 ? selectedRows : effectiveAuthority.value.items || [];
+  const stores = [
+    ...new Set(
+      sourceRows
+        .map((row) => String(row?.storeName || row?.merchantName || '').trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (stores.length === 0) return '校内自提免运费';
+  if (stores.length === 1) return `${stores[0]} · 到店自提`;
+  return `${stores[0]} 等 ${stores.length} 店自提`;
+});
 
 const activeBudgetCent = computed<number | null>(
   () => reportedBudgetCent.value ?? effectiveAuthority.value.budgetMaxCent ?? null,
@@ -377,6 +442,19 @@ function handleOpenUiDraftChange(payload: {
   }
 }
 
+function handleOpenUiAssistantAction(payload: {
+  prompt: string;
+  variables?: Record<string, unknown>;
+}) {
+  if (isUnmounted) return;
+  const cleanPrompt = String(payload?.prompt || '').trim();
+  if (!cleanPrompt) return;
+  emit('assistant-action', {
+    prompt: cleanPrompt,
+    ...(payload?.variables ? { variables: { ...payload.variables } } : {}),
+  });
+}
+
 function handleConfirmClick() {
   if (
     isUnmounted ||
@@ -409,209 +487,295 @@ onBeforeUnmount(() => {
 <template>
   <div class="iui-root" data-testid="intelligent-ui-block">
     <div
-      v-if="isOpenUiMode"
-      class="iui-canvas-flow"
-      :class="{ 'is-loading-island': !islandReady || isStreamingProgram }"
+      v-if="isConfirmedPassCollapsed"
+      class="iui-confirmed-pass"
+      data-testid="iui-confirmed-pass"
     >
-      <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
-        <span class="iui-streaming-dot" />
-        <span>实时构建交互界面</span>
+      <div class="iui-confirmed-pass__left">
+        <span class="iui-confirmed-pass__dot" aria-hidden="true">✓</span>
+        <span class="iui-confirmed-pass__status">已加入购物车</span>
+        <span class="iui-confirmed-pass__metrics">
+          {{ activeDraftSelection.length }} 款 {{ totalQty }} 件 · ¥{{
+            formatYuan(authoritativeTotalCent)
+          }}
+        </span>
+        <span class="iui-confirmed-pass__store">{{ confirmedStoreSummary }}</span>
       </div>
-
-      <template v-if="!islandReady">
-        <div
-          v-if="skeletonPreviewItems.length > 0"
-          class="iui-truth-skeleton"
-          data-testid="iui-locked-skeleton"
-          aria-live="polite"
-          aria-busy="true"
+      <div class="iui-confirmed-pass__right">
+        <button
+          type="button"
+          class="iui-confirmed-pass__toggle"
+          data-testid="iui-confirmed-expand-btn"
+          @click="expandedAfterConfirm = true"
         >
-          <div class="iui-truth-skeleton__head">
-            <div class="iui-truth-skeleton__title-group">
-              <span class="iui-truth-skeleton__title">
-                {{ effectiveAuthority.planTitle || '校内实时核验方案' }}
-              </span>
-              <span
-                v-if="activeBudgetCent && activeBudgetCent > 0"
-                class="iui-truth-skeleton__budget"
-              >
-                预算 ¥{{ formatYuan(activeBudgetCent) }}
-              </span>
-            </div>
-            <span class="iui-truth-skeleton__badge">
-              <span class="iui-streaming-dot" />
-              <span>正在构建交互控件…</span>
-            </span>
-          </div>
-
-          <div class="iui-truth-skeleton__workbench" aria-hidden="true">
-            <div class="iui-truth-skeleton__bar is-wide" />
-            <div class="iui-truth-skeleton__bar is-mid" />
-          </div>
-        </div>
-
-        <div v-else class="iui-loading-shimmer" aria-label="正在生成交互界面">
-          <div class="iui-shimmer-line is-wide" />
-          <div class="iui-shimmer-line is-mid" />
-        </div>
-      </template>
-
-      <OpenUiHost
-        :code="openuiCode"
-        :streaming="isStreamingProgram"
-        @ready="islandReady = true"
-        @draft-change="handleOpenUiDraftChange"
-      />
-    </div>
-
-    <div
-      v-else-if="!isStreamingProgram && effectiveAuthority.items?.length"
-      class="iui-fallback-card"
-      data-testid="iui-truth-fallback"
-    >
-      <div class="iui-fallback-head">
-        <span class="iui-fallback-title">校内实时核验方案</span>
-        <span class="iui-fallback-tag">实时报价</span>
-      </div>
-      <div class="iui-fallback-list">
-        <div v-for="item in effectiveAuthority.items" :key="item.skuId" class="iui-fallback-row">
-          <div class="iui-fallback-meta">
-            <span class="iui-fallback-name">{{ item.title }}</span>
-            <span class="iui-fallback-sub">
-              {{ item.storeName || '校内门店' }}
-              <template v-if="item.specKey"> · {{ item.specKey }}</template>
-              · {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
-            </span>
-          </div>
-          <span class="iui-fallback-price">¥{{ formatYuan(Number(item.priceCent || 0)) }}</span>
-        </div>
+          展开明细
+        </button>
+        <button type="button" class="iui-confirmed-pass__cta" @click="$emit('cart')">
+          查看购物车 →
+        </button>
       </div>
     </div>
 
-    <div
-      v-else-if="!isStreamingProgram && runtimeError"
-      class="iui-alert iui-alert-warning"
-      role="note"
-    >
-      <span class="iui-alert-title">交互界面已回退</span>
-      <span class="iui-alert-text">{{ runtimeError }}</span>
-    </div>
-
-    <div
-      v-else-if="skeletonPreviewItems.length > 0"
-      class="iui-truth-skeleton"
-      data-testid="iui-locked-skeleton"
-      aria-live="polite"
-      aria-busy="true"
-    >
-      <div class="iui-truth-skeleton__head">
-        <div class="iui-truth-skeleton__title-group">
-          <span class="iui-truth-skeleton__title">
-            {{ effectiveAuthority.planTitle || '校内实时核验方案' }}
-          </span>
-          <span v-if="activeBudgetCent && activeBudgetCent > 0" class="iui-truth-skeleton__budget">
-            预算 ¥{{ formatYuan(activeBudgetCent) }}
-          </span>
-        </div>
-        <span class="iui-truth-skeleton__badge">
-          <span class="iui-streaming-dot" />
-          <span>正在构建交互控件…</span>
+    <div v-else-if="isHistoryCollapsedView" class="iui-history-pill" data-testid="iui-history-pill">
+      <div class="iui-history-pill__left">
+        <span class="iui-history-pill__badge">历史方案</span>
+        <span class="iui-history-pill__title">
+          {{ effectiveAuthority.planTitle || '校内核验清单' }}
+        </span>
+        <span class="iui-history-pill__meta">
+          {{ activeDraftSelection.length || effectiveAuthority.items.length }} 款 · ¥{{
+            formatYuan(authoritativeTotalCent)
+          }}
         </span>
       </div>
-
-      <div class="iui-truth-skeleton__workbench" aria-hidden="true">
-        <div class="iui-truth-skeleton__bar is-wide" />
-        <div class="iui-truth-skeleton__bar is-mid" />
-      </div>
+      <button
+        type="button"
+        class="iui-history-pill__btn"
+        data-testid="iui-history-expand-btn"
+        @click="manualHistoryExpanded = true"
+      >
+        展开画布 ▾
+      </button>
     </div>
 
-    <div v-else class="iui-loading-shimmer" aria-label="正在生成交互界面">
-      <div class="iui-shimmer-line is-wide" />
-      <div class="iui-shimmer-line is-mid" />
-    </div>
-
-    <div v-if="showActionBar" class="iui-action-bar" data-testid="iui-action-bar">
-      <template v-if="statusLabel">
-        <span
-          class="iui-status-pill"
-          :class="{
-            'is-confirmed': effectiveAuthority.proposalStatus === 'CONFIRMED',
-            'is-muted': effectiveAuthority.proposalStatus !== 'CONFIRMED',
-          }"
-        >
-          {{ statusLabel }}
+    <template v-else>
+      <div
+        v-if="showHistoryFoldBar"
+        class="iui-history-fold-bar"
+        data-testid="iui-history-fold-bar"
+      >
+        <span class="iui-history-fold-bar__label">
+          历史方案 · {{ effectiveAuthority.planTitle || '校内核验清单' }}
         </span>
         <button
-          v-if="effectiveAuthority.proposalStatus === 'CONFIRMED'"
           type="button"
-          class="iui-action-link"
-          @click="$emit('cart')"
+          class="iui-history-fold-bar__btn"
+          @click="manualHistoryExpanded = false"
         >
-          查看购物车
+          收起历史画布 ▴
         </button>
-      </template>
+      </div>
 
-      <template v-else>
-        <div class="iui-action-summary">
-          <div class="iui-action-price-row">
-            <span class="iui-action-total" :class="{ 'is-over-budget': overBudgetCent > 0 }">
-              ¥{{ formatYuan(authoritativeTotalCent) }}
-            </span>
-            <span class="iui-action-meta">
-              已选 {{ activeDraftSelection.length }} 款 · {{ totalQty }} 件
+      <div
+        v-if="isOpenUiMode"
+        class="iui-canvas-flow"
+        :class="{ 'is-loading-island': !islandReady || isStreamingProgram }"
+      >
+        <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
+          <span class="iui-streaming-dot" />
+          <span>实时构建交互界面</span>
+        </div>
+
+        <template v-if="!islandReady">
+          <div
+            v-if="skeletonPreviewItems.length > 0"
+            class="iui-truth-skeleton"
+            data-testid="iui-locked-skeleton"
+            aria-live="polite"
+            aria-busy="true"
+          >
+            <div class="iui-truth-skeleton__head">
+              <div class="iui-truth-skeleton__title-group">
+                <span class="iui-truth-skeleton__title">
+                  {{ effectiveAuthority.planTitle || '校内实时核验方案' }}
+                </span>
+                <span
+                  v-if="activeBudgetCent && activeBudgetCent > 0"
+                  class="iui-truth-skeleton__budget"
+                >
+                  预算 ¥{{ formatYuan(activeBudgetCent) }}
+                </span>
+              </div>
+              <span class="iui-truth-skeleton__badge">
+                <span class="iui-streaming-dot" />
+                <span>正在构建交互控件…</span>
+              </span>
+            </div>
+
+            <div class="iui-truth-skeleton__workbench" aria-hidden="true">
+              <div class="iui-truth-skeleton__bar is-wide" />
+              <div class="iui-truth-skeleton__bar is-mid" />
+            </div>
+          </div>
+
+          <div v-else class="iui-loading-shimmer" aria-label="正在生成交互界面">
+            <div class="iui-shimmer-line is-wide" />
+            <div class="iui-shimmer-line is-mid" />
+          </div>
+        </template>
+
+        <OpenUiHost
+          :code="openuiCode"
+          :streaming="isStreamingProgram"
+          @ready="islandReady = true"
+          @draft-change="handleOpenUiDraftChange"
+          @assistant-action="handleOpenUiAssistantAction"
+        />
+      </div>
+
+      <div
+        v-else-if="!isStreamingProgram && effectiveAuthority.items?.length"
+        class="iui-fallback-card"
+        data-testid="iui-truth-fallback"
+      >
+        <div class="iui-fallback-head">
+          <span class="iui-fallback-title">校内实时核验方案</span>
+          <span class="iui-fallback-tag">实时报价</span>
+        </div>
+        <div class="iui-fallback-list">
+          <div v-for="item in effectiveAuthority.items" :key="item.skuId" class="iui-fallback-row">
+            <div class="iui-fallback-meta">
+              <span class="iui-fallback-name">{{ item.title }}</span>
+              <span class="iui-fallback-sub">
+                {{ item.storeName || '校内门店' }}
+                <template v-if="item.specKey"> · {{ item.specKey }}</template>
+                · {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
+              </span>
+            </div>
+            <span class="iui-fallback-price">¥{{ formatYuan(Number(item.priceCent || 0)) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div
+        v-else-if="!isStreamingProgram && runtimeError"
+        class="iui-alert iui-alert-warning"
+        role="note"
+      >
+        <span class="iui-alert-title">交互界面已回退</span>
+        <span class="iui-alert-text">{{ runtimeError }}</span>
+      </div>
+
+      <div
+        v-else-if="skeletonPreviewItems.length > 0"
+        class="iui-truth-skeleton"
+        data-testid="iui-locked-skeleton"
+        aria-live="polite"
+        aria-busy="true"
+      >
+        <div class="iui-truth-skeleton__head">
+          <div class="iui-truth-skeleton__title-group">
+            <span class="iui-truth-skeleton__title">
+              {{ effectiveAuthority.planTitle || '校内实时核验方案' }}
             </span>
             <span
-              v-if="overBudgetCent > 0"
-              class="iui-over-budget-badge"
-              data-testid="iui-over-budget-badge"
+              v-if="activeBudgetCent && activeBudgetCent > 0"
+              class="iui-truth-skeleton__budget"
             >
-              超预算 ¥{{ formatYuan(overBudgetCent) }}
+              预算 ¥{{ formatYuan(activeBudgetCent) }}
             </span>
           </div>
-          <span
-            v-if="overBudgetCent > 0 && overBudgetArmed"
-            class="iui-over-budget-note"
-            data-testid="iui-over-budget-note"
-          >
-            当前超出预算 ¥{{ formatYuan(overBudgetCent) }}，请再次点击右侧按钮确认加购
+          <span class="iui-truth-skeleton__badge">
+            <span class="iui-streaming-dot" />
+            <span>正在构建交互控件…</span>
           </span>
-          <span class="iui-action-micro-note">确认后仅加入购物车，不会自动下单</span>
         </div>
-        <div class="iui-action-btns">
-          <button
-            type="button"
-            class="iui-btn iui-btn-ghost iui-btn-sm"
-            :disabled="rejecting || confirming"
-            @click="$emit('reject')"
+
+        <div class="iui-truth-skeleton__workbench" aria-hidden="true">
+          <div class="iui-truth-skeleton__bar is-wide" />
+          <div class="iui-truth-skeleton__bar is-mid" />
+        </div>
+      </div>
+
+      <div v-else class="iui-loading-shimmer" aria-label="正在生成交互界面">
+        <div class="iui-shimmer-line is-wide" />
+        <div class="iui-shimmer-line is-mid" />
+      </div>
+
+      <div v-if="showActionBar" class="iui-action-bar" data-testid="iui-action-bar">
+        <template v-if="statusLabel">
+          <span
+            class="iui-status-pill"
+            :class="{
+              'is-confirmed': isConfirmedStatus,
+              'is-muted': !isConfirmedStatus,
+            }"
           >
-            放弃
-          </button>
-          <button
-            type="button"
-            class="iui-btn iui-btn-sm"
-            :class="
-              overBudgetCent > 0
-                ? overBudgetArmed
-                  ? 'iui-btn-danger is-armed'
-                  : 'iui-btn-danger'
-                : 'iui-btn-primary'
-            "
-            data-testid="iui-confirm-cart-btn"
-            :disabled="confirming || activeDraftSelection.length === 0"
-            @click="handleConfirmClick"
-          >
-            {{
-              confirming
-                ? '加购中...'
-                : overBudgetCent > 0
+            {{ statusLabel }}
+          </span>
+          <div class="iui-action-confirmed-actions">
+            <button
+              v-if="isConfirmedStatus && expandedAfterConfirm"
+              type="button"
+              class="iui-action-fold-btn"
+              data-testid="iui-confirmed-collapse-btn"
+              @click="expandedAfterConfirm = false"
+            >
+              收起明细
+            </button>
+            <button
+              v-if="isConfirmedStatus"
+              type="button"
+              class="iui-action-link"
+              @click="$emit('cart')"
+            >
+              查看购物车
+            </button>
+          </div>
+        </template>
+
+        <template v-else>
+          <div class="iui-action-summary">
+            <div class="iui-action-price-row">
+              <span class="iui-action-total" :class="{ 'is-over-budget': overBudgetCent > 0 }">
+                ¥{{ formatYuan(authoritativeTotalCent) }}
+              </span>
+              <span class="iui-action-meta">
+                已选 {{ activeDraftSelection.length }} 款 · {{ totalQty }} 件
+              </span>
+              <span
+                v-if="overBudgetCent > 0"
+                class="iui-over-budget-badge"
+                data-testid="iui-over-budget-badge"
+              >
+                超预算 ¥{{ formatYuan(overBudgetCent) }}
+              </span>
+            </div>
+            <span
+              v-if="overBudgetCent > 0 && overBudgetArmed"
+              class="iui-over-budget-note"
+              data-testid="iui-over-budget-note"
+            >
+              当前超出预算 ¥{{ formatYuan(overBudgetCent) }}，请再次点击右侧按钮确认加购
+            </span>
+            <span class="iui-action-micro-note">确认后仅加入购物车，不会自动下单</span>
+          </div>
+          <div class="iui-action-btns">
+            <button
+              type="button"
+              class="iui-btn iui-btn-ghost iui-btn-sm"
+              :disabled="rejecting || confirming"
+              @click="$emit('reject')"
+            >
+              放弃
+            </button>
+            <button
+              type="button"
+              class="iui-btn iui-btn-sm"
+              :class="
+                overBudgetCent > 0
                   ? overBudgetArmed
-                    ? '再次点击确认超预算加购'
-                    : '超预算加购'
-                  : '确认加入购物车'
-            }}
-          </button>
-        </div>
-      </template>
-    </div>
+                    ? 'iui-btn-danger is-armed'
+                    : 'iui-btn-danger'
+                  : 'iui-btn-primary'
+              "
+              data-testid="iui-confirm-cart-btn"
+              :disabled="confirming || activeDraftSelection.length === 0"
+              @click="handleConfirmClick"
+            >
+              {{
+                confirming
+                  ? '加购中...'
+                  : overBudgetCent > 0
+                    ? overBudgetArmed
+                      ? '再次点击确认超预算加购'
+                      : '超预算加购'
+                    : '确认加入购物车'
+              }}
+            </button>
+          </div>
+        </template>
+      </div>
+    </template>
   </div>
 </template>

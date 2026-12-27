@@ -34,6 +34,7 @@ const props = withDefaults(
     expiresAt?: string | null;
     fallbackOrderCard?: { loading: boolean; orders: GenUiOrderSummary[] } | null;
     isMobile?: boolean;
+    historicalCollapsed?: boolean;
   }>(),
   {
     streaming: false,
@@ -58,6 +59,7 @@ const props = withDefaults(
     expiresAt: null,
     fallbackOrderCard: null,
     isMobile: false,
+    historicalCollapsed: false,
   },
 );
 
@@ -76,6 +78,7 @@ defineEmits<{
   'inspect-sku': [skuId: string, label: string];
   'inspect-cite': [citeId: string, label: string];
   'sync-draft': [payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
+  'assistant-action': [payload: { prompt: string; variables?: Record<string, unknown> }];
 }>();
 
 const hasProposalCardsBlock = computed(() =>
@@ -199,6 +202,7 @@ function isHydratedUiBlock(block: GenUiBlock): boolean {
           :hide-budget-bar="false"
           :hide-compare-toggle="hasCompareMatrixBlock"
           :is-mobile="isMobile"
+          :historical-collapsed="historicalCollapsed"
           @toggle="$emit('toggle', $event)"
           @detail="$emit('detail', $event)"
           @swap-item="$emit('swap-item', $event)"
@@ -216,6 +220,7 @@ function isHydratedUiBlock(block: GenUiBlock): boolean {
             (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
               $emit('sync-draft', payload)
           "
+          @assistant-action="$emit('assistant-action', $event)"
         />
       </div>
     </template>

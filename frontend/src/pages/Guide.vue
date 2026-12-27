@@ -2599,6 +2599,104 @@ export default {
       }
     }
 
+    function formatCanvasSleepHourLabel(rawHour) {
+      const n = Number(rawHour);
+      if (!Number.isFinite(n) || n < 8 || n > 30) return '';
+      const totalMin = Math.round(n * 60);
+      const wrapped = ((totalMin % 1440) + 1440) % 1440;
+      const hh = String(Math.floor(wrapped / 60)).padStart(2, '0');
+      const mm = String(wrapped % 60).padStart(2, '0');
+      return `${hh}:${mm}`;
+    }
+
+    function buildIntelligentUiContextSuffix(variables) {
+      const vars = variables && typeof variables === 'object' ? variables : {};
+      const parts = [];
+      const rawBudget = Number(
+        vars.$budget ??
+          vars.budget ??
+          vars['预算上限'] ??
+          vars['总预算上限'] ??
+          vars['本轮预算上限'],
+      );
+      if (Number.isFinite(rawBudget) && rawBudget > 0) {
+        parts.push(`预算上限=¥${Number.isInteger(rawBudget) ? rawBudget : rawBudget.toFixed(2)}`);
+      }
+      const rawPeople = Number(
+        vars.$people ?? vars.people ?? vars.$headcount ?? vars['同行人数'] ?? vars['人数'],
+      );
+      if (Number.isFinite(rawPeople) && rawPeople >= 1) {
+        parts.push(`人数=${Math.trunc(rawPeople)}`);
+      }
+      const rawSleep = vars.$sleepHour ?? vars.sleepHour ?? vars['拟入睡时间'];
+      if (rawSleep !== undefined && rawSleep !== null && rawSleep !== '') {
+        const sleepLabel = formatCanvasSleepHourLabel(rawSleep);
+        if (sleepLabel) {
+          parts.push(`拟入睡=${sleepLabel}`);
+        }
+      }
+      let extraCount = 0;
+      for (const [k, v] of Object.entries(vars)) {
+        if (extraCount >= 2) break;
+        if (!k.startsWith('$') || /^\$q\d+$/i.test(k)) continue;
+        if (k === '$budget' || k === '$people' || k === '$headcount' || k === '$sleepHour') {
+          continue;
+        }
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
+          const textVal = String(v).trim();
+          if (textVal && textVal.length <= 24) {
+            parts.push(`${k}=${textVal}`);
+            extraCount += 1;
+          }
+        }
+      }
+      const activeIds = (effectiveSelectedIds.value || selectedIds.value || []).filter(Boolean);
+      if (activeIds.length > 0) {
+        const itemSummary = activeIds
+          .slice(0, 4)
+          .map((skuId) => {
+            const found = displayItems.value.find((it) => it.skuId === skuId);
+            const rawTitle = String(found?.title || skuId).trim();
+            const shortTitle = rawTitle.length > 10 ? `${rawTitle.slice(0, 10)}…` : rawTitle;
+            const qty = Math.max(1, Number(itemQuantities.value?.[skuId] ?? 1));
+            return `${shortTitle}×${qty}`;
+          })
+          .join('、');
+        if (itemSummary) {
+          parts.push(`已选=${itemSummary}`);
+        }
+      }
+      return parts.length > 0 ? `\n[当前画布参数: ${parts.join(', ')}]` : '';
+    }
+
+    function handleIntelligentUiAction(payload) {
+      const cleanPrompt = String(payload?.prompt || '').trim();
+      if (!cleanPrompt) return;
+      if (thinking.value || openingConversation.value || proposalBusy.value) {
+        input.value = cleanPrompt;
+        nextTick(() => focusComposer());
+        return;
+      }
+      const suffix = buildIntelligentUiContextSuffix(payload?.variables);
+      const enrichedPrompt =
+        suffix && cleanPrompt.length + suffix.length <= 460
+          ? `${cleanPrompt}${suffix}`
+          : cleanPrompt;
+      if (!preview && !store.user) {
+        input.value = cleanPrompt;
+        designTheme.aiPromptDraft = enrichedPrompt;
+        designTheme.aiAutoSubmit = true;
+        openLogin({
+          reason: AUTH_PROMPTS.aiChat,
+          onCancel: () => {
+            designTheme.aiAutoSubmit = false;
+          },
+        });
+        return;
+      }
+      return ask(enrichedPrompt, { displayContent: cleanPrompt });
+    }
+
     function toggle(id) {
       if (selectedIds.value.includes(id))
         selectedIds.value = selectedIds.value.filter((x) => x !== id);
@@ -3245,6 +3343,7 @@ export default {
       openImageMatchProduct,
       onImageSearchCartAdded,
       onSyncIntelligentDraft,
+      handleIntelligentUiAction,
       useLegacyGuide,
     };
   },
@@ -3538,6 +3637,7 @@ export default {
             @inspect-sku="handleInspectSku"
             @inspect-cite="handleInspectCite"
             @sync-draft="onSyncIntelligentDraft"
+            @assistant-action="handleIntelligentUiAction"
             @scroll-bottom-change="onScrollBottomChange"
             @regenerate="regenerateTurn"
             @edit-resend="editAndResend"
