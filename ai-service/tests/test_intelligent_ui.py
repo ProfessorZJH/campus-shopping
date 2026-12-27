@@ -1445,8 +1445,8 @@ def test_grade_a_final_closure_desensitize_only_and_red_team_probes():
         assert "实时锁定价元" not in got_tok and "实时锁定价毛" not in got_tok
 
         shield = _PreLockLeadShield(user_budget_cent=3000)
-        leaked_pre = "".join(shield.feed(t) for t in ["好的，", *token_seq, "。"]) + shield.flush_safe_at_ui_start()
-        assert leaked_pre == "好的，", f"_PreLockLeadShield leaked {leaked_pre!r} on {token_seq}"
+        leaked_pre = "".join(shield.feed(t) for t in ["好的。", *token_seq, "。"]) + shield.flush_safe_at_ui_start()
+        assert leaked_pre == "好的。", f"_PreLockLeadShield leaked {leaked_pre!r} on {token_seq}"
         assert shield.has_held() is True
 
     extra_prog = "\n".join([
@@ -1486,3 +1486,113 @@ def test_grade_a_final_closure_desensitize_only_and_red_team_probes():
             for sub in ast.walk(node):
                 if isinstance(sub, ast.Call) and isinstance(sub.func, ast.Attribute):
                     assert sub.func.attr not in ("append", "add", "update", "setdefault", "extend", "pop")
+
+
+def test_opus_round3_newline_prelock_context_and_linetotal_zero_closure():
+    from app.agent_fast_lane import StreamingProseAuthorityGate, _PreLockLeadShield
+    from app.intelligent_ui import verify_and_hotpatch_openui_program
+    from app.iui_authority_guard import sanitize_prose_with_authority
+
+    authority = {
+        "draftId": "d-r3",
+        "draftHash": "h-r3",
+        "items": [
+            {
+                "skuId": "sku-1",
+                "title": "无糖原叶乌龙茶",
+                "priceCent": 550,
+                "unitPriceCent": 110,
+                "unitPriceLabel": "¥1.10/100ml",
+                "available": 4,
+                "tradable": True,
+                "caffeineMg": 80,
+            },
+            {
+                "skuId": "sku-2",
+                "title": "豚骨叉烧杯面",
+                "priceCent": 1390,
+                "available": 10,
+                "tradable": True,
+            },
+        ],
+        "budgetMaxCent": 3000,
+        "totalCent": 1940,
+        "remainingBudgetCent": 1060,
+    }
+
+    # 1. Newline, zero-width, full-width comma thousand separator, and multi-clause AA parity
+    newline_and_unicode_cases = [
+        ("库存\n999 件", "实时库存"),
+        ("还有\n999 件", "实时库存"),
+        ("仅剩\n3 瓶", "实时库存"),
+        ("¥\n12.8", "实时锁定价"),
+        ("$\n12.8", "实时锁定价"),
+        ("RMB\n12.8", "实时锁定价"),
+        ("12.8\n元", "实时锁定价"),
+        ("12.8\nCNY", "实时锁定价"),
+        ("9块\n9", "实时锁定价"),
+        ("¥\u200b12.8", "实时锁定价"),
+        ("库存\u200b999 件", "实时库存"),
+        ("¥1，200", "实时锁定价"),
+        ("¥1、200", "实时锁定价"),
+        ("大家平摊，每人 ¥4.85。", "大家平摊，每人 ¥4.85。"),
+        ("¥4.85，4人AA", "¥4.85，4人AA"),
+        ("剩余 3\n分钟", "剩余 3\n分钟"),
+        ("还剩 15 个座", "还剩 15 个座"),
+    ]
+    for raw_text, expected in newline_and_unicode_cases:
+        whole = sanitize_prose_with_authority(raw_text, authority, user_budget_cent=3000)
+        assert whole == expected, f"whole({raw_text!r}) = {whole!r} != {expected!r}"
+        for step in (1, 2, 3):
+            gate = StreamingProseAuthorityGate(authority, user_budget_cent=3000)
+            chunks = [raw_text[i : i + step] for i in range(0, len(raw_text), step)]
+            streamed = "".join(gate.feed(c) for c in chunks) + gate.flush()
+            assert streamed == whole, f"stream step={step}({raw_text!r}) = {streamed!r} != {whole!r}"
+
+    # 2. Pre-lock sentence-start hold preserves "原价" / "日常价" / "吊牌价" context without leak
+    for pre_case in (
+        "好的，原价 ¥13.90，现价 ¥5.50。",
+        "好的，日常价 ¥19.40，今天 ¥5.50。",
+        "好的，吊牌价：¥13.90。",
+        "人均 ¥4.85。",
+    ):
+        expected_pre = sanitize_prose_with_authority(pre_case, authority, user_budget_cent=3000)
+        for chunks in ([pre_case], list(pre_case)):
+            sh = _PreLockLeadShield(user_budget_cent=3000)
+            emitted = "".join(sh.feed(c) for c in chunks) + sh.flush_safe_at_ui_start()
+            released = sh.release_with_authority(authority)
+            assert emitted + released == expected_pre
+
+    # 3. Invalid @LineTotal -> "实时锁定价" (never @Yuan(0) / ¥0.00), unbound $q9/$qty/cross-bound blocked,
+    # string-var label prefix resolved, partial title "乌龙茶 ¥5.50 / 500ml" preserved, Chart string/var/call dropped
+    prog = "\n".join([
+        "root = Col([a1, a2, a3, a4, a5, a6, a7, a8, k1, c1, c2, c3])",
+        "$people = 4",
+        "$q1 = 1",
+        "$q2 = 4",
+        "$q9 = 4",
+        "$qty = 4",
+        "fake = 22",
+        'lbl = "原价 "',
+        'a1 = Caption("乌龙茶4瓶 " + @Yuan(@LineTotal("sku-1", 4)))',
+        'a2 = Caption("乌龙茶 " + @Yuan(@LineTotal("sku-1", @Mul(2, 2))))',
+        'a3 = Caption("乌龙茶 " + @Yuan(@LineTotal("sku-1", $people)))',
+        'a4 = Caption("平时 " + @Yuan(@LineTotal("sku-1", $q9)))',
+        'a5 = Caption("平时 " + @Yuan(@LineTotal("sku-1", $qty)))',
+        'a6 = Caption("乌龙茶 " + @Yuan(@LineTotal("sku-1", $q2)))',
+        'a7 = Caption("均价 " + @Yuan(@LineTotal("sku-1", $q1)))',
+        'a8 = Caption(lbl + @Yuan(@LineTotal("sku-1", $q1)) + " 现价 " + @Yuan(@AuthPrice("sku-1")))',
+        'k1 = Caption("乌龙茶 ¥5.50 / 500ml")',
+        'c1 = Chart("bar", [{name: "无糖原叶乌龙茶", "原价": "22"}], "name", ["原价"])',
+        'c2 = Chart("bar", [{name: "无糖原叶乌龙茶", "原价": fake}], "name", ["原价"])',
+        'c3 = Chart("bar", [{name: "无糖原叶乌龙茶", "原价": @Mul(@AuthPrice("sku-1"), 4)}], "name", ["原价"])',
+        'r1 = CampusProductRow("sku-1", "无糖原叶乌龙茶", "x", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)',
+        'r2 = CampusProductRow("sku-2", "豚骨叉烧杯面", "x", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2)',
+    ])
+    out, _ = verify_and_hotpatch_openui_program(prog, authority)
+    assert "@Yuan(0)" not in out
+    for idx in range(1, 8):
+        assert f"a{idx} = Caption(" in out and '"实时锁定价"' in out.split(f"a{idx} = ")[1].splitlines()[0]
+    assert 'a8 = Caption(lbl + "实时锁定价" + " 现价 " + @Yuan(@AuthPrice("sku-1")))' in out
+    assert 'k1 = Caption("乌龙茶 ¥5.50 / 500ml")' in out
+    assert 'c1 = Caption("")' in out and 'c2 = Caption("")' in out and 'c3 = Caption("")' in out

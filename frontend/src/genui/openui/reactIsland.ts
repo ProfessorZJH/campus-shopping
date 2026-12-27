@@ -238,9 +238,40 @@ function collectRowBoundQtyVars(code: string): Map<string, string> {
   return bound;
 }
 
-function enforceReactiveLineTotalInCode(code: string): string {
+function collectSlotBoundVars(authority?: OpenUiAuthoritySnapshot | null): Map<string, string> {
+  const slots = new Map<string, string>();
+  if (!authority) return slots;
+  if (Array.isArray(authority.items) && authority.items.length > 0) {
+    authority.items.forEach((item, idx) => {
+      const sid = String(item?.skuId || '').trim();
+      if (sid && item?.tradable !== false && toNum(item?.priceCent, 0) > 0) {
+        slots.set(`$q${idx + 1}`, sid);
+      }
+    });
+    return slots;
+  }
+  const bySku = normalizeAuthorityItemsBySku(authority);
+  const orderedIds =
+    Array.isArray(authority.defaultSkuIds) && authority.defaultSkuIds.length > 0
+      ? authority.defaultSkuIds
+      : Object.keys(bySku);
+  orderedIds.forEach((rawId, idx) => {
+    const sid = String(rawId || '').trim();
+    const row = bySku[sid];
+    if (row && row.tradable !== false && row.priceCent > 0) {
+      slots.set(`$q${idx + 1}`, sid);
+    }
+  });
+  return slots;
+}
+
+function enforceReactiveLineTotalInCode(
+  code: string,
+  authority?: OpenUiAuthoritySnapshot | null,
+): string {
   if (!code || !code.includes('@LineTotal')) return code;
   const rowBound = collectRowBoundQtyVars(code);
+  const slotBound = collectSlotBoundVars(authority);
   const out: string[] = [];
   let lastEmit = 0;
   let quote: '"' | "'" | null = null;
@@ -272,12 +303,11 @@ function enforceReactiveLineTotalInCode(code: string): string {
           if (args.length === 2) {
             const skuId = unquoteSimpleLiteral(args[0]);
             const qtyArg = args[1].trim();
-            const boundSku = rowBound.get(qtyArg);
             if (skuId) {
-              if (/^\$q[A-Za-z0-9_]*$/.test(qtyArg)) {
-                isValid = !boundSku || boundSku === skuId;
-              } else if (boundSku === skuId) {
-                isValid = true;
+              if (rowBound.has(qtyArg)) {
+                isValid = rowBound.get(qtyArg) === skuId;
+              } else if (rowBound.size === 0 && /^\$q\d+$/.test(qtyArg)) {
+                isValid = slotBound.size === 0 || slotBound.get(qtyArg) === skuId;
               }
             }
           }
@@ -319,7 +349,12 @@ const Mul = defineFunction({
   description: 'Multiply two numbers',
   params: z.object({ a: z.number(), b: z.number() }),
   returns: z.number(),
-  fn: ({ a, b }) => Number((toNum(a, 0) * toNum(b, 0)).toFixed(2)),
+  fn: ({ a, b }) => {
+    if ((typeof a === 'number' && Number.isNaN(a)) || (typeof b === 'number' && Number.isNaN(b))) {
+      return Number.NaN;
+    }
+    return Number((toNum(a, 0) * toNum(b, 0)).toFixed(2));
+  },
 });
 
 const Sub = defineFunction({
@@ -327,7 +362,12 @@ const Sub = defineFunction({
   description: 'Subtract b from a',
   params: z.object({ a: z.number(), b: z.number() }),
   returns: z.number(),
-  fn: ({ a, b }) => Number((toNum(a, 0) - toNum(b, 0)).toFixed(2)),
+  fn: ({ a, b }) => {
+    if ((typeof a === 'number' && Number.isNaN(a)) || (typeof b === 'number' && Number.isNaN(b))) {
+      return Number.NaN;
+    }
+    return Number((toNum(a, 0) - toNum(b, 0)).toFixed(2));
+  },
 });
 
 const Div = defineFunction({
@@ -336,8 +376,11 @@ const Div = defineFunction({
   params: z.object({ a: z.number(), b: z.number() }),
   returns: z.number(),
   fn: ({ a, b }) => {
+    if ((typeof a === 'number' && Number.isNaN(a)) || (typeof b === 'number' && Number.isNaN(b))) {
+      return Number.NaN;
+    }
+    if (b === undefined || b === null) return 0;
     const denom = toNum(b, 0);
-    if (denom === 0) return 0;
     return denom >= 1 ? Number((toNum(a, 0) / denom).toFixed(2)) : Number.NaN;
   },
 });
@@ -840,7 +883,7 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
           CartBridgeContext.Provider,
           { value: runtimeBridge },
           React.createElement(Renderer, {
-            response: enforceReactiveLineTotalInCode(p.code),
+            response: enforceReactiveLineTotalInCode(p.code, resolvedAuthority),
             library: effectiveLibrary,
             isStreaming: p.streaming,
             onParseResult: handleParseResult,

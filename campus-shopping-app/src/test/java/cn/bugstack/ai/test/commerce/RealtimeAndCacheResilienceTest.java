@@ -195,7 +195,9 @@ class RealtimeAndCacheResilienceTest {
             endpoint.stream(principal("healthy-user"));
             assertTrue(heartbeatReceived.await(3, TimeUnit.SECONDS), "健康订阅者应按周期收到心跳");
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
-            while (endpoint.activeConnectionCount() != 1 && System.nanoTime() < deadline) Thread.sleep(15);
+            while ((endpoint.activeConnectionCount() != 1 || endpoint.failedEvictionCount() < 1L) && System.nanoTime() < deadline) {
+                Thread.sleep(15);
+            }
             assertEquals(1, endpoint.activeConnectionCount());
             assertTrue(endpoint.failedEvictionCount() >= 1L);
         } finally {

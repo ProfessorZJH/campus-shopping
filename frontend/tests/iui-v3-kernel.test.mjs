@@ -2570,3 +2570,92 @@ test('Grade A- Final Closure Track 1: @AuthUnitPrice, universal component guard,
   assert.equal(checkedChartRows[0].caffeineMg, 95);
   assert.equal(checkedChartRows[1].caffeineMg, 35);
 });
+
+test('Grade A- Round 3 closure: NaN propagation in Mul/Sub/Div(0), unbound $q9/$qty/cross-bound @LineTotal block, and Chart string price key drop', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { OpenUiIslandRuntime, sanitizeChartRows, computeAllowedAuthorityNumbers } =
+    await import('../src/genui/openui/reactIsland.ts');
+
+  const authority = {
+    proposalId: 'p-r3',
+    defaultSkuIds: ['sku-1', 'sku-2'],
+    proposalQuantities: { 'sku-1': 1, 'sku-2': 1 },
+    budgetMaxCent: 3000,
+    totalCent: 1940,
+    remainingBudgetCent: 1060,
+    itemsBySku: {
+      'sku-1': {
+        skuId: 'sku-1',
+        title: '无糖原叶乌龙茶',
+        priceCent: 550,
+        unitPriceCent: 110,
+        unitPriceLabel: '¥1.10/100ml',
+        available: 4,
+        tradable: true,
+        caffeineMg: 80,
+      },
+      'sku-2': {
+        skuId: 'sku-2',
+        title: '豚骨叉烧杯面',
+        priceCent: 1390,
+        available: 10,
+        tradable: true,
+      },
+    },
+  };
+
+  const prog = [
+    'root = Col([m1, m2, m3, u1, u2, u3, avg1, seatOk, r1, r2])',
+    '$q1 = 1',
+    '$q2 = 4',
+    '$q9 = 4',
+    '$qty = 4',
+    'm1 = Caption("乘洗白 " + @Yuan(@Mul(@Div(@AuthPrice("sku-1"), 0.5), 1)))',
+    'm2 = Caption("减洗白 " + @Yuan(@Sub(@Div(@AuthPrice("sku-1"), 0.5), 0)))',
+    'm3 = Caption("除零 " + @Yuan(@Div(@AuthPrice("sku-1"), 0)))',
+    'u1 = Caption("未绑九 " + @Yuan(@LineTotal("sku-1", $q9)))',
+    'u2 = Caption("未绑名 " + @Yuan(@LineTotal("sku-1", $qty)))',
+    'u3 = Caption("串绑 " + @Yuan(@LineTotal("sku-1", $q2)))',
+    'avg1 = Caption("均价 ¥22.00")',
+    'seatOk = Caption("还剩 15 个座 · ¥1，200")',
+    'r1 = CampusProductRow("sku-1", "无糖原叶乌龙茶", "x", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)',
+    'r2 = CampusProductRow("sku-2", "豚骨叉烧杯面", "x", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2)',
+  ].join('\n');
+
+  const html = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: prog,
+        streaming: false,
+        mode: 'light',
+        bridge: { reportSkuQty() {}, reportBudgetYuan() {}, reportVariables() {} },
+        authority,
+      },
+    }),
+  );
+
+  assert.match(html, /乘洗白 实时锁定价/);
+  assert.match(html, /减洗白 实时锁定价/);
+  assert.match(html, /除零 实时锁定价/);
+  assert.match(html, /未绑九 实时锁定价/);
+  assert.match(html, /未绑名 实时锁定价/);
+  assert.match(html, /串绑 实时锁定价/);
+  assert.match(html, /均价 实时锁定价/);
+  assert.match(html, /还剩 15 个座 · 实时锁定价/);
+  assert.equal(html.includes('¥0.00'), false);
+  assert.equal(html.includes('¥22.00'), false);
+
+  const allowed = computeAllowedAuthorityNumbers(authority);
+  assert.equal(
+    sanitizeChartRows(
+      [
+        { name: '无糖原叶乌龙茶', 原价: '22' },
+        { name: '无糖原叶乌龙茶', 原价: '¥22' },
+        { name: '无糖原叶乌龙茶', 原价: '约22元' },
+      ],
+      allowed,
+    ).length,
+    0,
+  );
+});

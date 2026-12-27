@@ -100,15 +100,35 @@ _FAST_LOCK_EXTRA_BUY_HINTS = (
 
 # Single source of truth: reuse _NFKC_TOKEN_RE & _PROSE_CLAUSE_BOUNDARY_RE directly
 # from iui_authority_guard so streaming prose, pre-lock shielding, and whole-text
-# sanitization are mathematically identical across arbitrary 1-char / BPE-token splits.
+# sanitization operate on the exact same sentence-scoped domain.
 _PRELOCK_TRIGGER_RE = _NFKC_TOKEN_RE
+_PURE_PROSE_UNSAFE_RE = re.compile(
+    r"[\d$¥￥A-Za-z/]|库存|存货|仅剩|还剩|剩余|只剩|余量|还有|现货|价|人均|平摊|分摊"
+)
+_PURE_PROSE_TAIL_HOLD_CHARS = frozenset(
+    "库存储仅还剩只余现有元块第零〇一二两三四五六七八九十百"
+)
 
 
-def _last_clause_split_index(buf: str) -> int:
+def _last_clause_split_index(buf: str, *, allow_pure_prose_flush: bool = False) -> int:
     last_end = 0
     for match in _PROSE_CLAUSE_BOUNDARY_RE.finditer(buf):
         last_end = match.end()
-    return last_end
+    if last_end > 0:
+        return last_end
+    if not allow_pure_prose_flush or len(buf) < 24:
+        return 0
+    norm, idx_map = _nfkc_with_index_map(buf)
+    if len(norm) < 24 or _PURE_PROSE_UNSAFE_RE.search(norm) is not None:
+        return 0
+    if _NFKC_TOKEN_RE.search(norm) is not None:
+        return 0
+    cut_norm = len(norm) - 10
+    while cut_norm > 0 and norm[cut_norm - 1] in _PURE_PROSE_TAIL_HOLD_CHARS:
+        cut_norm -= 1
+    if cut_norm <= 0 or cut_norm >= len(idx_map):
+        return 0
+    return idx_map[cut_norm]
 
 
 def _extract_budget_cent(question: str) -> int | None:
@@ -153,7 +173,7 @@ class StreamingProseAuthorityGate:
         if not text:
             return ""
         self._buf += text
-        split_idx = _last_clause_split_index(self._buf)
+        split_idx = _last_clause_split_index(self._buf, allow_pure_prose_flush=True)
         if split_idx <= 0:
             return ""
         ready = self._buf[:split_idx]
@@ -213,7 +233,10 @@ class _PreLockLeadShield:
         for match in _PRELOCK_TRIGGER_RE.finditer(norm):
             if self._is_allowed_match(match):
                 continue
-            split_orig = idx_map[match.start()]
+            sent_start_norm = match.start()
+            while sent_start_norm > 0 and norm[sent_start_norm - 1] not in "。！？!?；;":
+                sent_start_norm -= 1
+            split_orig = idx_map[sent_start_norm] if sent_start_norm < len(idx_map) else 0
             self._held_parts.append(seg[split_orig:])
             if self._pending:
                 self._held_parts.append(self._pending)
