@@ -73,14 +73,16 @@ export interface AllowedAuthorityNumbers {
   hasAuthority: boolean;
   itemsBySku: Record<string, AuthoritativeSkuRecord>;
   allowedCents: Set<number>;
+  singlePriceCents: Set<number>;
+  unitMetricCents: Set<number>;
   allowedStocks: Set<number>;
 }
 
 const CURRENCY_PATTERN_RE =
-  /(?:[-−]?(?:[¥￥]|\$(?=\s*[\d０-９])|(?<![A-Za-z])(?:RMB|CNY)\s*)[-−]?[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?|[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?\s*(?:RMB|CNY)\b|[\d０-９]+\s*(?:元|块)\s*[\d０-９]{1,2}(?![\d０-９.．])|[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?\s*(?:元|块)钱?(?:\/(?:100ml|100g|500ml|500g|kg|ml|g|L|件|瓶|包|支|盒|袋|罐|杯|份|个))?|[一二两兩三四五六七八九十百]+[块元](?:[一二两兩三四五六七八九毛角分]+|[零〇][一二两兩三四五六七八九分]+)?钱?)/gi;
+  /(?:[-−]?(?:[¥￥]\s*|(?:US)?\$(?=\s*[\d０-９])\s*|(?<![A-Za-z])(?:RMB|CNY|USD)\s*)[-−]?[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?(?:\s*[元块]钱?)?(?:\s*\/\s*(?:100ml|100g|500ml|500g|1000ml|1kg|kg|ml|g|L|件|瓶|包|支|盒|袋|罐|杯|份|个|桶|提|箱|组|听|张|本)(?![A-Za-z0-9\u4e00-\u9fa5]))?|[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?\s*(?:RMB|CNY|USD)\b|(?<!第)[\d０-９]+\s*(?:元|块)\s*[\d０-９]{1,2}(?:\s*(?:[毛角]|分(?!钟)))?钱?(?!\s*(?:[\d０-９.．]|寸|公分|厘米|毫米|米|公里|分钟|小时|秒|天|斤|两|克|千克|公斤|升|毫升|平|平米|倍|折|层|楼|号|路|街|栋|单元|室|人|次|个|位|名|家|店|门|款|种|步|轮|项|条|页))|[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?\s*(?:元|(?<!第)块(?!\s*[\d０-９]+\s*(?:寸|公分|厘米|毫米|米|公里|分钟|小时|秒|天|斤|两|克|千克|公斤|升|毫升|平|平米|倍|折|层|楼|号|路|街|栋|单元|室|人|次|个|位|名|家|店|门|款|种|步|轮|项|条|页)))钱?(?:\s*\/\s*(?:100ml|100g|500ml|500g|1000ml|1kg|kg|ml|g|L|件|瓶|包|支|盒|袋|罐|杯|份|个|桶|提|箱|组|听|张|本)(?![A-Za-z0-9\u4e00-\u9fa5]))?|[一二两兩三四五六七八九十百]+[块元](?:(?:[一二两兩三四五六七八九毛角]|分(?!钟))+|[零〇](?:[一二两兩三四五六七八九]|分(?!钟))+)?钱?)/gi;
 
 const STOCK_PATTERN_RE =
-  /(?:(?:库存量?|余量)\s*[:：]?\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*[件瓶包份个盒袋罐支杯])?|(?:还有|现货)\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)\s*[件瓶包份个盒袋罐支杯]|(?:仅剩|还剩|剩余|只剩)\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*[件瓶包份个盒袋罐支杯]|(?!\s*(?:[\d０-９]|[一二两兩三四五六七八九十百]|[.．]|分钟|小时|秒|天|米|公里|人|元|块|折|%|％|次|款|种|家|店|门|位|名|步|轮|项|条|页))))/g;
+  /(?:(?:库存量?|存货|余量)\s*[:：]?\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*(?:[件瓶包份盒袋罐支杯桶提箱听]|个(?!\s*(?:人|名额|月|星期|礼拜|小时|钟头|季度|学期|座位|位置|问题|理由|原因|方案|选项|步骤|部分|方面|字|词|句|段|页|赞|评|商品|品|推荐|组合|搭配|套餐|口味|规格|档口|门店|店铺|窗口))))?|(?:还有|现货)\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)\s*(?:[件瓶包份盒袋罐支杯桶提箱听]|个(?!\s*(?:人|名额|月|星期|礼拜|小时|钟头|季度|学期|座位|位置|问题|理由|原因|方案|选项|步骤|部分|方面|字|词|句|段|页|赞|评|商品|品|推荐|组合|搭配|套餐|口味|规格|档口|门店|店铺|窗口)))|(?:仅剩|还剩|剩余|只剩)\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*(?:[件瓶包份盒袋罐支杯桶提箱听]|个(?!\s*(?:人|名额|月|星期|礼拜|小时|钟头|季度|学期|座位|位置|问题|理由|原因|方案|选项|步骤|部分|方面|字|词|句|段|页|赞|评|商品|品|推荐|组合|搭配|套餐|口味|规格|档口|门店|店铺|窗口)))|(?!\s*(?:[\d０-９]|[一二两兩三四五六七八九十百]|[.．]|分钟|小时|秒|天|米|公里|人|元|块|折|%|％|次|款|种|家|店|门|位|名|步|轮|项|条|页|张\s*(?:优惠)?券|个\s*(?:人|名额|月|星期|礼拜|小时|钟头|季度|学期|座位|位置|问题|理由|原因|方案|选项|步骤|部分|方面|字|词|句|段|页|赞|评|商品|品|推荐|组合|搭配|套餐|口味|规格|档口|门店|店铺|窗口)))))/g;
 
 const FULL_WIDTH_DIGITS_RE = /[\d０-９]+/;
 const CHINESE_NUMERAL_RE = /[一二两兩三四五六七八九十百]+/;
@@ -110,6 +112,25 @@ const CHART_AGGREGATE_PRICE_KEYS = new Set([
   '金额',
   '总价',
   '小计',
+]);
+const CHART_NON_PRICE_ATTR_KEYS = new Set([
+  'caffeinemg',
+  'caffeine',
+  'sugarscore',
+  'caffeinescore',
+  'sugarg',
+  'proteing',
+  'calories',
+  'kcal',
+  'ml',
+  'volumeml',
+  'weightg',
+  '咖啡因',
+  '糖分',
+  '热量',
+  '卡路里',
+  '容量',
+  '克重',
 ]);
 
 const CHART_NUMERIC_VALUE_RE = /^[-+−]?[$€£¥￥]?\s*(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/;
@@ -428,10 +449,19 @@ export function computeAllowedAuthorityNumbers(
   const itemsBySku = normalizeAuthorityItemsBySku(authority);
   const rows = Object.values(itemsBySku);
   const allowedCents = new Set<number>();
+  const singlePriceCents = new Set<number>();
+  const unitMetricCents = new Set<number>();
   const allowedStocks = new Set<number>();
 
   if (rows.length === 0) {
-    return { hasAuthority: false, itemsBySku, allowedCents, allowedStocks };
+    return {
+      hasAuthority: false,
+      itemsBySku,
+      allowedCents,
+      singlePriceCents,
+      unitMetricCents,
+      allowedStocks,
+    };
   }
 
   allowedCents.add(0);
@@ -443,6 +473,7 @@ export function computeAllowedAuthorityNumbers(
 
     if (priceCent > 0) {
       allowedCents.add(priceCent);
+      singlePriceCents.add(priceCent);
       const maxK = Math.max(1, Math.min(available > 0 ? available : 1, 99));
       for (let k = 1; k <= maxK; k += 1) {
         allowedCents.add(k * priceCent);
@@ -451,6 +482,8 @@ export function computeAllowedAuthorityNumbers(
     const unitPriceCent = getSkuUnitPriceCent(row);
     if (unitPriceCent > 0) {
       allowedCents.add(unitPriceCent);
+      singlePriceCents.add(unitPriceCent);
+      unitMetricCents.add(unitPriceCent);
     }
   }
 
@@ -574,7 +607,14 @@ export function computeAllowedAuthorityNumbers(
     allowedCents.add(Math.trunc(authority.remainingBudgetCent));
   }
 
-  return { hasAuthority: true, itemsBySku, allowedCents, allowedStocks };
+  return {
+    hasAuthority: true,
+    itemsBySku,
+    allowedCents,
+    singlePriceCents,
+    unitMetricCents,
+    allowedStocks,
+  };
 }
 
 function parseCurrencyTokenToCent(rawToken: string): number | null {
@@ -582,7 +622,9 @@ function parseCurrencyTokenToCent(rawToken: string): number | null {
     return parseColloquialChineseCurrencyToCent(rawToken);
   }
   const nfkc = rawToken.normalize('NFKC').trim();
-  const colloqDigits = /^([-−]?\d+)\s*[块元]\s*(\d{1,2})$/.exec(nfkc.replace(/−/g, '-'));
+  const colloqDigits = /^([-−]?\d+)\s*[块元]\s*(\d{1,2})(?:\s*[毛角分])?钱?$/.exec(
+    nfkc.replace(/−/g, '-'),
+  );
   if (colloqDigits) {
     const yuan = Math.abs(Number.parseInt(colloqDigits[1], 10));
     const frac =
@@ -592,8 +634,12 @@ function parseCurrencyTokenToCent(rawToken: string): number | null {
     return yuan * 100 + frac;
   }
   const normalized = nfkc
-    .replace(/\/(?:100ml|100g|500ml|500g|kg|ml|g|L|件|瓶|包|支|盒|袋|罐|杯|份|个)$/i, '')
-    .replace(/RMB|CNY/gi, '')
+    .replace(
+      /\s*\/\s*(?:100ml|100g|500ml|500g|1000ml|1kg|kg|ml|g|L|件|瓶|包|支|盒|袋|罐|杯|份|个|桶|提|箱|组|听|张|本)$/i,
+      '',
+    )
+    .replace(/RMB|CNY|USD/gi, '')
+    .replace(/US\$/gi, '')
     .replace(/[¥￥$元块钱,，\s]/g, '')
     .replace(/−/g, '-');
   const num = Number(normalized);
@@ -714,14 +760,36 @@ export function sanitizeOpenUiDisplayText(text: string, allowed: AllowedAuthorit
       const after = full.slice(offset + match.length);
       if (TOGETHER_IDIOM_FOLLOW_RE.test(after)) return match;
     }
-    const before = full.slice(Math.max(0, offset - 10), offset);
-    if (/(?:原价|划线价|市场价|门市价)\s*[:：]?\s*$/.test(before)) {
+    const nfkcMatch = match.normalize('NFKC').trim();
+    if (/\$|\bUSD\b/i.test(nfkcMatch)) {
+      return '实时锁定价';
+    }
+    const before = full.slice(Math.max(0, offset - 16), offset);
+    if (
+      /(?:原|日常|划线|市场|门市|吊牌|专柜|官方|指导|参考|零售|建议|平时|标|定|原售)价\s*[:：]?\s*$/.test(
+        before,
+      )
+    ) {
       return '实时锁定价';
     }
     const cent = parseCurrencyTokenToCent(match);
     if (cent === null) return match;
-    if (cent === 0 && /(?:原价|划线价|市场价|到手|现价|特价|折后)/.test(full)) {
+    if (cent === 0 && /(?:(?<![总差均])价|到手|折后)/.test(full)) {
       return '实时锁定价';
+    }
+    if (/(?<![总差均])价\s*[:：]?\s*$/.test(before)) {
+      if (mentionedSku) {
+        const singleScope = buildSkuScopedAllowed(mentionedSku, true);
+        return isCentAllowed(cent, singleScope.cents) ? match : '实时锁定价';
+      }
+      return isCentAllowed(cent, allowed.singlePriceCents) ? match : '实时锁定价';
+    }
+    if (/\/\s*(?:100ml|100g)$/i.test(nfkcMatch)) {
+      if (mentionedSku) {
+        const uc = getSkuUnitPriceCent(mentionedSku);
+        return uc > 0 && Math.abs(cent - uc) <= 1 ? match : '实时锁定价';
+      }
+      return isCentAllowed(cent, allowed.unitMetricCents) ? match : '实时锁定价';
     }
     return isCentAllowed(cent, effectiveCents) ? match : '实时锁定价';
   });
@@ -774,6 +842,39 @@ function parseChartNumeric(value: unknown): number | null {
     return Number.isFinite(num) ? num : null;
   }
   return null;
+}
+
+function isChartNonPriceAttrAllowed(
+  normalizedKey: string,
+  numeric: number,
+  sku?: AuthoritativeSkuRecord,
+): boolean {
+  if (numeric < 0 || numeric > 2000) return false;
+  if (!sku) return true;
+  const keyToAttr: Record<string, string[]> = {
+    caffeinemg: ['caffeineMg', 'caffeine_mg'],
+    caffeine: ['caffeineMg', 'caffeine_mg'],
+    咖啡因: ['caffeineMg', 'caffeine_mg'],
+    sugarscore: ['sugarScore', 'sugar_score'],
+    糖分: ['sugarScore', 'sugar_score'],
+    caffeinescore: ['caffeineScore', 'caffeine_score'],
+  };
+  const candidates = keyToAttr[normalizedKey];
+  if (!candidates) return true;
+  const factSources: Array<Record<string, unknown> | undefined> = [
+    sku as unknown as Record<string, unknown>,
+    sku.attributes,
+  ];
+  for (const src of factSources) {
+    if (!src || typeof src !== 'object') continue;
+    for (const field of candidates) {
+      const val = src[field];
+      if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+        return Math.abs(numeric - val) <= 0.011;
+      }
+    }
+  }
+  return true;
 }
 
 function isChartGenericValueAllowedForSku(numeric: number, sku: AuthoritativeSkuRecord): boolean {
@@ -864,15 +965,19 @@ export function sanitizeChartRows(rows: unknown, allowed: AllowedAuthorityNumber
         }
         if (matchedSku) {
           const unitCent = getSkuUnitPriceCent(matchedSku);
-          if (unitCent > 0) {
-            out[key] = normalizedKey === 'unitcent' ? unitCent : unitCent / 100;
-            continue;
-          }
-          const authPriceCent = Math.max(0, Math.trunc(toNum(matchedSku.priceCent, 0)));
           const valCent =
             normalizedKey === 'unitcent' ? Math.round(numeric) : Math.round(numeric * 100);
+          if (unitCent > 0) {
+            if (Math.abs(valCent - unitCent) <= 1) {
+              out[key] = value;
+              continue;
+            }
+            dropRow = true;
+            break;
+          }
+          const authPriceCent = Math.max(0, Math.trunc(toNum(matchedSku.priceCent, 0)));
           if (authPriceCent > 0 && Math.abs(valCent - authPriceCent) <= 1) {
-            out[key] = normalizedKey === 'unitcent' ? authPriceCent : authPriceCent / 100;
+            out[key] = value;
             continue;
           }
           dropRow = true;
@@ -897,8 +1002,14 @@ export function sanitizeChartRows(rows: unknown, allowed: AllowedAuthorityNumber
         }
         if (matchedSku) {
           const authPriceCent = Math.max(0, Math.trunc(toNum(matchedSku.priceCent, 0)));
-          out[key] = normalizedKey === 'pricecent' ? authPriceCent : authPriceCent / 100;
-          continue;
+          const valCent =
+            normalizedKey === 'pricecent' ? Math.round(numeric) : Math.round(numeric * 100);
+          if (authPriceCent > 0 && Math.abs(valCent - authPriceCent) <= 1) {
+            out[key] = value;
+            continue;
+          }
+          dropRow = true;
+          break;
         }
         const valCent =
           normalizedKey === 'pricecent' ? Math.round(numeric) : Math.round(numeric * 100);
@@ -933,6 +1044,19 @@ export function sanitizeChartRows(rows: unknown, allowed: AllowedAuthorityNumber
           break;
         }
         continue;
+      }
+
+      const unknownNumeric = parseChartNumeric(value);
+      if (unknownNumeric !== null) {
+        if (
+          CHART_NON_PRICE_ATTR_KEYS.has(normalizedKey) &&
+          isChartNonPriceAttrAllowed(normalizedKey, unknownNumeric, matchedSku)
+        ) {
+          out[key] = value;
+          continue;
+        }
+        dropRow = true;
+        break;
       }
 
       out[key] = typeof value === 'string' ? sanitizeOpenUiDisplayText(value, allowed) : value;

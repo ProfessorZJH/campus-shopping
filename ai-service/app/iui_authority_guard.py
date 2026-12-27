@@ -30,6 +30,8 @@ _UNIT_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
 _IDENT_RE = re.compile(r"\$?[A-Za-z_][A-Za-z0-9_]*")
 _QVAR_RE = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*")
 _Q_SLOT_RE = re.compile(r"^\$q\d+$")
+_Q_VAR_ARG_RE = re.compile(r"^\$q[A-Za-z0-9_]*$")
+_PEOPLE_VARS = frozenset({"$people", "people"})
 _PLAIN_NUM_STR_RE = re.compile(r"^\d+(?:,\d{3})*(?:\.\d+)?$")
 
 _PRICE_ASSIGN_RE = re.compile(
@@ -47,12 +49,19 @@ _PACK_UNITS = frozenset(
 _CURRENCY_PREFIXES = frozenset({"¥", "￥", "RMB", "CNY", "rmb", "cny"})
 
 _AGGREGATE_KW_RE = re.compile(r"合计|总计|总价|小计|人均|分摊|预算")
+_AA_KW_RE = re.compile(r"人均|AA|平摊|分摊|/[ \t]*\d+[ \t]*人", re.IGNORECASE)
 _DISCOUNT_KW_RE = re.compile(r"立减|折扣|秒杀|特价|特惠|仅需|只要|惊爆|平替|折后|券后")
 _BUDGET_SUFFIXES = frozenset({"以内", "以下", "预算", "上限", "内"})
 
 _CHART_METRIC_KEY_RE = re.compile(
     r"^(?:price|priceyuan|unitprice|unitpriceyuan|unityuan|amount|cost|"
-    r"total|subtotal|value|val|y|价格|单价|金额|折合单价|总价|小计)$",
+    r"total|totalyuan|linetotal|subtotal|value|val|y|价格|单价|金额|折合单价|总价|小计)$",
+    re.IGNORECASE,
+)
+_CHART_NON_PRICE_ATTR_KEY_RE = re.compile(
+    r"^(?:caffeinemg|caffeine_mg|caffeine|sugarscore|sugar_score|"
+    r"caffeinescore|caffeine_score|sugarg|sugar_g|proteing|protein_g|"
+    r"calories|kcal|ml|volumeml|weightg|咖啡因|糖分|热量|卡路里|容量|克重)$",
     re.IGNORECASE,
 )
 _CHART_UNIT_KEY_RE = re.compile(
@@ -123,31 +132,68 @@ _AUTH_PAIR_CALLS = frozenset({"@Sub", "@Clamp", "@Default"})
 _SAFE_TEXT_NODE_FNS = frozenset({"Label", "Caption", "Text"})
 
 _UNIT_SUFFIX_PAT = (
-    r"\s*/\s*(?:100ml|100g|500ml|500g|1000ml|1kg|kg|ml|g|L|l|"
+    r"[ \t]*/[ \t]*(?:100ml|100g|500ml|500g|1000ml|1kg|kg|ml|g|L|l|"
     r"件|瓶|包|支|盒|袋|罐|杯|份|个|桶|提|箱|组|听|张|本)"
     r"(?![A-Za-z0-9\u4e00-\u9fa5])"
 )
+_NON_COLLOQ_MEASURES = (
+    r"\d|\.|寸|公分|厘米|毫米|米|公里|分钟|小时|秒|天|斤|两|克|千克|公斤"
+    r"|升|毫升|平|平米|倍|折|层|楼|号|路|街|栋|单元|室|人|次|个|位|名"
+    r"|家|店|门|款|种|步|轮|项|条|页"
+)
+_NON_STOCK_GE_NOUNS = (
+    r"人|名额|月|星期|礼拜|小时|钟头|世纪|季度|学期|学年|座位|位置|问题"
+    r"|理由|原因|办法|方案|选项|选择|条件|步骤|阶段|部分|方面|维度|指标"
+    r"|字|字符|字节|词|句|段|页|赞|评|商品|品|推荐|组合|搭配|套餐|口味"
+    r"|规格|档口|门店|店铺|窗口"
+)
 _NON_STOCK_NEXT_PAT = (
-    r"\d|[一二两三四五六七八九十百]|\s*(?:分钟|小时|秒|天|米|公里|人|元|块|折|%"
-    r"|次|款|种|家|店|门|位|名|步|轮|项|条|页)"
+    r"\d|[一二两三四五六七八九十百]|[ \t]*(?:分钟|小时|秒|天|米|公里|人|元|块|折|%"
+    r"|次|款|种|家|店|门|位|名|步|轮|项|条|页|张[ \t]*(?:优惠)?券"
+    rf"|个[ \t]*(?:{_NON_STOCK_GE_NOUNS}))"
+)
+_STOCK_UNIT_PAT = (
+    rf"[ \t]*(?:[件瓶包份盒袋罐支杯桶提箱听]|个(?![ \t]*(?:{_NON_STOCK_GE_NOUNS})))"
 )
 _NFKC_TOKEN_RE = re.compile(
-    r"(?:库存量?|仅剩|还剩|剩余|只剩|余量)\s*:?\s*"
+    r"(?:库存量?|存货|仅剩|还剩|剩余|只剩|余量)[ \t]*:?[ \t]*"
     r"(?P<stock_val>\d+|[一二两三四五六七八九十百]+)"
-    rf"(?:\s*[件瓶包份个盒袋罐支杯]|(?!{_NON_STOCK_NEXT_PAT}))"
-    r"|(?:还有|现货)\s*(?P<stock_alt>\d+|[一二两三四五六七八九十百]+)\s*[件瓶包份个盒袋罐支杯]"
-    rf"|(?:¥|\$(?=\s*\d))\s*(?P<cnum>\d+(?:,\d{{3}})*(?:\.\d+)?)(?P<cunit>{_UNIT_SUFFIX_PAT})?"
-    rf"|(?:[Rr][Mm][Bb]|[Cc][Nn][Yy])\s*(?P<rnum>\d+(?:,\d{{3}})*(?:\.\d+)?)"
+    rf"(?:{_STOCK_UNIT_PAT}|(?!{_NON_STOCK_NEXT_PAT}))"
+    r"|(?:还有|现货)[ \t]*(?P<stock_alt>\d+|[一二两三四五六七八九十百]+)"
+    rf"{_STOCK_UNIT_PAT}"
+    r"|(?:(?P<usd_pre>(?:[Uu][Ss])?\$)(?=[ \t]*\d)|¥)[ \t]*"
+    r"(?P<cnum>\d+(?:,\d{3})*(?:\.\d+)?)(?:[ \t]*[元块]钱?)?"
+    rf"(?P<cunit>{_UNIT_SUFFIX_PAT})?"
+    r"|(?P<rcur>[Rr][Mm][Bb]|[Cc][Nn][Yy]|[Uu][Ss][Dd])[ \t]*"
+    r"(?P<rnum>\d+(?:,\d{3})*(?:\.\d+)?)(?:[ \t]*[元块]钱?)?"
     rf"(?P<runit>{_UNIT_SUFFIX_PAT})?"
-    r"|(?P<rsuf_num>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:[Rr][Mm][Bb]|[Cc][Nn][Yy])\b"
-    r"|(?P<colloq_num>\d+\s*[块元]\s*\d{1,2})(?!\d|\.)"
-    rf"|(?P<ynum>\d+(?:,\d{{3}})*(?:\.\d+)?)\s*(?:元|块)"
+    r"|(?P<rsuf_num>\d+(?:,\d{3})*(?:\.\d+)?)[ \t]*"
+    r"(?P<rsuf_cur>[Rr][Mm][Bb]|[Cc][Nn][Yy]|[Uu][Ss][Dd])\b"
+    r"|(?<!第)(?P<colloq_num>\d+[ \t]*[块元][ \t]*\d{1,2}"
+    r"(?:[ \t]*(?:[毛角]|分(?!钟)))?钱?)"
+    rf"(?![ \t]*(?:{_NON_COLLOQ_MEASURES}))"
+    r"|(?P<ynum>\d+(?:,\d{3})*(?:\.\d+)?)[ \t]*"
+    rf"(?:元|(?<!第)块(?![ \t]*\d+[ \t]*(?:{_NON_COLLOQ_MEASURES})))钱?"
     rf"(?:(?P<yunit>{_UNIT_SUFFIX_PAT})"
     r"|(?P<ysuf>以内|以下|左右|预算|上限|内))?"
     r"|(?P<cn_yuan>[一二两三四五六七八九十百]+[块元]"
-    r"(?:[一二三四五六七八九毛角分]+|[零〇][一二三四五六七八九分]+)?)"
+    r"(?:(?:[一二三四五六七八九毛角]|分(?!钟))+|[零〇](?:[一二三四五六七八九]|分(?!钟))+)?钱?)"
     r"(?!/|[A-Za-z])"
 )
+# Clause boundary separator guaranteed disjoint from _NFKC_TOKEN_RE tokens and lookaheads.
+_PROSE_CLAUSE_BOUNDARY_RE = re.compile(r"[。！？!?\n；;、，]|,(?=[^\d])")
+_ANY_PRICE_LABEL_PREFIX_RE = re.compile(
+    r'"[^"]*(?<![总差均])价[ \t]*[:：]?[ \t]*"[ \t]*\+[ \t]*$'
+)
+_STRIKE_PRICE_PREFIX_RE = re.compile(
+    r'"[^"]*(?:原|日常|划线|市场|门市|吊牌|专柜|官方|指导|参考|零售|建议|平时|标|定|原售)价'
+    r'[ \t]*[:：]?[ \t]*"[ \t]*\+[ \t]*$'
+)
+_TEXT_STRIKE_BEFORE_RE = re.compile(
+    r"(?:原|日常|划线|市场|门市|吊牌|专柜|官方|指导|参考|零售|建议|平时|标|定|原售)价"
+    r"[ \t]*[:：]?[ \t]*$"
+)
+_TEXT_ANY_PRICE_BEFORE_RE = re.compile(r"(?<![总差均])价[ \t]*[:：]?[ \t]*$")
 
 _CN_DIGIT_MAP: dict[str, int] = {
     "零": 0,
@@ -400,6 +446,7 @@ def _build_ctx(
 
     valid_items: list[dict[str, Any]] = []
     prices = set(summaries)
+    single_prices: set[int] = set()
     units: set[int] = set()
     stocks: set[int] = set()
     for entry in by_sku.values():
@@ -408,10 +455,18 @@ def _build_ctx(
             continue
         valid_items.append(entry)
         prices.add(pc)
+        single_prices.add(pc)
         uc = _unit_cent(entry)
         if uc is not None:
             units.add(uc)
+            single_prices.add(uc)
         stocks.add(_item_stock(entry))
+
+    t_cent = total_cent if _is_positive_int(total_cent) else 0
+    aa_cents: set[int] = set()
+    if t_cent > 0:
+        for p_count in range(2, 21):
+            aa_cents.add(int(round(t_cent / p_count)))
 
     ub = user_budget_cent if _is_positive_int(user_budget_cent) else None
     return {
@@ -420,9 +475,12 @@ def _build_ctx(
         "valid": valid_items,
         "summaries": summaries,
         "prices": prices,
+        "single_prices": single_prices,
+        "aa_cents": aa_cents,
         "units": units,
         "stocks": stocks,
         "ub": ub,
+        "total_cent": t_cent,
     }
 
 
@@ -472,11 +530,19 @@ def _resolve_currency_replacement(
     force_desensitize: bool,
     in_openui_literal: bool,
 ) -> str:
+    is_usd = bool(
+        match.group("usd_pre")
+        or (match.group("rcur") or "").upper() == "USD"
+        or (match.group("rsuf_cur") or "").upper() == "USD"
+    )
+    before_norm = full_text[max(0, match.start() - 16) : match.start()]
     if (
         force_desensitize
         or has_fw_digit
+        or is_usd
         or match.group("cn_yuan") is not None
         or match.group("colloq_num") is not None
+        or _TEXT_STRIKE_BEFORE_RE.search(before_norm) is not None
     ):
         return "实时锁定价"
 
@@ -497,10 +563,22 @@ def _resolve_currency_replacement(
     ysuf = match.group("ysuf") or ""
     ub = ctx["ub"]
 
+    if _TEXT_ANY_PRICE_BEFORE_RE.search(before_norm) is not None:
+        if bound_item is not None:
+            bp = _valid_price_cent(bound_item)
+            bu = _unit_cent(bound_item)
+            if (bp is not None and cent == bp) or (bu is not None and cent == bu):
+                return orig
+            return "实时锁定价"
+        if cent in ctx["single_prices"]:
+            return orig
+        return "实时锁定价"
+
     if ysuf == "左右" and ub is not None and abs(int(round(cent * 1.25)) - ub) <= 100:
         return orig
 
-    is_unit_metric = bool(unit_raw and unit_raw.lstrip(" /") not in _PACK_UNITS)
+    clean_unit = unit_raw.lstrip(" /").lower()
+    is_unit_metric = clean_unit in ("100ml", "100g")
     if is_unit_metric:
         if bound_item is not None:
             uc = _unit_cent(bound_item)
@@ -518,6 +596,9 @@ def _resolve_currency_replacement(
         if bp is not None and cent == bp:
             return orig
         return "实时锁定价"
+
+    if cent in ctx["aa_cents"] and _AA_KW_RE.search(full_text) is not None:
+        return orig
 
     if in_openui_literal:
         if _DISCOUNT_KW_RE.search(full_text):
@@ -725,7 +806,12 @@ def _extract_mul_pvars(
     return found_pvars, found_qvars
 
 
-def _is_auth_derived_expr(expr: str, auth_vars: set[str] | frozenset[str]) -> bool:
+def _is_auth_derived_expr(
+    expr: str,
+    auth_vars: set[str] | frozenset[str],
+    *,
+    invalid_people: bool = False,
+) -> bool:
     stripped = (expr or "").strip()
     if not stripped:
         return False
@@ -735,14 +821,20 @@ def _is_auth_derived_expr(expr: str, auth_vars: set[str] | frozenset[str]) -> bo
         return True
     if stripped.startswith("(") and stripped.endswith(")"):
         if _find_close(stripped, 0) == len(stripped) - 1:
-            return _is_auth_derived_expr(stripped[1:-1], auth_vars)
+            return _is_auth_derived_expr(
+                stripped[1:-1],
+                auth_vars,
+                invalid_people=invalid_people,
+            )
 
     parsed = _parse_single_call(stripped)
     if parsed is None:
         return False
     name, args = parsed
-    if name in _AUTH_SOURCE_CALLS:
+    if name in ("@AuthPrice", "@AuthUnitPrice") and len(args) == 1:
         return True
+    if name == "@LineTotal" and len(args) == 2:
+        return bool(_Q_VAR_ARG_RE.fullmatch(args[1].strip()))
     if name in _AUTH_LIST_CALLS and len(args) == 1:
         raw_list = args[0].strip()
         if not (raw_list.startswith("[") and raw_list.endswith("]")):
@@ -751,11 +843,21 @@ def _is_auth_derived_expr(expr: str, auth_vars: set[str] | frozenset[str]) -> bo
         if not elems:
             return False
         saw_auth = False
+        seen_auth_prices: set[str] = set()
         for elem in elems:
             e_str = elem.strip()
             if e_str == "0":
                 continue
-            if not _is_auth_derived_expr(e_str, auth_vars):
+            p_elem = _parse_single_call(e_str)
+            if p_elem is not None and p_elem[0] == "@AuthPrice":
+                if e_str in seen_auth_prices:
+                    return False
+                seen_auth_prices.add(e_str)
+            if not _is_auth_derived_expr(
+                e_str,
+                auth_vars,
+                invalid_people=invalid_people,
+            ):
                 return False
             saw_auth = True
         return saw_auth
@@ -763,15 +865,23 @@ def _is_auth_derived_expr(expr: str, auth_vars: set[str] | frozenset[str]) -> bo
         left, right = args[0].strip(), args[1].strip()
         if left == "0" and right == "0":
             return False
-        left_ok = left == "0" or _is_auth_derived_expr(left, auth_vars)
-        right_ok = right == "0" or _is_auth_derived_expr(right, auth_vars)
+        left_ok = left == "0" or _is_auth_derived_expr(
+            left,
+            auth_vars,
+            invalid_people=invalid_people,
+        )
+        right_ok = right == "0" or _is_auth_derived_expr(
+            right,
+            auth_vars,
+            invalid_people=invalid_people,
+        )
         return left_ok and right_ok
     if name == "@Div" and len(args) == 2:
         num, den = args[0].strip(), args[1].strip()
-        if not _is_auth_derived_expr(num, auth_vars):
+        if not _is_auth_derived_expr(num, auth_vars, invalid_people=invalid_people):
             return False
         if den == "$people":
-            return True
+            return not invalid_people
         if _INT_RE.fullmatch(den):
             try:
                 return int(den) >= 1
@@ -779,11 +889,31 @@ def _is_auth_derived_expr(expr: str, auth_vars: set[str] | frozenset[str]) -> bo
                 return False
         return False
     if name == "@Round" and len(args) in (1, 2):
-        if not _is_auth_derived_expr(args[0], auth_vars):
+        if not _is_auth_derived_expr(
+            args[0],
+            auth_vars,
+            invalid_people=invalid_people,
+        ):
             return False
         if len(args) == 2:
             return bool(_INT_RE.fullmatch(args[1].strip()))
         return True
+    return False
+
+
+def _has_invalid_people_decl(text: str) -> bool:
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        match = _ANY_ASSIGN_RE.match(line)
+        if match is None or match.group(2) not in _PEOPLE_VARS:
+            continue
+        rhs = match.group(4).strip()
+        if not _INT_RE.fullmatch(rhs):
+            return True
+        if int(rhs) < 1:
+            return True
     return False
 
 
@@ -794,6 +924,8 @@ def collect_auth_derived_vars(
 ) -> set[str]:
     """Fixed-point scan of assignments whose RHS is strictly derived from authoritative sources."""
     auth_vars: set[str] = set(seed_vars)
+    single_vars: set[str] = set()
+    invalid_people = _has_invalid_people_decl(text)
     assignments: list[tuple[str, str]] = []
     for line in (text or "").splitlines():
         stripped = line.strip()
@@ -805,7 +937,11 @@ def collect_auth_derived_vars(
         var_name = match.group(2)
         if var_name in _NON_PRICE_VARS or _Q_SLOT_RE.fullmatch(var_name):
             continue
-        assignments.append((var_name, match.group(4)))
+        rhs = match.group(4).strip()
+        assignments.append((var_name, rhs))
+        parsed = _parse_single_call(rhs)
+        if parsed is not None and parsed[0] in ("@AuthPrice", "@AuthUnitPrice"):
+            single_vars.add(var_name)
 
     changed = True
     while changed:
@@ -813,9 +949,15 @@ def collect_auth_derived_vars(
         for var_name, rhs in assignments:
             if var_name in auth_vars:
                 continue
-            if _is_auth_derived_expr(rhs, auth_vars):
+            if _is_auth_derived_expr(rhs, auth_vars, invalid_people=invalid_people):
                 auth_vars.add(var_name)
+                if rhs in single_vars:
+                    single_vars.add(var_name)
                 changed = True
+    if invalid_people:
+        auth_vars.add("__invalid_people__")
+    for sv in single_vars:
+        auth_vars.add(f"__single__:{sv}")
     return auth_vars
 
 
@@ -888,6 +1030,39 @@ def _allowed_generic_chart_values(item: dict[str, Any]) -> list[float]:
     return values
 
 
+def _validate_chart_non_price_attr(
+    key_name: str,
+    val_raw: str,
+    matched_item: dict[str, Any] | None,
+) -> bool:
+    try:
+        num_val = float(val_raw)
+    except ValueError:
+        return False
+    if num_val < 0 or num_val > 2000:
+        return False
+    if matched_item is None:
+        return True
+    key_norm = key_name.lower().replace("_", "")
+    attr_map = {
+        "caffeinemg": "caffeineMg",
+        "caffeine": "caffeineMg",
+        "咖啡因": "caffeineMg",
+        "sugarscore": "sugarScore",
+        "糖分": "sugarScore",
+        "caffeinescore": "caffeineScore",
+    }
+    target_field = attr_map.get(key_norm)
+    if not target_field:
+        return True
+    raw = matched_item.get(target_field)
+    if raw is None and isinstance(matched_item.get("attributes"), dict):
+        raw = matched_item["attributes"].get(target_field)
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and raw > 0:
+        return abs(num_val - float(raw)) <= 0.011
+    return True
+
+
 def _scrub_chart_object(raw_obj: str, ctx: dict[str, Any]) -> str | None:
     stripped = raw_obj.strip()
     if not (stripped.startswith("{") and stripped.endswith("}")):
@@ -900,7 +1075,7 @@ def _scrub_chart_object(raw_obj: str, ctx: dict[str, Any]) -> str | None:
         else:
             pairs.append((part.strip(), None))
 
-    has_metric_key = False
+    has_numeric_or_metric = False
     sku_val: str | None = None
     name_val = ""
     for key_raw, val_raw in pairs:
@@ -908,8 +1083,8 @@ def _scrub_chart_object(raw_obj: str, ctx: dict[str, Any]) -> str | None:
             continue
         k_clean = key_raw.strip("\"'")
         k_low = k_clean.lower()
-        if _CHART_METRIC_KEY_RE.fullmatch(k_clean):
-            has_metric_key = True
+        if _CHART_METRIC_KEY_RE.fullmatch(k_clean) or _NUM_RE.fullmatch(val_raw):
+            has_numeric_or_metric = True
         if k_low == "skuid":
             sku_val = _unquote(val_raw)
         elif k_low in ("name", "title"):
@@ -917,7 +1092,7 @@ def _scrub_chart_object(raw_obj: str, ctx: dict[str, Any]) -> str | None:
             if parsed_name:
                 name_val = parsed_name
 
-    if not has_metric_key:
+    if not has_numeric_or_metric:
         return stripped
 
     matched_item: dict[str, Any] | None = None
@@ -935,6 +1110,15 @@ def _scrub_chart_object(raw_obj: str, ctx: dict[str, Any]) -> str | None:
             continue
         k_clean = key_raw.strip("\"'")
         if not _CHART_METRIC_KEY_RE.fullmatch(k_clean):
+            if _CHART_NON_PRICE_ATTR_KEY_RE.fullmatch(k_clean):
+                if _NUM_RE.fullmatch(val_raw):
+                    if not _validate_chart_non_price_attr(k_clean, val_raw, matched_item):
+                        return None
+                    rebuilt_pairs.append(f"{key_raw}: {val_raw}")
+                    continue
+                return None
+            if _NUM_RE.fullmatch(val_raw) or _parse_single_call(val_raw) is not None:
+                return None
             scrubbed_other = _scrub_expr_strings(val_raw, ctx, item=matched_item)
             rebuilt_pairs.append(f"{key_raw}: {scrubbed_other}")
             continue
@@ -1014,8 +1198,6 @@ def _validate_chart_metric_value(
             for mult in range(1, avail + 1):
                 if abs(val_cent - mult * pc) <= 1:
                     return val_raw
-            if key_name.lower() in ("total", "totalyuan", "总价") and val_cent in ctx["summaries"]:
-                return val_raw
             return None
         if _CHART_GENERIC_KEY_RE.fullmatch(key_name):
             for allowed in _allowed_generic_chart_values(matched_item):
@@ -1193,6 +1375,8 @@ def _rewrite_auth_call(
     if name == "@LineTotal" and len(args) == 2:
         sid = _unquote(args[0])
         qv = args[1].strip()
+        if not _Q_VAR_ARG_RE.fullmatch(qv):
+            return "0"
         if qv in invalid_vars or (qv not in var_to_sku and _Q_SLOT_RE.fullmatch(qv)):
             target_sku = ""
         else:
@@ -1251,19 +1435,86 @@ def _rewrite_yuan_or_format_calls(
     line: str,
     auth_vars: set[str],
 ) -> str:
-    def _rw(name: str, args: list[str]) -> str | None:
-        if not args:
-            return None
-        target = args[0].strip()
-        if target == "0":
-            return None
-        if _PURE_NUM_RE.fullmatch(target):
-            return '"实时锁定价"'
-        if _is_auth_derived_expr(target, auth_vars):
-            return None
-        return '"实时锁定价"'
+    def _rw_with_prefix(cur_line: str) -> str:
+        out_chunks: list[str] = []
+        pos = 0
+        n = len(cur_line)
+        in_quote: str | None = None
+        escaped = False
+        while pos < n:
+            ch = cur_line[pos]
+            if in_quote is not None:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == in_quote:
+                    in_quote = None
+                pos += 1
+                continue
+            if ch in ('"', "'"):
+                in_quote = ch
+                pos += 1
+                continue
+            matched_fn = ""
+            for fn in ("@Yuan", "@Format"):
+                if cur_line.startswith(fn, pos):
+                    after = pos + len(fn)
+                    ws = after
+                    while ws < n and cur_line[ws].isspace():
+                        ws += 1
+                    if ws < n and cur_line[ws] == "(":
+                        matched_fn = fn
+                        break
+            if not matched_fn:
+                pos += 1
+                continue
+            open_idx = cur_line.find("(", pos + len(matched_fn))
+            close_idx = _find_close(cur_line, open_idx)
+            if close_idx == -1:
+                pos += 1
+                continue
+            inner = cur_line[open_idx + 1 : close_idx].strip()
+            call_args = _split_args(inner)
+            target = call_args[0].strip() if call_args else ""
+            prefix_slice = cur_line[:pos]
+            is_strike_label = _STRIKE_PRICE_PREFIX_RE.search(prefix_slice) is not None
+            is_any_price_label = (
+                _ANY_PRICE_LABEL_PREFIX_RE.search(prefix_slice) is not None
+            )
+            p_inner = _parse_single_call(target)
+            is_single_auth = bool(
+                (p_inner is not None and p_inner[0] in ("@AuthPrice", "@AuthUnitPrice"))
+                or f"__single__:{target}" in auth_vars
+            )
+            invalid_people = "__invalid_people__" in auth_vars
+            keep_call = (
+                not is_strike_label
+                and (
+                    (target == "0" and not is_any_price_label)
+                    or (
+                        bool(target)
+                        and not _PURE_NUM_RE.fullmatch(target)
+                        and _is_auth_derived_expr(
+                            target,
+                            auth_vars,
+                            invalid_people=invalid_people,
+                        )
+                        and (not is_any_price_label or is_single_auth)
+                    )
+                )
+            )
+            if keep_call:
+                out_chunks.append(cur_line[: close_idx + 1])
+            else:
+                out_chunks.append(cur_line[:pos] + '"实时锁定价"')
+            cur_line = cur_line[close_idx + 1 :]
+            n = len(cur_line)
+            pos = 0
+        out_chunks.append(cur_line)
+        return "".join(out_chunks)
 
-    return _rewrite_calls(line, frozenset({"@Yuan", "@Format"}), _rw)
+    return _rw_with_prefix(line)
 
 
 def _scrub_literals_with_exemptions(line: str, ctx: dict[str, Any]) -> str:

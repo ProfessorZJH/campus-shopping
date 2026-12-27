@@ -13,6 +13,8 @@ from typing import Any, Callable
 
 from . import intelligent_ui as _iui_mod
 from .iui_authority_guard import (
+    _NFKC_TOKEN_RE,
+    _PROSE_CLAUSE_BOUNDARY_RE,
     _nfkc_with_index_map,
     collect_auth_derived_vars,
     sanitize_prose_with_authority,
@@ -96,37 +98,17 @@ _FAST_LOCK_EXTRA_BUY_HINTS = (
     "选", "配", "夜宵", "熬夜", "宿舍", "人均", "AA", "无糖", "低糖", "提神", "划算",
 )
 
-_PRELOCK_YUAN_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:元|块)(以内|以下|左右|预算|上限|内)?")
-_PRELOCK_TRIGGER_RE = re.compile(
-    r"(?:库存|仅剩|还剩|剩余|只剩|余量)\s*:?\s*(?:\d+|[一二两三四五六七八九十百]+)"
-    r"(?:\s*[件瓶包份个盒袋罐支]|"
-    r"(?!\d|[一二两三四五六七八九十百]|\s*(?:分钟|小时|秒|天|米|公里|人|元|块|折|%)))"
-    r"|¥\s*\d+(?:,\d{3})*(?:\.\d+)?"
-    r"|(?:[Rr][Mm][Bb]|[Cc][Nn][Yy])\s*\d+(?:,\d{3})*(?:\.\d+)?"
-    r"|\d+(?:,\d{3})*(?:\.\d+)?\s*(?:元|块)(?:以内|以下|左右|预算|上限|内)?"
-    r"|[一二两三四五六七八九十百]+[块元]"
-    r"(?:[一二三四五六七八九毛角分]+|[零〇][一二三四五六七八九分]+)?"
-)
-# Stock-prefix patterns stay FIRST so multi-chunk / 1-char "库存 999 件" never leaks.
-# Keep thousands commas BEFORE decimal points and guard bare digits with (?<![.\d]) so
-# NFKC-normalized full-width comma "¥25.90，" ("¥25.90,") never splits at ".90,".
-_PROSE_TRAILING_PARTIAL_RE = re.compile(
-    r"(?:"
-    r"(?:库存|仅剩|还剩|剩余|只剩|余量)\s*:?\s*"
-    r"(?:\d+|[一二两三四五六七八九十百]+)?\s*[件瓶包份个盒袋罐支分小公]?"
-    r"|[库仅还剩只余]"
-    r"|¥\s*\d*(?:,\d{3})*(?:,\d{0,2}|\.\d*)?"
-    r"(?:\s*/\s*[A-Za-z0-9\u4e00-\u9fa5]*|\s+)?"
-    r"|(?:[Rr][Mm][Bb]|[Cc][Nn][Yy])\s*\d*(?:,\d{3})*(?:,\d{0,2}|\.\d*)?"
-    r"(?:\s*/\s*[A-Za-z0-9\u4e00-\u9fa5]*|\s+)?"
-    r"|[Rr][Mm]?|[Cc][Nn]?"
-    r"|(?<![.\d])\d+(?:,\d{3})*(?:,\d{0,2}|\.\d*)?\s*"
-    r"(?:[元块](?:以[内下]?|左[右]?|预[算]?|上[限]?|内"
-    r"|\s*/\s*[A-Za-z0-9\u4e00-\u9fa5]*)?"
-    r"|/\s*[A-Za-z0-9\u4e00-\u9fa5]*)?"
-    r"|[一二两三四五六七八九十百零〇]+(?:[块元][一二三四五六七八九十毛角分零〇]*)?"
-    r")$"
-)
+# Single source of truth: reuse _NFKC_TOKEN_RE & _PROSE_CLAUSE_BOUNDARY_RE directly
+# from iui_authority_guard so streaming prose, pre-lock shielding, and whole-text
+# sanitization are mathematically identical across arbitrary 1-char / BPE-token splits.
+_PRELOCK_TRIGGER_RE = _NFKC_TOKEN_RE
+
+
+def _last_clause_split_index(buf: str) -> int:
+    last_end = 0
+    for match in _PROSE_CLAUSE_BOUNDARY_RE.finditer(buf):
+        last_end = match.end()
+    return last_end
 
 
 def _extract_budget_cent(question: str) -> int | None:
@@ -171,17 +153,11 @@ class StreamingProseAuthorityGate:
         if not text:
             return ""
         self._buf += text
-        norm, idx_map = _nfkc_with_index_map(self._buf)
-        m = _PROSE_TRAILING_PARTIAL_RE.search(norm)
-        if m is not None and m.start() < len(idx_map):
-            split_orig = idx_map[m.start()]
-            ready = self._buf[:split_orig]
-            self._buf = self._buf[split_orig:]
-        else:
-            ready = self._buf
-            self._buf = ""
-        if not ready:
+        split_idx = _last_clause_split_index(self._buf)
+        if split_idx <= 0:
             return ""
+        ready = self._buf[:split_idx]
+        self._buf = self._buf[split_idx:]
         return sanitize_prose_with_authority(
             ready,
             self._authority,
@@ -221,16 +197,29 @@ class _PreLockLeadShield:
         return suffix == "左右" and abs(int(round(cent * 1.25)) - self._user_budget_cent) <= 100
 
     def _is_allowed_match(self, m: re.Match[str]) -> bool:
-        full = m.group(0)
-        if full.startswith(("¥", "库存", "仅剩", "还剩", "剩余", "只剩", "余量")):
+        ynum = m.group("ynum")
+        ysuf = m.group("ysuf")
+        if ynum is None or not ysuf:
             return False
-        if full.lower().startswith(("rmb", "cny")):
-            return False
-        ym = _PRELOCK_YUAN_RE.fullmatch(full)
-        return bool(ym is not None and self._is_echoed_user_budget(ym.group(1), ym.group(2)))
+        return self._is_echoed_user_budget(ynum.replace(",", ""), ysuf)
 
     def has_held(self) -> bool:
         return bool(self._held_parts)
+
+    def _scan_complete_segment(self, seg: str) -> str:
+        if not seg:
+            return ""
+        norm, idx_map = _nfkc_with_index_map(seg)
+        for match in _PRELOCK_TRIGGER_RE.finditer(norm):
+            if self._is_allowed_match(match):
+                continue
+            split_orig = idx_map[match.start()]
+            self._held_parts.append(seg[split_orig:])
+            if self._pending:
+                self._held_parts.append(self._pending)
+                self._pending = ""
+            return seg[:split_orig]
+        return seg
 
     def feed(self, text: str) -> str:
         if not text:
@@ -238,41 +227,13 @@ class _PreLockLeadShield:
         if self._held_parts:
             self._held_parts.append(text)
             return ""
-        buf = self._pending + text
-        self._pending = ""
-        norm, idx_map = _nfkc_with_index_map(buf)
-        safe_out: list[str] = []
-        norm_pos = 0
-        orig_pos = 0
-        while norm_pos < len(norm):
-            m = _PRELOCK_TRIGGER_RE.search(norm, norm_pos)
-            if m is None:
-                break
-            orig_start = idx_map[m.start()]
-            orig_end = idx_map[m.end() - 1] + 1
-            if self._is_allowed_match(m):
-                safe_out.append(buf[orig_pos:orig_end])
-                norm_pos = m.end()
-                orig_pos = orig_end
-                continue
-            ym = _PRELOCK_YUAN_RE.fullmatch(m.group(0))
-            if ym is not None and not ym.group(2) and norm[m.end() :] in ("", "以", "左", "预", "上"):
-                safe_out.append(buf[orig_pos:orig_start])
-                self._pending = buf[orig_start:]
-                return "".join(safe_out)
-            safe_out.append(buf[orig_pos:orig_start])
-            self._held_parts.append(buf[orig_start:])
-            return "".join(safe_out)
-
-        tail_norm = norm[norm_pos:]
-        pm = _PROSE_TRAILING_PARTIAL_RE.search(tail_norm)
-        if pm is not None and (norm_pos + pm.start()) < len(idx_map):
-            split_orig = idx_map[norm_pos + pm.start()]
-            safe_out.append(buf[orig_pos:split_orig])
-            self._pending = buf[split_orig:]
-        else:
-            safe_out.append(buf[orig_pos:])
-        return "".join(safe_out)
+        self._pending += text
+        split_idx = _last_clause_split_index(self._pending)
+        if split_idx <= 0:
+            return ""
+        ready = self._pending[:split_idx]
+        self._pending = self._pending[split_idx:]
+        return self._scan_complete_segment(ready)
 
     def flush_safe_at_ui_start(self) -> str:
         if self._held_parts:
@@ -284,13 +245,7 @@ class _PreLockLeadShield:
             return ""
         rem = self._pending
         self._pending = ""
-        norm, idx_map = _nfkc_with_index_map(rem)
-        m = _PRELOCK_TRIGGER_RE.search(norm)
-        if m is not None and not self._is_allowed_match(m):
-            split_orig = idx_map[m.start()]
-            self._held_parts.append(rem[split_orig:])
-            return rem[:split_orig]
-        return rem
+        return self._scan_complete_segment(rem)
 
     def release_with_authority(self, authority: dict[str, Any]) -> str:
         if self._pending or self._held_parts:

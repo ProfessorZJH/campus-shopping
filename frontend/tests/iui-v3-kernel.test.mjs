@@ -1829,7 +1829,7 @@ test('Grade A- Final Closure Track 1: @AuthUnitPrice, universal component guard,
   assert.match(crossSkuHtml, /招牌冰美式 ¥12\.90/);
   assert.match(crossSkuHtml, /招牌冰美式 仅剩 6 件/);
 
-  // 2. Chart value/unitYuan/Chinese keys & unverified row dropping (never write 0!)
+  // 2. Chart value/unitYuan/Chinese keys & strict drop-only on unverified rows (aligned with Python)
   const allowed = computeAllowedAuthorityNumbers(authClosure);
   const sanitizedChart = sanitizeChartRows(
     [
@@ -1837,6 +1837,8 @@ test('Grade A- Final Closure Track 1: @AuthUnitPrice, universal component guard,
       { name: '招牌冰美式', unitYuan: 0.99 },
       { name: '无糖原叶乌龙茶', unitYuan: 9.99 },
       { 名称: '招牌冰美式', 价格: 1.99 },
+      { name: '无糖原叶乌龙茶', unitYuan: 0.8 },
+      { 名称: '招牌冰美式', 价格: 12.9 },
       { name: '招牌冰美式', value: 95 },
       { 名称: '幻觉新品', 金额: 8.8 },
     ],
@@ -2011,7 +2013,7 @@ test('Grade A- Final Closure Track 1: @AuthUnitPrice, universal component guard,
     'root = Col([u1, u2, u3, aa30, budgetPer30])',
     '$budget = 60',
     '$people = 30',
-    'total = @Sum([@LineTotal("sku-1", 1), @LineTotal("sku-2", 1)])',
+    'total = @Sum([@AuthPrice("sku-1"), @AuthPrice("sku-2")])',
     'u1 = Badge("折合单价 " + @Yuan(@AuthUnitPrice("sku-3")))',
     'u2 = Badge("标签 " + @AuthUnitPriceLabel("sku-3"))',
     'u3 = Badge("回退标签 " + @AuthUnitPriceLabel("sku-1"))',
@@ -2510,4 +2512,61 @@ test('Grade A- Final Closure Track 1: @AuthUnitPrice, universal component guard,
   assert.equal(sec4FeHtml.includes('9块9'), false);
   assert.equal(sec4FeHtml.includes('999'), false);
   assert.equal(sec4FeHtml.includes('888'), false);
+
+  // Measure non-false-positives, Chart unknown numeric key drop (while keeping non-price caffeineMg),
+  // Div(<1) -> "实时锁定价" (not ¥0.00), & general *价 rule + reactive-only @LineTotal
+  const sec4bProgram = [
+    'root = Col([measureOk, divZeroGuard, strikeLabels, generalPriceLabel, noPricePrefix, usdAndStock])',
+    'measureOk = Caption("第3块8寸蛋糕 · 买 2 块 8 寸披萨 · 距离 3 块 5 公里 · 还有 3 个人 · 还剩 15 个名额 · 剩余 15 张优惠券 · ¥12.90 / 500ml")',
+    'divZeroGuard = Caption("美式 " + @Yuan(@Div(@AuthPrice("sku-1"), 0.5)))',
+    'strikeLabels = Caption("日常价 " + @Yuan(@LineTotal("sku-1", 4)) + " · 吊牌价 " + @Yuan(@Sum([@AuthPrice("sku-1"), @AuthPrice("sku-2")])) + " · 专柜价 ¥25.80")',
+    'generalPriceLabel = Caption("校友内部价 " + @Yuan(@LineTotal("sku-1", 4)) + " · 现价 " + @Yuan(@AuthPrice("sku-1")))',
+    'noPricePrefix = Caption("优惠前 " + @Yuan(@LineTotal("sku-1", 4)) + " · 嵌套 " + @Yuan(@LineTotal("sku-1", @Mul(2, 2))))',
+    'usdAndStock = Caption("$ 12.8 · US$12.8 · 12.8 USD · rmb12.8元 · 5块5毛 · 存货 999 件 · 还有 999 个")',
+  ].join('\n');
+  const sec4bHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: sec4bProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  assert.match(
+    sec4bHtml,
+    /第3块8寸蛋糕 · 买 2 块 8 寸披萨 · 距离 3 块 5 公里 · 还有 3 个人 · 还剩 15 个名额 · 剩余 15 张优惠券 · ¥12\.90 \/ 500ml/,
+  );
+  assert.match(sec4bHtml, /美式 实时锁定价/);
+  assert.equal(sec4bHtml.includes('美式 ¥0.00'), false);
+  assert.equal(sec4bHtml.includes('¥51.60'), false);
+  assert.equal(sec4bHtml.includes('¥25.80'), false);
+  assert.equal(sec4bHtml.includes('校友内部价 ¥'), false);
+  assert.match(sec4bHtml, /校友内部价 实时锁定价 · 现价 ¥12\.90/);
+  assert.match(sec4bHtml, /优惠前 实时锁定价 · 嵌套 实时锁定价/);
+  assert.equal(sec4bHtml.includes('12.8'), false);
+  assert.equal(sec4bHtml.includes('实时锁定价元'), false);
+  assert.equal(sec4bHtml.includes('实时锁定价毛'), false);
+  assert.equal(sec4bHtml.includes('999'), false);
+  const checkedChartRows = sanitizeChartRows(
+    [
+      { name: '招牌冰美式', 原价: 22 },
+      { name: '招牌冰美式', originalPrice: 22 },
+      { name: '招牌冰美式', listPrice: 22 },
+      { name: '招牌冰美式', price: 8.8 },
+      { name: '招牌冰美式', caffeineMg: 35 },
+      { name: '招牌冰美式', caffeineMg: 95 },
+      { name: '无糖原叶乌龙茶', caffeineMg: 35 },
+    ],
+    computeAllowedAuthorityNumbers(authClosure),
+  );
+  assert.equal(
+    checkedChartRows.length,
+    2,
+    'Unknown numeric Chart keys, mismatched price keys, and mismatched caffeineMg must drop rows while keeping valid caffeineMg',
+  );
+  assert.equal(checkedChartRows[0].caffeineMg, 95);
+  assert.equal(checkedChartRows[1].caffeineMg, 35);
 });

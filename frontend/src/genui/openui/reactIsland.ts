@@ -157,12 +157,158 @@ export function computeAuthorityTruthSignature(authority?: OpenUiAuthoritySnapsh
   return `${parts.join('|')}#${authority?.totalCent ?? ''}#${authority?.budgetMaxCent ?? ''}#${authority?.remainingBudgetCent ?? ''}`;
 }
 
+function findMatchingCloseParen(src: string, openIdx: number): number {
+  let depth = 0;
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  for (let i = openIdx; i < src.length; i += 1) {
+    const ch = src[i];
+    if (quote !== null) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(' || ch === '[' || ch === '{') {
+      depth += 1;
+    } else if (ch === ')' || ch === ']' || ch === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function splitTopLevelCallArgs(inner: string): string[] {
+  const args: string[] = [];
+  let depth = 0;
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  let start = 0;
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner[i];
+    if (quote !== null) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '(' || ch === '[' || ch === '{') {
+      depth += 1;
+    } else if (ch === ')' || ch === ']' || ch === '}') {
+      if (depth > 0) depth -= 1;
+    } else if (ch === ',' && depth === 0) {
+      args.push(inner.slice(start, i));
+      start = i + 1;
+    }
+  }
+  const tail = inner.slice(start);
+  if (tail.trim()) args.push(tail);
+  return args;
+}
+
+function unquoteSimpleLiteral(raw: string): string {
+  const s = raw.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    return s.slice(1, -1);
+  }
+  return '';
+}
+
+function collectRowBoundQtyVars(code: string): Map<string, string> {
+  const bound = new Map<string, string>();
+  const rowRe = /\bCampusProductRow\s*\(/g;
+  let match: RegExpExecArray | null;
+  while ((match = rowRe.exec(code)) !== null) {
+    const openIdx = code.indexOf('(', match.index);
+    const closeIdx = findMatchingCloseParen(code, openIdx);
+    if (closeIdx === -1) continue;
+    const args = splitTopLevelCallArgs(code.slice(openIdx + 1, closeIdx));
+    if (args.length < 6) continue;
+    const skuId = unquoteSimpleLiteral(args[0]);
+    const qtyVar = args[5].trim();
+    if (skuId && /^\$?[A-Za-z_][A-Za-z0-9_]*$/.test(qtyVar)) {
+      bound.set(qtyVar, skuId);
+    }
+  }
+  return bound;
+}
+
+function enforceReactiveLineTotalInCode(code: string): string {
+  if (!code || !code.includes('@LineTotal')) return code;
+  const rowBound = collectRowBoundQtyVars(code);
+  const out: string[] = [];
+  let lastEmit = 0;
+  let quote: '"' | "'" | null = null;
+  let escaped = false;
+  let i = 0;
+
+  while (i < code.length) {
+    const ch = code[i];
+    if (quote !== null) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      i += 1;
+      continue;
+    }
+    if (code.startsWith('@LineTotal', i)) {
+      let ws = i + '@LineTotal'.length;
+      while (ws < code.length && (code[ws] === ' ' || code[ws] === '\t')) ws += 1;
+      if (code[ws] === '(') {
+        const closeIdx = findMatchingCloseParen(code, ws);
+        if (closeIdx !== -1) {
+          const args = splitTopLevelCallArgs(code.slice(ws + 1, closeIdx));
+          let isValid = false;
+          if (args.length === 2) {
+            const skuId = unquoteSimpleLiteral(args[0]);
+            const qtyArg = args[1].trim();
+            const boundSku = rowBound.get(qtyArg);
+            if (skuId) {
+              if (/^\$q[A-Za-z0-9_]*$/.test(qtyArg)) {
+                isValid = !boundSku || boundSku === skuId;
+              } else if (boundSku === skuId) {
+                isValid = true;
+              }
+            }
+          }
+          if (!isValid) {
+            out.push(code.slice(lastEmit, i), '@Div(0, 0.5)');
+            i = closeIdx + 1;
+            lastEmit = i;
+            continue;
+          }
+          i = closeIdx + 1;
+          continue;
+        }
+      }
+    }
+    i += 1;
+  }
+
+  if (lastEmit === 0) return code;
+  out.push(code.slice(lastEmit));
+  return out.join('');
+}
+
 const Yuan = defineFunction({
   name: 'Yuan',
   description: 'Format a numeric yuan amount as ¥XX.XX or -¥XX.XX',
   params: z.object({ amount: z.number() }),
   returns: z.string(),
   fn: ({ amount }) => {
+    if (typeof amount === 'number' && Number.isNaN(amount)) {
+      return '实时锁定价';
+    }
     const n = toNum(amount, 0);
     return n < 0 ? `-¥${Math.abs(n).toFixed(2)}` : `¥${n.toFixed(2)}`;
   },
@@ -191,7 +337,8 @@ const Div = defineFunction({
   returns: z.number(),
   fn: ({ a, b }) => {
     const denom = toNum(b, 0);
-    return denom >= 1 ? Number((toNum(a, 0) / denom).toFixed(2)) : 0;
+    if (denom === 0) return 0;
+    return denom >= 1 ? Number((toNum(a, 0) / denom).toFixed(2)) : Number.NaN;
   },
 });
 
@@ -693,7 +840,7 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
           CartBridgeContext.Provider,
           { value: runtimeBridge },
           React.createElement(Renderer, {
-            response: p.code,
+            response: enforceReactiveLineTotalInCode(p.code),
             library: effectiveLibrary,
             isStreaming: p.streaming,
             onParseResult: handleParseResult,
