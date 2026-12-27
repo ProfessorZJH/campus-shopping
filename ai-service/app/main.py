@@ -1361,7 +1361,6 @@ def create_app(settings: Settings | None = None):
     @app.post("/v1/agent/run", dependencies=[Depends(authorized)])
     def agent_run(request: AgentTurnRequest, http_request: Request):
         from .agent_loop import is_in_catalog_prefetch, run_agent_turn
-        from .intelligent_ui import compiler_service_key
         from .tool_rpc_client import JavaToolRpcClient
 
         deadline_sec = _parse_deadline_seconds(http_request)
@@ -1384,7 +1383,6 @@ def create_app(settings: Settings | None = None):
                         payload["uiCanvasState"] = request.uiCanvasState
                     return rpc.call_tool(tool_name, payload)
 
-                iui_key = compiler_service_key() if request.enableIntelligentUi else None
                 unified_provider = _resolve_iui_provider() if request.enableIntelligentUi else store.provider
                 res = run_agent_turn(
                     provider=unified_provider,
@@ -1396,7 +1394,6 @@ def create_app(settings: Settings | None = None):
                     ui_canvas_state=request.uiCanvasState,
                     non_public_titles=set(),
                     enable_intelligent_ui=bool(request.enableIntelligentUi),
-                    iui_service_key=iui_key,
                     iui_provider=unified_provider if request.enableIntelligentUi else None,
                     enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
                     pre_verified_candidates=request.preVerifiedCandidates,
@@ -1425,7 +1422,6 @@ def create_app(settings: Settings | None = None):
     @app.post("/v1/agent/stream", dependencies=[Depends(authorized)])
     async def agent_stream(request: AgentTurnRequest, http_request: Request):
         from .agent_loop import AgentTurnCancelled, is_in_catalog_prefetch, run_agent_turn
-        from .intelligent_ui import compiler_service_key
         from .tool_rpc_client import JavaToolRpcClient
 
         header_deadline_sec = _parse_deadline_seconds(http_request)
@@ -1484,7 +1480,6 @@ def create_app(settings: Settings | None = None):
                                 payload["uiCanvasState"] = request.uiCanvasState
                             return rpc.call_tool(tool_name, payload)
 
-                        iui_key = compiler_service_key() if request.enableIntelligentUi else None
                         unified_provider = _resolve_iui_provider() if request.enableIntelligentUi else store.provider
                         res = run_agent_turn(
                             provider=unified_provider,
@@ -1498,7 +1493,6 @@ def create_app(settings: Settings | None = None):
                             emit_event=publish,
                             cancel_event=stopped,
                             enable_intelligent_ui=bool(request.enableIntelligentUi),
-                            iui_service_key=iui_key,
                             iui_provider=unified_provider if request.enableIntelligentUi else None,
                             enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
                             pre_verified_candidates=request.preVerifiedCandidates,

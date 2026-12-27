@@ -446,7 +446,7 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
 
             # Call 3: SINGLE post-lock interleaved stream (lead_md + :::iui OpenUI Lang :::end + tail_md)
             single_stream_tokens = [
-                "已锁定无糖茶采购方案，单瓶价钱<15元，甜度 < 30，性价比 A > B，冲泡比例 1:2。\n",
+                "已锁定无糖茶采购方案，单瓶价钱<20元，甜度 < 30，性价比 A > B，冲泡比例 1:2。\n",
                 ":::iui\n",
                 "root = Col([mainCard], 12)\n",
                 "$budget = 20\n",
@@ -552,7 +552,7 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
     assert art_payload["protocolVersion"] == "openui-lang-v1"
     assert art_payload["format"] == "openui-lang"
     assert art_payload["openui"].startswith("root = Col([mainCard], 12)")
-    assert "价钱<15元" in art_payload["leadMarkdown"]
+    assert "价钱<20元" in art_payload["leadMarkdown"]
     assert "[#1] 东方树叶无糖乌龙茶" in art_payload["tailMarkdown"]
     assert "确认后仅加入购物车" not in art_payload["tailMarkdown"]
     assert "确认后仅加入购物车" not in res.answer
@@ -1374,14 +1374,14 @@ def test_single_pass_fast_lock_completes_in_one_llm_call_with_authoritative_rewr
     assert len(inc_frames) >= 1
     assert all("openuiDelta" in f and "openui" not in f for f in inc_frames)
 
-    # 3. Authoritative rewrite replaced hallucinated prices/stocks on streamed deltas AND final artifact_locked
+    # 3. Authoritative rewrite compiled hallucinated prices/stocks to @LineTotal/@AuthPrice/@AuthStock on streamed deltas AND final artifact_locked
     streamed_reassembled = first_payload["openui"] + "".join(f["openuiDelta"] for f in inc_frames)
     assert "9.9" not in streamed_reassembled and "8.8" not in streamed_reassembled
     assert "999" not in streamed_reassembled and "888" not in streamed_reassembled
-    assert "@Mul(13.9, $q1)" in streamed_reassembled
-    assert "@Mul(12.0, $q2)" in streamed_reassembled
-    assert ', 13.9, 18, $q1,' in streamed_reassembled
-    assert ', 12.0, 49, $q2,' in streamed_reassembled
+    assert '@LineTotal("sku-1", $q1)' in streamed_reassembled
+    assert '@LineTotal("sku-2", $q2)' in streamed_reassembled
+    assert '@AuthPrice("sku-1"), @AuthStock("sku-1"), $q1' in streamed_reassembled
+    assert '@AuthPrice("sku-2"), @AuthStock("sku-2"), $q2' in streamed_reassembled
 
     # 4. Gate 4 emitted one surgical hotpatch delta right before artifact_locked repairing Card & Button
     hotpatch_frames = [p["payload"] for _, p in art_deltas if p["payload"].get("hotpatched") is True]
@@ -1739,9 +1739,9 @@ def test_p0_3_pre_lock_lead_shield_and_two_pass_swapped_fast_lane(monkeypatch):
     assert "999" not in all_answer_deltas
     assert "实时锁定价" in all_answer_deltas and "实时库存" in all_answer_deltas
     final_ui = res.artifacts[0]["payload"]["openui"]
-    # Two-pass swapped binding: $q1 -> sku-2 (12.0), $q2 -> sku-1 (13.9)!
-    assert "sub1 = @Mul(12.0, $q1)" in final_ui
-    assert "sub2 = 13.9 * $q2" in final_ui
+    # Two-pass swapped binding: $q1 -> sku-2, $q2 -> sku-1 compiled to canonical @LineTotal!
+    assert 'sub1 = @LineTotal("sku-2", $q1)' in final_ui
+    assert 'sub2 = @LineTotal("sku-1", $q2)' in final_ui
     assert '"1.5L · 库存 49"' in final_ui
     assert '"双杯 · ¥13.90"' in final_ui
 
@@ -1994,9 +1994,86 @@ def test_streaming_hoisted_mul_and_infix_before_hallucinated_sku_zeroed_at_ui_en
     assert "88.8" not in final_openui
     assert "66.6" not in final_openui
     assert "99.9" not in final_openui
-    assert "4.5" in final_openui
+    assert 'sub1 = @LineTotal("sku-1", $q1)' in final_openui
+    assert '@AuthPrice("sku-1"), @AuthStock("sku-1"), $q1' in final_openui
+    assert "sub2 = 0" in final_openui
+    assert "sub3 = 0" in final_openui
     assert "sku-fake-2" not in final_openui
     assert "sku-fake-3" not in final_openui
+
+
+def test_desensitized_warning_logging_on_tool_failure_and_fast_lock_reexport(caplog):
+    import logging
+    from app.agent_loop import _PreLockLeadShield, _compact_prefetch_items, _is_single_pass_fast_lock_eligible
+
+    assert _PreLockLeadShield is not None
+    assert callable(_compact_prefetch_items) and callable(_is_single_pass_fast_lock_eligible)
+
+    class FailToolProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[{
+                            "id": "call_log_1",
+                            "type": "function",
+                            "function": {"name": "search_catalog", "arguments": '{"query":"乌龙茶"}'},
+                        }],
+                    )
+                ])
+            return iter([AgentStreamChunk(kind="content", text="已降级重试。")])
+
+    with caplog.at_level(logging.WARNING, logger="app.agent_loop"):
+        run_agent_turn(
+            provider=FailToolProvider(),
+            tool_executor=lambda _n, _a: (_ for _ in ()).throw(RuntimeError("secret=cap_tok_9999 host=10.9.8.7")),
+            question="查询乌龙茶",
+            enable_intelligent_ui=False,
+        )
+
+    assert "agent_tool_call_failed tool=search_catalog error_type=RuntimeError" in caplog.text
+    assert "cap_tok_9999" not in caplog.text
+    assert "10.9.8.7" not in caplog.text
+
+    # Also verify desensitized fast_lock_rpc_failed warning when fast-lane future raises
+    from app.agent_fast_lane import SinglePassFastLockRunner
+
+    class _FastErrProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            yield AgentStreamChunk(kind="content", text=":::iui\nroot = Col([c])\n# @lock sku-1:1 | budget=30元 | title=t\nc = Card([])\n:::end\n")
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="app.agent_fast_lane"):
+        outcome = SinglePassFastLockRunner(
+            provider=_FastErrProvider(),
+            execute_tool=lambda _call: (_ for _ in ()).throw(RuntimeError("bearer=super_secret_xyz")),
+            emit=lambda _e, _p: None,
+            emit_safe_thought=lambda _t: None,
+            check_cancel_and_deadline=lambda _ev: None,
+            question="30元买无糖茶",
+            compact_items=[{"skuId": "sku-1", "title": "乌龙茶", "priceCent": 1200, "available": 10}],
+            fast_messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "30元买无糖茶"}],
+            user_budget_cent=3000,
+            non_public_titles=set(),
+            conversation_id="c1",
+            cancel_event=None,
+            llm_meta={},
+            started=0.0,
+            answer_parts=[],
+        ).run()
+    assert outcome.lock_failed is True
+    assert "fast_lock_rpc_failed error_type=RuntimeError" in caplog.text
+    assert "super_secret_xyz" not in caplog.text
 
 
 

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
 import type { GenUiBlock } from '../../components/genui/types';
+import type { AuthoritativeSkuRecord } from '../openui/authorityGuard.ts';
 import './intelligent-ui.css';
 
 export interface ProposalDraftItem {
@@ -9,8 +10,8 @@ export interface ProposalDraftItem {
 }
 
 export interface AuthoritySnapshot {
-  itemsBySku: Record<string, Record<string, any>>;
-  items: Array<Record<string, any>>;
+  itemsBySku: Record<string, AuthoritativeSkuRecord & Record<string, any>>;
+  items: Array<AuthoritativeSkuRecord & Record<string, any>>;
   planTitle?: string;
   citationsByDocId: Record<string, any>;
   defaultSkuIds: string[];
@@ -95,33 +96,20 @@ const manualHistoryExpanded = ref(false);
 
 let isUnmounted = false;
 
-interface AuthorityChannelEntry {
-  authority: AuthoritySnapshot | null;
-  draftId: string;
-  listeners: Set<() => void>;
-}
-
-const AUTHORITY_CHANNEL_SYMBOL = Symbol.for('campus.iui.authorityChannel');
-const authorityChannelId = `iui-auth-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
-
-function getAuthorityChannelMap(): Map<string, AuthorityChannelEntry> {
-  const g = globalThis as Record<symbol, Map<string, AuthorityChannelEntry> | undefined>;
-  if (!g[AUTHORITY_CHANNEL_SYMBOL]) {
-    g[AUTHORITY_CHANNEL_SYMBOL] = new Map<string, AuthorityChannelEntry>();
-  }
-  return g[AUTHORITY_CHANNEL_SYMBOL]!;
-}
-
 // Build immutable authoritative catalog snapshot by merging Java hydration + LIVE price/inventory updates
 const effectiveAuthority = computed<AuthoritySnapshot>(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
   const rawAuth = (bp.authority || {}) as Partial<AuthoritySnapshot>;
-  const itemsBySku: Record<string, any> = {};
+  const itemsBySku: Record<string, AuthoritativeSkuRecord & Record<string, any>> = {};
   for (const [k, v] of Object.entries(rawAuth.itemsBySku || {})) {
     if (v && typeof v === 'object') {
       const pc = Number((v as any).priceCent || 0);
+      const avail = Math.max(0, Math.trunc(Number((v as any).available ?? 0) || 0));
       itemsBySku[k] = {
         ...v,
+        skuId: String((v as any).skuId || k),
+        priceCent: Number.isFinite(pc) ? Math.max(0, Math.trunc(pc)) : 0,
+        available: avail,
         priceLabel: (v as any).priceLabel || `¥${(pc / 100).toFixed(2)}`,
       };
     }
@@ -520,37 +508,9 @@ function handleConfirmClick() {
   emit('confirm', { selectedSkuIds: ids, itemQuantities: qtyMap });
 }
 
-watch(
-  [effectiveAuthority, () => props.block?.id],
-  ([auth, blockId]) => {
-    const map = getAuthorityChannelMap();
-    const existing = map.get(authorityChannelId);
-    const draftId = String(blockId || auth?.proposalId || '');
-    if (existing) {
-      existing.authority = auth;
-      existing.draftId = draftId;
-      for (const listener of existing.listeners) {
-        try {
-          listener();
-        } catch {
-          // ignore listener errors
-        }
-      }
-    } else {
-      map.set(authorityChannelId, {
-        authority: auth,
-        draftId,
-        listeners: new Set(),
-      });
-    }
-  },
-  { immediate: true },
-);
-
 onBeforeUnmount(() => {
   isUnmounted = true;
   overBudgetArmed.value = false;
-  getAuthorityChannelMap().delete(authorityChannelId);
 });
 </script>
 
@@ -630,7 +590,6 @@ onBeforeUnmount(() => {
         v-if="isOpenUiMode"
         class="iui-canvas-flow"
         :class="{ 'is-loading-island': !islandReady || isStreamingProgram }"
-        :data-iui-block-id="authorityChannelId"
       >
         <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
           <span class="iui-streaming-dot" />
@@ -678,6 +637,7 @@ onBeforeUnmount(() => {
         <OpenUiHost
           :code="openuiCode"
           :streaming="isStreamingProgram"
+          :authority="effectiveAuthority"
           @ready="islandReady = true"
           @draft-change="handleOpenUiDraftChange"
           @assistant-action="handleOpenUiAssistantAction"

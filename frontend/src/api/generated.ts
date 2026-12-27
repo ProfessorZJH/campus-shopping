@@ -423,7 +423,7 @@ export interface ObservabilitySnapshotResponseDTO {
   gcCount: number;
   gcTimeMs: number;
   routes: RouteMetricResponseDTO[];
-  customCounters: Record<string, unknown>;
+  customCounters: Record<string, number>;
 }
 
 export interface OperationsStatisticsResponseDTO {
@@ -817,9 +817,9 @@ export interface TokenResponseDTO {
 
 export interface UiStateDTO {
   selectedSkuIds?: string[];
-  itemQuantities?: Record<string, unknown>;
+  itemQuantities?: Record<string, number>;
   activeCanvasTab?: string;
-  canvasVariables?: Record<string, unknown>;
+  canvasVariables?: Record<string, string>;
 }
 
 export interface UserMemoryResponseDTO {

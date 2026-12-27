@@ -1,78 +1,115 @@
 /**
  * 导购工作台轻量纯函数集合：
- * - 从 GuideCanvasPane.vue 抽离纯计算工具，避免 Guide.vue 静态依赖遗留画布组件；
- * - 提供单轨结构化 `uiState.canvasVariables` 消毒与安全 `buildUiStatePayload` 构造。
+ * - 从 GuideCanvasPane.vue / Guide.vue 抽离纯计算工具，避免 Guide.vue 静态依赖遗留画布组件并保持主页面精简；
+ * - 复用 guide-conversation.js 单一权威 `sanitizeCanvasVariables`，提供安全 `buildUiStatePayload` 构造。
  */
+import { CANVAS_VARIABLE_KEY_RE, sanitizeCanvasVariables } from './guide-conversation.js';
 
 const VALID_CANVAS_TABS = new Set(['proposal', 'compare', 'bag', 'detail']);
 
-export const CANVAS_VARIABLE_KEY_RE = /^[A-Za-z][A-Za-z0-9_]{0,23}$/;
-
-const FORBIDDEN_VARIABLE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-const CANVAS_VARIABLE_KEY_ALIASES = Object.freeze({
-  预算上限: 'budget',
-  总预算上限: 'budget',
-  本轮预算上限: 'budget',
-  同行人数: 'people',
-  人数: 'people',
-  拟入睡时间: 'sleepHour',
-});
-
-const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]+/g;
+export { CANVAS_VARIABLE_KEY_RE, sanitizeCanvasVariables };
 
 /**
- * 消毒 OpenUI / 画布交互变量，输出严格白名单 `Record<string, string>`：
- * - 最多 12 个键；
- * - 允许剥离单前导 `$`（如 `$sleepHour` -> `sleepHour`）与已知中文别名，并严格校验 `/^[A-Za-z][A-Za-z0-9_]{0,23}$/`；
- * - 仅接受标量值（string / finite number / boolean），剔除控制字符并裁剪至 <= 24 字符。
- * @param {unknown} rawVariables
- * @returns {Record<string, string>}
+ * 将输入框键盘事件映射为提交 / 换行 / 拦截 / 忽略动作。
  */
-export function sanitizeCanvasVariables(rawVariables) {
-  /** @type {Record<string, string>} */
-  const out = {};
-  if (!rawVariables || typeof rawVariables !== 'object' || Array.isArray(rawVariables)) {
-    return out;
-  }
-  let count = 0;
-  for (const [rawKey, rawVal] of Object.entries(rawVariables)) {
-    if (count >= 12) break;
-    const trimmedKey = String(rawKey || '').trim();
-    if (!trimmedKey) continue;
-    const aliasedKey = Object.prototype.hasOwnProperty.call(CANVAS_VARIABLE_KEY_ALIASES, trimmedKey)
-      ? CANVAS_VARIABLE_KEY_ALIASES[trimmedKey]
-      : trimmedKey.startsWith('$')
-        ? trimmedKey.slice(1)
-        : trimmedKey;
-    if (
-      !aliasedKey ||
-      FORBIDDEN_VARIABLE_KEYS.has(aliasedKey) ||
-      !CANVAS_VARIABLE_KEY_RE.test(aliasedKey)
-    ) {
-      continue;
-    }
-    if (Object.prototype.hasOwnProperty.call(out, aliasedKey)) continue;
-
-    let scalar = '';
-    if (typeof rawVal === 'string') {
-      scalar = rawVal;
-    } else if (typeof rawVal === 'number') {
-      if (!Number.isFinite(rawVal)) continue;
-      scalar = String(rawVal);
-    } else if (typeof rawVal === 'boolean') {
-      scalar = rawVal ? 'true' : 'false';
-    } else {
-      continue;
-    }
-
-    const cleaned = scalar.replace(CONTROL_CHARS_RE, '').trim().slice(0, 24);
-    if (!cleaned) continue;
-    out[aliasedKey] = cleaned;
-    count += 1;
-  }
-  return out;
+export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
+  if (!event || event.key !== 'Enter') return 'noop';
+  if (event.shiftKey) return 'newline';
+  if (event.isComposing || event.keyCode === 229) return 'noop';
+  if (disabled || !String(text || '').trim()) return 'prevent';
+  return 'submit';
 }
+
+/**
+ * 根据增量或全量 reset 载荷计算下一版 OpenUI 源码。
+ * @param {unknown} prevOpenui
+ * @param {Record<string, any> | null | undefined} [payload]
+ * @returns {string}
+ */
+export function resolveNextOpenUiSource(prevOpenui, payload = {}) {
+  if (payload?.reset) {
+    return typeof payload?.openui === 'string' ? payload.openui : '';
+  }
+  if (typeof payload?.openui === 'string') {
+    return payload.openui;
+  }
+  if (typeof payload?.openuiDelta === 'string') {
+    return String(prevOpenui || '') + payload.openuiDelta;
+  }
+  return String(prevOpenui || '');
+}
+
+/**
+ * 构建单流交错的实时 Intelligent UI 块列表：[blk-md-lead, blk-iui-*, blk-md-tail]。
+ */
+export function buildInterleavedLiveIuiBlocks(
+  iuiBlock,
+  fullText = '',
+  splitLen = null,
+  explicitLead = '',
+) {
+  if (!iuiBlock) return [];
+  const raw = String(fullText || '');
+  let leadText = '';
+  let tailText = '';
+  if (splitLen === null || splitLen === undefined) {
+    leadText = raw || String(explicitLead || '');
+    tailText = '';
+  } else {
+    const clamped = Math.max(0, Math.min(raw.length, Number(splitLen) || 0));
+    leadText = raw.slice(0, clamped) || (raw.length === 0 ? String(explicitLead || '') : '');
+    tailText = raw.slice(clamped);
+  }
+  return [
+    ...(leadText.trim()
+      ? [
+          {
+            id: 'blk-md-lead',
+            index: 0,
+            kind: 'markdown',
+            component: null,
+            status: 'streaming',
+            text: leadText,
+            props: null,
+          },
+        ]
+      : []),
+    {
+      ...iuiBlock,
+      index: 1,
+    },
+    ...(tailText.trim()
+      ? [
+          {
+            id: 'blk-md-tail',
+            index: 2,
+            kind: 'markdown',
+            component: null,
+            status: 'streaming',
+            text: tailText,
+            props: null,
+          },
+        ]
+      : []),
+  ];
+}
+
+export const formatGuideTime = () =>
+  new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+export const formatGuideHistoryTime = (value) => {
+  if (!value) return '暂无时间';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? '暂无时间'
+    : date.toLocaleString('zh-CN', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+};
 
 /**
  * 将单品数量严格钳位在合法区间（1..min(99, available)），避免超库存或非整数提交。

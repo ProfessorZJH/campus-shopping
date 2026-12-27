@@ -14,7 +14,7 @@
  * 2. Fail-closed neutralizes `document.head` `<style>` insertion across all 5 OpenUI targets
  *    and aborts production builds if any required target misses or drifts.
  * 3. Stubs unused `katex` (`mathRenderer.mjs`) and `PrismRenderer.mjs` (~2 MB transitive bloat)
- *    and consolidates `lucide-react` dynamic icons into a single `lucide-icons` chunk.
+ *    and replaces `lucideDynamicImports.mjs` (~1.08 MB all-icon map) with a curated static icon catalog.
  */
 import {
   CJK_SANS,
@@ -31,7 +31,134 @@ const REQUIRED_CSP_TARGETS = [
   'react-components/ThemeProvider.mjs',
   'intelligent-ui-library/ThemeProvider.mjs',
   'react-lang/index.mjs',
+  'react-components/lucideDynamicImports.mjs',
 ];
+
+/**
+ * Curated static Lucide icon catalog (~96 icons):
+ * - Includes ALL 43 `categoryFallbacks.mjs` icons plus `circle` and `circle-dot`
+ *   (required by `dynamicIconImports.mjs` `unwrapModuleDefault` check `typeof candidate["circle"] !== "function"`).
+ * - Includes high-frequency campus shopping & UI icons.
+ */
+const CURATED_LUCIDE_ICONS = [
+  // All 43 categoryFallbacks.mjs icons + circle-dot
+  'accessibility',
+  'user',
+  'cat',
+  'arrow-right',
+  'box',
+  'building',
+  'chart-line',
+  'message-square',
+  'wifi',
+  'mouse-pointer',
+  'palette',
+  'code',
+  'smartphone',
+  'smile',
+  'file',
+  'dollar-sign',
+  'cooking-pot',
+  'gamepad',
+  'house',
+  'layout',
+  'mail',
+  'calculator',
+  'heart-pulse',
+  'music',
+  'tree-pine',
+  'map-pin',
+  'bell',
+  'users',
+  'camera',
+  'microscope',
+  'sun',
+  'shield',
+  'circle',
+  'shopping-cart',
+  'share-2',
+  'trophy',
+  'leaf',
+  'type',
+  'clock',
+  'wrench',
+  'car',
+  'plane',
+  'cloud',
+  'circle-dot',
+  // Campus shopping & UI icons
+  'shopping-bag',
+  'coffee',
+  'cup-soda',
+  'utensils',
+  'apple',
+  'cookie',
+  'milk',
+  'sandwich',
+  'sparkles',
+  'flame',
+  'zap',
+  'star',
+  'heart',
+  'moon',
+  'book-open',
+  'headphones',
+  'store',
+  'tag',
+  'tags',
+  'wallet',
+  'coins',
+  'credit-card',
+  'gift',
+  'percent',
+  'badge-check',
+  'circle-check',
+  'circle-alert',
+  'circle-x',
+  'triangle-alert',
+  'info',
+  'check',
+  'plus',
+  'minus',
+  'x',
+  'refresh-cw',
+  'rotate-ccw',
+  'search',
+  'filter',
+  'sliders-horizontal',
+  'copy',
+  'trash-2',
+  'navigation',
+  'compass',
+  'route',
+  'truck',
+  'package',
+  'arrow-up-right',
+  'chevron-right',
+  'chevron-down',
+  'chevron-up',
+  'chevron-left',
+  'circle-help',
+];
+
+function buildCuratedLucideDynamicImportsCode() {
+  const imports = CURATED_LUCIDE_ICONS.map(
+    (name, idx) => `import Icon${idx} from "lucide-react/dist/esm/icons/${name}.js";`,
+  );
+  const entries = CURATED_LUCIDE_ICONS.map(
+    (name, idx) => `  "${name}": () => Promise.resolve({ default: Icon${idx} }),`,
+  );
+  return [
+    ...imports,
+    'const lucideDynamicImports = {',
+    ...entries,
+    '};',
+    'export default lucideDynamicImports;',
+    '',
+  ].join('\n');
+}
+
+const CURATED_LUCIDE_DYNAMIC_IMPORTS_CODE = buildCuratedLucideDynamicImportsCode();
 
 const NOOP_MATH_RENDERER_CODE = `export default function rehypeNoopMath() {\n  return (tree) => tree;\n}\n`;
 
@@ -122,28 +249,6 @@ export function openuiStaticCssPlugin() {
   return {
     name: 'campus-openui-static-css',
     enforce: 'pre',
-    config(userConfig) {
-      const existingOutput = userConfig?.build?.rollupOptions?.output;
-      const hasManualChunks = Array.isArray(existingOutput)
-        ? existingOutput.some((o) => Boolean(o?.manualChunks))
-        : Boolean(existingOutput?.manualChunks);
-      if (hasManualChunks) return null;
-      return {
-        build: {
-          rollupOptions: {
-            output: {
-              manualChunks(id) {
-                const norm = String(id || '').replace(/\\/g, '/');
-                if (norm.includes('/node_modules/lucide-react/')) {
-                  return 'lucide-icons';
-                }
-                return undefined;
-              },
-            },
-          },
-        },
-      };
-    },
     configResolved(config) {
       isBuild = config?.command === 'build';
     },
@@ -251,6 +356,20 @@ export function openuiStaticCssPlugin() {
 
       if (id.endsWith('@openuidev/react-components/dist/components/CodeBlock/PrismRenderer.mjs')) {
         return { code: PLAIN_CODE_RENDERER_CODE, map: null };
+      }
+
+      if (
+        id.endsWith(
+          '@openuidev/react-components/dist/components/_shared/icons/lucide/lucideDynamicImports.mjs',
+        )
+      ) {
+        if (!code.includes('lucide-react/dynamicIconImports.mjs')) {
+          throw new Error(
+            '[openuiStaticCssPlugin] Expected lucide dynamic import pattern not found in ' + id,
+          );
+        }
+        cspHits['react-components/lucideDynamicImports.mjs'] += 1;
+        return { code: CURATED_LUCIDE_DYNAMIC_IMPORTS_CODE, map: null };
       }
 
       return null;
