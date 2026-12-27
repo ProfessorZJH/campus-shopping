@@ -216,10 +216,9 @@ public class SessionSecurityConfig {
         String imgSrc = images != null && images.qiniuEnabled() ? "'self' data: https://" + images.getQiniu().getDownloadDomain() : "'self' data:";
         String extra = publicHttpPolicy != null ? publicHttpPolicy.cspImageSource() : "";
         if (!extra.isEmpty()) imgSrc = imgSrc + " " + extra;
-        // 使用标准最小权限 'wasm-unsafe-eval' 与 worker-src 'self' 支持同源 QuickJS-NG WASM 沙箱 Worker；
-        // 严禁放开全局 'unsafe-eval'。
+        // 严格同源脚本与样式策略，严禁 'unsafe-eval'、'wasm-unsafe-eval' 与内联样式。
         String base =
-            "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src " +
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src " +
             imgSrc +
             "; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
         // 仅当显式配置且通过严格单源校验时才追加 frame-src（未配置时字节语义 100% 不变）

@@ -95,6 +95,23 @@ const manualHistoryExpanded = ref(false);
 
 let isUnmounted = false;
 
+interface AuthorityChannelEntry {
+  authority: AuthoritySnapshot | null;
+  draftId: string;
+  listeners: Set<() => void>;
+}
+
+const AUTHORITY_CHANNEL_SYMBOL = Symbol.for('campus.iui.authorityChannel');
+const authorityChannelId = `iui-auth-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+
+function getAuthorityChannelMap(): Map<string, AuthorityChannelEntry> {
+  const g = globalThis as Record<symbol, Map<string, AuthorityChannelEntry> | undefined>;
+  if (!g[AUTHORITY_CHANNEL_SYMBOL]) {
+    g[AUTHORITY_CHANNEL_SYMBOL] = new Map<string, AuthorityChannelEntry>();
+  }
+  return g[AUTHORITY_CHANNEL_SYMBOL]!;
+}
+
 // Build immutable authoritative catalog snapshot by merging Java hydration + LIVE price/inventory updates
 const effectiveAuthority = computed<AuthoritySnapshot>(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
@@ -134,8 +151,8 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         productId: it.productId || '',
         merchantId: it.merchantId || '',
         categoryCode: it.categoryCode || '',
-        merchantName: it.merchantName || it.storeName || '校内严选店',
-        storeName: it.storeName || it.merchantName || '校内严选店',
+        merchantName: it.merchantName || it.storeName || '',
+        storeName: it.storeName || it.merchantName || '',
         title: it.title || skuId,
         specKey: it.specKey || '',
         imageUrl: it.imageUrl || '',
@@ -162,13 +179,11 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         ? Math.trunc(it.priceCent)
         : Number(existing?.priceCent || 0);
     const available =
-      typeof it.available === 'number' && Number.isFinite(it.available) && it.available > 0
-        ? Math.trunc(it.available)
-        : existing && typeof existing.available === 'number' && existing.available > 0
-          ? Math.trunc(existing.available)
-          : typeof it.available === 'number' && Number.isFinite(it.available)
-            ? Math.max(0, Math.trunc(it.available))
-            : 0;
+      typeof it.available === 'number' && Number.isFinite(it.available)
+        ? Math.max(0, Math.trunc(it.available))
+        : existing && typeof existing.available === 'number' && Number.isFinite(existing.available)
+          ? Math.max(0, Math.trunc(existing.available))
+          : 0;
     const quoteVersion =
       typeof it.quoteVersion === 'number' && Number.isFinite(it.quoteVersion)
         ? Math.trunc(it.quoteVersion)
@@ -189,17 +204,9 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         imageUrl: it.imageUrl || existing.imageUrl || '',
         merchantId: it.merchantId || existing.merchantId || '',
         merchantName:
-          it.merchantName ||
-          it.storeName ||
-          existing.merchantName ||
-          existing.storeName ||
-          '校内严选店',
+          it.merchantName || it.storeName || existing.merchantName || existing.storeName || '',
         storeName:
-          it.storeName ||
-          it.merchantName ||
-          existing.storeName ||
-          existing.merchantName ||
-          '校内严选店',
+          it.storeName || it.merchantName || existing.storeName || existing.merchantName || '',
       };
     } else if (Object.keys(rawAuth.itemsBySku || {}).length === 0) {
       itemsBySku[skuId] = {
@@ -207,8 +214,8 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         productId: it.productId || '',
         merchantId: it.merchantId || '',
         categoryCode: it.categoryCode || '',
-        merchantName: it.merchantName || it.storeName || '校内严选店',
-        storeName: it.storeName || it.merchantName || '校内严选店',
+        merchantName: it.merchantName || it.storeName || '',
+        storeName: it.storeName || it.merchantName || '',
         title: it.title || skuId,
         specKey: it.specKey || '',
         imageUrl: it.imageUrl || '',
@@ -513,9 +520,37 @@ function handleConfirmClick() {
   emit('confirm', { selectedSkuIds: ids, itemQuantities: qtyMap });
 }
 
+watch(
+  [effectiveAuthority, () => props.block?.id],
+  ([auth, blockId]) => {
+    const map = getAuthorityChannelMap();
+    const existing = map.get(authorityChannelId);
+    const draftId = String(blockId || auth?.proposalId || '');
+    if (existing) {
+      existing.authority = auth;
+      existing.draftId = draftId;
+      for (const listener of existing.listeners) {
+        try {
+          listener();
+        } catch {
+          // ignore listener errors
+        }
+      }
+    } else {
+      map.set(authorityChannelId, {
+        authority: auth,
+        draftId,
+        listeners: new Set(),
+      });
+    }
+  },
+  { immediate: true },
+);
+
 onBeforeUnmount(() => {
   isUnmounted = true;
   overBudgetArmed.value = false;
+  getAuthorityChannelMap().delete(authorityChannelId);
 });
 </script>
 
@@ -595,6 +630,7 @@ onBeforeUnmount(() => {
         v-if="isOpenUiMode"
         class="iui-canvas-flow"
         :class="{ 'is-loading-island': !islandReady || isStreamingProgram }"
+        :data-iui-block-id="authorityChannelId"
       >
         <div v-if="isStreamingProgram" class="iui-streaming-pill" aria-live="polite">
           <span class="iui-streaming-dot" />
@@ -662,9 +698,11 @@ onBeforeUnmount(() => {
             <div class="iui-fallback-meta">
               <span class="iui-fallback-name">{{ item.title }}</span>
               <span class="iui-fallback-sub">
-                {{ item.storeName || '校内门店' }}
-                <template v-if="item.specKey"> · {{ item.specKey }}</template>
-                · {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
+                <template v-if="item.storeName || item.merchantName">
+                  {{ item.storeName || item.merchantName }} ·
+                </template>
+                <template v-if="item.specKey">{{ item.specKey }} · </template>
+                {{ item.available > 0 ? `库存 ${item.available}` : '已售罄' }}
               </span>
             </div>
             <span class="iui-fallback-price">¥{{ formatYuan(Number(item.priceCent || 0)) }}</span>

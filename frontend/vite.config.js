@@ -18,5 +18,16 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const norm = String(id || '').replace(/\\/g, '/');
+          if (norm.includes('/node_modules/lucide-react/')) {
+            return 'lucide-icons';
+          }
+          return undefined;
+        },
+      },
+    },
   },
 });

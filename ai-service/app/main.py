@@ -1384,7 +1384,7 @@ def create_app(settings: Settings | None = None):
                         payload["uiCanvasState"] = request.uiCanvasState
                     return rpc.call_tool(tool_name, payload)
 
-                iui_key = compiler_service_key(fallback=settings.api_key) if request.enableIntelligentUi else None
+                iui_key = compiler_service_key() if request.enableIntelligentUi else None
                 unified_provider = _resolve_iui_provider() if request.enableIntelligentUi else store.provider
                 res = run_agent_turn(
                     provider=unified_provider,
@@ -1484,7 +1484,7 @@ def create_app(settings: Settings | None = None):
                                 payload["uiCanvasState"] = request.uiCanvasState
                             return rpc.call_tool(tool_name, payload)
 
-                        iui_key = compiler_service_key(fallback=settings.api_key) if request.enableIntelligentUi else None
+                        iui_key = compiler_service_key() if request.enableIntelligentUi else None
                         unified_provider = _resolve_iui_provider() if request.enableIntelligentUi else store.provider
                         res = run_agent_turn(
                             provider=unified_provider,

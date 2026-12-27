@@ -423,7 +423,7 @@ public class ShoppingAiController implements IShoppingAiApi {
 
     private static AiUiStateVO toUiState(UiStateDTO raw) {
         if (raw == null) return null;
-        return AiUiStateVO.of(raw.getSelectedSkuIds(), raw.getItemQuantities(), raw.getActiveCanvasTab());
+        return AiUiStateVO.of(raw.getSelectedSkuIds(), raw.getItemQuantities(), raw.getActiveCanvasTab(), raw.getCanvasVariables());
     }
 
     private static boolean hasAnyControlChar(String value) {

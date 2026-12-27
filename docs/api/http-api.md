@@ -510,7 +510,7 @@
 
 ### `UiStateDTO`
 
-`selectedSkuIds`、`itemQuantities`、`activeCanvasTab`
+`selectedSkuIds`、`itemQuantities`、`activeCanvasTab`、`canvasVariables`
 
 ### `UserMemoryResponseDTO`
 

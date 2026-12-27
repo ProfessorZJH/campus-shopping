@@ -1,6 +1,6 @@
 import '../security/zodCspInit.ts';
 import 'virtual:openui-static.css';
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { z } from 'zod/v4';
 import {
@@ -43,6 +43,30 @@ export interface ActiveSkuItemSummary {
   unitPrice: number;
 }
 
+export interface AuthoritativeSkuRecord {
+  skuId: string;
+  productId?: string;
+  merchantId?: string;
+  merchantName?: string;
+  storeName?: string;
+  title?: string;
+  specKey?: string;
+  imageUrl?: string;
+  priceCent: number;
+  priceLabel?: string;
+  available: number;
+  tradable?: boolean;
+}
+
+export interface OpenUiAuthoritySnapshot {
+  itemsBySku?: Record<string, AuthoritativeSkuRecord>;
+  items?: AuthoritativeSkuRecord[];
+  planTitle?: string;
+  proposalId?: string | null;
+  proposalStatus?: string;
+  budgetMaxCent?: number | null;
+}
+
 export interface ReactOpenUiBridge {
   reportSkuQty: (skuId: string, qty: number, meta?: { title?: string; unitPrice?: number }) => void;
   reportBudgetYuan: (yuan: number) => void;
@@ -51,6 +75,7 @@ export interface ReactOpenUiBridge {
   reportOverBudget?: (over: boolean) => void;
   isOverBudget?: () => boolean;
   getActiveItems?: () => ActiveSkuItemSummary[];
+  hasReportedAuthoritativeRows?: () => boolean;
 }
 
 export interface OpenUiAssistantActionPayload {
@@ -58,7 +83,68 @@ export interface OpenUiAssistantActionPayload {
   variables: Record<string, unknown>;
 }
 
-const CartBridgeContext = createContext<ReactOpenUiBridge | null>(null);
+interface AuthorityChannelEntry {
+  authority: OpenUiAuthoritySnapshot | null;
+  draftId: string;
+  listeners: Set<() => void>;
+}
+
+const AUTHORITY_CHANNEL_SYMBOL = Symbol.for('campus.iui.authorityChannel');
+
+function getAuthorityChannelMap(): Map<string, AuthorityChannelEntry> {
+  const g = globalThis as Record<symbol, Map<string, AuthorityChannelEntry> | undefined>;
+  if (!g[AUTHORITY_CHANNEL_SYMBOL]) {
+    g[AUTHORITY_CHANNEL_SYMBOL] = new Map<string, AuthorityChannelEntry>();
+  }
+  return g[AUTHORITY_CHANNEL_SYMBOL]!;
+}
+
+export function normalizeAuthorityItemsBySku(
+  authority?: OpenUiAuthoritySnapshot | null,
+): Record<string, AuthoritativeSkuRecord> {
+  const out: Record<string, AuthoritativeSkuRecord> = {};
+  if (!authority || typeof authority !== 'object') return out;
+  if (authority.itemsBySku && typeof authority.itemsBySku === 'object') {
+    for (const [key, raw] of Object.entries(authority.itemsBySku)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const skuId = String(raw.skuId || key || '').trim();
+      if (!skuId) continue;
+      const priceCent = Math.max(0, Math.trunc(toNum(raw.priceCent, 0)));
+      const available = Math.max(0, Math.trunc(toNum(raw.available, 0)));
+      out[skuId] = {
+        ...raw,
+        skuId,
+        priceCent,
+        priceLabel: raw.priceLabel || `¥${(priceCent / 100).toFixed(2)}`,
+        available,
+        storeName: String(raw.storeName || raw.merchantName || '').trim(),
+        merchantName: String(raw.merchantName || raw.storeName || '').trim(),
+      };
+    }
+  }
+  if (Object.keys(out).length === 0 && Array.isArray(authority.items)) {
+    for (const raw of authority.items) {
+      if (!raw || typeof raw !== 'object') continue;
+      const skuId = String(raw.skuId || '').trim();
+      if (!skuId) continue;
+      const priceCent = Math.max(0, Math.trunc(toNum(raw.priceCent, 0)));
+      const available = Math.max(0, Math.trunc(toNum(raw.available, 0)));
+      out[skuId] = {
+        ...raw,
+        skuId,
+        priceCent,
+        priceLabel: raw.priceLabel || `¥${(priceCent / 100).toFixed(2)}`,
+        available,
+        storeName: String(raw.storeName || raw.merchantName || '').trim(),
+        merchantName: String(raw.merchantName || raw.storeName || '').trim(),
+      };
+    }
+  }
+  return out;
+}
+
+export const CartBridgeContext = createContext<ReactOpenUiBridge | null>(null);
+export const AuthorityContext = createContext<OpenUiAuthoritySnapshot | null>(null);
 
 function toNum(v: unknown, fallback = 0): number {
   const n = Number(v);
@@ -270,36 +356,88 @@ const LegacyStackSchema = z.object({
   justify: z.string().optional(),
 });
 
-function CampusProductRowView({
+export function CampusProductRowView({
   props,
 }: ComponentRenderProps<z.infer<typeof CampusProductRowSchema>>) {
   const bridge = useContext(CartBridgeContext);
+  const authority = useContext(AuthorityContext);
   const field = useStateField(props.skuId || 'qty', props.qty);
   const [imgFailed, setImgFailed] = useState(false);
-  const qty = Math.max(0, Math.trunc(toNum(field.value, 0)));
-  const unitPrice = Math.max(0, toNum(props.priceYuan, 0));
-  const rawStock = Math.max(0, Math.trunc(toNum(props.maxStock, 20)));
-  const maxCap = Math.max(1, Math.min(20, rawStock || 20));
+
+  const skuId = String(props.skuId || '').trim();
+  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+  const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
+  const authSku = hasAuthority && skuId ? authorityItemsBySku[skuId] : undefined;
+  const isUnverifiedBlocked = hasAuthority && !authSku;
+
+  const rawQty = Math.max(0, Math.trunc(toNum(field.value, 0)));
+  const unitPrice = authSku
+    ? Math.max(0, Math.trunc(toNum(authSku.priceCent, 0))) / 100
+    : Math.max(0, toNum(props.priceYuan, 0));
+  const rawStock = authSku
+    ? Math.max(0, Math.trunc(toNum(authSku.available, 0)))
+    : Math.max(0, Math.trunc(toNum(props.maxStock, 20)));
+  const isSoldOut = authSku ? rawStock <= 0 || authSku.tradable === false : rawStock <= 0;
+  const maxCap = isSoldOut ? 0 : Math.min(20, rawStock);
+  const qty = isSoldOut ? 0 : Math.min(rawQty, maxCap);
   const isSelected = qty > 0;
   const lineTotal = qty > 1 ? unitPrice * qty : unitPrice;
-  const lowStock = rawStock > 0 && rawStock <= 5;
+  const lowStock = !isSoldOut && rawStock > 0 && rawStock <= 5;
+  const resolvedTitle = authSku
+    ? String(authSku.title || props.title || skuId).trim()
+    : String(props.title || skuId).trim();
+  const resolvedStoreLabel = authSku
+    ? String(authSku.storeName || authSku.merchantName || '').trim()
+    : '';
+  const resolvedSubtitle = authSku
+    ? [
+        resolvedStoreLabel,
+        String(authSku.specKey || '').trim(),
+        `¥${unitPrice.toFixed(2)}`,
+        isSoldOut ? '已售罄' : `库存 ${rawStock}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : String(props.subtitle || '');
+  const resolvedImageUrl = authSku?.imageUrl || props.imageUrl;
   const swapHintLabel = typeof props.swapHint === 'string' ? props.swapHint.trim() : '';
   const overBudgetActive = Boolean(bridge?.isOverBudget?.());
-  const showSwapPill = Boolean(swapHintLabel) || lowStock || (overBudgetActive && isSelected);
+  const showSwapPill =
+    Boolean(swapHintLabel) || lowStock || isSoldOut || (overBudgetActive && isSelected);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [props.imageUrl]);
+  }, [resolvedImageUrl]);
 
   useEffect(() => {
-    const skuId = String(props.skuId || '').trim();
+    if (isUnverifiedBlocked) return;
     if (bridge && skuId) {
       bridge.reportSkuQty(skuId, qty, {
-        title: String(props.title || skuId),
+        title: resolvedTitle || skuId,
         unitPrice,
       });
     }
-  }, [bridge, props.skuId, props.title, unitPrice, qty]);
+  }, [bridge, isUnverifiedBlocked, skuId, resolvedTitle, unitPrice, qty]);
+
+  if (isUnverifiedBlocked) {
+    return React.createElement(
+      'div',
+      {
+        className: 'iui-unverified-sku-blocked',
+        'data-unverified-sku': skuId,
+        role: 'status',
+        style: {
+          padding: '8px 12px',
+          borderRadius: '8px',
+          fontSize: '12px',
+          color: 'var(--openui-text-neutral-tertiary, #6b7280)',
+          background: 'var(--openui-sunk, rgba(0, 0, 0, 0.035))',
+          border: '1px dashed var(--openui-border-default, rgba(0, 0, 0, 0.12))',
+        },
+      },
+      '未锁定商品已拦截，不计入结算',
+    );
+  }
 
   const setQty = (next: number) => {
     const clamped = Math.max(0, Math.min(maxCap, Math.trunc(next)));
@@ -308,7 +446,7 @@ function CampusProductRowView({
     }
   };
 
-  const showImage = isSafeImageUrl(props.imageUrl) && !imgFailed;
+  const showImage = isSafeImageUrl(resolvedImageUrl) && !imgFailed;
 
   return React.createElement(
     'div',
@@ -331,8 +469,8 @@ function CampusProductRowView({
       },
       showImage
         ? React.createElement('img', {
-            src: props.imageUrl,
-            alt: props.title || '商品图',
+            src: resolvedImageUrl,
+            alt: resolvedTitle || '商品图',
             loading: 'lazy',
             onError: () => setImgFailed(true),
             style: {
@@ -357,24 +495,26 @@ function CampusProductRowView({
           {
             className: `iui-text iui-text-sm iui-clamp-1 ${isSelected ? 'iui-weight-semibold iui-tone-primary' : 'iui-weight-medium iui-tone-secondary'}`,
           },
-          props.title,
+          resolvedTitle,
         ),
         React.createElement(
           'span',
           { className: 'iui-text iui-text-xs iui-tone-tertiary' },
-          props.subtitle,
+          resolvedSubtitle,
         ),
-        lowStock || showSwapPill
+        isSoldOut || lowStock || showSwapPill
           ? React.createElement(
               'div',
               { className: 'iui-campus-row__tags' },
-              lowStock
-                ? React.createElement(
-                    'span',
-                    { className: 'iui-low-stock-tag' },
-                    `紧俏仅剩 ${rawStock} 件`,
-                  )
-                : null,
+              isSoldOut
+                ? React.createElement('span', { className: 'iui-low-stock-tag' }, '已售罄')
+                : lowStock
+                  ? React.createElement(
+                      'span',
+                      { className: 'iui-low-stock-tag' },
+                      `紧俏仅剩 ${rawStock} 件`,
+                    )
+                  : null,
               showSwapPill
                 ? React.createElement(
                     'button',
@@ -383,7 +523,7 @@ function CampusProductRowView({
                       className: 'iui-micro-action-pill is-subtle',
                       onClick: () =>
                         bridge?.triggerAssistantAction?.(
-                          `把「${props.title}」换成同店更划算或库存充足的平替款`,
+                          `把「${resolvedTitle}」换成同店更划算或库存充足的平替款`,
                         ),
                     },
                     swapHintLabel || '换同店平替 ↻',
@@ -407,7 +547,9 @@ function CampusProductRowView({
           {
             className: `iui-text iui-text-sm iui-tabular ${isSelected ? 'iui-weight-semibold iui-tone-primary' : 'iui-weight-medium iui-tone-tertiary'}`,
           },
-          isSelected ? `¥${lineTotal.toFixed(2)}` : `未选 · ¥${unitPrice.toFixed(2)}`,
+          isSelected
+            ? `¥${lineTotal.toFixed(2)}`
+            : `${isSoldOut ? '已售罄' : '未选'} · ¥${unitPrice.toFixed(2)}`,
         ),
         qty > 1
           ? React.createElement(
@@ -441,7 +583,7 @@ function CampusProductRowView({
               type: 'button',
               className: 'iui-stepper-btn',
               'aria-label': '增加',
-              disabled: qty >= maxCap,
+              disabled: isSoldOut || qty >= maxCap,
               onClick: () => setQty(qty + 1),
             },
             '+',
@@ -514,14 +656,30 @@ function CampusBudgetSliderView({
   );
 }
 
-function CampusBudgetSummaryView({
+export function CampusBudgetSummaryView({
   props,
 }: ComponentRenderProps<z.infer<typeof CampusBudgetSummarySchema>>) {
   const bridge = useContext(CartBridgeContext);
+  const authority = useContext(AuthorityContext);
   const [aaCopied, setAaCopied] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+  const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
+  const activeItems = bridge?.getActiveItems?.() || [];
+  const hasAuthoritativeDraftRows =
+    hasAuthority && (Boolean(bridge?.hasReportedAuthoritativeRows?.()) || activeItems.length > 0);
   const budget = Math.max(0, toNum(props.budgetYuan, 0));
-  const total = Math.max(0, toNum(props.totalYuan, 0));
+  const total = hasAuthoritativeDraftRows
+    ? activeItems.reduce((sumCent, item) => {
+        const authSku = authorityItemsBySku[item.skuId];
+        if (!authSku || authSku.available <= 0 || authSku.tradable === false) {
+          return sumCent;
+        }
+        const priceCent = Math.max(0, Math.trunc(toNum(authSku.priceCent, 0)));
+        const q = Math.max(0, Math.trunc(toNum(item.qty, 0)));
+        return sumCent + priceCent * q;
+      }, 0) / 100
+    : Math.max(0, toNum(props.totalYuan, 0));
   const people = Math.max(0, Math.trunc(toNum(props.people, 0)));
   const remain = Number((budget - total).toFixed(2));
   const over = budget > 0 && total > budget;
@@ -1063,6 +1221,50 @@ const If = defineFunction({
   fn: ({ cond, thenVal, elseVal }) => (cond ? thenVal : elseVal),
 });
 
+function buildAuthoritativeHostFunctions(itemsBySku: Record<string, AuthoritativeSkuRecord>) {
+  const AuthPrice = defineFunction({
+    name: 'AuthPrice',
+    description: 'Return authoritative unit price in yuan from locked catalog (0 if unlocked)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.number(),
+    fn: ({ skuId }) => {
+      const row = itemsBySku[String(skuId || '').trim()];
+      if (!row) return 0;
+      return Math.max(0, Math.trunc(toNum(row.priceCent, 0))) / 100;
+    },
+  });
+
+  const LineTotal = defineFunction({
+    name: 'LineTotal',
+    description: 'Return authoritative line subtotal in yuan for skuId * qty (0 if unlocked)',
+    params: z.object({ skuId: z.string(), qty: z.number() }),
+    returns: z.number(),
+    fn: ({ skuId, qty }) => {
+      const row = itemsBySku[String(skuId || '').trim()];
+      if (!row) return 0;
+      const priceCent = Math.max(0, Math.trunc(toNum(row.priceCent, 0)));
+      const q = Math.max(0, Math.trunc(toNum(qty, 0)));
+      return Math.round(priceCent * q) / 100;
+    },
+  });
+
+  const AuthStock = defineFunction({
+    name: 'AuthStock',
+    description: 'Return authoritative available stock count from locked catalog (0 if unlocked)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.number(),
+    fn: ({ skuId }) => {
+      const row = itemsBySku[String(skuId || '').trim()];
+      if (!row) return 0;
+      return Math.max(0, Math.trunc(toNum(row.available, 0)));
+    },
+  });
+
+  return [AuthPrice, LineTotal, AuthStock] as const;
+}
+
+const [DefaultAuthPrice, DefaultLineTotal, DefaultAuthStock] = buildAuthoritativeHostFunctions({});
+
 export const campusReactOpenUiLibrary = baseIntelligentLibrary.extend({
   components: {
     remove: ['HtmlView', 'YouTube'],
@@ -1076,15 +1278,45 @@ export const campusReactOpenUiLibrary = baseIntelligentLibrary.extend({
     ],
   },
   functions: {
-    add: [Yuan, Mul, Sub, Div, Pct, Gt, Eq, If],
+    add: [
+      Yuan,
+      Mul,
+      Sub,
+      Div,
+      Pct,
+      Gt,
+      Eq,
+      If,
+      DefaultAuthPrice,
+      DefaultLineTotal,
+      DefaultAuthStock,
+    ],
   },
 });
+
+export function createAuthoritativeOpenUiLibrary(
+  itemsBySku: Record<string, AuthoritativeSkuRecord>,
+) {
+  const [AuthPrice, LineTotal, AuthStock] = buildAuthoritativeHostFunctions(itemsBySku);
+  const baseFunctions = (campusReactOpenUiLibrary.functions || {}) as Record<string, unknown>;
+  return {
+    ...campusReactOpenUiLibrary,
+    functions: {
+      ...baseFunctions,
+      AuthPrice,
+      LineTotal,
+      AuthStock,
+    },
+  };
+}
 
 export interface OpenUiIslandRenderProps {
   code: string;
   streaming: boolean;
   mode: 'light' | 'dark';
   bridge: ReactOpenUiBridge;
+  authority?: OpenUiAuthoritySnapshot | null;
+  draftId?: string | null;
   onReady?: () => void;
   onAssistantAction?: (payload: OpenUiAssistantActionPayload) => void;
 }
@@ -1092,6 +1324,114 @@ export interface OpenUiIslandRenderProps {
 export interface OpenUiIslandHandle {
   update: (next: OpenUiIslandRenderProps) => void;
   unmount: () => void;
+}
+
+export interface CampusOpenUiErrorBoundaryProps {
+  code: string;
+  draftId: string;
+  authority: OpenUiAuthoritySnapshot | null;
+  children?: React.ReactNode;
+}
+
+interface CampusOpenUiErrorBoundaryState {
+  hasError: boolean;
+  resetKey: string;
+}
+
+export class CampusOpenUiErrorBoundary extends React.Component<
+  CampusOpenUiErrorBoundaryProps,
+  CampusOpenUiErrorBoundaryState
+> {
+  constructor(props: CampusOpenUiErrorBoundaryProps) {
+    super(props);
+    this.state = {
+      hasError: false,
+      resetKey: `${props.draftId || ''}::${props.code || ''}`,
+    };
+  }
+
+  static getDerivedStateFromError(): Partial<CampusOpenUiErrorBoundaryState> {
+    return { hasError: true };
+  }
+
+  static getDerivedStateFromProps(
+    nextProps: CampusOpenUiErrorBoundaryProps,
+    prevState: CampusOpenUiErrorBoundaryState,
+  ): Partial<CampusOpenUiErrorBoundaryState> | null {
+    const nextResetKey = `${nextProps.draftId || ''}::${nextProps.code || ''}`;
+    if (prevState.resetKey !== nextResetKey) {
+      return { hasError: false, resetKey: nextResetKey };
+    }
+    return null;
+  }
+
+  componentDidCatch(error: unknown) {
+    console.warn(
+      '[CampusOpenUiErrorBoundary] Render error captured, showing authoritative catalog fallback',
+      error,
+    );
+  }
+
+  render() {
+    if (!this.state.hasError) {
+      return this.props.children ?? null;
+    }
+    const items = Object.values(normalizeAuthorityItemsBySku(this.props.authority));
+    const planTitle = String(this.props.authority?.planTitle || '校内实时核验方案').trim();
+    return React.createElement(
+      'div',
+      {
+        className: 'iui-error-boundary-fallback iui-fallback-card',
+        'data-testid': 'iui-error-boundary-fallback',
+        role: 'region',
+        'aria-label': planTitle,
+      },
+      React.createElement(
+        'div',
+        { className: 'iui-fallback-head' },
+        React.createElement('span', { className: 'iui-fallback-title' }, planTitle),
+        React.createElement('span', { className: 'iui-fallback-tag' }, '实时报价'),
+      ),
+      items.length > 0
+        ? React.createElement(
+            'div',
+            { className: 'iui-fallback-list' },
+            items.map((item) => {
+              const storeLabel = String(item.storeName || item.merchantName || '').trim();
+              const metaText = [
+                storeLabel,
+                String(item.specKey || '').trim(),
+                item.available > 0 ? `库存 ${item.available}` : '已售罄',
+              ]
+                .filter(Boolean)
+                .join(' · ');
+              const priceLabel =
+                item.priceLabel ||
+                `¥${(Math.max(0, Math.trunc(toNum(item.priceCent, 0))) / 100).toFixed(2)}`;
+              return React.createElement(
+                'div',
+                { key: item.skuId, className: 'iui-fallback-row' },
+                React.createElement(
+                  'div',
+                  { className: 'iui-fallback-meta' },
+                  React.createElement(
+                    'span',
+                    { className: 'iui-fallback-name' },
+                    item.title || item.skuId,
+                  ),
+                  React.createElement('span', { className: 'iui-fallback-sub' }, metaText),
+                ),
+                React.createElement('span', { className: 'iui-fallback-price' }, priceLabel),
+              );
+            }),
+          )
+        : React.createElement(
+            'div',
+            { className: 'iui-fallback-sub' },
+            '交互画布暂时不可用，请查看文字说明或稍后重试。',
+          ),
+    );
+  }
 }
 
 function ReadyNotifier({ onReady }: { onReady?: () => void }) {
@@ -1105,10 +1445,68 @@ function ReadyNotifier({ onReady }: { onReady?: () => void }) {
   return null;
 }
 
-function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
+function readChannelSnapshot(channelId: string): {
+  authority: OpenUiAuthoritySnapshot | null;
+  draftId: string;
+} | null {
+  if (!channelId) return null;
+  const entry = getAuthorityChannelMap().get(channelId);
+  if (!entry) return null;
+  return { authority: entry.authority, draftId: entry.draftId };
+}
+
+export function OpenUiIslandRuntime({
+  p,
+  channelId = '',
+}: {
+  p: OpenUiIslandRenderProps;
+  channelId?: string;
+}) {
   const latestVariablesRef = useRef<Record<string, unknown>>({});
   const activeItemsRef = useRef<Map<string, ActiveSkuItemSummary>>(new Map());
+  const reportedAuthoritativeSkusRef = useRef<Set<string>>(new Set());
   const [overBudget, setOverBudget] = useState(false);
+  const [, setCartTick] = useState(0);
+  const [channelState, setChannelState] = useState<{
+    authority: OpenUiAuthoritySnapshot | null;
+    draftId: string;
+  } | null>(() => (p.authority ? null : readChannelSnapshot(channelId)));
+
+  useEffect(() => {
+    if (p.authority || !channelId) return;
+    const map = getAuthorityChannelMap();
+    const sync = () => {
+      const next = readChannelSnapshot(channelId);
+      setChannelState(next);
+    };
+    sync();
+    let entry = map.get(channelId);
+    if (!entry) {
+      entry = { authority: null, draftId: '', listeners: new Set() };
+      map.set(channelId, entry);
+    }
+    entry.listeners.add(sync);
+    return () => {
+      entry?.listeners.delete(sync);
+    };
+  }, [channelId, p.authority]);
+
+  const resolvedAuthority = p.authority ?? channelState?.authority ?? null;
+  const resolvedDraftId = String(
+    p.draftId ?? channelState?.draftId ?? resolvedAuthority?.proposalId ?? '',
+  );
+  const authorityItemsBySku = useMemo(
+    () => normalizeAuthorityItemsBySku(resolvedAuthority),
+    [resolvedAuthority],
+  );
+  const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
+  const effectiveLibrary = useMemo(
+    () =>
+      hasAuthority
+        ? createAuthoritativeOpenUiLibrary(authorityItemsBySku)
+        : campusReactOpenUiLibrary,
+    [hasAuthority, authorityItemsBySku],
+  );
 
   const dispatchAssistantAction = (prompt: string, extraVars?: Record<string, unknown>) => {
     const cleanPrompt = String(prompt || '').trim();
@@ -1126,20 +1524,63 @@ function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
 
   const runtimeBridge: ReactOpenUiBridge = {
     reportSkuQty(skuId, qty, meta) {
-      if (skuId) {
-        if (qty > 0) {
-          const prev = activeItemsRef.current.get(skuId);
-          activeItemsRef.current.set(skuId, {
-            skuId,
-            title: meta?.title || prev?.title || skuId,
-            qty,
-            unitPrice: meta?.unitPrice ?? prev?.unitPrice ?? 0,
-          });
-        } else {
-          activeItemsRef.current.delete(skuId);
+      const cleanSkuId = String(skuId || '').trim();
+      if (!cleanSkuId) return;
+      if (hasAuthority) {
+        const authSku = authorityItemsBySku[cleanSkuId];
+        if (!authSku) {
+          // Never register or forward unlocked/hallucinated SKUs into the cart bridge.
+          return;
         }
+        const authPriceYuan = Math.max(0, Math.trunc(toNum(authSku.priceCent, 0))) / 100;
+        const authStock = Math.max(0, Math.trunc(toNum(authSku.available, 0)));
+        const clampedQty =
+          authStock <= 0 || authSku.tradable === false ? 0 : Math.max(0, Math.min(authStock, qty));
+        const authTitle = String(authSku.title || meta?.title || cleanSkuId).trim();
+        const prev = activeItemsRef.current.get(cleanSkuId);
+        const hadReported = reportedAuthoritativeSkusRef.current.has(cleanSkuId);
+        reportedAuthoritativeSkusRef.current.add(cleanSkuId);
+        let changed = !hadReported;
+        if (clampedQty > 0) {
+          if (
+            !prev ||
+            prev.qty !== clampedQty ||
+            prev.unitPrice !== authPriceYuan ||
+            prev.title !== authTitle
+          ) {
+            activeItemsRef.current.set(cleanSkuId, {
+              skuId: cleanSkuId,
+              title: authTitle,
+              qty: clampedQty,
+              unitPrice: authPriceYuan,
+            });
+            changed = true;
+          }
+        } else if (prev) {
+          activeItemsRef.current.delete(cleanSkuId);
+          changed = true;
+        }
+        if (changed) {
+          setCartTick((t) => t + 1);
+        }
+        p.bridge.reportSkuQty(cleanSkuId, clampedQty, {
+          title: authTitle,
+          unitPrice: authPriceYuan,
+        });
+        return;
       }
-      p.bridge.reportSkuQty(skuId, qty, meta);
+      if (qty > 0) {
+        const prev = activeItemsRef.current.get(cleanSkuId);
+        activeItemsRef.current.set(cleanSkuId, {
+          skuId: cleanSkuId,
+          title: meta?.title || prev?.title || cleanSkuId,
+          qty,
+          unitPrice: meta?.unitPrice ?? prev?.unitPrice ?? 0,
+        });
+      } else {
+        activeItemsRef.current.delete(cleanSkuId);
+      }
+      p.bridge.reportSkuQty(cleanSkuId, qty, meta);
     },
     reportBudgetYuan(yuan) {
       p.bridge.reportBudgetYuan(yuan);
@@ -1159,6 +1600,9 @@ function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
     },
     getActiveItems() {
       return Array.from(activeItemsRef.current.values());
+    },
+    hasReportedAuthoritativeRows() {
+      return reportedAuthoritativeSkusRef.current.size > 0;
     },
     triggerAssistantAction(prompt, extraVars) {
       dispatchAssistantAction(prompt, extraVars);
@@ -1203,31 +1647,43 @@ function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
   };
 
   return React.createElement(
-    ThemeProvider,
-    {
-      mode: p.mode,
-      lightTheme: campusOpenUiLightTheme,
-      darkTheme: campusOpenUiDarkTheme,
-    },
+    AuthorityContext.Provider,
+    { value: resolvedAuthority },
+    React.createElement(ReadyNotifier, { onReady: p.onReady }),
     React.createElement(
-      CartBridgeContext.Provider,
-      { value: runtimeBridge },
-      React.createElement(ReadyNotifier, { onReady: p.onReady }),
-      React.createElement(Renderer, {
-        response: p.code,
-        library: campusReactOpenUiLibrary,
-        isStreaming: p.streaming,
-        onParseResult: handleParseResult,
-        onStateUpdate: handleStateUpdate,
-        onAction: handleAction,
-        onError,
-      }),
+      CampusOpenUiErrorBoundary,
+      {
+        code: p.code,
+        draftId: resolvedDraftId,
+        authority: resolvedAuthority,
+      },
+      React.createElement(
+        ThemeProvider,
+        {
+          mode: p.mode,
+          lightTheme: campusOpenUiLightTheme,
+          darkTheme: campusOpenUiDarkTheme,
+        },
+        React.createElement(
+          CartBridgeContext.Provider,
+          { value: runtimeBridge },
+          React.createElement(Renderer, {
+            response: p.code,
+            library: effectiveLibrary,
+            isStreaming: p.streaming,
+            onParseResult: handleParseResult,
+            onStateUpdate: handleStateUpdate,
+            onAction: handleAction,
+            onError,
+          }),
+        ),
+      ),
     ),
   );
 }
 
-function renderIslandTree(root: Root, p: OpenUiIslandRenderProps) {
-  root.render(React.createElement(OpenUiIslandRuntime, { p }));
+function renderIslandTree(root: Root, p: OpenUiIslandRenderProps, channelId: string) {
+  root.render(React.createElement(OpenUiIslandRuntime, { p, channelId }));
 }
 
 export function mountOpenUiReactIsland(
@@ -1235,10 +1691,14 @@ export function mountOpenUiReactIsland(
   initial: OpenUiIslandRenderProps,
 ): OpenUiIslandHandle {
   const root = createRoot(container);
-  renderIslandTree(root, initial);
+  const channelId =
+    typeof container?.closest === 'function'
+      ? String(container.closest('[data-iui-block-id]')?.getAttribute('data-iui-block-id') || '')
+      : '';
+  renderIslandTree(root, initial, channelId);
   return {
     update(next: OpenUiIslandRenderProps) {
-      renderIslandTree(root, next);
+      renderIslandTree(root, next, channelId);
     },
     unmount() {
       root.unmount();

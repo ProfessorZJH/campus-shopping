@@ -578,7 +578,7 @@ public class AiStreamEndpoint implements SmartLifecycle {
 
     private static AiUiStateVO toUiState(UiStateDTO raw) {
         if (raw == null) return null;
-        return AiUiStateVO.of(raw.getSelectedSkuIds(), raw.getItemQuantities(), raw.getActiveCanvasTab());
+        return AiUiStateVO.of(raw.getSelectedSkuIds(), raw.getItemQuantities(), raw.getActiveCanvasTab(), raw.getCanvasVariables());
     }
 
     /** 构造受控错误/取消 SSE v2 信封：仅白名单错误码与安全会话 ID，绝不透出异常消息、堆栈、SQL、URL 或凭据。 */

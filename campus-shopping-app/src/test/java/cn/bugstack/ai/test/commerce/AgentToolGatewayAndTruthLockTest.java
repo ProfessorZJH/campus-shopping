@@ -354,6 +354,48 @@ class AgentToolGatewayAndTruthLockTest {
         List<Map<String, Object>> tamperedSkuItems = (List<Map<String, Object>>) tamperedSkuWire.get("items");
         tamperedSkuItems.get(0).put("skuId", "sku-c");
         assertTrue(gw.verifyAndRecoverSignedDraft(claims, tamperedSkuWire).isEmpty(), "篡改 skuId 必须被条目级 HMAC 拦截");
+
+        // 全字段 drf-sig-v3 验签：篡改 title / specKey / imageUrl / reason / planTitle / renderMode / sameStore 均须拒绝
+        for (String field : List.of("title", "specKey", "imageUrl", "reason")) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> wire = MAPPER.convertValue(locked.draft(), Map.class);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> items = (List<Map<String, Object>>) wire.get("items");
+            items.get(0).put(field, "tampered-" + field);
+            assertTrue(gw.verifyAndRecoverSignedDraft(claims, wire).isEmpty(), "篡改条目字段 " + field + " 必须被全字段 HMAC 拦截");
+        }
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tamperedPlanTitle = MAPPER.convertValue(locked.draft(), Map.class);
+        tamperedPlanTitle.put("planTitle", "被篡改方案名");
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, tamperedPlanTitle).isEmpty(), "篡改 planTitle 必须被全字段 HMAC 拦截");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tamperedRenderMode = MAPPER.convertValue(locked.draft(), Map.class);
+        tamperedRenderMode.put("renderMode", "native");
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, tamperedRenderMode).isEmpty(), "篡改 renderMode 必须被全字段 HMAC 拦截");
+        @SuppressWarnings("unchecked")
+        Map<String, Object> tamperedSameStore = MAPPER.convertValue(locked.draft(), Map.class);
+        tamperedSameStore.put("sameStore", false);
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, tamperedSameStore).isEmpty(), "篡改 sameStore 必须被全字段 HMAC 拦截");
+
+        // 含分隔符标题签发与权威目录回填验证（恢复时以实时目录商品元数据覆盖）
+        CommitDraftResponse delimDraft = gw.commitRecommendationDraft(
+            claims,
+            new CommitDraftRequest("东区|精选:20元", List.of(new DraftItemInput("sku-b", 1, null, "好喝|实惠:推荐")), 2000L, List.of(), List.of(), "native")
+        );
+        assertEquals("LOCKED", delimDraft.status());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> delimWire = MAPPER.convertValue(delimDraft.draft(), Map.class);
+        SkuOfferVO updatedB = offer("sku-b", "m-east", "商品B权威新名", 900L, "low_sugar", "sweet", 350);
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(updatedB));
+        var recovered = gw.verifyAndRecoverSignedDraft(claims, delimWire);
+        assertTrue(recovered.isPresent(), "含分隔符的合法签名草稿应恢复成功");
+        assertEquals("商品B权威新名", recovered.get().proposalItems().get(0).title(), "跨实例恢复必须以权威目录实时元数据回填");
+        assertEquals("350ml", recovered.get().proposalItems().get(0).specKey());
+        assertEquals("/img/sku-b.png", recovered.get().proposalItems().get(0).imageUrl());
+
+        // 若实时目录返回非空集合但该 SKU 已下架/缺失，必须拒绝恢复
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(a));
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, delimWire).isEmpty(), "实时目录确认 SKU 已缺失时应拒绝恢复");
     }
 
     @Test

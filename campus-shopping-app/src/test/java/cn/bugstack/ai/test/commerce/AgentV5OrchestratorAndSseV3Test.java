@@ -27,6 +27,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
@@ -530,5 +531,99 @@ class AgentV5OrchestratorAndSseV3Test {
             null
         );
         assertEquals(List.of(), nullPool.preVerifiedCandidates());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void disambiguatesPrefetchAndSanitizesCanvasVariables() {
+        // 1. 校验 AiUiStateVO.canvasVariables 白名单键名、控制字符剥离、长度截断与 12 项上限
+        Map<String, String> dirtyVars = new LinkedHashMap<>();
+        dirtyVars.put("1badKey", "drop");
+        dirtyVars.put("bad-key", "drop");
+        dirtyVars.put("onlyCtrl", "\n\r\t\u0000");
+        dirtyVars.put("flavor", "  无糖\n\u0000\t清香  ");
+        dirtyVars.put("longText", "一二三四五六七八九十一二三四五六七八九十甲乙丙丁戊");
+        for (int i = 0; i < 15; i++) {
+            dirtyVars.put("var_" + i, "v" + i);
+        }
+        AiUiStateVO sanitized = AiUiStateVO.of(List.of(), Map.of(), null, dirtyVars);
+        assertNotNull(sanitized, "仅含合法 canvasVariables 时不得判定为空");
+        assertFalse(sanitized.isEmpty());
+        assertEquals(AiUiStateVO.MAX_CANVAS_VARIABLES, sanitized.canvasVariables().size());
+        assertFalse(sanitized.canvasVariables().containsKey("1badKey"));
+        assertFalse(sanitized.canvasVariables().containsKey("bad-key"));
+        assertFalse(sanitized.canvasVariables().containsKey("onlyCtrl"));
+        assertEquals("无糖清香", sanitized.canvasVariables().get("flavor"));
+        assertEquals(AiUiStateVO.MAX_CANVAS_VARIABLE_VALUE_LENGTH, sanitized.canvasVariables().get("longText").length());
+        assertNull(AiUiStateVO.of(List.of(), Map.of(), null, Map.of("1invalid", "\n\t")), "全部变量被清洗掉后应返回 null");
+
+        // 2. 校验预取消歧：非导购词（页面/方面）不触发预取，复合导购词（30元/牛肉面/茶）触发 SSE 预取并透传 canvasVariables
+        Clock clock = Clock.fixed(Instant.parse("2026-12-27T13:00:00Z"), ZoneOffset.UTC);
+        IConversationService conversations = mock(IConversationService.class);
+        IConversationTurnCase turns = mock(IConversationTurnCase.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+
+        TurnCapabilityTokenService tokenSvc = new TurnCapabilityTokenService("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8), clock);
+        AgentToolGateway toolGateway = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-secret",
+            "svc-secret",
+            clock
+        );
+        when(knowledge.readableScope("u-1")).thenReturn(List.of());
+        when(conversations.isTurnTokenActive(eq("u-1"), anyString(), anyString())).thenReturn(true);
+        when(conversations.messages(eq("u-1"), anyString(), eq(16))).thenReturn(List.of());
+        when(turns.supportsTurnDiagnostics()).thenReturn(true);
+        when(turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), anyString(), any())).thenReturn(null);
+
+        String nonShopping = "页面方面有问题怎么反馈";
+        String noodleQuery = "30元买红烧牛肉面和无糖茶";
+        when(conversations.beginTurn("u-1", "c-dis-1", nonShopping)).thenReturn(new ConversationTurnVO("c-dis-1", "u-1", "tok-dis-1"));
+        when(conversations.beginTurn("u-1", "c-dis-2", noodleQuery)).thenReturn(new ConversationTurnVO("c-dis-2", "u-1", "tok-dis-2"));
+
+        SkuOfferVO noodle = new SkuOfferVO("sku-noodle-1", "p-noodle-1", "m-1", "s-1", "红烧牛肉面", "桶装", 600L, 1L, "PUBLISHED", "ACTIVE", "", "", "food");
+        when(catalog.candidateRecall(anyList(), intThat(limit -> limit > 100))).thenReturn(
+            List.of(new ProductCandidateSnapshot("p-noodle-1", List.of("sku-noodle-1")))
+        );
+        when(catalog.availableOffers(List.of("sku-noodle-1"))).thenReturn(List.of(noodle));
+        when(inventory.stocks(List.of("sku-noodle-1"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-noodle-1", 8, 0, 1L)));
+
+        List<AiAgentTurnModels.AgentTurnRequest> captured = new ArrayList<>();
+        when(engine.streamAgentTurn(any(), any(), any())).thenAnswer(inv -> {
+            captured.add(inv.getArgument(0));
+            return new AiAgentTurnModels.AgentTurnResponse("ok", "AGENT_V5", null, List.of(), List.of(), List.of(), "{}", "{}", null, 20L);
+        });
+
+        AgentTurnOrchestrator orchestrator = new AgentTurnOrchestrator(
+            conversations,
+            turns,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            engine,
+            tokenSvc,
+            toolGateway,
+            null,
+            clock
+        );
+
+        AiUiStateVO varOnlyState = AiUiStateVO.of(List.of(), Map.of(), null, Map.of("sortMode", "unitPrice"));
+        orchestrator.runTurn("u-1", "c-dis-1", nonShopping, varOnlyState, null, ev -> {}, () -> false);
+        orchestrator.runTurn("u-1", "c-dis-2", noodleQuery, varOnlyState, null, ev -> {}, () -> false);
+
+        assertEquals(2, captured.size());
+        assertEquals(List.of(), captured.get(0).preVerifiedCandidates(), "页面方面等非导购词不得触发目录预取");
+        assertEquals(Map.of("sortMode", "unitPrice"), captured.get(0).uiCanvasState().get("canvasVariables"));
+        assertFalse(captured.get(1).preVerifiedCandidates().isEmpty(), "30元买红烧牛肉面和无糖茶应触发 SSE 预取");
+        verify(catalog, times(1)).candidateRecall(anyList(), intThat(limit -> limit > 100));
     }
 }

@@ -741,3 +741,228 @@ def test_agent_turn_request_accepts_pre_verified_candidates_and_unifies_iui_prov
     assert captured["enable_single_pass_fast_lock"] is True
     assert len(captured["pre_verified_candidates"]) == 1
     assert captured["pre_verified_candidates"][0]["skuId"] == "sku-1"
+
+
+def test_p0_1_exemplars_have_no_hardcoded_stock_or_compare_table_prices():
+    import re
+
+    for name, exemplar in (
+        ("BUDGET", OPENUI_LANG_EXEMPLAR_BUDGET),
+        ("COMPARE", OPENUI_LANG_EXEMPLAR_COMPARE),
+        ("GROUP", OPENUI_LANG_EXEMPLAR_GROUP),
+        ("STUDY_CAFFEINE", OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE),
+    ):
+        ui_block = exemplar.split(":::iui\n", 1)[1].split("\n:::end", 1)[0]
+        assert not re.search(r"库存\s*\d+", ui_block), f"{name} exemplar must not hardcode stock counts"
+    # COMPARE Table must not hardcode raw SKU prices like ¥12.00 / ¥5.50 / ¥12.90
+    cmp_table_line = next(
+        ln for ln in OPENUI_LANG_EXEMPLAR_COMPARE.splitlines() if ln.strip().startswith("cmpTable = Table(")
+    )
+    assert "¥12.00" not in cmp_table_line
+    assert "¥5.50" not in cmp_table_line
+    assert "¥12.90" not in cmp_table_line
+    assert "以锁定报价为准" in cmp_table_line
+
+
+def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
+    from app.intelligent_ui import enforce_authoritative_campus_rows, verify_and_hotpatch_openui_program
+
+    authority = build_authority_from_locked_draft({
+        "draftId": "d-adv",
+        "draftHash": "h-adv",
+        "budgetCent": 3000,
+        "totalCent": 2590,
+        "items": [
+            {
+                "slot": 1,
+                "skuId": "sku-1",
+                "title": "日式浓汤泡面",
+                "priceCent": 1390,
+                "available": 18,
+                "quantity": 1,
+            },
+            {
+                "slot": 2,
+                "skuId": "sku-2",
+                "title": "无糖原叶乌龙茶",
+                "priceCent": 1200,
+                "available": 49,
+                "quantity": 1,
+                "unitPriceLabel": "¥0.80/100ml",
+            },
+            {
+                "slot": 3,
+                "skuId": "sku-zero",
+                "title": "异常零价商品",
+                "priceCent": 0,
+                "available": 5,
+                "quantity": 1,
+            },
+        ],
+    })
+    # Explicitly drop priceCent from a missing-price entry to cover missing priceCent too
+    authority["itemsBySku"]["sku-missing"] = {
+        "slot": 4,
+        "skuId": "sku-missing",
+        "title": "缺失价格商品",
+        "available": 5,
+    }
+
+    # Bypass 1: direct infix `<num> * $qN` and `$qN * <num>`
+    infix_prog = "\n".join([
+        "sub1 = 9.9 * $q1",
+        "sub2 = $q2 * 88.5",
+        'r1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 13.9, 18, $q1)',
+        'r2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 12.0, 49, $q2)',
+    ])
+    fixed_infix = enforce_authoritative_campus_rows(infix_prog, authority)
+    assert "sub1 = 13.9 * $q1" in fixed_infix
+    assert "sub2 = $q2 * 12.0" in fixed_infix
+    assert "9.9" not in fixed_infix and "88.5" not in fixed_infix
+
+    # Bypass 2: variable-held price `p1 = 9.9` with `@Mul(p1, $q1)` and `p2 * $q2` + multi-SKU reuse conflict
+    var_prog = "\n".join([
+        "p1 = 9.9",
+        "p2 = 77.7",
+        "pShared = 1.1",
+        "sub1 = @Mul(p1, $q1)",
+        "sub2 = p2 * $q2",
+        "sub3 = $q2 * pShared",
+        "sub4 = @Mul(pShared, $q1)",
+        'r1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 13.9, 18, $q1)',
+        'r2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 12.0, 49, $q2)',
+    ])
+    fixed_var = enforce_authoritative_campus_rows(var_prog, authority)
+    assert "p1 = 13.9" in fixed_var
+    assert "p2 = 12.0" in fixed_var
+    assert "sub3 = $q2 * 12.0" in fixed_var
+    assert "sub4 = @Mul(13.9, $q1)" in fixed_var
+    assert "9.9" not in fixed_var and "77.7" not in fixed_var
+
+    # Bypass 3: Table / TextContent / Callout / subtitle unverified ¥99.00 & 库存 999
+    text_prog = "\n".join([
+        'r1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯 · ¥99.00 · 库存 999", 13.9, 18, $q1)',
+        'r2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L · ¥0.80/100ml · 库存 888", 12.0, 49, $q2)',
+        'tbl = Table(["商品", "单价", "折合", "库存"], [["无糖原叶乌龙茶", "¥99.00", "¥0.80/100ml", "库存 999"], ["未知单品", "¥77.00", "¥9.90/100ml", "库存 555"], ["合计", "¥25.90", "-", "-"]])',
+        'tc = TextContent("限时特价 ¥99.00，库存 999")',
+        'co = Callout("无糖原叶乌龙茶 ¥99.00 仅剩 库存 999", "info")',
+    ])
+    fixed_text = enforce_authoritative_campus_rows(text_prog, authority)
+    assert "¥99.00" not in fixed_text and "¥77.00" not in fixed_text and "¥9.90/100ml" not in fixed_text
+    assert "库存 999" not in fixed_text and "库存 888" not in fixed_text and "库存 555" not in fixed_text
+    assert '"双杯 · ¥13.90 · 库存 18"' in fixed_text
+    assert '"1.5L · ¥0.80/100ml · 库存 49"' in fixed_text
+    assert '["无糖原叶乌龙茶", "¥12.00", "¥0.80/100ml", "库存 49"]' in fixed_text
+    assert '["未知单品", "实时锁定价", "实时锁定价", "实时库存"]' in fixed_text
+    assert '["合计", "¥25.90", "-", "-"]' in fixed_text
+    assert 'tc = TextContent("限时特价 实时锁定价，实时库存")' in fixed_text
+    assert 'co = Callout("无糖原叶乌龙茶 ¥12.00 仅剩 库存 49", "info")' in fixed_text
+
+    # Bypass 4 & 6: hallucinated unlocked SKU + zero/missing priceCent MUST be rejected (never rewritten to 0.0 or mis-bound!)
+    bad_sku_prog = "\n".join([
+        "root = Col([mainCard])",
+        "subFake = @Mul(99.0, $q2)",
+        "subZero = @Mul(55.0, $q3)",
+        "subMiss = @Mul(44.0, $q4)",
+        'mainCard = Card([rowFake, rowZero, rowMiss])',
+        'rowFake = CampusProductRow("sku-hallucinated", "伪造商品", "库存 999", 0.01, 999, $q2)',
+        'rowZero = CampusProductRow("sku-zero", "异常零价商品", "库存 5", 9.9, 5, $q3)',
+        'rowMiss = CampusProductRow("sku-missing", "缺失价格商品", "库存 5", 8.8, 5, $q4)',
+    ])
+    patched_bad, _ = verify_and_hotpatch_openui_program(bad_sku_prog, authority)
+    assert "sku-hallucinated" not in patched_bad
+    assert "sku-zero" not in patched_bad
+    assert "sku-missing" not in patched_bad
+    assert "0.01" not in patched_bad and "0.0" not in patched_bad
+    assert 'rowFake = Caption("")' in patched_bad
+    assert 'rowZero = Caption("")' in patched_bad
+    assert 'rowMiss = Caption("")' in patched_bad
+    assert "subFake = @Mul(0, $q2)" in patched_bad
+    assert "subZero = @Mul(0, $q3)" in patched_bad
+    assert "subMiss = @Mul(0, $q4)" in patched_bad
+
+    # Bypass 5: `@Mul` and `*` BEFORE `CampusProductRow` with swapped `$q1 -> sku-2`, `$q2 -> sku-1`
+    swapped_prog = "\n".join([
+        "root = Col([mainCard])",
+        "sub1 = @Mul(9.9, $q1)",
+        "sub2 = 8.8 * $q2",
+        "mainCard = Card([r1, r2])",
+        'r1 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 9.9, 999, $q1)',
+        'r2 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 8.8, 888, $q2)',
+    ])
+    patched_swapped, _ = verify_and_hotpatch_openui_program(swapped_prog, authority)
+    assert "sub1 = @Mul(12.0, $q1)" in patched_swapped
+    assert "sub2 = 13.9 * $q2" in patched_swapped
+    assert 'CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 12.0, 49, $q1)' in patched_swapped
+    assert 'CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 13.9, 18, $q2)' in patched_swapped
+
+    # Idempotency check
+    reparsed, hp2 = verify_and_hotpatch_openui_program(patched_swapped, authority)
+    assert hp2 == []
+    assert reparsed == patched_swapped
+
+
+def test_p0_2_parse_fast_lock_directive_budget_unit_disambiguation():
+    from app.intelligent_ui import parse_fast_lock_directive
+
+    cases = [
+        ("# @lock sku-1:1 | budget=30 | title=测试", 3000),
+        ("# @lock sku-1:1 | budget=30元 | title=测试", 3000),
+        ("# @lock sku-1:1 | budget=29.9 | title=测试", 2990),
+        ("# @lock sku-1:1 | budgetCent=3000 | title=测试", 3000),
+        ("# @lock sku-1:1 | budget_cent=3000 | title=测试", 3000),
+        ("# @lock sku-1:1 | budget=3000分 | title=测试", 3000),
+        ("# @lock sku-1:1 | budget=3000 | title=测试", 3000),
+        ("# @lock sku-1:1 | budgetCent=30 | title=测试", 30),
+        ("# @lock sku-1:1 | budget=¥25.5 | title=测试", 2550),
+    ]
+    for directive, expected_cent in cases:
+        parsed = parse_fast_lock_directive(directive)
+        assert parsed is not None, f"failed to parse: {directive}"
+        assert parsed["budgetCent"] == expected_cent, f"{directive} -> {parsed.get('budgetCent')} != {expected_cent}"
+
+    # Invalid budgetCent with yuan unit or decimal fraction must be ignored rather than misparsed
+    bad = parse_fast_lock_directive("# @lock sku-1:1 | budgetCent=30元 | title=测试")
+    assert bad is not None and "budgetCent" not in bad
+
+
+def test_p1_10_main_does_not_pass_api_key_into_compiler_service_key(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import agent_loop, intelligent_ui
+    from app.config import Settings
+    from app.main import create_app
+
+    seen_calls: list[tuple[Any, Any]] = []
+    orig_fn = intelligent_ui.compiler_service_key
+
+    def spy_compiler_key(explicit=None, *, fallback=None):
+        seen_calls.append((explicit, fallback))
+        return orig_fn(explicit, fallback=fallback)
+
+    monkeypatch.setattr(intelligent_ui, "compiler_service_key", spy_compiler_key)
+    monkeypatch.setattr(
+        agent_loop,
+        "run_agent_turn",
+        lambda **kwargs: agent_loop.AgentTurnResult(answer="ok", mode="AGENT_V5"),
+    )
+
+    settings = Settings(
+        api_key="super-secret-service-key-123456",
+        llm_url="https://api.deepseek.com/v1",
+        llm_key="sk-dummy",
+        llm_model="deepseek-chat",
+        redis_enabled=False,
+    )
+    client = TestClient(create_app(settings))
+    resp = client.post(
+        "/v1/agent/run",
+        headers={"X-AI-Service-Key": settings.api_key},
+        json={
+            "question": "30元买无糖茶",
+            "javaToolBaseUrl": "http://127.0.0.1:8080/internal/ai/tools",
+            "capabilityToken": "cap-token-1234567890",
+            "enableIntelligentUi": True,
+        },
+    )
+    assert resp.status_code == 200
+    assert seen_calls == [(None, None)]

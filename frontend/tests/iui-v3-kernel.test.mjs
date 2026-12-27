@@ -266,11 +266,17 @@ test('openuiStaticCssPlugin enforces zero runtime <style> CSP compliance and pre
   assert.ok(staticCss.includes('--openui-text-neutral-primary'));
   assert.ok(staticCss.includes('--openui-intelligent-space-section'));
   assert.ok(staticCss.includes('[data-color-mode="dark"] .iui-openui-scope'));
+  assert.ok(
+    staticCss.includes(
+      '@keyframes openui-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }',
+    ),
+    'Static CSS must precompile @keyframes openui-spin for strict CSP',
+  );
   assert.match(staticCss, /\.go\d+\s*\{/);
 
-  // Neutralize runtime <style> injection across all 4 OpenUI module IDs
+  // Neutralize runtime <style> injection across all 5 OpenUI module IDs
   const defaultsRes = plugin.transform(
-    'injectGlobal();',
+    'const order = createStyleTag(); document.head.prepend(order);',
     '/app/node_modules/@openuidev/react-components/dist/styles/defaults.mjs?v=1',
   );
   assert.equal(defaultsRes.code, 'export {};\n');
@@ -285,6 +291,7 @@ test('openuiStaticCssPlugin enforces zero runtime <style> CSP compliance and pre
   for (const themeId of [
     '/app/node_modules/@openuidev/react-components/dist/components/ThemeProvider/ThemeProvider.mjs',
     '/app/node_modules/@openuidev/intelligent-ui-library/dist/components/ThemeProvider/ThemeProvider.mjs',
+    '/app/node_modules/@openuidev/react-lang/dist/index.mjs',
   ]) {
     const res = plugin.transform('const style = {}; document.head.appendChild(style);', themeId);
     assert.equal(
@@ -294,6 +301,93 @@ test('openuiStaticCssPlugin enforces zero runtime <style> CSP compliance and pre
     );
     assert.match(res.code, /void style;/);
   }
+});
+
+test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules files, stubs katex/Prism, and fails closed on drift or missed targets', () => {
+  const nodeModulesRoot = join(FRONTEND_SRC_ROOT, '../node_modules');
+  const realTargets = [
+    join(nodeModulesRoot, '@openuidev/react-components/dist/styles/defaults.mjs'),
+    join(nodeModulesRoot, '@openuidev/react-components/dist/styles/css.mjs'),
+    join(
+      nodeModulesRoot,
+      '@openuidev/react-components/dist/components/ThemeProvider/ThemeProvider.mjs',
+    ),
+    join(
+      nodeModulesRoot,
+      '@openuidev/intelligent-ui-library/dist/components/ThemeProvider/ThemeProvider.mjs',
+    ),
+    join(nodeModulesRoot, '@openuidev/react-lang/dist/index.mjs'),
+  ];
+
+  const plugin = openuiStaticCssPlugin();
+  plugin.configResolved({ command: 'build' });
+  plugin.buildStart();
+  plugin.transform('// host', '/app/frontend/src/genui/openui/OpenUiHost.vue');
+
+  for (const absTarget of realTargets) {
+    const raw = readFileSync(absTarget, 'utf8');
+    const transformed = plugin.transform(raw, absTarget);
+    assert.ok(transformed && typeof transformed.code === 'string', `Must transform ${absTarget}`);
+    assert.equal(
+      transformed.code.includes('document.head.appendChild(style)'),
+      false,
+      `Real file ${absTarget} must have zero document.head.appendChild(style) after transform`,
+    );
+  }
+  // All 5 real targets hit -> buildEnd succeeds cleanly
+  assert.doesNotThrow(() => plugin.buildEnd());
+
+  // Unused katex & PrismRenderer transitive bloat are stubbed out
+  const realMathPath = join(
+    nodeModulesRoot,
+    '@openuidev/react-components/dist/components/TextContentWrapper/mathRenderer.mjs',
+  );
+  const mathRes = plugin.transform(readFileSync(realMathPath, 'utf8'), realMathPath);
+  assert.equal(mathRes.code.includes('katex'), false);
+  assert.match(mathRes.code, /rehypeNoopMath/);
+
+  const realIuiMathPath = join(
+    nodeModulesRoot,
+    '@openuidev/intelligent-ui-library/dist/components/Math/Math.mjs',
+  );
+  const iuiMathRes = plugin.transform(readFileSync(realIuiMathPath, 'utf8'), realIuiMathPath);
+  assert.equal(iuiMathRes.code.includes('katex'), false);
+  assert.match(iuiMathRes.code, /export function MathBlock/);
+
+  const realCodeBlockPath = join(
+    nodeModulesRoot,
+    '@openuidev/react-components/dist/components/CodeBlock/CodeBlock.mjs',
+  );
+  const codeBlockRes = plugin.transform(readFileSync(realCodeBlockPath, 'utf8'), realCodeBlockPath);
+  assert.equal(codeBlockRes.code.includes('PrismRenderer.mjs'), false);
+
+  const realPrismPath = join(
+    nodeModulesRoot,
+    '@openuidev/react-components/dist/components/CodeBlock/PrismRenderer.mjs',
+  );
+  const prismRes = plugin.transform(readFileSync(realPrismPath, 'utf8'), realPrismPath);
+  assert.equal(prismRes.code.includes('react-syntax-highlighter'), false);
+  assert.match(prismRes.code, /PlainCodeRenderer/);
+
+  // Fail-closed: drifted file missing expected pattern MUST throw
+  for (const driftedId of realTargets) {
+    assert.throws(
+      () => plugin.transform('export const driftedNoTargetPattern = 1;\n', driftedId),
+      /Expected CSP target pattern not found/,
+      `Drifted ${driftedId} must throw fail-closed error`,
+    );
+  }
+
+  // Fail-closed: production build with OpenUiHost bundled but missed CSP targets MUST throw in buildEnd
+  const missedPlugin = openuiStaticCssPlugin();
+  missedPlugin.configResolved({ command: 'build' });
+  missedPlugin.buildStart();
+  missedPlugin.transform('// host', '/app/frontend/src/genui/openui/OpenUiHost.vue');
+  assert.throws(
+    () => missedPlugin.buildEnd(),
+    /Fatal CSP neutralization check failed/,
+    'buildEnd must throw when OpenUiHost is bundled and required CSP targets had 0 hits',
+  );
 });
 
 test('IntelligentUiBlock Truth Skeleton, zero-CLS islandReady handoff, and subtle action-bar micro-note', async () => {
@@ -906,4 +1000,366 @@ test('GuideRecommendations single-item badge zero truncation & zero <style scope
       `${iuiVue} must avoid static HTML style="..." attributes under CSP style-src 'self'`,
     );
   }
+});
+
+test('P1-4: IntelligentUiBlock respects live available=0 (sold-out) and never injects placeholder store names', async () => {
+  const unmountCbs = [];
+  const { component } = await loadSetupSfcModule('genui/iui/IntelligentUiBlock.vue', {
+    vue: {
+      ...VueRuntime,
+      provide: () => {},
+      onBeforeUnmount: (cb) => unmountCbs.push(cb),
+    },
+    './intelligent-ui.css': {},
+  });
+
+  const blockSrc = readFileSync(
+    join(FRONTEND_SRC_ROOT, 'genui/iui/IntelligentUiBlock.vue'),
+    'utf8',
+  );
+  assert.equal(
+    blockSrc.includes('校内严选店'),
+    false,
+    'IntelligentUiBlock.vue must NEVER hardcode 校内严选店',
+  );
+
+  const props = VueRuntime.reactive({
+    block: {
+      id: 'blk-soldout-check',
+      props: {
+        commitReady: true,
+        authority: {
+          items: [
+            {
+              skuId: 'sku-live-zero',
+              title: '无糖乌龙茶 500ml',
+              priceCent: 550,
+              available: 12,
+              tradable: true,
+            },
+            {
+              skuId: 'sku-in-stock',
+              title: '全麦三明治',
+              storeName: '南苑面包坊',
+              priceCent: 900,
+              available: 6,
+              tradable: true,
+            },
+          ],
+          defaultSkuIds: ['sku-live-zero', 'sku-in-stock'],
+          selectableSkuIds: ['sku-live-zero', 'sku-in-stock'],
+          proposalQuantities: { 'sku-live-zero': 1, 'sku-in-stock': 1 },
+          proposalId: 'prop-live-1',
+          proposalStatus: 'PENDING',
+          commitReady: true,
+        },
+      },
+    },
+    displayItems: [
+      {
+        skuId: 'sku-live-zero',
+        title: '无糖乌龙茶 500ml',
+        priceCent: 550,
+        available: 0,
+      },
+    ],
+    activeOwner: true,
+    activeProposalId: 'prop-live-1',
+    selectedIds: ['sku-live-zero', 'sku-in-stock'],
+    itemQuantities: { 'sku-live-zero': 1, 'sku-in-stock': 1 },
+  });
+
+  const state = component.setup(props, { emit: () => {}, expose: () => {} });
+  const auth = state.effectiveAuthority.value;
+
+  assert.equal(
+    auth.itemsBySku['sku-live-zero'].available,
+    0,
+    'Live available=0 MUST override stale positive authority stock',
+  );
+  assert.equal(auth.itemsBySku['sku-live-zero'].tradable, false);
+  assert.equal(auth.selectableSkuIds.includes('sku-live-zero'), false);
+  assert.equal(auth.itemsBySku['sku-live-zero'].storeName, '');
+  assert.equal(auth.itemsBySku['sku-live-zero'].merchantName, '');
+  assert.equal(auth.itemsBySku['sku-in-stock'].storeName, '南苑面包坊');
+
+  for (const cb of unmountCbs) cb();
+});
+
+test('P0-1 & P1-3: CampusProductRow authoritative binding, host pricing functions, CampusBudgetSummary override, and CampusOpenUiErrorBoundary', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { Renderer } = await import('@openuidev/react-lang');
+  const {
+    AuthorityContext,
+    CampusOpenUiErrorBoundary,
+    CartBridgeContext,
+    createAuthoritativeOpenUiLibrary,
+  } = await import('../src/genui/openui/reactIsland.ts');
+
+  const authority = {
+    planTitle: '校内权威核验套餐',
+    proposalId: 'prop-auth-1',
+    itemsBySku: {
+      'sku-real': {
+        skuId: 'sku-real',
+        title: '东方树叶无糖乌龙茶',
+        storeName: '北苑便利店',
+        specKey: '500ml',
+        priceCent: 550,
+        priceLabel: '¥5.50',
+        available: 4,
+        tradable: true,
+      },
+      'sku-soldout': {
+        skuId: 'sku-soldout',
+        title: '限售冰美式',
+        storeName: '',
+        specKey: '大杯',
+        priceCent: 1200,
+        priceLabel: '¥12.00',
+        available: 0,
+        tradable: false,
+      },
+    },
+  };
+
+  // 1. Authoritative host functions @AuthPrice, @LineTotal, @AuthStock
+  const authLib = createAuthoritativeOpenUiLibrary(authority.itemsBySku);
+  assert.equal(authLib.functions.AuthPrice.fn({ skuId: 'sku-real' }), 5.5);
+  assert.equal(authLib.functions.AuthPrice.fn({ skuId: 'sku-hallucinated' }), 0);
+  assert.equal(authLib.functions.LineTotal.fn({ skuId: 'sku-real', qty: 3 }), 16.5);
+  assert.equal(authLib.functions.LineTotal.fn({ skuId: 'sku-hallucinated', qty: 5 }), 0);
+  assert.equal(authLib.functions.AuthStock.fn({ skuId: 'sku-real' }), 4);
+  assert.equal(authLib.functions.AuthStock.fn({ skuId: 'sku-soldout' }), 0);
+  assert.equal(authLib.functions.AuthStock.fn({ skuId: 'sku-hallucinated' }), 0);
+
+  // 2. Render adversarial OpenUI Lang program where LLM fabricates prices, stock, and an unlocked SKU
+  const adversarialProgram = [
+    'root = Col([summary, rowReal, rowSoldOut, rowFake])',
+    '$q1 = 2',
+    '$q2 = 1',
+    '$q3 = 3',
+    'summary = CampusBudgetSummary(20, 0.02)',
+    'rowReal = CampusProductRow("sku-real", "幻觉改名饮料", "假店 ¥0.01 · 库存 999", 0.01, 999, $q1)',
+    'rowSoldOut = CampusProductRow("sku-soldout", "限售冰美式", "假库存 50", 1.0, 50, $q2)',
+    'rowFake = CampusProductRow("sku-hallucinated", "未锁定假商品", "黑店 ¥0.99", 0.99, 88, $q3)',
+  ].join('\n');
+
+  const reportedCalls = [];
+  const bridge = {
+    reportSkuQty(skuId, qty, meta) {
+      reportedCalls.push({ skuId, qty, meta });
+    },
+    reportBudgetYuan() {},
+    getActiveItems() {
+      // Even if a rogue item were injected alongside real item, summary must only count authoritative tradable SKUs
+      return [
+        { skuId: 'sku-real', title: '东方树叶无糖乌龙茶', qty: 2, unitPrice: 0.01 },
+        { skuId: 'sku-hallucinated', title: '未锁定假商品', qty: 3, unitPrice: 99 },
+      ];
+    },
+    hasReportedAuthoritativeRows() {
+      return true;
+    },
+  };
+
+  const renderedHtml = renderToStaticMarkup(
+    React.createElement(
+      AuthorityContext.Provider,
+      { value: authority },
+      React.createElement(
+        CartBridgeContext.Provider,
+        { value: bridge },
+        React.createElement(Renderer, {
+          response: adversarialProgram,
+          library: authLib,
+          isStreaming: false,
+        }),
+      ),
+    ),
+  );
+
+  // Unlocked SKU is blocked and NEVER displays fabricated title/price
+  assert.match(renderedHtml, /class="iui-unverified-sku-blocked"/);
+  assert.match(renderedHtml, /data-unverified-sku="sku-hallucinated"/);
+  assert.match(renderedHtml, /未锁定商品已拦截，不计入结算/);
+  assert.equal(renderedHtml.includes('未锁定假商品'), false);
+  assert.equal(renderedHtml.includes('¥0.99'), false);
+
+  // Verified SKU renders authoritative price (¥5.50 * 2 = ¥11.00), stock (库存 4), and ignores drifted ¥0.01 / 999
+  assert.match(renderedHtml, /东方树叶无糖乌龙茶/);
+  assert.match(renderedHtml, /北苑便利店 · 500ml · ¥5\.50 · 库存 4/);
+  assert.match(renderedHtml, /¥11\.00/);
+  assert.equal(renderedHtml.includes('¥0.01'), false);
+  assert.equal(renderedHtml.includes('库存 999'), false);
+  assert.equal(renderedHtml.includes('校内严选店'), false);
+
+  // Live sold-out SKU renders 已售罄 and disables + stepper
+  assert.match(renderedHtml, /已售罄/);
+
+  // Budget summary cross-checks authoritative total (¥11.00) instead of drifted LLM 0.02
+  assert.match(renderedHtml, /¥11\.00/);
+  assert.equal(renderedHtml.includes('¥0.02'), false);
+  assert.equal(
+    reportedCalls.some((c) => c.skuId === 'sku-hallucinated'),
+    false,
+    'Hallucinated SKU must never be registered in cart bridge',
+  );
+
+  // 3. React ErrorBoundary renders authoritative fallback card and resets on code/draftId change
+  assert.deepEqual(CampusOpenUiErrorBoundary.getDerivedStateFromError(), { hasError: true });
+  assert.deepEqual(
+    CampusOpenUiErrorBoundary.getDerivedStateFromProps(
+      { code: 'root = Col([])', draftId: 'd-2', authority },
+      { hasError: true, resetKey: 'd-1::root = Col([])' },
+    ),
+    { hasError: false, resetKey: 'd-2::root = Col([])' },
+  );
+  assert.deepEqual(
+    CampusOpenUiErrorBoundary.getDerivedStateFromProps(
+      { code: 'root = Col([Title("next")])', draftId: 'd-1', authority },
+      { hasError: true, resetKey: 'd-1::root = Col([])' },
+    ),
+    { hasError: false, resetKey: 'd-1::root = Col([Title("next")])' },
+  );
+
+  const boundaryInstance = new CampusOpenUiErrorBoundary({
+    code: 'broken',
+    draftId: 'd-err',
+    authority,
+  });
+  boundaryInstance.state = { hasError: true, resetKey: 'd-err::broken' };
+  const fallbackHtml = renderToStaticMarkup(boundaryInstance.render());
+  assert.match(fallbackHtml, /iui-error-boundary-fallback/);
+  assert.match(fallbackHtml, /校内权威核验套餐/);
+  assert.match(fallbackHtml, /东方树叶无糖乌龙茶/);
+  assert.match(fallbackHtml, /¥5\.50/);
+  assert.match(fallbackHtml, /限售冰美式/);
+  assert.match(fallbackHtml, /¥12\.00/);
+  assert.equal(fallbackHtml.includes('校内严选店'), false);
+});
+
+test('P0-4 & P1-2: Guide.vue handleIntelligentUiAction sends clean question without suffix and passes sanitized uiState.canvasVariables', async (t) => {
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const prevLocation = globalThis.location;
+  const prevVue = globalThis.Vue;
+  const prevFetch = globalThis.fetch;
+
+  let capturedStreamBody = null;
+  globalThis.window = {
+    __CAMPUS_TEST_DEMO__: false,
+    innerWidth: 1280,
+    addEventListener() {},
+    removeEventListener() {},
+    scrollTo() {},
+  };
+  globalThis.document = {
+    activeElement: null,
+    body: { tagName: 'BODY' },
+    documentElement: { dataset: {}, setAttribute() {}, removeAttribute() {} },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.location = { protocol: 'http:', search: '', hash: '' };
+  globalThis.Vue = {
+    reactive: (v) => v,
+    readonly: (v) => v,
+    ref: (v) => ({ value: v }),
+    computed: (fn) => ({
+      get value() {
+        return fn();
+      },
+    }),
+    nextTick: async () => {},
+    watch: () => {},
+    onMounted: () => {},
+    onUnmounted: () => {},
+    onBeforeUnmount: () => {},
+  };
+  const { resetCsrf } = await import('../src/services/api.js');
+  const { replaceSession, store } = await import('../src/services/store.js');
+  const { default: Guide } = await import('../src/pages/Guide.vue');
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/auth/csrf')) {
+      return new Response(
+        JSON.stringify({ code: '0000', data: { headerName: 'X-CSRF-TOKEN', token: 'csrf-iui' } }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (u.endsWith('/auth/me')) {
+      return new Response(JSON.stringify({ code: '0000', data: store.user }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (u.endsWith('/ai/chat/stream')) {
+      capturedStreamBody = JSON.parse(String(init.body || '{}'));
+      const sse =
+        'event: completed\ndata: {"schemaVersion":2,"seq":1,"revision":1,"conversationId":"conv-iui-clean","data":{"conversationId":"conv-iui-clean","answer":"已为您调整到预算内。","proposal":null}}\n\n';
+      return new Response(sse, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      });
+    }
+    return new Response(JSON.stringify({ code: '0000', data: null }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  t.after(() => {
+    replaceSession(null);
+    store.workspace = null;
+    resetCsrf();
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    globalThis.location = prevLocation;
+    globalThis.Vue = prevVue;
+    globalThis.fetch = prevFetch;
+  });
+
+  // Verify Guide.vue removed dead buildIntelligentUiContextSuffix and static legacy imports
+  const guideSrc = readFileSync(join(FRONTEND_SRC_ROOT, 'pages/Guide.vue'), 'utf8');
+  assert.equal(guideSrc.includes('buildIntelligentUiContextSuffix'), false);
+  assert.equal(guideSrc.includes('[当前画布参数:'), false);
+  assert.equal(guideSrc.includes('useLegacyGuide'), false);
+  assert.equal(guideSrc.includes('GuideCanvasPane'), false);
+  assert.equal(guideSrc.includes('GuidePreviewStrip'), false);
+
+  resetCsrf();
+  replaceSession({ userId: 'u-iui-clean', username: 'student02' });
+  store.workspace = { platformAdmin: false, merchants: [] };
+  const vm = Guide.setup();
+
+  await vm.handleIntelligentUiAction({
+    prompt: '帮我把当前方案调整到 20 元预算以内',
+    variables: {
+      $budget: 20,
+      $people: 4,
+      $sleepHour: 25,
+      $q1: 2,
+      'invalid-key!': 'dropped',
+      __proto__: 'evil',
+      note: '少冰\n\x07无糖',
+    },
+  });
+
+  assert.ok(capturedStreamBody, 'handleIntelligentUiAction must POST /ai/chat/stream');
+  assert.equal(
+    capturedStreamBody.question,
+    '帮我把当前方案调整到 20 元预算以内',
+    'question must be 100% pure cleanPrompt with ZERO [当前画布参数:] suffix',
+  );
+  assert.equal(capturedStreamBody.question.includes('[当前画布参数:'), false);
+  assert.deepEqual(capturedStreamBody.uiState?.canvasVariables, {
+    budget: '20',
+    people: '4',
+    sleepHour: '25',
+    q1: '2',
+    note: '少冰无糖',
+  });
 });

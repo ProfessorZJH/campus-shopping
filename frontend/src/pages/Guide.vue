@@ -1,15 +1,9 @@
 <script>
 import BrandLogo from '../components/BrandLogo.vue';
 import ConsumerShell from '../components/ConsumerShell.vue';
-import GuideCanvasPane, {
-  computeCanvasProposalTotal,
-  resolveDefaultCanvasTab,
-} from '../components/GuideCanvasPane.vue';
-import GuideCommandPalette from '../components/GuideCommandPalette.vue';
 import GuideComposer from '../components/GuideComposer.vue';
 import GuideConversation from '../components/GuideConversation.vue';
 import GuideHistory from '../components/GuideHistory.vue';
-import GuidePreviewStrip from '../components/GuidePreviewStrip.vue';
 import MemoryChipsBar from '../components/MemoryChipsBar.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
 import { api } from '../services/api.js';
@@ -23,13 +17,18 @@ import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import { abortableWait, normalizeMessageBlocks } from '../services/guide-conversation.js';
 import {
+  buildUiStatePayload,
+  computeCanvasProposalTotal,
+  resolveDefaultCanvasTab,
+  sanitizeCanvasVariables,
+} from '../services/guide-workspace.js';
+import {
   applyStructuredConstraints,
   buildCancelledAssistantMessage,
   buildConfirmProposalPayload,
   buildConstraintActionQuery,
   buildImageSearchFollowupPrompt,
   buildSwapProposalPrompt,
-  buildUiStatePayload,
   clampCanvasWidth,
   clampItemQuantity,
   detectPreferredProposalView,
@@ -70,7 +69,13 @@ import {
   GUIDE_QUICK_ATTRIBUTE_FILTERS,
   resolveGuideDegradedNotice,
 } from '../services/product-attributes';
+import * as VueRuntime from 'vue';
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
+
+const GuideCommandPalette =
+  typeof VueRuntime.defineAsyncComponent === 'function'
+    ? VueRuntime.defineAsyncComponent(() => import('../components/GuideCommandPalette.vue'))
+    : { name: 'GuideCommandPaletteStub' };
 
 export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
   if (!event || event.key !== 'Enter') return 'noop';
@@ -105,6 +110,9 @@ export function preloadOpenUiHost() {
  * @returns {string}
  */
 export function resolveNextOpenUiSource(prevOpenui, payload = {}) {
+  if (payload?.reset) {
+    return typeof payload?.openui === 'string' ? payload.openui : '';
+  }
   if (typeof payload?.openui === 'string') {
     return payload.openui;
   }
@@ -404,17 +412,14 @@ export default {
   components: {
     BrandLogo,
     ConsumerShell,
-    GuideCanvasPane,
     GuideCommandPalette,
     GuideComposer,
     GuideConversation,
     GuideHistory,
-    GuidePreviewStrip,
     MemoryChipsBar,
     HomeImageSearchModal,
   },
   setup() {
-    const useLegacyGuide = ref(false);
     const openLogin = (options) => openAuthModal(options);
     const bagRefreshKey = ref(0);
     const canvasOpen = ref(false);
@@ -1744,12 +1749,13 @@ export default {
         });
         return;
       }
-      // 在清空本轮旧提案之前捕获当前右侧画布编辑状态（选中 SKU、件数、当前标签），双向透传给 AI
+      // 在清空本轮旧提案之前捕获当前画布编辑状态与结构化变量，单轨透传给 AI（不污染 question 文本）
       const sameConversation = Boolean(store.conversationId || messages.value.length > 0);
       const liveUiState = buildUiStatePayload({
         selectedSkuIds: selectedIds.value,
         itemQuantities: itemQuantities.value,
         activeCanvasTab: canvasOpen.value ? activeCanvasTab.value : null,
+        canvasVariables: options?.canvasVariables,
       });
 
       stopActiveStream();
@@ -1884,6 +1890,13 @@ export default {
             if (authItems.length > 0 && previewItems.value.length === 0) {
               previewItems.value = authItems;
               liveHasPendingProposalUi.value = true;
+            }
+            if (deltaEvent?.artifactType === 'intelligent_ui' && payload.reset) {
+              liveIuiBlock = null;
+              liveIuiLeadSplitLen = null;
+              liveIuiExplicitLead = '';
+              liveBlockPacer.reset([]);
+              return;
             }
             if (
               deltaEvent?.artifactType === 'intelligent_ui' &&
@@ -2629,76 +2642,6 @@ export default {
       }
     }
 
-    function formatCanvasSleepHourLabel(rawHour) {
-      const n = Number(rawHour);
-      if (!Number.isFinite(n) || n < 8 || n > 30) return '';
-      const totalMin = Math.round(n * 60);
-      const wrapped = ((totalMin % 1440) + 1440) % 1440;
-      const hh = String(Math.floor(wrapped / 60)).padStart(2, '0');
-      const mm = String(wrapped % 60).padStart(2, '0');
-      return `${hh}:${mm}`;
-    }
-
-    function buildIntelligentUiContextSuffix(variables) {
-      const vars = variables && typeof variables === 'object' ? variables : {};
-      const parts = [];
-      const rawBudget = Number(
-        vars.$budget ??
-          vars.budget ??
-          vars['预算上限'] ??
-          vars['总预算上限'] ??
-          vars['本轮预算上限'],
-      );
-      if (Number.isFinite(rawBudget) && rawBudget > 0) {
-        parts.push(`预算上限=¥${Number.isInteger(rawBudget) ? rawBudget : rawBudget.toFixed(2)}`);
-      }
-      const rawPeople = Number(
-        vars.$people ?? vars.people ?? vars.$headcount ?? vars['同行人数'] ?? vars['人数'],
-      );
-      if (Number.isFinite(rawPeople) && rawPeople >= 1) {
-        parts.push(`人数=${Math.trunc(rawPeople)}`);
-      }
-      const rawSleep = vars.$sleepHour ?? vars.sleepHour ?? vars['拟入睡时间'];
-      if (rawSleep !== undefined && rawSleep !== null && rawSleep !== '') {
-        const sleepLabel = formatCanvasSleepHourLabel(rawSleep);
-        if (sleepLabel) {
-          parts.push(`拟入睡=${sleepLabel}`);
-        }
-      }
-      let extraCount = 0;
-      for (const [k, v] of Object.entries(vars)) {
-        if (extraCount >= 2) break;
-        if (!k.startsWith('$') || /^\$q\d+$/i.test(k)) continue;
-        if (k === '$budget' || k === '$people' || k === '$headcount' || k === '$sleepHour') {
-          continue;
-        }
-        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') {
-          const textVal = String(v).trim();
-          if (textVal && textVal.length <= 24) {
-            parts.push(`${k}=${textVal}`);
-            extraCount += 1;
-          }
-        }
-      }
-      const activeIds = (effectiveSelectedIds.value || selectedIds.value || []).filter(Boolean);
-      if (activeIds.length > 0) {
-        const itemSummary = activeIds
-          .slice(0, 4)
-          .map((skuId) => {
-            const found = displayItems.value.find((it) => it.skuId === skuId);
-            const rawTitle = String(found?.title || skuId).trim();
-            const shortTitle = rawTitle.length > 10 ? `${rawTitle.slice(0, 10)}…` : rawTitle;
-            const qty = Math.max(1, Number(itemQuantities.value?.[skuId] ?? 1));
-            return `${shortTitle}×${qty}`;
-          })
-          .join('、');
-        if (itemSummary) {
-          parts.push(`已选=${itemSummary}`);
-        }
-      }
-      return parts.length > 0 ? `\n[当前画布参数: ${parts.join(', ')}]` : '';
-    }
-
     function handleIntelligentUiAction(payload) {
       const cleanPrompt = String(payload?.prompt || '').trim();
       if (!cleanPrompt) return;
@@ -2707,14 +2650,10 @@ export default {
         nextTick(() => focusComposer());
         return;
       }
-      const suffix = buildIntelligentUiContextSuffix(payload?.variables);
-      const enrichedPrompt =
-        suffix && cleanPrompt.length + suffix.length <= 460
-          ? `${cleanPrompt}${suffix}`
-          : cleanPrompt;
+      const canvasVariables = sanitizeCanvasVariables(payload?.variables);
       if (!preview && !store.user) {
         input.value = cleanPrompt;
-        designTheme.aiPromptDraft = enrichedPrompt;
+        designTheme.aiPromptDraft = cleanPrompt;
         designTheme.aiAutoSubmit = true;
         openLogin({
           reason: AUTH_PROMPTS.aiChat,
@@ -2724,7 +2663,10 @@ export default {
         });
         return;
       }
-      return ask(enrichedPrompt, { displayContent: cleanPrompt });
+      return ask(cleanPrompt, {
+        displayContent: cleanPrompt,
+        canvasVariables,
+      });
     }
 
     function toggle(id) {
@@ -2795,10 +2737,6 @@ export default {
       highlightedSkuId.value = String(item.skuId || '');
       activeCanvasTab.value = 'detail';
       canvasOpen.value = true;
-      if (useLegacyGuide.value) {
-        maybeAutoCollapseSidebarForCanvas();
-        return;
-      }
       if (item.productId && (preview || item.detailAvailable !== false)) {
         go('/detail/' + encodeURIComponent(item.productId));
         return;
@@ -3374,7 +3312,6 @@ export default {
       onImageSearchCartAdded,
       onSyncIntelligentDraft,
       handleIntelligentUiAction,
-      useLegacyGuide,
     };
   },
 };
@@ -3388,7 +3325,6 @@ export default {
         'has-proposal': showProposal,
         'is-sidebar-collapsed': sidebarCollapsed,
         'is-mobile-sidebar-open': mobileDrawerOpen,
-        'is-canvas-open': useLegacyGuide && canvasOpen && !isSheetCanvasViewport,
       }"
     >
       <div
@@ -3581,23 +3517,7 @@ export default {
 
           <div class="guide-topbar-right">
             <button
-              v-if="useLegacyGuide"
-              type="button"
-              class="guide-canvas-toggle"
-              :class="{ 'is-active': canvasOpen }"
-              :aria-expanded="canvasOpen"
-              aria-label="切换购物画布与自提袋"
-              @click="toggleCanvasPane"
-            >
-              <Icon name="panelRight" :size="15" />
-              <span>{{ showProposal ? '画布 / 自提袋' : '自提袋' }}</span>
-              <span v-if="store.cartCount > 0" class="nav-cart-badge">{{ store.cartCount }}</span>
-              <em v-else-if="displayItems.length > 0" class="guide-canvas-pill-dot">
-                {{ displayItems.length }}
-              </em>
-            </button>
-            <button
-              v-else-if="store.cartCount > 0"
+              v-if="store.cartCount > 0"
               type="button"
               class="guide-topbar-cart-pill"
               aria-label="查看购物车"
@@ -3683,19 +3603,6 @@ export default {
               重试提问
             </button>
           </div>
-
-          <GuidePreviewStrip
-            v-if="useLegacyGuide"
-            :thinking="thinking"
-            :reconnecting="reconnecting"
-            :cancel-requested="cancelRequested"
-            :stage="streamStage"
-            :stage-label="stageLabel"
-            :progress="streamProgress"
-            :items="previewItems"
-            :citations="previewCitations"
-            @detail="openDetail"
-          />
         </div>
 
         <!-- 单实例持久化圆角悬浮输入框（空态自动垂直居中，发问后平滑停靠底部，永不重挂） -->
@@ -3771,50 +3678,10 @@ export default {
           </div>
         </div>
       </section>
-
-      <!-- 右侧 ChatGPT Canvas 风格三标签交互购物画布（桌面可拖拽调宽分栏 / 移动自适应 Bottom Sheet） -->
-      <GuideCanvasPane
-        v-if="useLegacyGuide"
-        :open="canvasOpen"
-        :active-tab="activeCanvasTab"
-        :items="displayItems"
-        :selected-ids="effectiveSelectedIds"
-        :item-quantities="itemQuantities"
-        :compare-items="latestCompareItems"
-        :compare-block-props="latestCompareBlockProps"
-        :inspected-item="inspectedItem"
-        :highlighted-sku-id="highlightedSkuId"
-        :swapping-sku-id="swappingSkuId"
-        :width-px="canvasWidthPx"
-        :budget-max-cent="effectiveBudgetCent"
-        :proposal-status="proposal?.status || 'PENDING'"
-        :proposal-feedback="proposalFeedback"
-        :preview="preview"
-        :preview-stage="isPreviewStage"
-        :thinking="thinking"
-        :confirming="confirmingProposal"
-        :rejecting="rejectingProposal"
-        :bag-refresh-key="bagRefreshKey"
-        :is-mobile="isSheetCanvasViewport"
-        @close="closeCanvasPane"
-        @update:active-tab="setActiveCanvasTab"
-        @update:width-px="onCanvasWidthUpdate"
-        @toggle="toggle"
-        @set-quantity="setItemQuantity"
-        @inspect="openDetail"
-        @back-from-detail="backFromCanvasDetail"
-        @open-product-page="openProductPage"
-        @add-to-proposal="addInspectedItemToProposal"
-        @swap-item="swapProposalItem"
-        @confirm="confirm"
-        @reject="reject"
-        @cart="go('/cart')"
-        @open-login="openBagLogin"
-      />
     </div>
 
     <GuideCommandPalette
-      v-if="useLegacyGuide"
+      v-if="commandPaletteOpen"
       :open="commandPaletteOpen"
       :conversations="visibleConversationsForPalette"
       :active-conversation-id="store.conversationId"

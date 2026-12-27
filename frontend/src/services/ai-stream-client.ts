@@ -5,6 +5,7 @@
  */
 import type { ChatResponse, ProposalItem, Citation } from './api-types';
 import type { GenUiBlock } from '../components/genui/types';
+import { stream as defaultStreamRequest } from './api.js';
 import {
   createGuideConversationTransport,
   failedEventError,
@@ -12,10 +13,11 @@ import {
   normalizeMessageBlocks,
   normalizeProposalPreview,
   normalizeStageEvent,
-  normalizeUiState,
+  normalizeUiState as baseNormalizeUiState,
   reconcileStreamedAnswer,
   stripLeakedGenUiDirectives,
 } from './guide-conversation.js';
+import { sanitizeCanvasVariables } from './guide-workspace.js';
 
 export const AI_STREAM_SCHEMA_VERSION = 2 as const;
 
@@ -25,7 +27,10 @@ export interface AiUiState {
   selectedSkuIds: string[];
   itemQuantities: Record<string, number>;
   activeCanvasTab: AiCanvasTab | null;
+  canvasVariables?: Record<string, string>;
 }
+
+export type UiStatePayload = AiUiState;
 
 export interface AiStreamStageEvent {
   stage: string;
@@ -190,13 +195,61 @@ export function normalizeAiStreamReset(
   return normalized;
 }
 
+/**
+ * 归一化前端画布双向同步状态（uiState），在保留底层 3 字段白名单的基础上透传消毒后的 canvasVariables。
+ */
+export function normalizeUiState(
+  rawUiState: Partial<AiUiState> | Record<string, unknown> | null | undefined,
+): AiUiState | null {
+  const base = baseNormalizeUiState(rawUiState) as AiUiState | null;
+  if (!base) return null;
+  const canvasVariables: Record<string, string> = sanitizeCanvasVariables(
+    (rawUiState as Partial<AiUiState> | null | undefined)?.canvasVariables,
+  );
+  return Object.keys(canvasVariables).length > 0 ? { ...base, canvasVariables } : base;
+}
+
 export function createAiStreamClient(deps: AiStreamClientDeps = {}): AiStreamClient {
   const transport = createGuideConversationTransport(deps as Record<string, unknown>);
+  const baseStream = deps.streamRequest ?? defaultStreamRequest;
   return {
     schemaVersion: AI_STREAM_SCHEMA_VERSION,
     streamTurn(options: AiStreamTurnOptions) {
       const { onReset, ...rest } = options;
-      return transport.streamTurn({
+      const sanitizedCanvasVars: Record<string, string> = sanitizeCanvasVariables(
+        options.uiState?.canvasVariables,
+      );
+      const hasCanvasVars = Object.keys(sanitizedCanvasVars).length > 0;
+      const activeTransport = hasCanvasVars
+        ? createGuideConversationTransport({
+            ...(deps as Record<string, unknown>),
+            streamRequest: async (path: string, reqOpts: Record<string, unknown> = {}) => {
+              const rawBody =
+                reqOpts && typeof reqOpts.body === 'object' && reqOpts.body !== null
+                  ? (reqOpts.body as Record<string, unknown>)
+                  : null;
+              if (path === '/ai/chat/stream' && rawBody) {
+                const existingUiState =
+                  rawBody.uiState && typeof rawBody.uiState === 'object'
+                    ? (rawBody.uiState as Record<string, unknown>)
+                    : { selectedSkuIds: [], itemQuantities: {}, activeCanvasTab: null };
+                await baseStream(path, {
+                  ...reqOpts,
+                  body: {
+                    ...rawBody,
+                    uiState: {
+                      ...existingUiState,
+                      canvasVariables: sanitizedCanvasVars,
+                    },
+                  },
+                });
+                return;
+              }
+              await baseStream(path, reqOpts);
+            },
+          } as Record<string, unknown>)
+        : transport;
+      return activeTransport.streamTurn({
         ...rest,
         onReset: onReset
           ? (rawEvent: Partial<AiStreamResetEvent>) => {
@@ -240,7 +293,7 @@ export {
   normalizeMessageBlocks,
   normalizeProposalPreview,
   normalizeStageEvent,
-  normalizeUiState,
   reconcileStreamedAnswer,
+  sanitizeCanvasVariables,
   stripLeakedGenUiDirectives,
 };

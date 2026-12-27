@@ -44,6 +44,8 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -61,6 +63,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.NEVER)
 public class AgentTurnOrchestrator {
 
+    private static final Logger log = LoggerFactory.getLogger(AgentTurnOrchestrator.class);
     private static final int HISTORY_LIMIT = 16;
     private static final int PRE_VERIFIED_CANDIDATE_LIMIT = 16;
     private static final Pattern CONTROL_CHARS_RE = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]");
@@ -71,13 +74,14 @@ public class AgentTurnOrchestrator {
         "(营业时间|退货规则|退款规则|自提规则|平台规则|隐私政策|配送范围|怎么取货|怎么自提|如何退款|如何核销)"
     );
     private static final Pattern SHOPPING_ACTION_RE = Pattern.compile(
-        "(推荐|想买|购买|买点|买什么|买|搭配|对比|比较|平替|同店|凑单|预算|划算|性价比|便宜|套餐|组合|清单|工作台|想喝|想吃|有什么好|哪款|哪种|挑|元|块|¥|￥)"
+        "(推荐|想买|购买|买点|买什么|买|搭配|对比|比较|平替|同店|凑单|预算|价格|多少钱|划算|性价比|便宜|套餐|组合|清单|工作台|想喝|想吃|有什么好|哪款|哪种|挑|\\d+\\s*(?:元|块)|¥|￥)"
     );
     private static final Pattern SHOPPING_TOPIC_RE = Pattern.compile(
         "(夜宵|宵夜|咖啡|拿铁|美式|乌龙茶|绿茶|红茶|奶茶|花茶|茶|牛奶|酸奶|纯奶|豆浆|奶|饮料|饮品|汽水|可乐|果汁|矿泉水|气泡水" +
-            "|方便面|泡面|拌面|拉面|面|零食|薯片|饼干|面包|巧克力|坚果|水果|苹果|香蕉|橙子|文具|中性笔|钢笔|签字笔|笔|本子|笔记本|便签" +
-            "|台灯|耳机|充电宝|数据线|充电器|鼠标|键盘|u盘|卷纸|抽纸|卫生纸|湿巾|纸巾|纸|洗发水|沐浴露|牙膏|牙刷|洗衣液|垃圾袋|毛巾|雨伞" +
-            "|宿舍|日用|数码|食品|无糖|低糖|冰镇|常温|解馋|提神|熬夜)"
+            "|泡面|方便面|拌面|拉面|汤面|牛肉面|火鸡面|面条|零食|薯片|饼干|面包|巧克力|坚果|水果|苹果|香蕉|橙子" +
+            "|中性笔|钢笔|签字笔|圆珠笔|铅笔|荧光笔|记号笔|文具|本子|笔记本|便签" +
+            "|台灯|耳机|充电宝|数据线|充电器|鼠标|键盘|u盘|抽纸|卷纸|卫生纸|纸巾|湿巾|草稿纸|打印纸" +
+            "|洗发水|沐浴露|牙膏|牙刷|洗衣液|垃圾袋|毛巾|雨伞|宿舍|日用|数码|食品|无糖|低糖|冰镇|常温|解馋|提神|熬夜)"
     );
     private static final Set<String> GREETINGS = Set.of(
         "你好",
@@ -321,7 +325,8 @@ public class AgentTurnOrchestrator {
                 pool.add(toPreVerifiedCandidateMap(item));
             }
             return pool.isEmpty() ? List.of() : Collections.unmodifiableList(pool);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException ex) {
+            log.debug("SSE pre-verified candidate prefetch skipped on error: {}", ex.getClass().getSimpleName());
             return List.of();
         }
     }
@@ -757,6 +762,9 @@ public class AgentTurnOrchestrator {
         }
         if (uiState.activeCanvasTab() != null && !uiState.activeCanvasTab().isBlank()) {
             out.put("activeCanvasTab", uiState.activeCanvasTab());
+        }
+        if (uiState.canvasVariables() != null && !uiState.canvasVariables().isEmpty()) {
+            out.put("canvasVariables", uiState.canvasVariables());
         }
         return out;
     }
