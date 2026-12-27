@@ -16,6 +16,8 @@ export interface AuthoritySnapshot {
   defaultSkuIds: string[];
   selectableSkuIds: string[];
   proposalQuantities: Record<string, number>;
+  confirmedSkuIds?: string[];
+  confirmedQuantities?: Record<string, number>;
   budgetMaxCent: number | null;
   headcount: number | null;
   proposalId: string | null;
@@ -228,6 +230,18 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
   const resolvedPlanTitle = String(
     rawAuth.planTitle ?? bp.planTitle ?? bp.lockedDraft?.planTitle ?? '',
   ).trim();
+  const resolvedConfirmedSkuIds = Array.isArray(rawAuth.confirmedSkuIds)
+    ? rawAuth.confirmedSkuIds
+    : Array.isArray(bp.lockedDraft?.confirmedSkuIds)
+      ? bp.lockedDraft.confirmedSkuIds
+      : Array.isArray(bp.confirmedSkuIds)
+        ? bp.confirmedSkuIds
+        : undefined;
+  const resolvedConfirmedQuantities =
+    rawAuth.confirmedQuantities ||
+    bp.lockedDraft?.confirmedQuantities ||
+    bp.confirmedQuantities ||
+    undefined;
   return {
     itemsBySku,
     items,
@@ -240,6 +254,8 @@ const effectiveAuthority = computed<AuthoritySnapshot>(() => {
         : [],
     selectableSkuIds,
     proposalQuantities: rawAuth.proposalQuantities || bp.lockedDraft?.proposalQuantities || {},
+    ...(resolvedConfirmedSkuIds ? { confirmedSkuIds: resolvedConfirmedSkuIds } : {}),
+    ...(resolvedConfirmedQuantities ? { confirmedQuantities: resolvedConfirmedQuantities } : {}),
     budgetMaxCent:
       rawAuth.budgetMaxCent ?? bp.lockedDraft?.budgetMaxCent ?? props.budgetMaxCent ?? null,
     headcount: rawAuth.headcount ?? bp.lockedDraft?.headcount ?? null,
@@ -339,18 +355,37 @@ const showActionBar = computed(() => {
 const activeDraftSelection = computed(() => {
   const auth = effectiveAuthority.value;
   const selectable = new Set(auth.selectableSkuIds || Object.keys(auth.itemsBySku || {}));
-  const raw = draftItems.value
-    ? draftItems.value
-    : props.activeOwner && props.selectedIds?.length
-      ? props.selectedIds.map((skuId) => ({
+  const isConfirmed = String(auth.proposalStatus || '').toUpperCase() === 'CONFIRMED';
+  const confirmedSkuIds = Array.isArray((auth as any).confirmedSkuIds)
+    ? ((auth as any).confirmedSkuIds as string[])
+    : [];
+  const confirmedSet = new Set(isConfirmed ? confirmedSkuIds : []);
+  const raw =
+    isConfirmed && confirmedSkuIds.length > 0
+      ? confirmedSkuIds.map((skuId) => ({
           skuId,
-          quantity: Number(props.itemQuantities?.[skuId] ?? auth.proposalQuantities?.[skuId] ?? 1),
+          quantity: Number(
+            (auth as any).confirmedQuantities?.[skuId] ?? auth.proposalQuantities?.[skuId] ?? 1,
+          ),
         }))
-      : (auth.defaultSkuIds || []).map((skuId) => ({
-          skuId,
-          quantity: Number(auth.proposalQuantities?.[skuId] ?? 1),
-        }));
-  return raw.filter((it) => selectable.has(it.skuId) && auth.itemsBySku?.[it.skuId]);
+      : draftItems.value !== null
+        ? draftItems.value
+        : props.activeOwner && props.selectedIds?.length
+          ? props.selectedIds.map((skuId) => ({
+              skuId,
+              quantity: Number(
+                props.itemQuantities?.[skuId] ?? auth.proposalQuantities?.[skuId] ?? 1,
+              ),
+            }))
+          : (auth.defaultSkuIds || []).map((skuId) => ({
+              skuId,
+              quantity: Number(auth.proposalQuantities?.[skuId] ?? 1),
+            }));
+  return raw.filter(
+    (it) =>
+      (selectable.has(it.skuId) || confirmedSet.has(it.skuId)) &&
+      Boolean(auth.itemsBySku?.[it.skuId]),
+  );
 });
 
 const authoritativeTotalCent = computed(() => {
@@ -429,7 +464,7 @@ function handleOpenUiDraftChange(payload: {
   items: Array<{ skuId: string; quantity: number }>;
   budgetCent?: number;
 }) {
-  if (isUnmounted) return;
+  if (isUnmounted || isConfirmedStatus.value) return;
   if (
     typeof payload.budgetCent === 'number' &&
     Number.isFinite(payload.budgetCent) &&

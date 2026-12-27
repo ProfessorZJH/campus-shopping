@@ -77,6 +77,30 @@ def test_build_authority_strict_structured_attributes_no_regex_guessing():
         assert unstructured[sku]["caffeineLabel"] == ""
         assert unstructured[sku]["caffeineScore"] == 0
 
+    # Real Java AgentToolGateway Map<String, String> flat comma-separated `tags` wire contract
+    java_flat = build_authority_from_locked_draft(
+        {
+            "draftId": "d-java-flat",
+            "draftHash": "h-java-flat",
+            "items": [
+                {
+                    "skuId": "sku-java-1",
+                    "title": "冰萃美式",
+                    "priceCent": 1290,
+                    "available": 18,
+                    "attributes": {
+                        "sugarLevel": "sugar_free",
+                        "caffeine": "high",
+                        "tags": "咖啡因185mg,22:00打烊,图书馆连廊",
+                    },
+                }
+            ],
+        }
+    )["itemsBySku"]["sku-java-1"]
+    assert java_flat["caffeineMg"] == 185
+    assert java_flat["closingTime"] == "22:00"
+    assert java_flat["pickupZone"] == "图书馆连廊"
+
 
 def test_single_stream_interleaved_splitter_zero_buffer_on_comparison_symbols_and_ratios():
     splitter = SingleStreamInterleavedSplitter()
@@ -488,3 +512,232 @@ def test_knowledge_store_instantiates_dedicated_iui_provider_when_configured():
         assert store.provider.settings.llm_url == "https://api.deepseek.com/v1"
     finally:
         store.close()
+
+
+def test_resolve_reasoning_effort_and_settings_from_env(monkeypatch):
+    from app.config import Settings, resolve_reasoning_effort
+
+    # Frontier reasoning models default to "low" when no explicit effort configured
+    for model in ("gpt-5", "gpt-5.6-sol", "openai/gpt-5-mini", "o1", "o3-mini", "o4-mini", "gemini-2.5-pro", "gemini-3-flash", "gemini-4-pro"):
+        assert resolve_reasoning_effort(model, "") == "low", f"expected 'low' for {model}"
+
+    # Non-reasoning models default to None
+    for model in ("deepseek-chat", "gpt-4.1", "gpt-4o", "qwen2.5-72b", ""):
+        assert resolve_reasoning_effort(model, "") is None, f"expected None for {model}"
+
+    # Explicit overrides take precedence; "none" explicitly disables reasoning_effort
+    assert resolve_reasoning_effort("gpt-5.6-sol", "none") is None
+    assert resolve_reasoning_effort("gpt-5.6-sol", "medium") == "medium"
+    assert resolve_reasoning_effort("deepseek-chat", "minimal") == "minimal"
+
+    monkeypatch.setenv("AI_SERVICE_KEY", "test-wave3-service-key-0123456789")
+    monkeypatch.setenv("LLM_REASONING_EFFORT", "LOW")
+    monkeypatch.setenv("AGENT_SINGLE_PASS_FAST_LOCK", "false")
+    s1 = Settings.from_env()
+    assert s1.llm_reasoning_effort == "low"
+    assert s1.agent_single_pass_fast_lock_enabled is False
+
+    monkeypatch.setenv("LLM_REASONING_EFFORT", "invalid-effort")
+    monkeypatch.delenv("AGENT_SINGLE_PASS_FAST_LOCK", raising=False)
+    s2 = Settings.from_env()
+    assert s2.llm_reasoning_effort == ""
+    assert s2.agent_single_pass_fast_lock_enabled is True
+
+
+def test_open_agent_chat_stream_retries_without_reasoning_effort_on_http_400():
+    import httpx
+    from app.provider_http import open_agent_chat_stream_with_usage_fallback
+
+    sent_bodies: list[dict] = []
+
+    class DummyStreamCM:
+        def __init__(self, body: dict):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+    def fake_open_stream(http_client_fn, *, json_body, **kwargs):
+        sent_bodies.append(dict(json_body))
+        if "reasoning_effort" in json_body:
+            req = httpx.Request("POST", "https://api.example.com/v1/chat/completions")
+            resp = httpx.Response(400, request=req, text='{"error":"unsupported parameter: reasoning_effort"}')
+            raise httpx.HTTPStatusError("400 Bad Request", request=req, response=resp)
+        return DummyStreamCM(json_body)
+
+    cm, entered = open_agent_chat_stream_with_usage_fallback(
+        http_client_fn=lambda _rem: None,
+        is_real_client_fn=lambda _c: False,
+        url="https://api.example.com/v1/chat/completions",
+        headers={"Authorization": "Bearer test"},
+        model="gpt-5-compat",
+        messages=[{"role": "user", "content": "hi"}],
+        tools=None,
+        tool_choice=None,
+        want_usage=True,
+        deadline=10_000.0,
+        max_retries=0,
+        base_delay=0.0,
+        max_delay=0.0,
+        max_response_bytes=1024 * 1024,
+        clock=lambda: 1.0,
+        sleeper=lambda _s: None,
+        on_attempt=lambda: None,
+        open_stream_fn=fake_open_stream,
+        reasoning_effort="low",
+    )
+    assert cm is entered
+    assert len(sent_bodies) == 2
+    assert sent_bodies[0].get("reasoning_effort") == "low"
+    assert sent_bodies[0].get("stream_options") == {"include_usage": True}
+    assert "reasoning_effort" not in sent_bodies[1]
+    assert sent_bodies[1].get("stream_options") == {"include_usage": True}
+
+
+def test_parse_fast_lock_directive_and_enforce_authoritative_campus_rows():
+    from app.intelligent_ui import (
+        enforce_authoritative_campus_rows,
+        parse_fast_lock_directive,
+    )
+    from app.tool_schemas import validate_tool_call_args
+
+    parsed = parse_fast_lock_directive("# @lock sku-1:2,sku-2:1 | budget=3000 | title=30元夜宵搭配")
+    assert parsed is not None
+    assert parsed["planTitle"] == "30元夜宵搭配"
+    assert parsed["budgetCent"] == 3000
+    assert parsed["renderMode"] == "intelligent_ui"
+    assert [(it["skuId"], it["quantity"]) for it in parsed["items"]] == [("sku-1", 2), ("sku-2", 1)]
+    validated = validate_tool_call_args("commit_recommendation_draft", parsed)
+    assert validated["budgetCent"] == 3000
+
+    parsed_no_budget = parse_fast_lock_directive("  # @lock sku-a:1, sku-b | title=两款无糖茶对比  ")
+    assert parsed_no_budget is not None
+    assert parsed_no_budget["planTitle"] == "两款无糖茶对比"
+    assert "budgetCent" not in parsed_no_budget
+    assert [(it["skuId"], it["quantity"]) for it in parsed_no_budget["items"]] == [("sku-a", 1), ("sku-b", 1)]
+    assert validate_tool_call_args("commit_recommendation_draft", parsed_no_budget)["renderMode"] == "intelligent_ui"
+    assert parse_fast_lock_directive("# ordinary comment") is None
+    assert parse_fast_lock_directive("# @lock sku-1:abc") is None
+
+    authority = build_authority_from_locked_draft({
+        "draftId": "d-auth",
+        "draftHash": "h-auth",
+        "budgetCent": 3000,
+        "totalCent": 2590,
+        "items": [
+            {"slot": 1, "skuId": "sku-1", "title": "日式浓汤泡面", "priceCent": 1390, "available": 18, "quantity": 1},
+            {"slot": 2, "skuId": "sku-2", "title": "无糖原叶乌龙茶", "priceCent": 1200, "available": 49, "quantity": 1},
+        ],
+    })
+
+    # Hallucinated prices & stocks in both CampusProductRow and @Mul MUST be overwritten to Java truth
+    wrong_row = 'item1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯, 浓汤", 9.9, 999, $q1, "/img/a.png")'
+    fixed_row = enforce_authoritative_campus_rows(wrong_row, authority)
+    assert fixed_row == 'item1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯, 浓汤", 13.9, 18, $q1, "/img/a.png")'
+
+    wrong_mul = "total = @Sum([@Mul(9.9, $q1), @Mul($q2, 99.5)])"
+    fixed_mul = enforce_authoritative_campus_rows(wrong_mul, authority)
+    assert fixed_mul == "total = @Sum([@Mul(13.9, $q1), @Mul($q2, 12.0)])"
+
+
+def test_verify_and_hotpatch_openui_program_repairs_positional_and_safety_defects():
+    from app.intelligent_ui import verify_and_hotpatch_openui_program
+
+    authority = build_authority_from_locked_draft({
+        "draftId": "d-hp",
+        "draftHash": "h-hp",
+        "budgetCent": 3000,
+        "totalCent": 2590,
+        "items": [
+            {"slot": 1, "skuId": "sku-1", "title": "泡面", "priceCent": 1390, "available": 15, "quantity": 1},
+            {"slot": 2, "skuId": "sku-2", "title": "乌龙茶", "priceCent": 1200, "available": 42, "quantity": 1},
+        ],
+    })
+
+    buggy_program = "\n".join([
+        "root = Col([mainCard])",
+        "# @lock sku-1:1,sku-2:1 | budget=3000 | title=夜宵",
+        "$budget = 30",
+        "$q1 = 1",
+        "$q2 = 1",
+        "total = @Sum([@Mul(8.8, $q1), @Mul(7.7, $q2)])",
+        'fmtLabel = Text(@FormatNumber(total, 2), "sm")',
+        'badHtml = HtmlView("<script>alert(1)</script>")',
+        'badYt = YouTube("dQw4w9WgXcQ")',
+        'mainCard = Card([hdr, fmtLabel, badHtml, badYt, item1, item2, presets], 16, 12)',
+        'hdr = Title("30元夜宵搭配", "md"',
+        'item1 = CampusProductRow("sku-1", "泡面", "双杯", 8.8, 999, $q1)',
+        'item2 = CampusProductRow("sku-2", "乌龙茶", "1.5L", 7.7, 888, $q2)',
+        'presets = Row([Button("方案A", Action([@Set($q1, 1)]), "secondary", "sm"), Button("方案B", Action([@Set($q2, 1)]), "primary", "sm")], 2)',
+    ])
+
+    patched, hotpatched_lines = verify_and_hotpatch_openui_program(buggy_program, authority)
+    assert len(hotpatched_lines) >= 8
+    assert "Card([hdr, fmtLabel, badHtml, badYt, item1, item2, presets])" in patched
+    assert ", 16, 12)" not in patched
+    assert 'Button("方案A", Action([@Set($q1, 1)]), "outline", "primary", "sm")' in patched
+    assert 'Button("方案B", Action([@Set($q2, 1)]), "solid", "primary", "sm")' in patched
+    assert "@Format(total, 2)" in patched
+    assert "@FormatNumber(" not in patched
+    assert 'badHtml = Caption("")' in patched
+    assert 'badYt = Caption("")' in patched
+    assert "HtmlView(" not in patched and "YouTube(" not in patched
+    assert 'hdr = Title("30元夜宵搭配", "md")' in patched
+    assert "@Mul(13.9, $q1)" in patched and "@Mul(12.0, $q2)" in patched
+    assert 'CampusProductRow("sku-1", "泡面", "双杯", 13.9, 15, $q1)' in patched
+    assert 'CampusProductRow("sku-2", "乌龙茶", "1.5L", 12.0, 42, $q2)' in patched
+
+    # Clean program needs zero hotpatches
+    patched_again, hotpatched_again = verify_and_hotpatch_openui_program(patched, authority)
+    assert hotpatched_again == []
+    assert patched_again == patched
+
+
+def test_agent_turn_request_accepts_pre_verified_candidates_and_unifies_iui_provider(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import agent_loop
+    from app.config import Settings
+    from app.main import create_app
+
+    settings = Settings(
+        api_key="test-unified-iui-key-0123456789",
+        llm_url="https://api.deepseek.com/v1",
+        llm_key="sk-primary-dummy",
+        llm_model="deepseek-chat",
+        iui_llm_provider="openai",
+        iui_llm_url="https://api.openai.com/v1",
+        iui_llm_key="sk-openai-dummy",
+        iui_llm_model="gpt-5.6-sol",
+        redis_enabled=False,
+    )
+    app = create_app(settings)
+    captured: dict = {}
+
+    def fake_run_agent_turn(**kwargs):
+        captured.update(kwargs)
+        return agent_loop.AgentTurnResult(answer="ok", mode="AGENT_V5")
+
+    monkeypatch.setattr(agent_loop, "run_agent_turn", fake_run_agent_turn)
+    client = TestClient(app)
+    resp = client.post(
+        "/v1/agent/run",
+        headers={"X-AI-Service-Key": settings.api_key},
+        json={
+            "question": "30元买夜宵泡面和无糖茶",
+            "javaToolBaseUrl": "http://127.0.0.1:8080/internal/ai/tools",
+            "capabilityToken": "cap-token-1234567890",
+            "enableIntelligentUi": True,
+            "preVerifiedCandidates": [
+                {"skuId": "sku-1", "title": "泡面", "priceCent": 1390, "available": 10},
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    assert captured["provider"] is captured["iui_provider"]
+    assert captured["provider"].settings.llm_model == "gpt-5.6-sol"
+    assert captured["enable_single_pass_fast_lock"] is True
+    assert len(captured["pre_verified_candidates"]) == 1
+    assert captured["pre_verified_candidates"][0]["skuId"] == "sku-1"

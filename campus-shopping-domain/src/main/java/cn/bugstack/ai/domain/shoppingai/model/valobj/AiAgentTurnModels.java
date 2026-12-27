@@ -19,8 +19,38 @@ public final class AiAgentTurnModels {
         String javaToolBaseUrl,
         String capabilityToken,
         List<String> nonPublicTitles,
-        boolean enableIntelligentUi
-    ) {}
+        boolean enableIntelligentUi,
+        List<Map<String, Object>> preVerifiedCandidates
+    ) {
+        public AgentTurnRequest {
+            preVerifiedCandidates = preVerifiedCandidates == null ? List.of() : List.copyOf(preVerifiedCandidates);
+        }
+
+        public AgentTurnRequest(
+            String question,
+            List<HistoryMessage> history,
+            Map<String, Object> rollingSummary,
+            Map<String, Object> userPreferences,
+            Map<String, Object> uiCanvasState,
+            String javaToolBaseUrl,
+            String capabilityToken,
+            List<String> nonPublicTitles,
+            boolean enableIntelligentUi
+        ) {
+            this(
+                question,
+                history,
+                rollingSummary,
+                userPreferences,
+                uiCanvasState,
+                javaToolBaseUrl,
+                capabilityToken,
+                nonPublicTitles,
+                enableIntelligentUi,
+                List.of()
+            );
+        }
+    }
 
     public record AgentTurnResponse(
         String answer,

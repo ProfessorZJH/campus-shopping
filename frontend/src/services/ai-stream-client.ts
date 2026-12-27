@@ -93,6 +93,11 @@ export interface AiStreamTurnOptions {
     durationMs?: number;
     status: string;
   }) => void;
+  onArtifactDelta?: (event: {
+    draftId: string | null;
+    artifactType: string;
+    payload: Record<string, unknown>;
+  }) => void;
   onArtifactLocked?: (event: {
     draftId: string | null;
     artifactType: string;

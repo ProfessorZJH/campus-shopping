@@ -9,7 +9,7 @@
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 import contextvars
 from dataclasses import dataclass, field
 import json
@@ -286,6 +286,58 @@ def _prefetch_cache_key(args: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
+_FAST_LOCK_ORDER_HINTS = (
+    "订单", "取件码", "取餐码", "自提码", "退款", "售后", "退货",
+    "核销", "备货", "取件进度", "取货进度", "历史订单", "我买过",
+)
+_FAST_LOCK_POLICY_HINTS = (
+    "几点关门", "几点开门", "几点打烊", "营业时间", "退换规则", "退货规则",
+    "退款规则", "怎么退", "门店规则", "规则", "政策", "保修", "发票", "投诉", "客服",
+)
+_FAST_LOCK_EXTRA_BUY_HINTS = (
+    "选", "配", "夜宵", "熬夜", "宿舍", "人均", "AA", "无糖", "低糖", "提神", "划算",
+)
+
+
+def _extract_budget_cent(question: str) -> int | None:
+    bm = _PREFETCH_BUDGET_RE.search(question or "")
+    if not bm:
+        return None
+    raw_num = bm.group(1) or bm.group(2)
+    if not raw_num:
+        return None
+    try:
+        yuan = float(raw_num)
+        if 0 < yuan <= 10000:
+            if "左右" in bm.group(0):
+                yuan = yuan * 1.25
+            return max(100, int(round(yuan * 100)))
+    except ValueError:
+        return None
+    return None
+
+
+def _is_single_pass_fast_lock_eligible(
+    question: str,
+    compact_items: list[dict[str, Any]],
+    *,
+    enable_single_pass_fast_lock: bool,
+    use_single_stream_iui: bool,
+) -> bool:
+    """判定是否可走 Wave 3 单轮 `# @lock` 并发流式快通道：需有预核验现货且排除个人订单/门店规则/纯寒暄。"""
+    if not enable_single_pass_fast_lock or not use_single_stream_iui or not compact_items:
+        return False
+    q = (question or "").strip()
+    if len(q) < 2 or _PREFETCH_GREETING_RE.fullmatch(q):
+        return False
+    if any(k in q for k in _FAST_LOCK_ORDER_HINTS) or any(k in q for k in _FAST_LOCK_POLICY_HINTS):
+        return False
+    has_buy = any(k in q for k in _PREFETCH_BUY_HINTS) or any(k in q for k in _FAST_LOCK_EXTRA_BUY_HINTS)
+    has_cat = any(kw in q for _, kws in _PREFETCH_CATEGORY_GROUPS for kw in kws)
+    has_budget = _extract_budget_cent(q) is not None
+    return bool(has_buy or has_cat or has_budget)
+
+
 def _compact_prefetch_items(raw_items: list[dict[str, Any]], *, max_items: int = 16) -> list[dict[str, Any]]:
     compact: list[dict[str, Any]] = []
     seen_skus: set[str] = set()
@@ -305,8 +357,14 @@ def _compact_prefetch_items(raw_items: list[dict[str, Any]], *, max_items: int =
                 f"¥{int(it['priceCent']) / 100:.2f}" if isinstance(it.get("priceCent"), int) else ""
             ),
             "available": it.get("available"),
-            "merchantName": it.get("merchantName") or "",
+            "merchantName": it.get("merchantName") or it.get("storeName") or "",
         }
+        if it.get("merchantId"):
+            entry["merchantId"] = it["merchantId"]
+        if it.get("categoryCode"):
+            entry["categoryCode"] = it["categoryCode"]
+        if it.get("imageUrl"):
+            entry["imageUrl"] = it["imageUrl"]
         if it.get("unitPriceLabel"):
             entry["unitPriceLabel"] = it["unitPriceLabel"]
         if isinstance(it.get("attributes"), dict) and it["attributes"]:
@@ -721,6 +779,8 @@ def run_agent_turn(
     conversation_id: str = "guide",
     single_stream_iui: bool | None = None,
     enable_catalog_prefetch: bool = False,
+    pre_verified_candidates: list[dict[str, Any]] | None = None,
+    enable_single_pass_fast_lock: bool = False,
 ) -> AgentTurnResult:
     """执行完整 Agent v5 原生多轮 Tool-Calling 会话轮次。"""
     started = time.perf_counter()
@@ -771,9 +831,13 @@ def run_agent_turn(
     iui_first_compile_ok: bool | None = None
     iui_repaired = False
     iui_fallback = False
+    single_pass_fast_lock = False
+    fast_lane_succeeded = False
     post_lock_abort_reason: str | None = None
     disclaimer_already_appended = False
     single_stream_post_lock_ctx: dict[str, Any] | None = None
+    compact_items: list[dict[str, Any]] = []
+    compact_snapshot_injected = False
 
     def _emit_safe_thought(chunk: str) -> None:
         if not chunk:
@@ -857,8 +921,13 @@ def run_agent_turn(
             "summary": summary, "durationMs": dur, "status": status,
         }
 
-    # 首轮服务端确定性预召回直喂（非阻断、只读、失败静默降级，省去第 1 轮 LLM 仅用于发 search_catalog 的公网往返）
-    if enable_catalog_prefetch:
+    # 首轮预核验候选池复用（优先复用 Java 预查库候选省去 Round 0 HTTP 往返；无预传候选时回落既有 Python 确定性预召回）
+    if pre_verified_candidates:
+        compact_items = _compact_prefetch_items(pre_verified_candidates, max_items=16)
+        prefetch_hit_count = len(compact_items)
+        if compact_items:
+            catalog_searched = True
+    elif enable_catalog_prefetch:
         prefetch_plans = plan_catalog_prefetch(question, history)
         if prefetch_plans:
             _check_cancel_and_deadline(cancel_event)
@@ -914,18 +983,535 @@ def run_agent_turn(
             prefetch_hit_count = len(compact_items)
             if compact_items:
                 catalog_searched = True
-                messages.append({
-                    "role": "system",
-                    "content": (
-                        "【首轮服务端实时预召回现货快照（已通过 Java/MySQL 实时查库核验，可直接选用）】\n"
-                        + json.dumps({"items": compact_items}, ensure_ascii=False, separators=(",", ":"))
-                        + "\n若上述预召回现货已满足用户选购/比价/预算需求，请立刻在本轮直接调用 commit_recommendation_draft 锁定最终方案"
-                        + "（需要滑块/对比/图表/象限/工作台时务必传 renderMode=\"intelligent_ui\"），禁止重复调用相同关键词的 search_catalog；"
-                        + "若缺少特定品类/型号或用户同时询问规则/订单，再按需补充调用对应工具。"
-                    ),
-                })
 
-    for round_idx in range(eff_max_rounds + 1):
+    def _inject_compact_snapshot_if_needed() -> None:
+        nonlocal compact_snapshot_injected
+        if compact_items and not compact_snapshot_injected:
+            compact_snapshot_injected = True
+            messages.append({
+                "role": "system",
+                "content": (
+                    "【首轮服务端实时预召回现货快照（已通过 Java/MySQL 实时查库核验，可直接选用）】\n"
+                    + json.dumps({"items": compact_items}, ensure_ascii=False, separators=(",", ":"))
+                    + "\n若上述预召回现货已满足用户选购/比价/预算需求，请立刻在本轮直接调用 commit_recommendation_draft 锁定最终方案"
+                    + "（需要滑块/对比/图表/象限/工作台时务必传 renderMode=\"intelligent_ui\"），禁止重复调用相同关键词的 search_catalog；"
+                    + "若缺少特定品类/型号或用户同时询问规则/订单，再按需补充调用对应工具。"
+                ),
+            })
+
+    # Wave 3 单轮 `# @lock` 并发流式快通道（1 次 LLM 流式完成导语 + 并发 Java 锁价 + 增量 openuiDelta + 流尾热修复）
+    active_fast_provider = iui_provider if iui_provider is not None else provider
+    if (
+        _is_single_pass_fast_lock_eligible(
+            question,
+            compact_items,
+            enable_single_pass_fast_lock=enable_single_pass_fast_lock,
+            use_single_stream_iui=use_single_stream_iui,
+        )
+        and getattr(active_fast_provider, "is_chat_configured", True) is not False
+    ):
+        from . import intelligent_ui as _iui_mod
+
+        if _iui_mod.is_openui_lang_enabled():
+            _check_cancel_and_deadline(cancel_event)
+            fast_budget_cent = _extract_budget_cent(question)
+            fast_prompt = _iui_mod.build_single_pass_fast_lock_prompt(
+                question,
+                compact_items,
+                budget_cent=fast_budget_cent,
+            )
+            fast_messages = build_round1_messages(
+                fast_prompt,
+                question,
+                history,
+                rolling_summary=rolling_summary,
+                user_preferences=user_preferences,
+                ui_canvas_state=ui_canvas_state,
+            )
+            fast_splitter = _iui_mod.SingleStreamInterleavedSplitter()
+            fast_lead_sec = StreamSecurityBuffer(
+                non_public_titles=non_public_titles or set(),
+                lookahead_chars=32,
+                lookahead_max_bytes=128,
+            )
+            fast_tail_sec = StreamSecurityBuffer(
+                non_public_titles=non_public_titles or set(),
+                lookahead_chars=32,
+                lookahead_max_bytes=128,
+            )
+            fast_lead_parts: list[str] = []
+            fast_tail_parts: list[str] = []
+            fast_lead_flushed = False
+            fast_tail_started = False
+            held_ui_lines: list[str] = []
+            emitted_openui_chunks: list[str] = []
+            fast_pending_ui: list[str] = []
+            fast_start = time.perf_counter()
+            fast_last_push_mono = fast_start
+            fast_stream_frames = 0
+            fast_ui_seen = False
+            fast_ui_finalized = False
+            fast_ui_done_mono: float | None = None
+            fast_lock_future: Any = None
+            fast_lock_resolved = False
+            fast_lock_failed = False
+            fast_lock_feedback = ""
+            fast_fallback_triggered = False
+            fast_security_aborted = False
+            fast_locked_draft: dict[str, Any] | None = None
+            fast_authority: dict[str, Any] | None = None
+            fast_msg_id = ""
+            fast_hotpatched_lines: list[str] = []
+            fast_final_openui = ""
+            lock_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="agent-fast-lock")
+
+            def _fast_feed_lead(text: str) -> bool:
+                if not text:
+                    return True
+                safe_piece = fast_lead_sec.feed(text)
+                if fast_lead_sec.aborted:
+                    return False
+                if safe_piece:
+                    fast_lead_parts.append(safe_piece)
+                    answer_parts.append(safe_piece)
+                    emit("answer_delta", {"text": safe_piece})
+                return True
+
+            def _fast_flush_lead() -> bool:
+                nonlocal fast_lead_flushed
+                if fast_lead_flushed:
+                    return not fast_lead_sec.aborted
+                fast_lead_flushed = True
+                rem = fast_lead_sec.finalize()
+                if fast_lead_sec.aborted:
+                    return False
+                if rem:
+                    fast_lead_parts.append(rem)
+                    answer_parts.append(rem)
+                    emit("answer_delta", {"text": rem})
+                return True
+
+            def _fast_feed_tail(text: str) -> bool:
+                nonlocal fast_tail_started
+                if not text:
+                    return True
+                if not fast_tail_started:
+                    trimmed = text.lstrip()
+                    if not trimmed:
+                        return True
+                    fast_tail_started = True
+                    existing = "".join(answer_parts)
+                    if existing.strip():
+                        if existing.endswith("\n\n"):
+                            sep = ""
+                        elif existing.endswith("\n"):
+                            sep = "\n"
+                        else:
+                            sep = "\n\n"
+                        if sep:
+                            answer_parts.append(sep)
+                            emit("answer_delta", {"text": sep})
+                    text = trimmed
+                safe_piece = fast_tail_sec.feed(text)
+                if fast_tail_sec.aborted:
+                    return False
+                if safe_piece:
+                    fast_tail_parts.append(safe_piece)
+                    answer_parts.append(safe_piece)
+                    emit("answer_delta", {"text": safe_piece})
+                return True
+
+            def _fast_flush_tail() -> bool:
+                rem = fast_tail_sec.finalize()
+                if fast_tail_sec.aborted:
+                    return False
+                if rem:
+                    fast_tail_parts.append(rem)
+                    answer_parts.append(rem)
+                    emit("answer_delta", {"text": rem})
+                return True
+
+            def _fast_flush_openui(is_final: bool) -> None:
+                nonlocal fast_last_push_mono, fast_stream_frames, fast_ui_finalized, fast_ui_done_mono
+                nonlocal iui_compile_first_frame_ms, e2e_iui_first_frame_ms, skeleton_emitted_ms
+                if not fast_lock_resolved or fast_lock_failed or fast_authority is None or fast_locked_draft is None:
+                    return
+                delta_chunk = "".join(fast_pending_ui)
+                fast_pending_ui.clear()
+                if delta_chunk:
+                    emitted_openui_chunks.append(delta_chunk)
+                now_mono = time.perf_counter()
+                fast_last_push_mono = now_mono
+                if is_final:
+                    fast_ui_finalized = True
+                    fast_ui_done_mono = now_mono
+                full_openui = "".join(emitted_openui_chunks)
+                if not full_openui.strip() or not _iui_mod.has_valid_openui_root(full_openui):
+                    return
+                if fast_stream_frames == 0:
+                    fast_stream_frames = 1
+                    if iui_compile_first_frame_ms is None:
+                        iui_compile_first_frame_ms = round((now_mono - fast_start) * 1000)
+                    if e2e_iui_first_frame_ms is None:
+                        e2e_iui_first_frame_ms = round((now_mono - started) * 1000)
+                    if skeleton_emitted_ms is None:
+                        skeleton_emitted_ms = e2e_iui_first_frame_ms
+                    emit("artifact_delta", {
+                        "draftId": fast_locked_draft.get("draftId"),
+                        "artifactType": "intelligent_ui",
+                        "payload": {
+                            "protocolVersion": "openui-lang-v1",
+                            "format": "openui-lang",
+                            "openui": full_openui,
+                            "messageId": fast_msg_id,
+                            "conversationId": conversation_id,
+                            "draftId": fast_authority["draftId"],
+                            "draftHash": fast_authority["draftHash"],
+                            "authority": fast_authority,
+                            "lockedDraft": fast_locked_draft,
+                            "skeleton": False,
+                            "streaming": True,
+                            "leadMarkdown": "".join(fast_lead_parts).strip(),
+                        },
+                    })
+                elif delta_chunk:
+                    fast_stream_frames += 1
+                    emit("artifact_delta", {
+                        "draftId": fast_locked_draft.get("draftId"),
+                        "artifactType": "intelligent_ui",
+                        "payload": {
+                            "protocolVersion": "openui-lang-v1",
+                            "format": "openui-lang",
+                            "openuiDelta": delta_chunk,
+                            "messageId": fast_msg_id,
+                            "conversationId": conversation_id,
+                            "draftId": fast_authority["draftId"],
+                            "draftHash": fast_authority["draftHash"],
+                            "skeleton": False,
+                            "streaming": True,
+                        },
+                    })
+
+            def _harvest_fast_lock(wait: bool) -> bool:
+                nonlocal fast_lock_resolved, fast_lock_failed, fast_lock_feedback
+                nonlocal fast_locked_draft, fast_authority, fast_msg_id
+                nonlocal total_tool_calls, truth_lock_ms
+                if fast_lock_resolved:
+                    return not fast_lock_failed
+                if fast_lock_future is None:
+                    return False
+                if not wait and not fast_lock_future.done():
+                    return False
+                try:
+                    if wait:
+                        wait_deadline = time.perf_counter() + 5.0
+                        while True:
+                            _check_cancel_and_deadline(cancel_event)
+                            rem = wait_deadline - time.perf_counter()
+                            if rem <= 0:
+                                raise FuturesTimeoutError("fast lock timed out")
+                            try:
+                                _call, result, trace_entry = fast_lock_future.result(timeout=min(0.05, rem))
+                                break
+                            except FuturesTimeoutError:
+                                continue
+                    else:
+                        _call, result, trace_entry = fast_lock_future.result(timeout=0)
+                except AgentTurnCancelled:
+                    raise
+                except Exception as exc:
+                    fast_lock_resolved = True
+                    fast_lock_failed = True
+                    fast_lock_feedback = f"实时锁价超时或异常：{exc}"
+                    held_ui_lines.clear()
+                    return False
+
+                tool_trace.append(trace_entry)
+                total_tool_calls += 1
+                truth_lock_ms += float(trace_entry.get("durationMs") or 0.0)
+                if isinstance(result, dict) and result.get("status") == "LOCKED" and isinstance(result.get("draft"), dict):
+                    cand_draft = result["draft"]
+                    cand_auth = _iui_mod.build_authority_from_locked_draft(cand_draft)
+                    if cand_auth.get("items"):
+                        fast_locked_draft = cand_draft
+                        fast_authority = cand_auth
+                        draft_id_str = str(cand_auth.get("draftId") or cand_draft.get("draftId") or "draft")
+                        fast_msg_id = f"iui-{draft_id_str[:16]}"
+                        fast_lock_resolved = True
+                        for held in held_ui_lines:
+                            fast_pending_ui.append(_iui_mod.enforce_authoritative_campus_rows(held, fast_authority))
+                        held_ui_lines.clear()
+                        _fast_flush_openui(is_final=False)
+                        return True
+                fast_lock_resolved = True
+                fast_lock_failed = True
+                fast_lock_feedback = str(
+                    (result or {}).get("feedbackMessage")
+                    or (result or {}).get("error")
+                    or "部分商品未通过实时库存或预算复验"
+                )
+                held_ui_lines.clear()
+                return False
+
+            def _handle_fast_events(ev_list: list[tuple[str, str]]) -> bool:
+                nonlocal fast_ui_seen, fast_lock_future, fast_fallback_triggered
+                nonlocal fast_security_aborted, fast_hotpatched_lines, fast_final_openui, fast_stream_frames
+                for kind, piece in ev_list:
+                    if kind == "tool_fallback":
+                        fast_fallback_triggered = True
+                        held_ui_lines.clear()
+                        return False
+                    if kind == "lead_md":
+                        if not _fast_feed_lead(piece):
+                            fast_security_aborted = True
+                            return False
+                    elif kind == "ui_chunk":
+                        if not _fast_flush_lead():
+                            fast_security_aborted = True
+                            return False
+                        if not piece:
+                            continue
+                        fast_ui_seen = True
+                        if fast_lock_future is None:
+                            parsed_lock = _iui_mod.parse_fast_lock_directive(piece)
+                            if parsed_lock is not None:
+                                for lock_it in parsed_lock.get("items") or []:
+                                    if isinstance(lock_it, dict) and not str(lock_it.get("reason") or "").strip():
+                                        lock_it["reason"] = "校内现货优选"
+                                lock_call = {
+                                    "id": "fast_lock_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "commit_recommendation_draft",
+                                        "arguments": json.dumps(parsed_lock, ensure_ascii=False, separators=(",", ":")),
+                                    },
+                                }
+                                ctx_copy = contextvars.copy_context()
+                                fast_lock_future = lock_pool.submit(ctx_copy.run, _execute_single_tool, lock_call)
+                        if fast_lock_future is not None and not fast_lock_resolved and fast_lock_future.done():
+                            _harvest_fast_lock(wait=False)
+                            if fast_lock_failed:
+                                fast_fallback_triggered = True
+                                return False
+                        if not fast_lock_resolved:
+                            held_ui_lines.append(piece)
+                        else:
+                            assert fast_authority is not None
+                            rewritten = _iui_mod.enforce_authoritative_campus_rows(piece, fast_authority)
+                            fast_pending_ui.append(rewritten)
+                            now_mono = time.perf_counter()
+                            if (now_mono - fast_last_push_mono >= 0.035) or (
+                                "\n" in rewritten and len(fast_pending_ui) >= 2
+                            ):
+                                _fast_flush_openui(is_final=False)
+                    elif kind == "ui_end":
+                        if not _fast_flush_lead():
+                            fast_security_aborted = True
+                            return False
+                        if fast_lock_future is None:
+                            held_ui_lines.clear()
+                            fast_fallback_triggered = True
+                            return False
+                        if not fast_lock_resolved:
+                            _harvest_fast_lock(wait=True)
+                        if fast_lock_failed or fast_authority is None or fast_locked_draft is None:
+                            held_ui_lines.clear()
+                            fast_fallback_triggered = True
+                            return False
+                        _fast_flush_openui(is_final=True)
+                        raw_full = "".join(emitted_openui_chunks)
+                        patched_code, cur_patched_lines = _iui_mod.verify_and_hotpatch_openui_program(
+                            raw_full,
+                            fast_authority,
+                        )
+                        fast_hotpatched_lines = cur_patched_lines
+                        fast_final_openui = patched_code.strip()
+                        if fast_hotpatched_lines and _iui_mod.has_valid_openui_root(fast_final_openui):
+                            fast_stream_frames += 1
+                            emit("artifact_delta", {
+                                "draftId": fast_locked_draft.get("draftId"),
+                                "artifactType": "intelligent_ui",
+                                "payload": {
+                                    "protocolVersion": "openui-lang-v1",
+                                    "format": "openui-lang",
+                                    "openui": fast_final_openui,
+                                    "hotpatched": True,
+                                    "hotpatchedCount": len(fast_hotpatched_lines),
+                                    "messageId": fast_msg_id,
+                                    "conversationId": conversation_id,
+                                    "draftId": fast_authority["draftId"],
+                                    "draftHash": fast_authority["draftHash"],
+                                    "skeleton": False,
+                                    "streaming": True,
+                                    "leadMarkdown": "".join(fast_lead_parts).strip(),
+                                },
+                            })
+                    elif kind == "tail_md":
+                        if not _fast_flush_lead():
+                            fast_security_aborted = True
+                            return False
+                        if not _fast_feed_tail(piece):
+                            fast_security_aborted = True
+                            return False
+                return True
+
+            fast_stream_iter: Any = None
+            try:
+                try:
+                    if hasattr(active_fast_provider, "stream_agent_messages"):
+                        fast_stream_iter = active_fast_provider.stream_agent_messages(
+                            fast_messages,
+                            tools=None,
+                            tool_choice=None,
+                            meta_sink=llm_meta,
+                            cancel_check=(cancel_event.is_set if cancel_event is not None else None),
+                            call_role="primary",
+                        )
+                        for chunk in fast_stream_iter:
+                            _check_cancel_and_deadline(cancel_event)
+                            if not isinstance(chunk, AgentStreamChunk):
+                                continue
+                            if chunk.kind == "reasoning":
+                                _emit_safe_thought(chunk.text)
+                            elif chunk.kind == "tool_calls":
+                                fast_fallback_triggered = True
+                                held_ui_lines.clear()
+                                break
+                            elif chunk.kind == "content":
+                                if not _handle_fast_events(fast_splitter.feed(chunk.text)):
+                                    break
+                    elif hasattr(active_fast_provider, "stream_complete"):
+                        fast_stream_iter = active_fast_provider.stream_complete(
+                            fast_messages[0]["content"],
+                            {"question": question, "candidates": compact_items},
+                            json_mode=False,
+                        )
+                        for tok in fast_stream_iter:
+                            _check_cancel_and_deadline(cancel_event)
+                            if tok and not _handle_fast_events(fast_splitter.feed(tok)):
+                                break
+                except ValueError as stream_val_err:
+                    if not (
+                        fast_ui_seen
+                        and fast_lock_resolved
+                        and not fast_lock_failed
+                        and ("length" in str(stream_val_err) or "超限" in str(stream_val_err))
+                    ):
+                        raise
+
+                if not fast_security_aborted and not fast_fallback_triggered:
+                    if not _handle_fast_events(fast_splitter.finalize()):
+                        pass
+                if not fast_security_aborted and not fast_fallback_triggered:
+                    if not _fast_flush_lead() or not _fast_flush_tail():
+                        fast_security_aborted = True
+                if (
+                    not fast_security_aborted
+                    and not fast_fallback_triggered
+                    and fast_ui_seen
+                    and not fast_ui_finalized
+                ):
+                    _handle_fast_events([("ui_end", "")])
+            finally:
+                if (fast_security_aborted or fast_fallback_triggered) and fast_stream_iter is not None and hasattr(fast_stream_iter, "close"):
+                    try:
+                        fast_stream_iter.close()
+                    except Exception:
+                        pass
+                lock_pool.shutdown(wait=True)
+
+            if fast_lead_sec.aborted or fast_tail_sec.aborted:
+                post_lock_abort_reason = fast_lead_sec.abort_reason or fast_tail_sec.abort_reason
+                fast_security_aborted = True
+
+            if (
+                not fast_security_aborted
+                and not fast_fallback_triggered
+                and fast_lock_resolved
+                and not fast_lock_failed
+                and fast_locked_draft is not None
+                and fast_authority is not None
+                and fast_ui_seen
+                and _iui_mod.has_valid_openui_root(fast_final_openui or "".join(emitted_openui_chunks))
+            ):
+                locked_draft = fast_locked_draft
+                prefetch_fast_path = True
+                single_pass_fast_lock = True
+                fast_lane_succeeded = True
+                iui_first_compile_ok = True
+                iui_repaired = False
+                iui_fallback = False
+                for c in locked_draft.get("citations") or []:
+                    if isinstance(c, dict) and c.get("documentId"):
+                        citations_by_doc[str(c["documentId"])] = c
+                fast_elapsed_ms = round((time.perf_counter() - fast_start) * 1000)
+                final_prose_ms = fast_elapsed_ms
+                if llm_first_round_ms is None:
+                    llm_first_round_ms = fast_elapsed_ms
+                done_mono = fast_ui_done_mono or time.perf_counter()
+                iui_compile_total_ms = round((done_mono - fast_start) * 1000)
+                if iui_compile_first_frame_ms is None:
+                    iui_compile_first_frame_ms = iui_compile_total_ms
+                if e2e_iui_first_frame_ms is None:
+                    e2e_iui_first_frame_ms = round((done_mono - started) * 1000)
+                openui_final_str = (fast_final_openui or "".join(emitted_openui_chunks)).strip()
+                iui_art = {
+                    "draftId": locked_draft.get("draftId"),
+                    "artifactType": "intelligent_ui",
+                    "payload": {
+                        "protocolVersion": "openui-lang-v1",
+                        "format": "openui-lang",
+                        "openui": openui_final_str,
+                        "messageId": fast_msg_id,
+                        "conversationId": conversation_id,
+                        "draftId": fast_authority["draftId"],
+                        "draftHash": fast_authority["draftHash"],
+                        "authority": fast_authority,
+                        "lockedDraft": locked_draft,
+                        "skeleton": False,
+                        "streaming": False,
+                        "leadMarkdown": "".join(fast_lead_parts).strip(),
+                        "tailMarkdown": "".join(fast_tail_parts).strip(),
+                        "telemetry": {
+                            "ttfpMs": iui_compile_first_frame_ms,
+                            "totalMs": iui_compile_total_ms,
+                            "streamFrames": fast_stream_frames,
+                            "firstCompileOk": True,
+                            "repaired": False,
+                            "hotpatched": bool(fast_hotpatched_lines),
+                            "hotpatchedCount": len(fast_hotpatched_lines),
+                            "singlePassFastLock": True,
+                            "executesModelJs": False,
+                        },
+                    },
+                }
+                artifacts = [
+                    a for a in artifacts if a.get("artifactType") not in ("recommendation", "compare", "intelligent_ui")
+                ] + [iui_art]
+                emit("artifact_locked", iui_art)
+            elif not fast_security_aborted:
+                # 无缝回退至标准 Round 0/1 工具调用循环（未锁价 UI 缓冲已丢弃，零未验证 UI 泄露）
+                held_ui_lines.clear()
+                _inject_compact_snapshot_if_needed()
+                if fast_lock_failed and fast_lock_feedback:
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            f"【快速锁价回退提示】上一次快速锁价尝试未通过实时复验（原因：{fast_lock_feedback}）。"
+                            "请换用满足预算与实时库存的在售替代商品（必要时重新调用 search_catalog），再调用 commit_recommendation_draft 锁定方案。"
+                        ),
+                    })
+                if answer_parts and not "".join(answer_parts).endswith("\n\n"):
+                    sep = "\n" if "".join(answer_parts).endswith("\n") else "\n\n"
+                    answer_parts.append(sep)
+                    emit("answer_delta", {"text": sep})
+            else:
+                fast_lane_succeeded = True
+
+    if not fast_lane_succeeded:
+        _inject_compact_snapshot_if_needed()
+
+    for round_idx in ([] if fast_lane_succeeded else range(eff_max_rounds + 1)):
         _check_cancel_and_deadline(cancel_event)
         if single_stream_post_lock_ctx is not None:
             from . import intelligent_ui as _iui_mod
@@ -1045,18 +1631,20 @@ def run_agent_turn(
             def _flush_openui_delta(is_final: bool) -> None:
                 nonlocal last_push_mono, iui_compile_first_frame_ms, e2e_iui_first_frame_ms
                 nonlocal stream_frames, ui_finalized, ui_compile_done_mono
-                chunk_text = "".join(pending_ui_lines)
+                delta_chunk = "".join(pending_ui_lines)
                 pending_ui_lines.clear()
-                if chunk_text:
-                    openui_lines.append(chunk_text)
+                if delta_chunk:
+                    openui_lines.append(delta_chunk)
                 now_mono = time.perf_counter()
                 last_push_mono = now_mono
                 if is_final:
                     ui_finalized = True
                     ui_compile_done_mono = now_mono
                 full_openui = "".join(openui_lines)
-                if full_openui.strip() and _iui_mod.has_valid_openui_root(full_openui):
-                    stream_frames += 1
+                if not full_openui.strip() or not _iui_mod.has_valid_openui_root(full_openui):
+                    return
+                if stream_frames == 0:
+                    stream_frames = 1
                     if iui_compile_first_frame_ms is None:
                         iui_compile_first_frame_ms = round((now_mono - post_lock_start) * 1000)
                     if e2e_iui_first_frame_ms is None:
@@ -1069,21 +1657,40 @@ def run_agent_turn(
                         "conversationId": conversation_id,
                         "draftId": authority["draftId"],
                         "draftHash": authority["draftHash"],
+                        "authority": authority,
+                        "lockedDraft": cur_locked_draft,
                         "skeleton": False,
                         "streaming": True,
                         "leadMarkdown": "".join(lead_safe_parts).strip(),
                     }
-                    if stream_frames == 1:
-                        delta_payload["authority"] = authority
-                        delta_payload["lockedDraft"] = cur_locked_draft
                     emit("artifact_delta", {
                         "draftId": cur_locked_draft.get("draftId"),
                         "artifactType": "intelligent_ui",
                         "payload": delta_payload,
                     })
+                elif delta_chunk:
+                    stream_frames += 1
+                    emit("artifact_delta", {
+                        "draftId": cur_locked_draft.get("draftId"),
+                        "artifactType": "intelligent_ui",
+                        "payload": {
+                            "protocolVersion": "openui-lang-v1",
+                            "format": "openui-lang",
+                            "openuiDelta": delta_chunk,
+                            "messageId": msg_id,
+                            "conversationId": conversation_id,
+                            "draftId": authority["draftId"],
+                            "draftHash": authority["draftHash"],
+                            "skeleton": False,
+                            "streaming": True,
+                        },
+                    })
+
+            r1_hotpatched_lines: list[str] = []
+            r1_final_openui = ""
 
             def _handle_splitter_events(ev_list: list[tuple[str, str]]) -> bool:
-                nonlocal ui_seen, skeleton_emitted_ms
+                nonlocal ui_seen, skeleton_emitted_ms, stream_frames, r1_hotpatched_lines, r1_final_openui
                 for kind, piece in ev_list:
                     if kind == "lead_md":
                         if not _feed_lead_prose(piece):
@@ -1113,15 +1720,43 @@ def run_agent_turn(
                                         "leadMarkdown": "".join(lead_safe_parts).strip(),
                                     },
                                 })
-                            pending_ui_lines.append(piece)
+                            rewritten_piece = _iui_mod.enforce_authoritative_campus_rows(piece, authority)
+                            pending_ui_lines.append(rewritten_piece)
                             now_mono = time.perf_counter()
-                            if (now_mono - last_push_mono >= 0.08) or ("\n" in piece and len(pending_ui_lines) >= 2):
+                            if (now_mono - last_push_mono >= 0.035) or ("\n" in rewritten_piece and len(pending_ui_lines) >= 2):
                                 _flush_openui_delta(is_final=False)
                     elif kind == "ui_end":
                         if not _flush_lead_prose():
                             return False
                         if ui_seen:
                             _flush_openui_delta(is_final=True)
+                            raw_full_r1 = "".join(openui_lines)
+                            patched_r1, cur_r1_patched = _iui_mod.verify_and_hotpatch_openui_program(
+                                raw_full_r1,
+                                authority,
+                            )
+                            r1_hotpatched_lines = cur_r1_patched
+                            r1_final_openui = patched_r1.strip()
+                            if r1_hotpatched_lines and _iui_mod.has_valid_openui_root(r1_final_openui):
+                                stream_frames += 1
+                                emit("artifact_delta", {
+                                    "draftId": cur_locked_draft.get("draftId"),
+                                    "artifactType": "intelligent_ui",
+                                    "payload": {
+                                        "protocolVersion": "openui-lang-v1",
+                                        "format": "openui-lang",
+                                        "openui": r1_final_openui,
+                                        "hotpatched": True,
+                                        "hotpatchedCount": len(r1_hotpatched_lines),
+                                        "messageId": msg_id,
+                                        "conversationId": conversation_id,
+                                        "draftId": authority["draftId"],
+                                        "draftHash": authority["draftHash"],
+                                        "skeleton": False,
+                                        "streaming": True,
+                                        "leadMarkdown": "".join(lead_safe_parts).strip(),
+                                    },
+                                })
                     elif kind == "tail_md":
                         if not _flush_lead_prose():
                             return False
@@ -1191,7 +1826,7 @@ def run_agent_turn(
             lead_md_final = "".join(lead_safe_parts).strip()
             tail_md_final = "".join(tail_safe_parts).strip()
 
-            ui_src_clean = splitter.ui_source.strip()
+            ui_src_clean = (r1_final_openui or "".join(openui_lines) or splitter.ui_source).strip()
             if post_lock_abort_reason is None and ui_seen and _iui_mod.has_valid_openui_root(ui_src_clean):
                 iui_first_compile_ok = True
                 iui_repaired = False
@@ -1225,6 +1860,9 @@ def run_agent_turn(
                             "streamFrames": stream_frames,
                             "firstCompileOk": True,
                             "repaired": False,
+                            "hotpatched": bool(r1_hotpatched_lines),
+                            "hotpatchedCount": len(r1_hotpatched_lines),
+                            "singlePassFastLock": False,
                             "executesModelJs": False,
                         },
                     },
@@ -1527,6 +2165,7 @@ def run_agent_turn(
         "prefetchMs": prefetch_ms,
         "prefetchHitCount": prefetch_hit_count,
         "prefetchFastPath": prefetch_fast_path,
+        "singlePassFastLock": single_pass_fast_lock,
         "skeletonEmittedMs": skeleton_emitted_ms,
         "e2eSkeletonMs": skeleton_emitted_ms,
         "llmFirstRoundMs": llm_first_round_ms if llm_first_round_ms is not None else 0,
@@ -1554,6 +2193,7 @@ def run_agent_turn(
         "toolCallsCount": total_tool_calls,
         "catalogSearched": catalog_searched,
         "draftLocked": locked_draft is not None,
+        "singlePassFastLock": single_pass_fast_lock,
         "iuiFirstCompileOk": iui_first_compile_ok,
         "iuiRepaired": iui_repaired,
         "iuiFallback": iui_fallback,

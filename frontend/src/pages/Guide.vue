@@ -99,6 +99,21 @@ export function preloadOpenUiHost() {
   return true;
 }
 
+/**
+ * @param {unknown} prevOpenui
+ * @param {Record<string, any> | null | undefined} [payload]
+ * @returns {string}
+ */
+export function resolveNextOpenUiSource(prevOpenui, payload = {}) {
+  if (typeof payload?.openui === 'string') {
+    return payload.openui;
+  }
+  if (typeof payload?.openuiDelta === 'string') {
+    return String(prevOpenui || '') + payload.openuiDelta;
+  }
+  return String(prevOpenui || '');
+}
+
 export function buildInterleavedLiveIuiBlocks(
   iuiBlock,
   fullText = '',
@@ -1872,7 +1887,11 @@ export default {
             }
             if (
               deltaEvent?.artifactType === 'intelligent_ui' &&
-              (payload.program || payload.openui || payload.skeleton || authItems.length > 0)
+              (payload.program ||
+                payload.openui ||
+                payload.openuiDelta ||
+                payload.skeleton ||
+                authItems.length > 0)
             ) {
               liveHasPendingProposalUi.value = true;
               if (typeof payload.leadMarkdown === 'string') {
@@ -1880,20 +1899,22 @@ export default {
                 if (streamingText.value.startsWith(payload.leadMarkdown)) {
                   liveIuiLeadSplitLen = payload.leadMarkdown.length;
                 } else if (
-                  (payload.program || payload.openui) &&
+                  (payload.program || payload.openui || payload.openuiDelta) &&
                   !payload.skeleton &&
                   liveIuiLeadSplitLen === null
                 ) {
                   liveIuiLeadSplitLen = streamingText.value.length;
                 }
               } else if (
-                (payload.program || payload.openui) &&
+                (payload.program || payload.openui || payload.openuiDelta) &&
                 !payload.skeleton &&
                 liveIuiLeadSplitLen === null
               ) {
                 liveIuiLeadSplitLen = streamingText.value.length;
               }
               const prevProps = liveIuiBlock?.props || {};
+              const nextOpenui = resolveNextOpenUiSource(prevProps.openui, payload);
+              const { openuiDelta: _openuiDelta, ...persistedPayload } = payload;
               liveIuiBlock = {
                 id: `blk-iui-${deltaEvent.draftId || prevProps.draftId || 'locked'}`,
                 index: 1,
@@ -1902,7 +1923,12 @@ export default {
                 status: 'hydrated',
                 props: {
                   ...prevProps,
-                  ...payload,
+                  ...persistedPayload,
+                  openui: nextOpenui,
+                  skeleton:
+                    payload.skeleton !== undefined
+                      ? Boolean(payload.skeleton)
+                      : Boolean(prevProps.skeleton && !nextOpenui),
                   authority: payload.authority || prevProps.authority,
                   draftId: deltaEvent.draftId || prevProps.draftId || 'locked',
                   streaming: true,
@@ -1935,7 +1961,7 @@ export default {
             }
             if (
               artEvent?.artifactType === 'intelligent_ui' &&
-              (payload.program || payload.openui || liveIuiBlock)
+              (payload.program || payload.openui || payload.openuiDelta || liveIuiBlock)
             ) {
               if (typeof payload.leadMarkdown === 'string') {
                 liveIuiExplicitLead = payload.leadMarkdown;
@@ -1947,6 +1973,8 @@ export default {
                 liveIuiLeadSplitLen = streamingText.value.length;
               }
               const prevProps = liveIuiBlock?.props || {};
+              const nextOpenui = resolveNextOpenUiSource(prevProps.openui, payload);
+              const { openuiDelta: _openuiDelta, ...persistedPayload } = payload;
               liveIuiBlock = {
                 id: `blk-iui-${artEvent.draftId || prevProps.draftId || 'locked'}`,
                 index: 1,
@@ -1955,7 +1983,9 @@ export default {
                 status: 'hydrated',
                 props: {
                   ...prevProps,
-                  ...payload,
+                  ...persistedPayload,
+                  openui: nextOpenui,
+                  skeleton: false,
                   authority: payload.authority || prevProps.authority,
                   draftId: artEvent.draftId || prevProps.draftId || 'locked',
                   streaming: false,

@@ -13,6 +13,26 @@ from urllib.parse import urlsplit
 _logger = logging.getLogger("uvicorn.error")
 _COLLECTION_PREFIX_RE = re.compile(r"^[a-zA-Z0-9_-]{1,48}$")
 _ALLOWED_SSL_MODES = frozenset({"DISABLED", "PREFERRED", "REQUIRED", "VERIFY_CA", "VERIFY_IDENTITY"})
+_ALLOWED_REASONING_EFFORTS = frozenset({"none", "minimal", "low", "medium", "high"})
+_REASONING_FRONTIER_O_RE = re.compile(r"(?:^|[/:\-_])(?:o1|o3|o4)(?:$|[\-._])")
+_REASONING_FRONTIER_SUBSTRS = ("gpt-5", "gemini-2.5", "gemini-3", "gemini-4")
+
+
+def resolve_reasoning_effort(model_name: str, configured_effort: str = "") -> str | None:
+    """解析思考力度：显式配置优先（'none' 关闭），否则为前沿推理模型默认 'low' 避免首帧长静默思考。"""
+    eff = (configured_effort or "").strip().lower()
+    if eff:
+        if eff == "none":
+            return None
+        if eff in _ALLOWED_REASONING_EFFORTS:
+            return eff
+    low_model = (model_name or "").strip().lower()
+    if low_model and (
+        any(tag in low_model for tag in _REASONING_FRONTIER_SUBSTRS)
+        or bool(_REASONING_FRONTIER_O_RE.search(low_model))
+    ):
+        return "low"
+    return None
 
 
 def validate_service_url(url: str, label: str, trusted_http_hosts: tuple[str, ...], *, root_only: bool = False):
@@ -88,6 +108,7 @@ class Settings:
     llm_key: str = ""
     llm_model: str = ""
     llm_proxy: str = ""
+    llm_reasoning_effort: str = ""
     iui_llm_provider: str = ""
     iui_llm_url: str = ""
     iui_llm_key: str = ""
@@ -118,6 +139,7 @@ class Settings:
     vision_timeout_seconds: float = 25.0
     agent_semantic_recall_budget_ms: int = 650
     agent_catalog_prefetch_enabled: bool = True
+    agent_single_pass_fast_lock_enabled: bool = True
 
     def __init__(self, api_key: str = "", _legacy_storage_arg: str | None = None, **kwargs: Any):
         del _legacy_storage_arg
@@ -152,6 +174,7 @@ class Settings:
         )
         merged["milvus_index_type"] = str(merged["milvus_index_type"] or "HNSW").strip().upper() or "HNSW"
         merged["mysql_ro_ssl_mode"] = str(merged["mysql_ro_ssl_mode"] or "DISABLED").strip().upper() or "DISABLED"
+        merged["llm_reasoning_effort"] = str(merged.get("llm_reasoning_effort") or "").strip().lower()
 
         for name, val in merged.items():
             object.__setattr__(self, name, val)
@@ -252,6 +275,9 @@ class Settings:
                 iui_llm_key = os.getenv("IUI_LLM_API_KEY", "").strip()
                 iui_llm_model = os.getenv("IUI_LLM_MODEL", "").strip()
 
+        raw_reasoning_effort = os.getenv("LLM_REASONING_EFFORT", "").strip().lower()
+        llm_reasoning_effort = raw_reasoning_effort if raw_reasoning_effort in _ALLOWED_REASONING_EFFORTS else ""
+
         return cls(
             api_key=os.getenv("AI_SERVICE_KEY", ""),
             vector_backend=raw_vb,
@@ -269,6 +295,7 @@ class Settings:
             llm_key=llm_key,
             llm_model=llm_model,
             llm_proxy=os.getenv("LLM_PROXY", "").strip(),
+            llm_reasoning_effort=llm_reasoning_effort,
             iui_llm_provider=iui_llm_provider,
             iui_llm_url=iui_llm_url,
             iui_llm_key=iui_llm_key,
@@ -309,6 +336,7 @@ class Settings:
             vision_timeout_seconds=float(os.getenv("VISION_TIMEOUT_SECONDS", "25.0") or "25.0"),
             agent_semantic_recall_budget_ms=int(os.getenv("AGENT_SEMANTIC_RECALL_BUDGET_MS", "650") or "650"),
             agent_catalog_prefetch_enabled=_parse_bool_env(os.getenv("AGENT_CATALOG_PREFETCH_ENABLED"), default=True),
+            agent_single_pass_fast_lock_enabled=_parse_bool_env(os.getenv("AGENT_SINGLE_PASS_FAST_LOCK"), default=True),
         )
 
     def validate(self) -> None:
@@ -332,6 +360,8 @@ class Settings:
             raise ValueError("AGENT_SEMANTIC_RECALL_BUDGET_MS 必须为0至30000毫秒")
         if self.vector_backend not in ("exact", "milvus"):
             raise ValueError("VECTOR_BACKEND 必须是 exact 或 milvus")
+        if self.llm_reasoning_effort and self.llm_reasoning_effort not in _ALLOWED_REASONING_EFFORTS:
+            raise ValueError("LLM_REASONING_EFFORT 必须是 none、minimal、low、medium 或 high")
         if self.vector_milvus_failure_policy not in ("fail_fast", "fallback_to_exact"):
             raise ValueError("VECTOR_MILVUS_FAILURE_POLICY 必须是 fail_fast 或 fallback_to_exact")
         if isinstance(self.exact_max_memory_mb, bool) or not 32 <= self.exact_max_memory_mb <= 8192:
