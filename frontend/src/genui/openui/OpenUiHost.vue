@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   mountOpenUiReactIsland,
+  type OpenUiAssistantActionPayload,
   type OpenUiIslandHandle,
   type ReactOpenUiBridge,
 } from './reactIsland.ts';
@@ -25,10 +26,18 @@ const emit = defineEmits<{
       budgetCent?: number;
     },
   ): void;
+  (
+    e: 'assistant-action',
+    payload: {
+      prompt: string;
+      variables?: Record<string, unknown>;
+    },
+  ): void;
 }>();
 
 const containerRef = ref<HTMLElement | null>(null);
 const qtyBySku: Record<string, number> = {};
+let latestVars: Record<string, unknown> = {};
 let budgetCentVal: number | undefined;
 let lastEmittedSig = '';
 let hasEmittedReady = false;
@@ -77,7 +86,29 @@ const bridge: ReactOpenUiBridge = {
       flushDraftChange();
     }
   },
+  reportVariables(vars: Record<string, unknown>) {
+    latestVars = { ...vars };
+  },
+  triggerAssistantAction(prompt: string, extraVars?: Record<string, unknown>) {
+    const cleanPrompt = String(prompt || '').trim();
+    if (!cleanPrompt) return;
+    emit('assistant-action', {
+      prompt: cleanPrompt,
+      variables: { ...latestVars, ...(extraVars || {}) },
+    });
+  },
 };
+
+function handleAssistantAction(payload: OpenUiAssistantActionPayload) {
+  const cleanPrompt = String(payload?.prompt || '').trim();
+  if (!cleanPrompt) return;
+  const merged = { ...latestVars, ...(payload?.variables || {}) };
+  latestVars = merged;
+  emit('assistant-action', {
+    prompt: cleanPrompt,
+    variables: merged,
+  });
+}
 
 function syncIslandImmediate() {
   if (!islandHandle) return;
@@ -87,6 +118,7 @@ function syncIslandImmediate() {
     mode: readColorMode(),
     bridge,
     onReady: handleIslandReady,
+    onAssistantAction: handleAssistantAction,
   });
 }
 
@@ -115,6 +147,7 @@ onMounted(() => {
     mode: readColorMode(),
     bridge,
     onReady: handleIslandReady,
+    onAssistantAction: handleAssistantAction,
   });
   if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
     themeObserver = new MutationObserver(() => syncIslandImmediate());

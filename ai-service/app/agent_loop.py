@@ -26,6 +26,27 @@ from .tool_schemas import OPENAI_TOOL_DEFINITIONS, validate_tool_call_args
 MAX_TOOL_ROUNDS = 8
 MAX_TOOL_CALLS_PER_TURN = 16
 MAX_HISTORY_MESSAGES = 16  # 默认保留最近 8 轮完整 user/assistant 交替历史
+MAX_ROUND1_HISTORY_MESSAGES = 6  # Round 1 保留最近 6 条多轮消息，平衡上下文延续与低延迟
+MAX_ROUND0_DIGEST_CHARS = 1200  # Round 0 非商品工具事实摘要总字符上限
+_HIST_IUI_BLOCK_RE = re.compile(r":::iui\b[\s\S]*?:::end\b")
+_ROUND0_FACTUAL_TOOLS = frozenset({
+    "search_policy",
+    "get_user_context",
+    "get_order_status",
+    "simulate_cart_plan",
+    "simulate_cart_quote",
+})
+_SENSITIVE_ORDER_KEYS = frozenset({
+    "pickupCode",
+    "pickup_code",
+    "verifyCode",
+    "verify_code",
+    "secret",
+    "token",
+    "phone",
+    "mobile",
+    "password",
+})
 
 AGENT_V5_SYSTEM_PROMPT = (
     "你是校园智能商城的新一代「校园买手 Agent」，负责帮校内师生挑选实时在售高性价比现货、横向比价、凑单验算、解答公开门店规则与查询本人脱敏订单。\n"
@@ -350,6 +371,291 @@ def build_agent_messages(
     return messages
 
 
+def _contains_non_public(text: str, non_public_titles: set[str] | None) -> bool:
+    if not text or not non_public_titles:
+        return False
+    low = text.lower()
+    for title in non_public_titles:
+        t = str(title or "").strip().lower()
+        if t and t in low:
+            return True
+    return False
+
+
+def _scrub_non_public_text(text: str, non_public_titles: set[str] | None) -> str:
+    if not text or not non_public_titles:
+        return text
+    out = text
+    for title in non_public_titles:
+        t = str(title or "").strip()
+        if t:
+            out = re.sub(re.escape(t), "[受限内部资料]", out, flags=re.IGNORECASE)
+    return out
+
+
+def _format_round0_factual_digest(
+    tool_name: str,
+    result: dict[str, Any],
+    *,
+    non_public_titles: set[str] | None = None,
+) -> str | None:
+    """将 Round 0 非商品检索类已成功工具结果压成只读短 JSON 摘要，供 Round 1 自然回应附带提问。"""
+    if tool_name not in _ROUND0_FACTUAL_TOOLS or not isinstance(result, dict) or result.get("error"):
+        return None
+
+    if tool_name == "search_policy":
+        raw_items = result.get("items") or []
+        public_entries: list[dict[str, Any]] = []
+        has_redacted = False
+        for item in raw_items:
+            if not isinstance(item, dict):
+                continue
+            if item.get("redacted") or item.get("externalAllowed") is False or item.get("external_allowed") == 0:
+                has_redacted = True
+                continue
+            title = str(item.get("title") or "").strip()
+            snippet = str(
+                item.get("snippet")
+                or item.get("excerpt")
+                or item.get("summary")
+                or item.get("content")
+                or ""
+            ).strip()
+            store_name = str(item.get("merchantName") or item.get("storeName") or "").strip()
+            if (
+                _contains_non_public(title, non_public_titles)
+                or _contains_non_public(snippet, non_public_titles)
+                or _contains_non_public(store_name, non_public_titles)
+            ):
+                has_redacted = True
+                continue
+            if not title and not snippet:
+                continue
+            entry: dict[str, Any] = {}
+            if title:
+                entry["title"] = title[:100]
+            if snippet:
+                entry["snippet"] = snippet[:220]
+            if store_name:
+                entry["storeName"] = store_name[:60]
+            public_entries.append(entry)
+            if len(public_entries) >= 3:
+                break
+        if not public_entries and not has_redacted:
+            return None
+        payload: dict[str, Any] = {"tool": "search_policy", "items": public_entries}
+        if has_redacted:
+            payload["redactedNotice"] = "命中校内内部规则资料，原文不对外展示"
+        return _scrub_non_public_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), non_public_titles)
+
+    if tool_name == "get_user_context":
+        summary: dict[str, Any] = {}
+        orders = result.get("recentOrders")
+        if isinstance(orders, list) and orders:
+            compact_orders: list[dict[str, Any]] = []
+            for order in orders[:3]:
+                if not isinstance(order, dict):
+                    continue
+                safe_order = {
+                    k: v
+                    for k, v in order.items()
+                    if k not in _SENSITIVE_ORDER_KEYS
+                    and v is not None
+                    and v != ""
+                    and k in (
+                        "orderId",
+                        "orderNo",
+                        "status",
+                        "statusLabel",
+                        "merchantName",
+                        "storeName",
+                        "totalYuan",
+                        "totalCent",
+                        "createdAt",
+                        "pickupWindow",
+                        "itemsSummary",
+                        "itemCount",
+                    )
+                }
+                if not safe_order:
+                    safe_order = {
+                        k: v
+                        for k, v in order.items()
+                        if k not in _SENSITIVE_ORDER_KEYS and isinstance(v, (str, int, float, bool))
+                    }
+                if safe_order:
+                    compact_orders.append(safe_order)
+            if compact_orders:
+                summary["recentOrders"] = compact_orders
+        prior = result.get("priorProposal")
+        if isinstance(prior, dict) and prior:
+            p_items = [
+                str(it.get("title") or "")[:40]
+                for it in (prior.get("items") or [])[:4]
+                if isinstance(it, dict) and it.get("title")
+            ]
+            summary["priorProposal"] = {
+                "planTitle": str(prior.get("planTitle") or "")[:60],
+                "totalYuan": str(prior.get("totalYuan") or ""),
+                "items": p_items,
+            }
+        canvas = result.get("canvasState")
+        if isinstance(canvas, dict) and canvas:
+            summary["canvasState"] = canvas
+        for key in ("defaultStore", "campusZone", "dorm", "note", "summary", "preferences", "userPreferences"):
+            val = result.get(key)
+            if val:
+                summary[key] = val
+        if not summary:
+            return None
+        return _scrub_non_public_text(
+            json.dumps({"tool": "get_user_context", **summary}, ensure_ascii=False, separators=(",", ":")),
+            non_public_titles,
+        )
+
+    if tool_name == "get_order_status":
+        safe_payload: dict[str, Any] = {}
+        for k, v in result.items():
+            if k in _SENSITIVE_ORDER_KEYS or v is None or v == "":
+                continue
+            if k == "orders" and isinstance(v, list):
+                safe_payload["orders"] = [
+                    {ok: ov for ok, ov in o.items() if ok not in _SENSITIVE_ORDER_KEYS}
+                    for o in v[:3]
+                    if isinstance(o, dict)
+                ]
+            elif isinstance(v, (str, int, float, bool)):
+                safe_payload[k] = v
+        if not safe_payload:
+            return None
+        return _scrub_non_public_text(
+            json.dumps({"tool": "get_order_status", **safe_payload}, ensure_ascii=False, separators=(",", ":")),
+            non_public_titles,
+        )
+
+    if tool_name in ("simulate_cart_plan", "simulate_cart_quote"):
+        sim_summary: dict[str, Any] = {}
+        for key in ("valid", "totalYuan", "totalCent", "sameStore", "distinctMerchants", "budgetYuan", "remainingBudgetCent"):
+            if key in result and result[key] is not None:
+                sim_summary[key] = result[key]
+        issues = result.get("issues")
+        if isinstance(issues, list) and issues:
+            sim_summary["issues"] = [str(x)[:80] for x in issues[:3]]
+        if not sim_summary:
+            return None
+        return _scrub_non_public_text(
+            json.dumps({"tool": tool_name, **sim_summary}, ensure_ascii=False, separators=(",", ":")),
+            non_public_titles,
+        )
+
+    return None
+
+
+def _sanitize_round1_history_entry(entry: dict[str, Any]) -> dict[str, Any] | None:
+    role = str(entry.get("role") or "")
+    if role not in ("user", "assistant"):
+        return None
+    raw_content = str(entry.get("content") or "").strip()
+    if role == "assistant":
+        cleaned = _HIST_IUI_BLOCK_RE.sub("[历史交互画布已折叠]", raw_content).strip()
+        turn_summary = entry.get("turnSummary")
+        if (
+            isinstance(turn_summary, dict)
+            and turn_summary.get("lockedSlots")
+            and "[已核验轮次账本:" not in cleaned
+        ):
+            compact_ledger = json.dumps(turn_summary, ensure_ascii=False, separators=(",", ":"))
+            ledger_suffix = f"\n[已核验轮次账本:{compact_ledger}]"
+            max_body = max(200, 1800 - len(ledger_suffix))
+            if len(cleaned) > max_body:
+                cleaned = cleaned[: max_body - 1] + "…"
+            cleaned = (cleaned or "[历史交互画布已折叠]") + ledger_suffix
+        else:
+            if "[已核验轮次账本:" in cleaned and len(cleaned) > 1800:
+                idx = cleaned.rfind("[已核验轮次账本:")
+                ledger_part = cleaned[idx:]
+                body_part = cleaned[:idx].rstrip()
+                max_body = max(120, 1800 - len(ledger_part) - 1)
+                if len(body_part) > max_body:
+                    body_part = body_part[: max_body - 1] + "…"
+                cleaned = f"{body_part}\n{ledger_part}" if body_part else ledger_part
+            else:
+                cleaned = cleaned[:1800]
+        if not cleaned:
+            return None
+        return {"role": "assistant", "content": cleaned}
+
+    user_content = raw_content[:1200]
+    if not user_content:
+        return None
+    return {"role": "user", "content": user_content}
+
+
+def build_round1_messages(
+    iui_prompt_text: str,
+    question: str,
+    history: list[dict[str, Any]] | None = None,
+    *,
+    rolling_summary: dict[str, Any] | None = None,
+    user_preferences: dict[str, Any] | None = None,
+    ui_canvas_state: dict[str, Any] | None = None,
+    round0_factual_digests: list[str] | None = None,
+) -> list[dict[str, Any]]:
+    """构造 Round 1 单流 OpenUI Lang 消息列表：保留多轮脉络、画布实时状态、偏好与本轮已核验事实，同时避免重复携带 Round 0 商品检索轨迹。"""
+    round1_system_parts: list[str] = [iui_prompt_text]
+    if isinstance(rolling_summary, dict) and rolling_summary:
+        round1_system_parts.append(
+            "【早先会话结构化摘要（只读参考）】\n"
+            + json.dumps(rolling_summary, ensure_ascii=False, separators=(",", ":"))
+        )
+    if isinstance(user_preferences, dict) and user_preferences:
+        round1_system_parts.append(
+            "【跨会话用户偏好提示（只读数据）】\n"
+            + json.dumps(user_preferences, ensure_ascii=False, separators=(",", ":"))
+        )
+    if isinstance(ui_canvas_state, dict) and ui_canvas_state:
+        round1_system_parts.append(
+            "【前端当前画布状态与实时 $variables（只读数据，优先继承用户已调参数）】\n"
+            + json.dumps(ui_canvas_state, ensure_ascii=False, separators=(",", ":"))
+        )
+    if round0_factual_digests:
+        kept_digests: list[str] = []
+        used_chars = 0
+        for digest in round0_factual_digests:
+            d = str(digest or "").strip()
+            if not d:
+                continue
+            sep_len = 1 if kept_digests else 0
+            remaining = MAX_ROUND0_DIGEST_CHARS - used_chars - sep_len
+            if remaining <= 20:
+                break
+            if len(d) > remaining:
+                d = d[: remaining - 1] + "…"
+            kept_digests.append(d)
+            used_chars += len(d) + sep_len
+        if kept_digests:
+            round1_system_parts.append(
+                "【本轮已核验规则/上下文事实（只读数据，请在开场或收尾自然回应用户附带提问）】\n"
+                + "\n".join(kept_digests)
+            )
+
+    round1_messages: list[dict[str, Any]] = [
+        {"role": "system", "content": "\n\n".join(round1_system_parts)}
+    ]
+    raw_hist = [
+        h
+        for h in (history or [])
+        if isinstance(h, dict) and h.get("role") in ("user", "assistant")
+    ]
+    for entry in raw_hist[-MAX_ROUND1_HISTORY_MESSAGES:]:
+        sanitized = _sanitize_round1_history_entry(entry)
+        if sanitized is not None:
+            round1_messages.append(sanitized)
+
+    round1_messages.append({"role": "user", "content": str(question or "").strip()[:2000]})
+    return round1_messages
+
+
 def _format_locked_draft_for_llm(draft: dict[str, Any], *, actual_render_mode: str | None = None) -> dict[str, Any]:
     """将锁定快照整理为高清晰度槽位表回传给模型，确保模型叙述严格锚定 [#1..#N]。"""
     slots = []
@@ -443,6 +749,7 @@ def run_agent_turn(
     locked_draft: dict[str, Any] | None = None
     artifacts: list[dict[str, Any]] = []
     citations_by_doc: dict[str, dict[str, Any]] = {}
+    round0_factual_digests: list[str] = []
     tool_trace: list[dict[str, Any]] = []
     thought_parts: list[str] = []
     answer_parts: list[str] = []
@@ -631,11 +938,17 @@ def run_agent_turn(
             cur_locked_draft = ctx["locked_draft"]
 
             iui_prompt_text = _iui_mod.build_openui_lang_single_stream_prompt(question, cur_locked_draft, authority)
-            # Lean Round 1 messages: avoid sending duplicate Round 0 prefetch & tool trajectory
-            round1_messages = [
-                {"role": "system", "content": iui_prompt_text},
-                {"role": "user", "content": question},
-            ]
+            # Lean Round 1 messages: preserve multi-turn history, canvas state, preferences, & Round 0 factual digests
+            # without repeating Round 0 catalog prefetch & search tool trajectories
+            round1_messages = build_round1_messages(
+                iui_prompt_text,
+                question,
+                history,
+                rolling_summary=rolling_summary,
+                user_preferences=user_preferences,
+                ui_canvas_state=ui_canvas_state,
+                round0_factual_digests=round0_factual_digests,
+            )
             active_post_provider = iui_provider if iui_provider is not None else provider
 
             splitter = _iui_mod.SingleStreamInterleavedSplitter()
@@ -840,7 +1153,7 @@ def run_agent_turn(
                                     break
                     elif hasattr(active_post_provider, "stream_complete"):
                         stream_iter = active_post_provider.stream_complete(
-                            iui_prompt_text,
+                            round1_messages[0]["content"],
                             {"question": question, "__CATALOG__": authority["items"]},
                             json_mode=False,
                         )
@@ -1052,6 +1365,14 @@ def run_agent_turn(
                 tool_name = str((call.get("function") or {}).get("name") or "")
                 call_id = str(call.get("id") or "")
                 tool_trace.append(trace_entry)
+                if tool_name in _ROUND0_FACTUAL_TOOLS and trace_entry.get("status") == "ok":
+                    digest_str = _format_round0_factual_digest(
+                        tool_name,
+                        result,
+                        non_public_titles=non_public_titles,
+                    )
+                    if digest_str:
+                        round0_factual_digests.append(digest_str)
                 if tool_name == "search_catalog":
                     catalog_searched = True
                 elif tool_name == "simulate_cart_plan":

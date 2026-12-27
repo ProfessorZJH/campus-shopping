@@ -3699,3 +3699,666 @@ html[data-color-mode='dark'] .iui-root .iui-leg-swatch--5 {
 html[data-color-mode='dark'] .iui-root .iui-leg-swatch--6 {
   background-color: #94a3b8;
 }
+
+/* ==========================================================================
+   Wave 2: 5 Campus Killer Micro-Tools, Post-Confirm Pass & 40px History Pill
+   ========================================================================== */
+
+.iui-root .iui-campus-row__tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+
+.iui-root .iui-low-stock-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.iui-root .iui-micro-action-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(0, 0, 0, 0.11);
+  background: #ffffff;
+  color: var(--iui-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.iui-root .iui-micro-action-pill:hover {
+  background: #f5f5f5;
+  border-color: rgba(0, 0, 0, 0.2);
+}
+
+.iui-root .iui-micro-action-pill.is-subtle {
+  height: 21px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  color: var(--iui-ink-secondary);
+  background: rgba(0, 0, 0, 0.03);
+  border-color: rgba(0, 0, 0, 0.09);
+}
+
+.iui-root .iui-micro-action-pill.is-subtle:hover {
+  color: var(--iui-ink);
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.iui-root .iui-micro-action-pill.is-accent {
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.24);
+}
+
+.iui-root .iui-micro-action-pill.is-accent:hover {
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.iui-root .iui-micro-action-pill.is-danger {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.08);
+  border-color: rgba(239, 68, 68, 0.22);
+}
+
+.iui-root .iui-micro-action-pill.is-danger:hover {
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.iui-root .iui-micro-action-pill.is-copied {
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.3);
+}
+
+.iui-root .iui-dil-summary__over-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iui-root .iui-dil-summary__aa-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.iui-root .iui-dil-summary__aa-meta {
+  font-size: 12.5px;
+  color: var(--iui-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Micro-Tool ①: CampusCaffeineSandbox */
+.iui-root .iui-caffeine-sandbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: #fafafa;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+.iui-root .iui-caffeine-sandbox__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iui-root .iui-caffeine-sandbox__metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.iui-root .iui-caffeine-sandbox__total {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--iui-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.iui-root .iui-caffeine-sandbox__residual {
+  font-size: 12.5px;
+  color: var(--iui-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.iui-root .iui-caffeine-sandbox__pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.iui-root .iui-caffeine-sandbox__pill.is-calm {
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.12);
+}
+
+.iui-root .iui-caffeine-sandbox__pill.is-warn {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.iui-root .iui-caffeine-sandbox__pill.is-high {
+  color: #991b1b;
+  background: rgba(239, 68, 68, 0.12);
+}
+
+.iui-root .iui-caffeine-sandbox__svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.iui-root .iui-caffeine-sandbox__safe-line {
+  stroke: rgba(16, 185, 129, 0.45);
+  stroke-width: 1;
+}
+
+.iui-root .iui-caffeine-sandbox__bed-line {
+  stroke: rgba(0, 0, 0, 0.24);
+  stroke-width: 1;
+}
+
+.iui-root .iui-caffeine-sandbox__axis-note {
+  font-size: 10px;
+  fill: var(--iui-ink-tertiary, #6b7280);
+}
+
+.iui-root .iui-caffeine-sandbox__bed-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  fill: var(--iui-ink, #111827);
+}
+
+.iui-root .iui-caffeine-sandbox__area.is-calm {
+  fill: rgba(16, 185, 129, 0.12);
+}
+
+.iui-root .iui-caffeine-sandbox__area.is-warn {
+  fill: rgba(245, 158, 11, 0.13);
+}
+
+.iui-root .iui-caffeine-sandbox__area.is-high {
+  fill: rgba(239, 68, 68, 0.12);
+}
+
+.iui-root .iui-caffeine-sandbox__curve {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.iui-root .iui-caffeine-sandbox__curve.is-calm,
+.iui-root .iui-caffeine-sandbox__bed-dot.is-calm {
+  stroke: #10b981;
+}
+
+.iui-root .iui-caffeine-sandbox__bed-dot.is-calm {
+  fill: #10b981;
+}
+
+.iui-root .iui-caffeine-sandbox__curve.is-warn,
+.iui-root .iui-caffeine-sandbox__bed-dot.is-warn {
+  stroke: #d97706;
+}
+
+.iui-root .iui-caffeine-sandbox__bed-dot.is-warn {
+  fill: #d97706;
+}
+
+.iui-root .iui-caffeine-sandbox__curve.is-high,
+.iui-root .iui-caffeine-sandbox__bed-dot.is-high {
+  stroke: #ef4444;
+}
+
+.iui-root .iui-caffeine-sandbox__bed-dot.is-high {
+  fill: #ef4444;
+}
+
+/* Micro-Tool ②: CampusPickupRouteBar */
+.iui-root .iui-pickup-route-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: #fafafa;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+.iui-root .iui-pickup-route-bar__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iui-root .iui-pickup-route-bar__badge {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--iui-ink);
+}
+
+.iui-root .iui-pickup-route-bar__badge.is-single {
+  color: #065f46;
+}
+
+.iui-root .iui-pickup-route-bar__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.iui-root .iui-pickup-route-bar__store {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.iui-root .iui-pickup-route-bar__name {
+  color: var(--iui-ink-secondary);
+  min-width: 0;
+}
+
+.iui-root .iui-pickup-route-bar__closing {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.iui-root .iui-pickup-route-bar__closing.is-open {
+  color: #065f46;
+  background: rgba(16, 185, 129, 0.11);
+}
+
+.iui-root .iui-pickup-route-bar__closing.is-urgent {
+  color: #92400e;
+  background: rgba(245, 158, 11, 0.15);
+}
+
+.iui-root .iui-pickup-route-bar__closing.is-closed {
+  color: var(--iui-ink-tertiary);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+/* Micro-Tool ⑤: Post-Confirm Apple-Pay-Style Compact Pickup Pass */
+.iui-root .iui-confirmed-pass {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: var(--iui-surface-card, #ffffff);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  transition: border-color 0.16s ease;
+}
+
+.iui-root .iui-confirmed-pass__left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.iui-root .iui-confirmed-pass__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #10b981;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.iui-root .iui-confirmed-pass__status {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #065f46;
+}
+
+.iui-root .iui-confirmed-pass__metrics {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--iui-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.iui-root .iui-confirmed-pass__store {
+  font-size: 12.5px;
+  color: var(--iui-ink-tertiary);
+}
+
+.iui-root .iui-confirmed-pass__right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.iui-root .iui-confirmed-pass__toggle,
+.iui-root .iui-action-fold-btn {
+  border: none;
+  background: transparent;
+  color: var(--iui-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.iui-root .iui-confirmed-pass__toggle:hover,
+.iui-root .iui-action-fold-btn:hover {
+  color: var(--iui-ink);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.iui-root .iui-confirmed-pass__cta {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 9999px;
+  border: 1px solid #0d0d0d;
+  background: #0d0d0d;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.iui-root .iui-confirmed-pass__cta:hover {
+  opacity: 0.88;
+}
+
+.iui-root .iui-action-confirmed-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Knife 5: 40px Historical Canvas Auto-Collapse Pill */
+.iui-root .iui-history-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 40px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: #f8f9fa;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.iui-root .iui-history-pill__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.iui-root .iui-history-pill__badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--iui-ink-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.iui-root .iui-history-pill__title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--iui-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.iui-root .iui-history-pill__meta {
+  font-size: 12.5px;
+  color: var(--iui-ink-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.iui-root .iui-history-pill__btn {
+  border: none;
+  background: transparent;
+  color: var(--iui-ink-secondary);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 4px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.iui-root .iui-history-pill__btn:hover {
+  color: var(--iui-ink);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.iui-root .iui-history-fold-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 4px 12px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: #f8f9fa;
+  border: 1px solid rgba(0, 0, 0, 0.07);
+}
+
+.iui-root .iui-history-fold-bar__label {
+  font-size: 12px;
+  color: var(--iui-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.iui-root .iui-history-fold-bar__btn {
+  border: none;
+  background: transparent;
+  color: var(--iui-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 3px 8px;
+  border-radius: 7px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.iui-root .iui-history-fold-bar__btn:hover {
+  color: var(--iui-ink);
+  background: rgba(0, 0, 0, 0.05);
+}
+
+/* Dark mode adaptations for Wave 2 Micro-Tools & Collapse Pills */
+html[data-color-mode='dark'] .iui-root .iui-low-stock-tag {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-micro-action-pill {
+  background: #202530;
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #f3f4f6;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-micro-action-pill:hover {
+  background: #282e3c;
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-micro-action-pill.is-subtle {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-micro-action-pill.is-accent,
+html[data-color-mode='dark'] .iui-root .iui-micro-action-pill.is-copied {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-micro-action-pill.is-danger {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-dil-summary__aa-bar {
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-caffeine-sandbox,
+html[data-color-mode='dark'] .iui-root .iui-pickup-route-bar {
+  background: #1d212b;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-caffeine-sandbox__pill.is-calm,
+html[data-color-mode='dark'] .iui-root .iui-pickup-route-bar__closing.is-open {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-caffeine-sandbox__pill.is-warn,
+html[data-color-mode='dark'] .iui-root .iui-pickup-route-bar__closing.is-urgent {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.18);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-caffeine-sandbox__pill.is-high {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.18);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-pickup-route-bar__badge.is-single,
+html[data-color-mode='dark'] .iui-root .iui-confirmed-pass__status {
+  color: #34d399;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-pickup-route-bar__closing.is-closed {
+  background: rgba(255, 255, 255, 0.07);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-caffeine-sandbox__bed-line {
+  stroke: rgba(255, 255, 255, 0.28);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-confirmed-pass {
+  background: #181b22;
+  border-color: rgba(52, 211, 153, 0.32);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-confirmed-pass__cta {
+  background: #f3f4f6;
+  border-color: #f3f4f6;
+  color: #111318;
+}
+
+html[data-color-mode='dark'] .iui-root .iui-history-pill,
+html[data-color-mode='dark'] .iui-root .iui-history-fold-bar {
+  background: #1b1f28;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-history-pill__badge {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+html[data-color-mode='dark'] .iui-root .iui-history-pill__btn:hover,
+html[data-color-mode='dark'] .iui-root .iui-history-fold-bar__btn:hover,
+html[data-color-mode='dark'] .iui-root .iui-confirmed-pass__toggle:hover,
+html[data-color-mode='dark'] .iui-root .iui-action-fold-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+@media (max-width: 640px) {
+  .iui-root .iui-history-pill {
+    height: auto;
+    padding: 7px 12px;
+  }
+}

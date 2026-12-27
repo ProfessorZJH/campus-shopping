@@ -19,11 +19,17 @@ _AI_ROOT = str(Path(__file__).resolve().parents[1])
 if _AI_ROOT not in sys.path:
     sys.path.insert(0, _AI_ROOT)
 
-from app.agent_loop import build_agent_messages, run_agent_turn
+from app.agent_loop import (
+    _format_round0_factual_digest,
+    build_agent_messages,
+    build_round1_messages,
+    run_agent_turn,
+)
 from app.intelligent_ui import (
     OPENUI_LANG_EXEMPLAR_BUDGET,
     OPENUI_LANG_EXEMPLAR_COMPARE,
     OPENUI_LANG_EXEMPLAR_GROUP,
+    OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE,
     build_authority_from_locked_draft,
     has_valid_openui_root,
     is_openui_lang_enabled,
@@ -170,8 +176,16 @@ def test_authority_schema_complete_and_exemplars_have_no_falsy_zero_bug():
     assert it["sugarScore"] == 0
     assert it["caffeineLabel"] == "无咖啡因"
     assert it["caffeineScore"] == 0
+    assert it["caffeineMg"] == 0
+    assert it["closingTime"] == ""
+    assert it["pickupZone"] == ""
 
-    for exemplar in (OPENUI_LANG_EXEMPLAR_BUDGET, OPENUI_LANG_EXEMPLAR_COMPARE, OPENUI_LANG_EXEMPLAR_GROUP):
+    for exemplar in (
+        OPENUI_LANG_EXEMPLAR_BUDGET,
+        OPENUI_LANG_EXEMPLAR_COMPARE,
+        OPENUI_LANG_EXEMPLAR_GROUP,
+        OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE,
+    ):
         assert "root = Col([" in exemplar
         assert has_valid_openui_root(exemplar.split(":::iui\n", 1)[1].split(":::end", 1)[0])
 
@@ -956,5 +970,250 @@ def test_prefetch_skips_semantic_embedding_recall_while_llm_search_keeps_it():
     )
     assert res.answer
     assert observed_flags == [("无糖饮品", True), ("解腻提神饮品", False)]
+
+
+def test_round1_single_stream_preserves_multiturn_history_canvas_preferences_and_round0_digests(monkeypatch):
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    captured_round1_messages: list[dict[str, Any]] = []
+
+    class MultiTurnRound1Provider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c_policy",
+                                "type": "function",
+                                "function": {"name": "search_policy", "arguments": json.dumps({"query": "图书馆自提点打烊与退款规则"})},
+                            },
+                            {
+                                "id": "c_ctx",
+                                "type": "function",
+                                "function": {"name": "get_user_context", "arguments": json.dumps({"scopes": ["orders", "canvas"]})},
+                            },
+                            {
+                                "id": "c_sim",
+                                "type": "function",
+                                "function": {
+                                    "name": "simulate_cart_plan",
+                                    "arguments": json.dumps({"items": [{"skuId": "sku-tea-1", "quantity": 1}], "budgetCent": 2500}),
+                                },
+                            },
+                            {
+                                "id": "c_lock",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": json.dumps({
+                                        "planTitle": "换低因乌龙茶方案",
+                                        "items": [{"skuId": "sku-tea-1", "quantity": 1, "reason": "低因稳睡"}],
+                                        "budgetCent": 2500,
+                                        "renderMode": "intelligent_ui",
+                                    }),
+                                },
+                            },
+                        ],
+                    )
+                ])
+            captured_round1_messages.extend(messages)
+            return iter([
+                AgentStreamChunk(kind="content", text="已按你刚调好的 25 元预算切换为低因乌龙茶，学一食堂 22:30 前支持自提且未核销可自助退。\n"),
+                AgentStreamChunk(kind="content", text=":::iui\nroot = Col([mainCard])\n$budget = 25\n$q1 = 1\ntotal = @Mul(12.0, $q1)\nmainCard = Card([CampusBudgetSummary($budget, total), CampusProductRow(\"sku-tea-1\", \"无糖原叶乌龙茶\", \"1.5L · 库存 49\", 12.0, 20, $q1)])\n:::end\n"),
+                AgentStreamChunk(kind="content", text="合计 ¥12.00，比上一轮美式更适合零点前入睡。"),
+            ])
+
+    def tool_exec(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name == "search_policy":
+            return {
+                "items": [
+                    {
+                        "documentId": "doc-pub-1",
+                        "title": "学一食堂自提与退款须知",
+                        "snippet": "22:30前可到店自提，未核销订单支持随时自助退款。",
+                        "merchantName": "学一食堂东侧自提店",
+                        "redacted": False,
+                    },
+                    {
+                        "documentId": "doc-secret-1",
+                        "title": "内部进货底价表",
+                        "snippet": "严禁外发成本价 1.2 元",
+                        "redacted": True,
+                    },
+                    {
+                        "documentId": "doc-secret-2",
+                        "title": "机密成本核算单",
+                        "snippet": "不应流入提示词",
+                        "redacted": False,
+                    },
+                ]
+            }
+        if name == "get_user_context":
+            return {
+                "recentOrders": [
+                    {
+                        "orderNo": "ORD2026122701",
+                        "status": "READY_FOR_PICKUP",
+                        "merchantName": "学一食堂东侧自提店",
+                        "totalYuan": "¥12.90",
+                        "pickupCode": "SECRET-9988",
+                    }
+                ],
+                "defaultStore": "学一食堂东侧自提店",
+            }
+        if name == "simulate_cart_plan":
+            return {"valid": True, "totalYuan": "¥12.00", "totalCent": 1200, "sameStore": True, "distinctMerchants": 1}
+        if name == "commit_recommendation_draft":
+            return {
+                "status": "LOCKED",
+                "draft": {
+                    "draftId": "drf_mt_1",
+                    "draftHash": "hash_mt_1",
+                    "planTitle": "换低因乌龙茶方案",
+                    "renderMode": "intelligent_ui",
+                    "budgetCent": 2500,
+                    "totalCent": 1200,
+                    "totalYuan": "¥12.00",
+                    "sameStore": True,
+                    "items": [
+                        {
+                            "slot": 1,
+                            "skuId": "sku-tea-1",
+                            "categoryCode": "drink",
+                            "title": "无糖原叶乌龙茶",
+                            "specKey": "1.5L",
+                            "priceCent": 1200,
+                            "priceYuan": "¥12.00",
+                            "quantity": 1,
+                            "available": 49,
+                            "merchantName": "学一食堂东侧自提店",
+                            "attributes": {"sugarLevel": "sugar_free", "caffeine": "low", "tags": ["22:30打烊", "学一教学区"]},
+                        }
+                    ],
+                },
+            }
+        raise AssertionError(f"unexpected tool {name}")
+
+    # 8 historical messages (>6) to verify last-6 window + :::iui stripping + lockedSlots preservation
+    history = [
+        {"role": "user", "content": "最早一轮消息-应当被窗口裁剪"},
+        {"role": "assistant", "content": "最早一轮回复-应当被窗口裁剪"},
+        {"role": "user", "content": "第2轮：今晚想买点喝的"},
+        {"role": "assistant", "content": "第2轮回复：已推荐冷萃系列。"},
+        {"role": "user", "content": "第3轮：给我配一杯冰萃美式"},
+        {
+            "role": "assistant",
+            "content": (
+                "已锁定冰萃美式方案。\n"
+                ":::iui\nroot = Col([oldCard])\n$budget = 30\noldCard = Card([Title(\"旧画布\", \"md\")])\n:::end\n"
+                "如需切换低因随时告诉我。"
+            ),
+            "turnSummary": {
+                "draftId": "drf_prev",
+                "totalYuan": "¥12.90",
+                "lockedSlots": [{"slot": 1, "skuId": "sku-coffee-1", "title": "12h冰萃美式黑咖啡", "priceYuan": "¥12.90", "quantity": 1}],
+            },
+        },
+        {"role": "user", "content": "第4轮：我把预算滑块调到 25 元了"},
+        {"role": "assistant", "content": "收到，接下来按 25 元预算安排。"},
+    ]
+
+    res = run_agent_turn(
+        provider=MultiTurnRound1Provider(),
+        tool_executor=tool_exec,
+        question="把上一轮的[#1]换成低因乌龙茶，顺便告诉我学一食堂几点打烊和退款规则",
+        history=history,
+        rolling_summary={"goal": "期末复习无糖饮品选购", "budgetYuan": 25},
+        user_preferences={"sugar": "sugar_free", "pickupZone": "学一教学区"},
+        ui_canvas_state={"budgetYuan": 25, "variables": {"$budget": 25, "$sleepHour": 25}},
+        non_public_titles={"内部进货底价表", "机密成本核算单"},
+        enable_intelligent_ui=True,
+    )
+
+    iui_arts = [a for a in res.artifacts if a.get("artifactType") == "intelligent_ui"]
+    assert len(iui_arts) == 1
+    assert any(a.get("artifactType") == "citation" for a in res.artifacts)
+    assert len(captured_round1_messages) == 1 + 6 + 1  # system + last 6 history + current user
+    sys_msg = captured_round1_messages[0]["content"]
+    assert "【早先会话结构化摘要（只读参考）】" in sys_msg
+    assert "期末复习无糖饮品选购" in sys_msg
+    assert "【跨会话用户偏好提示（只读数据）】" in sys_msg
+    assert '"sugar":"sugar_free"' in sys_msg
+    assert "【前端当前画布状态与实时 $variables（只读数据，优先继承用户已调参数）】" in sys_msg
+    assert '"$sleepHour":25' in sys_msg
+    assert "【本轮已核验规则/上下文事实（只读数据，请在开场或收尾自然回应用户附带提问）】" in sys_msg
+    assert "学一食堂自提与退款须知" in sys_msg
+    assert "22:30前可到店自提" in sys_msg
+    assert "ORD2026122701" in sys_msg
+    assert "simulate_cart_plan" in sys_msg
+    # Strict non-public & secret hygiene
+    assert "内部进货底价表" not in sys_msg
+    assert "机密成本核算单" not in sys_msg
+    assert "SECRET-9988" not in sys_msg
+
+    # Verify history windowing, :::iui stripping, and [已核验轮次账本:...] preservation
+    hist_msgs = captured_round1_messages[1:-1]
+    assert len(hist_msgs) == 6
+    assert all("最早一轮" not in m["content"] for m in hist_msgs)
+    prev_iui_assistant = hist_msgs[3]
+    assert prev_iui_assistant["role"] == "assistant"
+    assert "[历史交互画布已折叠]" in prev_iui_assistant["content"]
+    assert ":::iui" not in prev_iui_assistant["content"]
+    assert ":::end" not in prev_iui_assistant["content"]
+    assert "oldCard = Card" not in prev_iui_assistant["content"]
+    assert "[已核验轮次账本:" in prev_iui_assistant["content"]
+    assert "12h冰萃美式黑咖啡" in prev_iui_assistant["content"]
+
+    assert captured_round1_messages[-1] == {
+        "role": "user",
+        "content": "把上一轮的[#1]换成低因乌龙茶，顺便告诉我学一食堂几点打烊和退款规则",
+    }
+
+
+def test_round0_factual_digest_caps_length_and_scrubs_non_public_titles():
+    policy_digest = _format_round0_factual_digest(
+        "search_policy",
+        {
+            "items": [
+                {"title": "公开退换货规则", "snippet": "未核销订单 15 分钟内自动取消或随时退款。"},
+                {"title": "Secret Internal SOP", "snippet": "do not expose"},
+            ]
+        },
+        non_public_titles={"secret internal sop"},
+    )
+    assert policy_digest is not None
+    assert "公开退换货规则" in policy_digest
+    assert "Secret Internal SOP" not in policy_digest
+
+    order_digest = _format_round0_factual_digest(
+        "get_order_status",
+        {"orderNo": "ORD-99", "status": "READY_FOR_PICKUP", "pickupCode": "PIN-4455"},
+    )
+    assert order_digest is not None
+    assert "ORD-99" in order_digest
+    assert "PIN-4455" not in order_digest
+
+    quote_digest = _format_round0_factual_digest(
+        "simulate_cart_quote",
+        {"valid": True, "totalYuan": "¥24.90", "sameStore": False, "distinctMerchants": 2},
+    )
+    assert quote_digest is not None
+    assert "¥24.90" in quote_digest
+
+    # Enforce ~1200 char cap across combined Round 0 digests in build_round1_messages
+    huge_digests = [json.dumps({"tool": "search_policy", "text": "规" * 500}, ensure_ascii=False) for _ in range(5)]
+    msgs = build_round1_messages("BASE_PROMPT", "帮我选饮料", round0_factual_digests=huge_digests)
+    digest_section = msgs[0]["content"].split("【本轮已核验规则/上下文事实（只读数据，请在开场或收尾自然回应用户附带提问）】\n", 1)[1]
+    assert len(digest_section) <= 1200
 
 

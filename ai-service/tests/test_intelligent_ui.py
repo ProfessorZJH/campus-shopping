@@ -6,7 +6,9 @@ from app.intelligent_ui import (
     OPENUI_LANG_EXEMPLAR_BUDGET,
     OPENUI_LANG_EXEMPLAR_COMPARE,
     OPENUI_LANG_EXEMPLAR_GROUP,
+    OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE,
     SingleStreamInterleavedSplitter,
+    _select_openui_exemplar,
     build_authority_from_locked_draft,
     build_openui_lang_single_stream_prompt,
     has_valid_openui_root,
@@ -208,8 +210,13 @@ def test_openui_lang_single_stream_prompt_and_splitter():
     grp_prompt = build_openui_lang_single_stream_prompt("我们宿舍4个人买夜宵怎么分摊", draft, auth)
     assert "$people" in grp_prompt and "@Div(" in grp_prompt
 
-    # All 3 exemplars use root = Col([...]) and have zero mechanical disclaimer boilerplate
-    for exemplar in (OPENUI_LANG_EXEMPLAR_BUDGET, OPENUI_LANG_EXEMPLAR_COMPARE, OPENUI_LANG_EXEMPLAR_GROUP):
+    # All 4 exemplars use root = Col([...]) and have zero mechanical disclaimer boilerplate
+    for exemplar in (
+        OPENUI_LANG_EXEMPLAR_BUDGET,
+        OPENUI_LANG_EXEMPLAR_COMPARE,
+        OPENUI_LANG_EXEMPLAR_GROUP,
+        OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE,
+    ):
         splitter = SingleStreamInterleavedSplitter()
         events = splitter.feed(exemplar)
         events.extend(splitter.finalize())
@@ -218,6 +225,237 @@ def test_openui_lang_single_stream_prompt_and_splitter():
         assert has_valid_openui_root(splitter.ui_source)
         assert splitter.ui_source.lstrip().startswith("root = Col(")
         assert "确认后仅加入购物车" not in splitter.tail_source
+
+
+def test_build_authority_extracts_operational_metadata_from_structured_tags_only():
+    draft = {
+        "draftId": "d-meta",
+        "draftHash": "h-meta",
+        "planTitle": "熬夜提神搭配",
+        "budgetCent": 3000,
+        "totalCent": 2490,
+        "items": [
+            {
+                "slot": 1,
+                "skuId": "sku-coffee",
+                "categoryCode": "drink",
+                "title": "12h冰萃美式黑咖啡",
+                "priceCent": 1290,
+                "available": 4,
+                "quantity": 1,
+                "merchantName": "图书馆南门咖啡自提点",
+                "attributes": {
+                    "sugarLevel": "sugar_free",
+                    "caffeine": "high",
+                    "tags": ["咖啡因185mg", "22:00打烊", "图书馆连廊"],
+                },
+            },
+            {
+                "slot": 2,
+                "skuId": "sku-high-default",
+                "categoryCode": "drink",
+                "title": "冷萃拿铁",
+                "priceCent": 1390,
+                "available": 10,
+                "quantity": 1,
+                "attributes": {"caffeine": "high", "tags": ["9:30 打烊", "学一教学区"]},
+            },
+            {
+                "slot": 3,
+                "skuId": "sku-low-default",
+                "categoryCode": "drink",
+                "title": "无糖乌龙茶",
+                "priceCent": 500,
+                "available": 20,
+                "quantity": 1,
+                "attributes": {"caffeine": "low", "tags": ["学一食堂"]},
+            },
+            {
+                "slot": 4,
+                "skuId": "sku-none-with-mg-tag",
+                "categoryCode": "drink",
+                "title": "维C气泡水",
+                "priceCent": 450,
+                "available": 20,
+                "quantity": 1,
+                "attributes": {"caffeine": "none", "tags": ["维C 500mg", "22:30打烊", "学生活动中心"]},
+            },
+            {
+                "slot": 5,
+                "skuId": "sku-no-attrs-title-trap",
+                "categoryCode": "drink",
+                "title": "黑咖啡 220mg 23:00打烊 图书馆连廊",
+                "priceCent": 990,
+                "available": 15,
+                "quantity": 1,
+                "attributes": {},
+            },
+        ],
+    }
+    auth = build_authority_from_locked_draft(draft)
+    by_sku = auth["itemsBySku"]
+
+    assert by_sku["sku-coffee"]["caffeineMg"] == 185
+    assert by_sku["sku-coffee"]["closingTime"] == "22:00"
+    assert by_sku["sku-coffee"]["pickupZone"] == "图书馆连廊"
+
+    assert by_sku["sku-high-default"]["caffeineMg"] == 140
+    assert by_sku["sku-high-default"]["closingTime"] == "09:30"
+    assert by_sku["sku-high-default"]["pickupZone"] == "学一教学区"
+
+    assert by_sku["sku-low-default"]["caffeineMg"] == 35
+    assert by_sku["sku-low-default"]["closingTime"] == ""
+    assert by_sku["sku-low-default"]["pickupZone"] == "学一食堂"
+
+    # caffeine == "none" MUST NEVER parse mg tags as caffeineMg
+    assert by_sku["sku-none-with-mg-tag"]["caffeineMg"] == 0
+    assert by_sku["sku-none-with-mg-tag"]["closingTime"] == "22:30"
+    assert by_sku["sku-none-with-mg-tag"]["pickupZone"] == "学生活动中心"
+
+    # NEVER guess caffeineMg/closingTime/pickupZone from product title
+    assert by_sku["sku-no-attrs-title-trap"]["caffeineMg"] == 0
+    assert by_sku["sku-no-attrs-title-trap"]["closingTime"] == ""
+    assert by_sku["sku-no-attrs-title-trap"]["pickupZone"] == ""
+
+    prompt = build_openui_lang_single_stream_prompt("期末熬夜复习推荐咖啡", draft, auth)
+    assert '"caffeineMg":185' in prompt
+    assert '"closingTime":"22:00"' in prompt
+    assert '"pickupZone":"图书馆连廊"' in prompt
+
+
+def test_iron_chart_ban_cross_category_and_small_sets_vs_same_category_3plus_and_explicit():
+    cross_items = [
+        {"skuId": "s1", "categoryCode": "noodle", "title": "泡面", "priceCent": 1390, "available": 10},
+        {"skuId": "s2", "categoryCode": "drink", "title": "乌龙茶", "priceCent": 1200, "available": 10},
+        {"skuId": "s3", "categoryCode": "snack", "title": "薯片", "priceCent": 800, "available": 10},
+    ]
+    two_same_items = [
+        {"skuId": "d1", "categoryCode": "drink", "title": "乌龙茶", "priceCent": 1200, "available": 10},
+        {"skuId": "d2", "categoryCode": "drink", "title": "绿茶", "priceCent": 550, "available": 10},
+    ]
+    three_same_items = [
+        {"skuId": "d1", "categoryCode": "drink", "title": "乌龙茶", "priceCent": 1200, "available": 10},
+        {"skuId": "d2", "categoryCode": "drink", "title": "绿茶", "priceCent": 550, "available": 10},
+        {"skuId": "d3", "categoryCode": "drink", "title": "冰萃美式", "priceCent": 1290, "available": 10},
+    ]
+
+    # 1. Cross-category (even >=3 items) without explicit chart ask -> FORBID Chart
+    route_cross = select_layout_archetype_guidance("帮我对比泡面、乌龙茶和薯片怎么选", item_count=3, items=cross_items)
+    assert route_cross["archetype"] == "side_by_side_editorial"
+    assert "严禁生成 `Chart`" in route_cross["guidance"]
+
+    cross_draft = {"draftId": "dc", "planTitle": "夜宵组合", "budgetCent": 0, "totalCent": 3390, "items": cross_items}
+    cross_prompt = build_openui_lang_single_stream_prompt(
+        "对比泡面和乌龙茶和薯片哪个好",
+        cross_draft,
+        build_authority_from_locked_draft(cross_draft),
+    )
+    assert "本轮图表禁令" in cross_prompt
+    assert 'unitChart = Chart("bar"' not in cross_prompt
+
+    # 2. <=2 items even in same category without explicit chart ask -> FORBID Chart
+    route_two = select_layout_archetype_guidance("对比这两款无糖茶哪个更划算", item_count=2, items=two_same_items)
+    assert route_two["archetype"] == "side_by_side_editorial"
+    assert "严禁生成 `Chart`" in route_two["guidance"]
+
+    # 3. >=3 same-category items -> ALLOW Chart & route compare exemplar (3 drinks)
+    route_three = select_layout_archetype_guidance("对比三款无糖茶哪个更划算", item_count=3, items=three_same_items)
+    assert route_three["archetype"] == "side_by_side_editorial"
+    assert "本轮严禁生成 `Chart`" not in route_three["guidance"]
+    assert "≥3 款同品类商品" in route_three["guidance"]
+
+    three_draft = {"draftId": "dt", "planTitle": "无糖饮品横评", "budgetCent": 0, "totalCent": 3040, "items": three_same_items}
+    three_prompt = build_openui_lang_single_stream_prompt(
+        "对比三款无糖茶哪个更划算",
+        three_draft,
+        build_authority_from_locked_draft(three_draft),
+    )
+    assert "本轮图表禁令" not in three_prompt
+    assert 'unitChart = Chart("bar"' in three_prompt
+    assert "$q3 = 0" in three_prompt
+
+    # 4. Explicit chart ask overrides ban even for 2 cross-category items
+    route_explicit = select_layout_archetype_guidance("用柱状图对比泡面和乌龙茶", item_count=2, items=cross_items[:2])
+    assert route_explicit["archetype"] == "chart_focus_canvas"
+    assert "Chart(...)" in route_explicit["guidance"]
+
+
+def test_study_caffeine_exemplar_routing_microtools_and_zero_unused_vars():
+    import re
+
+    for q in ("期末熬夜买咖啡", "今晚刷题提神", "复习喝这个晚上睡得着吗", "这杯美式咖啡因高吗"):
+        assert _select_openui_exemplar(q, budget_yuan=30) == OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE
+
+    # STUDY_CAFFEINE uses new campus micro-tools, ZERO Chart, and streams cleanly
+    splitter = SingleStreamInterleavedSplitter()
+    events = splitter.feed(OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE)
+    events.extend(splitter.finalize())
+    ui_code = splitter.ui_source
+    assert has_valid_openui_root(ui_code)
+    assert "CampusCaffeineSandbox(" in ui_code
+    assert "CampusPickupRouteBar(" in ui_code
+    assert "CampusBudgetSummary(" in ui_code
+    assert "CampusProductRow(" in ui_code
+    assert "Chart(" not in ui_code
+
+    # Prompt documents all 5 micro-tools and @ToAssistant
+    draft = {
+        "draftId": "d-micro",
+        "planTitle": "熬夜复习",
+        "budgetCent": 3000,
+        "totalCent": 2490,
+        "items": [
+            {
+                "slot": 1,
+                "skuId": "sku-c1",
+                "categoryCode": "drink",
+                "title": "12h冰萃美式",
+                "priceCent": 1290,
+                "available": 4,
+                "quantity": 1,
+                "attributes": {"caffeine": "high", "tags": ["咖啡因185mg", "22:00打烊", "图书馆连廊"]},
+            }
+        ],
+    }
+    prompt = build_openui_lang_single_stream_prompt("期末熬夜复习推荐提神饮品", draft, build_authority_from_locked_draft(draft))
+    for sig in (
+        "CampusCaffeineSandbox(",
+        "CampusPickupRouteBar(",
+        "CampusBudgetSummary(",
+        "CampusProductRow(",
+        "CampusBudgetSlider(",
+        "@ToAssistant(",
+    ):
+        assert sig in prompt
+
+    # Static variable hygiene check across all 4 exemplars: zero unused identifiers, zero undeclared $vars
+    for name, exemplar in (
+        ("BUDGET", OPENUI_LANG_EXEMPLAR_BUDGET),
+        ("COMPARE", OPENUI_LANG_EXEMPLAR_COMPARE),
+        ("GROUP", OPENUI_LANG_EXEMPLAR_GROUP),
+        ("STUDY_CAFFEINE", OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE),
+    ):
+        code = exemplar.split(":::iui\n", 1)[1].split("\n:::end", 1)[0]
+        lines = [ln.strip() for ln in code.splitlines() if ln.strip()]
+        declared_vars: set[str] = set()
+        declared_ids: list[str] = []
+        rhs_all: list[str] = []
+        for ln in lines:
+            lhs, rhs = ln.split("=", 1)
+            lhs = lhs.strip()
+            rhs_all.append(rhs)
+            if lhs.startswith("$"):
+                declared_vars.add(lhs)
+            else:
+                declared_ids.append(lhs)
+        joined_rhs = "\n".join(rhs_all)
+        used_vars = set(re.findall(r"\$[A-Za-z_][A-Za-z0-9_]*", joined_rhs))
+        assert used_vars <= declared_vars, f"{name} has undeclared $vars: {used_vars - declared_vars}"
+        assert declared_vars <= used_vars, f"{name} has unused $vars: {declared_vars - used_vars}"
+        for ident in declared_ids:
+            if ident == "root":
+                continue
+            assert re.search(rf"\b{re.escape(ident)}\b", joined_rhs), f"{name} has unused identifier: {ident}"
 
 
 def test_select_layout_archetype_guidance_routes_four_archetypes():

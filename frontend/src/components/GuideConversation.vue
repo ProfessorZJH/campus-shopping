@@ -212,6 +212,7 @@ const emit = defineEmits<{
   regenerate: [messageIndex: number];
   'edit-resend': [question: string];
   'sync-draft': [payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }];
+  'assistant-action': [payload: { prompt: string; variables?: Record<string, unknown> }];
 }>();
 
 const threadRef = ref<HTMLElement | null>(null);
@@ -568,6 +569,45 @@ function messageHasUiComponent(message: Message, component: string): boolean {
   const hasComp = (list?: GenUiBlock[]) =>
     Array.isArray(list) && list.some((b) => b && b.kind === 'ui' && b.component === component);
   return hasComp(message.blocks) || hasComp(message._finalBlocks);
+}
+
+function messageHasActiveIntelligentUi(message?: Message | null): boolean {
+  if (!message || message.role !== 'assistant') return false;
+  const hasComp = (list?: GenUiBlock[]) =>
+    Array.isArray(list) &&
+    list.some(
+      (b) => b && b.kind === 'ui' && b.component === 'intelligent_ui' && b.status !== 'dropped',
+    );
+  return hasComp(message.blocks) || hasComp(message._finalBlocks);
+}
+
+const liveHasIntelligentUiBlock = computed(
+  () =>
+    Boolean(props.thinking) &&
+    hasLiveInterleavedBlocks.value &&
+    props.streamingGenUiBlocks.some(
+      (b) => b && b.kind === 'ui' && b.component === 'intelligent_ui' && b.status !== 'dropped',
+    ),
+);
+
+const latestIntelligentUiMessageIndex = computed(() => {
+  if (liveHasIntelligentUiBlock.value) {
+    return props.messages.length;
+  }
+  for (let i = props.messages.length - 1; i >= 0; i -= 1) {
+    if (messageHasActiveIntelligentUi(props.messages[i])) {
+      return i;
+    }
+  }
+  return -1;
+});
+
+function isSupersededIntelligentUiMessage(index: number): boolean {
+  if (index < 0 || latestIntelligentUiMessageIndex.value < 0) return false;
+  return (
+    index < latestIntelligentUiMessageIndex.value &&
+    messageHasActiveIntelligentUi(props.messages[index])
+  );
 }
 
 function knownItemsForMessage(message: Message, index: number): any[] {
@@ -1206,6 +1246,7 @@ watch(
             :expires-at="proposalExpiresAt"
             :fallback-order-card="message.orderCard || null"
             :is-mobile="isMobile"
+            :historical-collapsed="isSupersededIntelligentUiMessage(index)"
             @toggle="$emit('toggle', $event)"
             @detail="$emit('detail', $event)"
             @swap-item="$emit('swap-item', $event)"
@@ -1223,6 +1264,7 @@ watch(
               (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
                 $emit('sync-draft', payload)
             "
+            @assistant-action="$emit('assistant-action', $event)"
           />
 
           <!-- 历史旧消息或纯文本助手回答（统一走 GenUiMarkdownBlock，共享富 Markdown 与 SKU 悬停预览） -->
@@ -1635,6 +1677,7 @@ watch(
               (payload: { selectedSkuIds: string[]; itemQuantities: Record<string, number> }) =>
                 $emit('sync-draft', payload)
             "
+            @assistant-action="$emit('assistant-action', $event)"
           />
 
           <GenUiMarkdownBlock
