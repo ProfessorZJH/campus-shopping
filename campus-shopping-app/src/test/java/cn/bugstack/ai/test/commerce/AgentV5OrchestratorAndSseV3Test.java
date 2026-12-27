@@ -11,6 +11,7 @@ import cn.bugstack.ai.cases.shoppingai.agent.AgentToolGateway;
 import cn.bugstack.ai.cases.shoppingai.agent.AgentTurnOrchestrator;
 import cn.bugstack.ai.cases.shoppingai.agent.TurnCapabilityTokenService;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
+import cn.bugstack.ai.domain.catalog.model.valobj.ProductCandidateSnapshot;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogCandidateQuery;
 import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
@@ -394,5 +395,140 @@ class AgentV5OrchestratorAndSseV3Test {
                 assertFalse(String.valueOf(p.get("tailMarkdown")).contains(internalTitle));
             }
         }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void prefetchesPreVerifiedCandidatesForShoppingQueryAndSkipsForOrderQuery() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-27T12:30:00Z"), ZoneOffset.UTC);
+        IConversationService conversations = mock(IConversationService.class);
+        IConversationTurnCase turns = mock(IConversationTurnCase.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+
+        TurnCapabilityTokenService tokenSvc = new TurnCapabilityTokenService("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8), clock);
+        AgentToolGateway toolGateway = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-secret",
+            "svc-secret",
+            clock
+        );
+
+        String internalTitle = "商户内部进货成本红线保密表";
+        KnowledgeScopeVO internalDoc = new KnowledgeScopeVO("doc-int-pv", internalTitle, "MERCHANT_INTERNAL", "kb-int", "m-1");
+        when(knowledge.readableScope("u-1")).thenReturn(List.of(internalDoc));
+        when(conversations.isTurnTokenActive(eq("u-1"), anyString(), anyString())).thenReturn(true);
+        when(conversations.messages(eq("u-1"), anyString(), eq(16))).thenReturn(List.of());
+        when(turns.supportsTurnDiagnostics()).thenReturn(true);
+        when(turns.complete(any(), anyString(), anyString(), anyList(), anyList(), anyList(), any(), anyString(), any())).thenReturn(null);
+
+        String shoppingQuestion = "20元以内推荐无糖乌龙茶";
+        String orderQuestion = "帮我查下订单备好货了吗";
+        ConversationTurnVO shoppingTurn = new ConversationTurnVO("c-pv-1", "u-1", "tok-pv-1");
+        ConversationTurnVO orderTurn = new ConversationTurnVO("c-pv-2", "u-1", "tok-pv-2");
+        when(conversations.beginTurn("u-1", "c-pv-1", shoppingQuestion)).thenReturn(shoppingTurn);
+        when(conversations.beginTurn("u-1", "c-pv-2", orderQuestion)).thenReturn(orderTurn);
+
+        SkuOfferVO oolong = new SkuOfferVO(
+            "sku-oolong-1",
+            "p-oolong-1",
+            "m-1",
+            "s-1",
+            "东方树叶无糖乌龙茶",
+            "500ml",
+            450L,
+            2L,
+            "PUBLISHED",
+            "ACTIVE",
+            "",
+            "",
+            "drink"
+        );
+        when(catalog.candidateRecall(anyList(), intThat(limit -> limit > 100))).thenReturn(
+            List.of(new ProductCandidateSnapshot("p-oolong-1", List.of("sku-oolong-1")))
+        );
+        when(catalog.availableOffers(List.of("sku-oolong-1"))).thenReturn(List.of(oolong));
+        when(inventory.stocks(List.of("sku-oolong-1"))).thenReturn(List.of(new StockVO("m-1", "s-1", "sku-oolong-1", 12, 0, 1L)));
+
+        List<AiAgentTurnModels.AgentTurnRequest> captured = new ArrayList<>();
+        when(engine.streamAgentTurn(any(), any(), any())).thenAnswer(inv -> {
+            captured.add(inv.getArgument(0));
+            return new AiAgentTurnModels.AgentTurnResponse("ok", "AGENT_V5", null, List.of(), List.of(), List.of(), "{}", "{}", null, 50L);
+        });
+        when(engine.runAgentTurn(any())).thenAnswer(inv -> {
+            captured.add(inv.getArgument(0));
+            return new AiAgentTurnModels.AgentTurnResponse("ok", "AGENT_V5", null, List.of(), List.of(), List.of(), "{}", "{}", null, 50L);
+        });
+
+        AgentTurnOrchestrator orchestrator = new AgentTurnOrchestrator(
+            conversations,
+            turns,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            engine,
+            tokenSvc,
+            toolGateway,
+            null,
+            clock
+        );
+
+        ConversationTurnVO syncShoppingTurn = new ConversationTurnVO("c-pv-3", "u-1", "tok-pv-3");
+        when(conversations.beginTurn("u-1", "c-pv-3", shoppingQuestion)).thenReturn(syncShoppingTurn);
+
+        orchestrator.runTurn("u-1", "c-pv-1", shoppingQuestion, null, null, ev -> {}, () -> false);
+        orchestrator.runTurn("u-1", "c-pv-2", orderQuestion, null, null, ev -> {}, () -> false);
+        orchestrator.runTurn("u-1", "c-pv-3", shoppingQuestion, null, null, null, () -> false);
+
+        assertEquals(3, captured.size());
+
+        AiAgentTurnModels.AgentTurnRequest shoppingReq = captured.get(0);
+        assertEquals(1, shoppingReq.preVerifiedCandidates().size());
+        Map<String, Object> item = shoppingReq.preVerifiedCandidates().get(0);
+        assertEquals("sku-oolong-1", item.get("skuId"));
+        assertEquals("p-oolong-1", item.get("productId"));
+        assertEquals("m-1", item.get("merchantId"));
+        assertEquals("drink", item.get("categoryCode"));
+        assertEquals("东方树叶无糖乌龙茶", item.get("title"));
+        assertEquals("500ml", item.get("specKey"));
+        assertEquals(450L, item.get("priceCent"));
+        assertEquals("¥4.50", item.get("priceYuan"));
+        assertEquals(12L, item.get("available"));
+        assertTrue(item.containsKey("attributes"));
+        assertTrue(shoppingReq.nonPublicTitles().isEmpty());
+        assertFalse(shoppingReq.preVerifiedCandidates().toString().contains(internalTitle));
+
+        AiAgentTurnModels.AgentTurnRequest orderReq = captured.get(1);
+        assertEquals(List.of(), orderReq.preVerifiedCandidates());
+
+        // 同步非流式 ai.chat 不执行流式快车道预取，保证评测与混合召回单轮仅由 Agent 工具循环触发一次检索
+        AiAgentTurnModels.AgentTurnRequest syncShoppingReq = captured.get(2);
+        assertEquals(List.of(), syncShoppingReq.preVerifiedCandidates());
+        verify(catalog, times(1)).candidateRecall(anyList(), intThat(limit -> limit > 100));
+
+        // 校验 9 参兼容构造与 null 归一化
+        AiAgentTurnModels.AgentTurnRequest legacy = new AiAgentTurnModels.AgentTurnRequest("q", List.of(), null, Map.of(), Map.of(), "", "", List.of(), true);
+        assertEquals(List.of(), legacy.preVerifiedCandidates());
+        AiAgentTurnModels.AgentTurnRequest nullPool = new AiAgentTurnModels.AgentTurnRequest(
+            "q",
+            List.of(),
+            null,
+            Map.of(),
+            Map.of(),
+            "",
+            "",
+            List.of(),
+            true,
+            null
+        );
+        assertEquals(List.of(), nullPool.preVerifiedCandidates());
     }
 }

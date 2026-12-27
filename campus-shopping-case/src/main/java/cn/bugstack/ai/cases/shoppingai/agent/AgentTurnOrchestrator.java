@@ -62,7 +62,39 @@ import org.springframework.transaction.annotation.Transactional;
 public class AgentTurnOrchestrator {
 
     private static final int HISTORY_LIMIT = 16;
+    private static final int PRE_VERIFIED_CANDIDATE_LIMIT = 16;
     private static final Pattern CONTROL_CHARS_RE = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]");
+    private static final Pattern NON_SHOPPING_STATUS_RE = Pattern.compile(
+        "(我的订单|查订单|查下订单|订单状态|订单进度|订单详情|订单备好|备好货|取件码|提货码|自提码|核销码|核销进度|退款进度|退款状态|申请退款|退货|售后|投诉|取消订单)"
+    );
+    private static final Pattern PURE_POLICY_RE = Pattern.compile(
+        "(营业时间|退货规则|退款规则|自提规则|平台规则|隐私政策|配送范围|怎么取货|怎么自提|如何退款|如何核销)"
+    );
+    private static final Pattern SHOPPING_ACTION_RE = Pattern.compile(
+        "(推荐|想买|购买|买点|买什么|买|搭配|对比|比较|平替|同店|凑单|预算|划算|性价比|便宜|套餐|组合|清单|工作台|想喝|想吃|有什么好|哪款|哪种|挑|元|块|¥|￥)"
+    );
+    private static final Pattern SHOPPING_TOPIC_RE = Pattern.compile(
+        "(夜宵|宵夜|咖啡|拿铁|美式|乌龙茶|绿茶|红茶|奶茶|花茶|茶|牛奶|酸奶|纯奶|豆浆|奶|饮料|饮品|汽水|可乐|果汁|矿泉水|气泡水" +
+            "|方便面|泡面|拌面|拉面|面|零食|薯片|饼干|面包|巧克力|坚果|水果|苹果|香蕉|橙子|文具|中性笔|钢笔|签字笔|笔|本子|笔记本|便签" +
+            "|台灯|耳机|充电宝|数据线|充电器|鼠标|键盘|u盘|卷纸|抽纸|卫生纸|湿巾|纸巾|纸|洗发水|沐浴露|牙膏|牙刷|洗衣液|垃圾袋|毛巾|雨伞" +
+            "|宿舍|日用|数码|食品|无糖|低糖|冰镇|常温|解馋|提神|熬夜)"
+    );
+    private static final Set<String> GREETINGS = Set.of(
+        "你好",
+        "您好",
+        "在吗",
+        "嗨",
+        "哈喽",
+        "谢谢",
+        "感谢",
+        "再见",
+        "拜拜",
+        "hi",
+        "hello",
+        "hey",
+        "ok",
+        "好的"
+    );
     private static final String REDACTED_INTERNAL_HISTORY = "[已按权限边界脱敏的历史内部资料回复]";
 
     private final IConversationService conversations;
@@ -150,6 +182,7 @@ public class AgentTurnOrchestrator {
             Map<String, Object> canvasState = toCanvasStateMap(uiState);
             String capToken = tokenService.issue(actor, turn.conversationId(), turn.token(), fingerprint, Duration.ofSeconds(600));
             TurnCapabilityTokenService.Claims claims = tokenService.verify(capToken);
+            List<Map<String, Object>> preVerifiedCandidates = streamEventListener != null ? buildPreVerifiedCandidatePool(claims, question) : List.of();
 
             AiAgentTurnModels.AgentTurnRequest req = new AiAgentTurnModels.AgentTurnRequest(
                 question,
@@ -160,7 +193,8 @@ public class AgentTurnOrchestrator {
                 javaToolBaseUrl,
                 capToken,
                 List.of(),
-                true
+                true,
+                preVerifiedCandidates
             );
 
             LocalStreamTitleScrubber streamScrubber =
@@ -252,6 +286,81 @@ public class AgentTurnOrchestrator {
         if (!conversations.isTurnTokenActive(actor, conversationId, turnToken)) {
             throw new AiTurnCancelledException();
         }
+    }
+
+    /** 仅对导购/比价/预算类问题在进程内预取全量召回+实时库存价格复验的公开候选池，失败静默降级不阻塞主循环。 */
+    private List<Map<String, Object>> buildPreVerifiedCandidatePool(TurnCapabilityTokenService.Claims claims, String question) {
+        if (toolGateway == null || claims == null || !shouldPrefetchCatalog(question)) {
+            return List.of();
+        }
+        try {
+            SearchCatalogResponse response = toolGateway.searchCatalog(
+                claims,
+                new SearchCatalogRequest(
+                    question,
+                    null,
+                    null,
+                    null,
+                    Map.of(),
+                    Map.of(),
+                    List.of(),
+                    List.of(),
+                    List.of(),
+                    "relevance",
+                    PRE_VERIFIED_CANDIDATE_LIMIT
+                )
+            );
+            if (response == null || response.items() == null || response.items().isEmpty()) {
+                return List.of();
+            }
+            List<Map<String, Object>> pool = new ArrayList<>(response.items().size());
+            for (CatalogItemView item : response.items()) {
+                if (item == null || item.skuId() == null || item.skuId().isBlank()) {
+                    continue;
+                }
+                pool.add(toPreVerifiedCandidateMap(item));
+            }
+            return pool.isEmpty() ? List.of() : Collections.unmodifiableList(pool);
+        } catch (RuntimeException ignored) {
+            return List.of();
+        }
+    }
+
+    private static boolean shouldPrefetchCatalog(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String trimmed = question.trim();
+        if (trimmed.length() < 2) {
+            return false;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (GREETINGS.contains(lower)) {
+            return false;
+        }
+        boolean hasShoppingAction = SHOPPING_ACTION_RE.matcher(lower).find();
+        if ((NON_SHOPPING_STATUS_RE.matcher(lower).find() || PURE_POLICY_RE.matcher(lower).find()) && !hasShoppingAction) {
+            return false;
+        }
+        return hasShoppingAction || SHOPPING_TOPIC_RE.matcher(lower).find();
+    }
+
+    private static Map<String, Object> toPreVerifiedCandidateMap(CatalogItemView item) {
+        Map<String, Object> candidate = new LinkedHashMap<>();
+        candidate.put("skuId", item.skuId());
+        candidate.put("productId", item.productId());
+        candidate.put("merchantId", item.merchantId());
+        candidate.put("merchantName", item.merchantName() == null ? "" : item.merchantName());
+        candidate.put("categoryCode", item.categoryCode() == null ? "" : item.categoryCode());
+        candidate.put("title", item.title() == null ? "" : item.title());
+        candidate.put("specKey", item.specKey() == null ? "" : item.specKey());
+        candidate.put("priceCent", item.priceCent());
+        candidate.put("priceYuan", item.priceYuan() == null ? "" : item.priceYuan());
+        candidate.put("unitPriceLabel", item.unitPriceLabel() == null ? "" : item.unitPriceLabel());
+        candidate.put("available", item.available());
+        candidate.put("imageUrl", item.imageUrl() == null ? "" : item.imageUrl());
+        candidate.put("attributes", item.attributes() == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(item.attributes())));
+        return Collections.unmodifiableMap(candidate);
     }
 
     /** 清洗历史消息再出境：物理过滤不可见引用、权限变化后的旧引用、非公开文档引用及含内部标题的历史正文。 */

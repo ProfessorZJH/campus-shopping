@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .config import Settings
+from .config import Settings, resolve_reasoning_effort
 from .egress import audit, minimized
 from .http_limits import bounded_json
 from .observability import (
@@ -458,10 +458,16 @@ class _ProviderCore:
         self, messages: list[dict[str, Any]], *, tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None, meta_sink: dict[str, Any] | None = None,
         cancel_check: Callable[[], bool] | None = None, include_usage: bool = True, call_role: str = "primary",
+        reasoning_effort: str | None = None,
     ):
         """原生多轮 Agent v5 流式调用：直接透传 reasoning_content、content 并增量组装 tool_calls。"""
         s = self.settings
         clean_messages = minimized(messages)
+        eff_reasoning = (
+            resolve_reasoning_effort(s.llm_model, reasoning_effort)
+            if reasoning_effort is not None
+            else resolve_reasoning_effort(s.llm_model, getattr(s, "llm_reasoning_effort", ""))
+        )
         yield from self._run_llm_stream(
             audit_op="agent.stream",
             audit_count=len(clean_messages),
@@ -474,6 +480,7 @@ class _ProviderCore:
                 max_retries=self._MAX_RETRIES, base_delay=self._RETRY_DELAY_SECONDS, max_delay=self._RETRY_MAX_DELAY_SECONDS,
                 max_response_bytes=MAX_STREAM_RESPONSE_BYTES, clock=self._clock, sleeper=time.sleep,
                 on_attempt=on_attempt, open_stream_fn=open_stream_with_retry,
+                reasoning_effort=eff_reasoning,
             ),
             iter_fn=lambda response, deadline, usage_sink, stream_meta: iter_openai_agent_stream(
                 response, deadline=deadline, clock=self._clock,

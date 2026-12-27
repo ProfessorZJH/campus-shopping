@@ -554,6 +554,98 @@ test('Wave 2 IntelligentUiBlock: post-confirm iui-confirmed-pass collapse/expand
     variables: { $budget: 20, $people: 4, $sleepHour: 25 },
   });
 
+  // 4. Wave 3: Confirmed partial-selection reload precision when draftItems is null
+  const partialConfirmedBlock = {
+    id: 'blk-w3-partial',
+    props: {
+      commitReady: true,
+      openui: 'root = Col([Title("夜宵精选")])',
+      authority: {
+        planTitle: '25元夜宵双店方案',
+        items: [
+          {
+            skuId: 'sku-1',
+            title: '日式豚骨杯面',
+            storeName: '北苑便利店',
+            priceCent: 1200,
+            available: 15,
+            tradable: true,
+          },
+          {
+            skuId: 'sku-2',
+            title: '无糖乌龙茶',
+            storeName: '学一自提站',
+            priceCent: 550,
+            available: 20,
+            tradable: true,
+          },
+        ],
+        defaultSkuIds: ['sku-1', 'sku-2'],
+        selectableSkuIds: ['sku-1', 'sku-2'],
+        proposalQuantities: { 'sku-1': 1, 'sku-2': 1 },
+        confirmedSkuIds: ['sku-2'],
+        confirmedQuantities: { 'sku-2': 3 },
+        budgetMaxCent: 2500,
+        proposalId: 'prop-w3-partial',
+        proposalStatus: 'CONFIRMED',
+        commitReady: true,
+      },
+    },
+  };
+
+  const partialConfirmedHtml = await renderToString(
+    VueRuntime.createSSRApp({
+      render: () =>
+        VueRuntime.h(SsrBlock, {
+          block: partialConfirmedBlock,
+          proposalStatus: 'CONFIRMED',
+          streaming: false,
+        }),
+    }),
+  );
+  assert.match(partialConfirmedHtml, /data-testid="iui-confirmed-pass"/);
+  assert.match(partialConfirmedHtml, /1 款 3 件 · ¥16\.50/);
+  assert.match(partialConfirmedHtml, /学一自提站 · 到店自提/);
+
+  // Fallback to proposalQuantities when confirmedQuantities omits a confirmed SKU
+  const partialQtyFallbackState = component.setup(
+    VueRuntime.reactive({
+      block: {
+        ...partialConfirmedBlock,
+        props: {
+          ...partialConfirmedBlock.props,
+          authority: {
+            ...partialConfirmedBlock.props.authority,
+            proposalQuantities: { 'sku-1': 1, 'sku-2': 2 },
+            confirmedQuantities: undefined,
+          },
+        },
+      },
+      proposalStatus: 'CONFIRMED',
+      streaming: false,
+    }),
+    { emit: () => {}, expose: () => {} },
+  );
+  assert.deepEqual(partialQtyFallbackState.activeDraftSelection.value, [
+    { skuId: 'sku-2', quantity: 2 },
+  ]);
+  assert.equal(partialQtyFallbackState.totalQty.value, 2);
+  assert.equal(partialQtyFallbackState.authoritativeTotalCent.value, 1100);
+
+  // Expanding details on a confirmed block mounts OpenUiHost whose initial $q1/$q2 emit draft-change:
+  // confirmed selection MUST NOT drift back to all recommended items!
+  partialQtyFallbackState.handleOpenUiDraftChange({
+    items: [
+      { skuId: 'sku-1', quantity: 1 },
+      { skuId: 'sku-2', quantity: 2 },
+    ],
+    budgetCent: 3000,
+  });
+  assert.deepEqual(partialQtyFallbackState.activeDraftSelection.value, [
+    { skuId: 'sku-2', quantity: 2 },
+  ]);
+  assert.equal(partialQtyFallbackState.authoritativeTotalCent.value, 1100);
+
   for (const cb of unmountCbs) cb();
 });
 
@@ -601,7 +693,12 @@ test('Guide.vue: interleaved single-stream live blocks & role-based quick prompt
     });
 
   const { replaceSession, store } = await import('../src/services/store.js');
-  const { buildInterleavedLiveIuiBlocks, default: Guide } = await import('../src/pages/Guide.vue');
+  const {
+    buildInterleavedLiveIuiBlocks,
+    resolveNextOpenUiSource,
+    default: Guide,
+  } = await import('../src/pages/Guide.vue');
+  const { campusReactOpenUiLibrary } = await import('../src/genui/openui/reactIsland.ts');
 
   t.after(() => {
     replaceSession(null);
@@ -641,6 +738,59 @@ test('Guide.vue: interleaved single-stream live blocks & role-based quick prompt
   );
   assert.equal(afterTailStreams[0].text, '已为您核验3款校内无糖茶饮：');
   assert.equal(afterTailStreams[2].text, '可拖动预算滑块实时筛选并一键加购。');
+
+  // 1b. Wave 3 O(1) incremental openuiDelta accumulation + progressive StreamingParser + hot-patch replacement
+  assert.equal(resolveNextOpenUiSource(undefined, { skeleton: true }), '');
+  const deltaChunks = [
+    'root = Col([CampusBudgetSummary(25, total),\n',
+    '  Card([CampusProductRow("sku-1", "冰萃美式", ',
+    '"北苑便利店 · 库存 8", 11.5, 8, $q1)])])\n',
+    '$q1 = 2\n',
+    'total = @Mul(11.5, $q1)',
+  ];
+  const schema = campusReactOpenUiLibrary.toJSONSchema();
+  const deltaStreamParser = createStreamingParser(schema);
+  let accSource = '';
+  let lastStreamAst = null;
+  const seenStatementCounts = [];
+  for (const delta of deltaChunks) {
+    accSource = resolveNextOpenUiSource(accSource, { openuiDelta: delta });
+    lastStreamAst = deltaStreamParser.push(delta);
+    seenStatementCounts.push(lastStreamAst.meta.statementCount);
+  }
+  assert.equal(accSource, deltaChunks.join(''));
+  assert.ok(
+    seenStatementCounts[0] < seenStatementCounts[seenStatementCounts.length - 1],
+    'StreamingParser must compile statements progressively across openuiDelta chunks',
+  );
+  assert.ok(lastStreamAst?.root, 'Final streamed AST root must be non-null');
+  assert.equal(lastStreamAst.meta.incomplete, false);
+  assert.deepEqual(lastStreamAst.meta.errors, []);
+  assert.deepEqual(lastStreamAst.meta.unresolved, []);
+  assert.deepEqual(lastStreamAst.meta.orphaned, []);
+  assert.equal(lastStreamAst.meta.statementCount, 3);
+
+  // Authority-only intermediate delta preserves accumulated OpenUI source
+  assert.equal(
+    resolveNextOpenUiSource(accSource, { authority: { proposalId: 'p-keep' } }),
+    accSource,
+  );
+
+  // Hot-patch or artifact_locked full payload.openui cleanly replaces accumulated source
+  const hotPatchedProgram = [
+    'root = Col([CampusBudgetSummary(20, total), Card([CampusProductRow("sku-2", "无糖乌龙茶", "学一自提站 · 库存 12", 5.5, 12, $q2)])])',
+    '$q2 = 3',
+    'total = @Mul(5.5, $q2)',
+  ].join('\n');
+  const replacedSource = resolveNextOpenUiSource(accSource, {
+    openui: hotPatchedProgram,
+    openuiDelta: 'should_be_ignored_when_full_openui_is_present',
+  });
+  assert.equal(replacedSource, hotPatchedProgram);
+  const fullParsed = createParser(schema).parse(replacedSource);
+  assert.ok(fullParsed.root);
+  assert.deepEqual(fullParsed.meta.errors, []);
+  assert.deepEqual(fullParsed.meta.unresolved, []);
 
   // 2. Role switching: Student (default consumer) -> Merchant Manager -> Platform Admin
   replaceSession({ userId: 'u-stu', username: 'student01' });

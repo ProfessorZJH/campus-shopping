@@ -399,6 +399,7 @@ class AgentTurnRequest(StrictModel):
     capabilityToken: str = Field(min_length=8, max_length=2048)
     nonPublicTitles: list[str] = Field(default_factory=list, max_length=200)
     enableIntelligentUi: bool = True
+    preVerifiedCandidates: list[dict[str, Any]] = Field(default_factory=list, max_length=32)
 
 
 class QueryRequest(StrictModel):
@@ -1384,8 +1385,9 @@ def create_app(settings: Settings | None = None):
                     return rpc.call_tool(tool_name, payload)
 
                 iui_key = compiler_service_key(fallback=settings.api_key) if request.enableIntelligentUi else None
+                unified_provider = _resolve_iui_provider() if request.enableIntelligentUi else store.provider
                 res = run_agent_turn(
-                    provider=store.provider,
+                    provider=unified_provider,
                     tool_executor=_exec_tool,
                     question=request.question,
                     history=[h.model_dump(exclude_none=True) for h in request.history],
@@ -1395,8 +1397,10 @@ def create_app(settings: Settings | None = None):
                     non_public_titles=set(),
                     enable_intelligent_ui=bool(request.enableIntelligentUi),
                     iui_service_key=iui_key,
-                    iui_provider=_resolve_iui_provider() if request.enableIntelligentUi else None,
+                    iui_provider=unified_provider if request.enableIntelligentUi else None,
                     enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
+                    pre_verified_candidates=request.preVerifiedCandidates,
+                    enable_single_pass_fast_lock=bool(settings.agent_single_pass_fast_lock_enabled),
                 )
             return {
                 "answer": res.answer,
@@ -1481,8 +1485,9 @@ def create_app(settings: Settings | None = None):
                             return rpc.call_tool(tool_name, payload)
 
                         iui_key = compiler_service_key(fallback=settings.api_key) if request.enableIntelligentUi else None
+                        unified_provider = _resolve_iui_provider() if request.enableIntelligentUi else store.provider
                         res = run_agent_turn(
-                            provider=store.provider,
+                            provider=unified_provider,
                             tool_executor=_exec_tool,
                             question=request.question,
                             history=[h.model_dump(exclude_none=True) for h in request.history],
@@ -1494,8 +1499,10 @@ def create_app(settings: Settings | None = None):
                             cancel_event=stopped,
                             enable_intelligent_ui=bool(request.enableIntelligentUi),
                             iui_service_key=iui_key,
-                            iui_provider=_resolve_iui_provider() if request.enableIntelligentUi else None,
+                            iui_provider=unified_provider if request.enableIntelligentUi else None,
                             enable_catalog_prefetch=bool(settings.agent_catalog_prefetch_enabled),
+                            pre_verified_candidates=request.preVerifiedCandidates,
+                            enable_single_pass_fast_lock=bool(settings.agent_single_pass_fast_lock_enabled),
                         )
                     publish("done", {
                         "answer": res.answer,

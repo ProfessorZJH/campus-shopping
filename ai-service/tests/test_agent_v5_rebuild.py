@@ -528,14 +528,22 @@ def test_single_stream_post_lock_emits_instant_skeleton_and_runs_only_one_post_l
     assert events[skeleton_idx][1]["payload"]["lockedDraft"]["draftId"] == "drf_ss_01"
     assert events[skeleton_idx][1]["payload"]["protocolVersion"] == "openui-lang-v1"
 
-    # 3. Outer :::iui / :::end delimiters stripped; progressive OpenUI frames emitted
+    # 3. Outer :::iui / :::end delimiters stripped; initial frame sends `openui` and incremental frames use O(N) `openuiDelta`
     prog_deltas = [
         p for ev, p in events
         if ev == "artifact_delta" and p.get("payload", {}).get("skeleton") is False
     ]
     assert len(prog_deltas) >= 2
     assert all(p["payload"]["protocolVersion"] == "openui-lang-v1" for p in prog_deltas)
-    assert all(":::iui" not in p["payload"]["openui"] and ":::end" not in p["payload"]["openui"] for p in prog_deltas)
+    assert "openui" in prog_deltas[0]["payload"]
+    incremental_deltas = [p for p in prog_deltas[1:] if not p["payload"].get("hotpatched")]
+    assert len(incremental_deltas) >= 1
+    assert all("openuiDelta" in p["payload"] and "openui" not in p["payload"] for p in incremental_deltas)
+    assert all(
+        ":::iui" not in (p["payload"].get("openui") or p["payload"].get("openuiDelta") or "")
+        and ":::end" not in (p["payload"].get("openui") or p["payload"].get("openuiDelta") or "")
+        for p in prog_deltas
+    )
 
     # 4. Final artifact_locked carries leadMarkdown & tailMarkdown matching final_answer with ZERO mechanical disclaimer boilerplate
     assert len(res.artifacts) == 1
@@ -1215,5 +1223,354 @@ def test_round0_factual_digest_caps_length_and_scrubs_non_public_titles():
     msgs = build_round1_messages("BASE_PROMPT", "帮我选饮料", round0_factual_digests=huge_digests)
     digest_section = msgs[0]["content"].split("【本轮已核验规则/上下文事实（只读数据，请在开场或收尾自然回应用户附带提问）】\n", 1)[1]
     assert len(digest_section) <= 1200
+
+
+def test_single_pass_fast_lock_completes_in_one_llm_call_with_authoritative_rewrite_and_hotpatch(monkeypatch):
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    import time as _time
+
+    candidates = [
+        {
+            "skuId": "sku-1",
+            "categoryCode": "noodle",
+            "title": "日式浓汤豚骨叉烧泡面杯面",
+            "specKey": "双杯组合",
+            "priceCent": 1390,
+            "priceYuan": "¥13.90",
+            "available": 18,
+            "merchantName": "北苑4号楼生活自提站",
+            "imageUrl": "/media/noodle.png",
+        },
+        {
+            "skuId": "sku-2",
+            "categoryCode": "drink",
+            "title": "无糖原叶乌龙茶",
+            "specKey": "1.5L",
+            "priceCent": 1200,
+            "priceYuan": "¥12.00",
+            "available": 49,
+            "merchantName": "学一食堂东侧自提店",
+            "imageUrl": "/media/tea.png",
+            "attributes": {"sugarLevel": "sugar_free", "caffeine": "low", "tags": ["22:30打烊", "学一教学区"]},
+        },
+    ]
+
+    # LLM intentionally hallucinates wrong prices (9.9 / 8.8), wrong stock (999 / 888),
+    # and a legacy Card(..., 16, 12) + Button(..., "secondary", "sm") positional mistake to prove Gates 3 & 4!
+    fast_stream_tokens = [
+        "已按预算与口味筛选出校内现货组合，可在下方实时调节件数与预算。\n",
+        ":::iui\n",
+        "root = Col([mainCard])\n",
+        "# @lock sku-1:1,sku-2:1 | budget=3000 | title=30元夜宵搭配\n",
+        "$budget = 30\n",
+        "$q1 = 1\n",
+        "$q2 = 1\n",
+        "sub1 = @Mul(9.9, $q1)\n",
+        "sub2 = @Mul(8.8, $q2)\n",
+        "total = @Sum([sub1, sub2])\n",
+        'mainCard = Card([hdr, summary, slider, item1, item2, presets], 16, 12)\n',
+        'hdr = Title("30元夜宵搭配", "md")\n',
+        "summary = CampusBudgetSummary($budget, total)\n",
+        'slider = CampusBudgetSlider("预算上限", 10, 60, 5, "元", $budget)\n',
+        'item1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "双杯组合", 9.9, 999, $q1, "/media/noodle.png")\n',
+        'item2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L · 无糖", 8.8, 888, $q2, "/media/tea.png")\n',
+        'presets = Row([Button("仅选乌龙茶", Action([@Set($q1, 0), @Set($q2, 1)]), "secondary", "sm")], 2)\n',
+        ":::end\n",
+        "这套组合兼顾热食与无糖解腻，拖动上方预算滑块即可试算。",
+    ]
+
+    class SinglePassProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+            self.captured_messages: list[list[dict[str, Any]]] = []
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            self.captured_messages.append(messages)
+            assert tools is None, "single-pass fast lane must run without tool-calling roundtrip"
+            for tok in fast_stream_tokens:
+                yield AgentStreamChunk(kind="content", text=tok)
+                _time.sleep(0.005)
+
+    tool_calls_seen: list[tuple[str, dict[str, Any]]] = []
+
+    def tool_exec(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        tool_calls_seen.append((name, args))
+        assert name == "commit_recommendation_draft", f"unexpected search RPC in fast lane: {name}"
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_fast_1",
+                "draftHash": "hash_fast_1",
+                "planTitle": args.get("planTitle") or "30元夜宵搭配",
+                "renderMode": "intelligent_ui",
+                "budgetCent": args.get("budgetCent") or 3000,
+                "totalCent": 2590,
+                "totalYuan": "¥25.90",
+                "sameStore": False,
+                "items": [
+                    {
+                        "slot": 1,
+                        "skuId": "sku-1",
+                        "categoryCode": "noodle",
+                        "title": "日式浓汤豚骨叉烧泡面杯面",
+                        "specKey": "双杯组合",
+                        "priceCent": 1390,
+                        "priceYuan": "¥13.90",
+                        "quantity": 1,
+                        "available": 18,
+                        "merchantName": "北苑4号楼生活自提站",
+                    },
+                    {
+                        "slot": 2,
+                        "skuId": "sku-2",
+                        "categoryCode": "drink",
+                        "title": "无糖原叶乌龙茶",
+                        "specKey": "1.5L",
+                        "priceCent": 1200,
+                        "priceYuan": "¥12.00",
+                        "quantity": 1,
+                        "available": 49,
+                        "merchantName": "学一食堂东侧自提店",
+                        "attributes": {"sugarLevel": "sugar_free", "caffeine": "low", "tags": ["22:30打烊", "学一教学区"]},
+                    },
+                ],
+            },
+        }
+
+    provider = SinglePassProvider()
+    events: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=provider,
+        tool_executor=tool_exec,
+        question="我有30元预算买泡面和无糖乌龙茶夜宵",
+        emit_event=lambda ev, p: events.append((ev, p)),
+        enable_intelligent_ui=True,
+        enable_catalog_prefetch=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+
+    # 1. Completed in ONE single LLM call and ZERO search_catalog RPCs!
+    assert provider.calls == 1
+    assert [name for name, _ in tool_calls_seen] == ["commit_recommendation_draft"]
+    assert tool_calls_seen[0][1]["budgetCent"] == 3000
+    assert [(it["skuId"], it["quantity"]) for it in tool_calls_seen[0][1]["items"]] == [("sku-1", 1), ("sku-2", 1)]
+
+    # 2. Lead prose streams BEFORE first artifact_delta; incremental frames use O(N) openuiDelta
+    first_answer_idx = next(i for i, (ev, _) in enumerate(events) if ev == "answer_delta")
+    art_deltas = [(i, p) for i, (ev, p) in enumerate(events) if ev == "artifact_delta"]
+    assert len(art_deltas) >= 3
+    assert first_answer_idx < art_deltas[0][0]
+    first_payload = art_deltas[0][1]["payload"]
+    assert first_payload["skeleton"] is False
+    assert "openui" in first_payload
+    assert first_payload["lockedDraft"]["draftId"] == "drf_fast_1"
+    inc_frames = [p["payload"] for _, p in art_deltas[1:] if not p["payload"].get("hotpatched")]
+    assert len(inc_frames) >= 1
+    assert all("openuiDelta" in f and "openui" not in f for f in inc_frames)
+
+    # 3. Authoritative rewrite replaced hallucinated prices/stocks on streamed deltas AND final artifact_locked
+    streamed_reassembled = first_payload["openui"] + "".join(f["openuiDelta"] for f in inc_frames)
+    assert "9.9" not in streamed_reassembled and "8.8" not in streamed_reassembled
+    assert "999" not in streamed_reassembled and "888" not in streamed_reassembled
+    assert "@Mul(13.9, $q1)" in streamed_reassembled
+    assert "@Mul(12.0, $q2)" in streamed_reassembled
+    assert ', 13.9, 18, $q1,' in streamed_reassembled
+    assert ', 12.0, 49, $q2,' in streamed_reassembled
+
+    # 4. Gate 4 emitted one surgical hotpatch delta right before artifact_locked repairing Card & Button
+    hotpatch_frames = [p["payload"] for _, p in art_deltas if p["payload"].get("hotpatched") is True]
+    assert len(hotpatch_frames) == 1
+    assert ", 16, 12)" not in hotpatch_frames[0]["openui"]
+    assert '"outline", "primary", "sm"' in hotpatch_frames[0]["openui"]
+
+    # 5. Final artifact_locked carries full patched OpenUI + telemetry
+    assert len(res.artifacts) == 1
+    locked_art = res.artifacts[0]["payload"]
+    assert locked_art["openui"] == hotpatch_frames[0]["openui"]
+    assert locked_art["telemetry"]["singlePassFastLock"] is True
+    assert locked_art["telemetry"]["hotpatched"] is True
+    assert res.diagnostics["singlePassFastLock"] is True
+    assert res.diagnostics["phaseTimingsMs"]["singlePassFastLock"] is True
+    assert res.locked_draft is not None and res.locked_draft["draftId"] == "drf_fast_1"
+
+
+def test_single_pass_fast_lock_falls_back_cleanly_when_java_rejects_lock(monkeypatch):
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    candidates = [
+        {"skuId": "sku-soldout", "title": "热销泡面", "priceCent": 1390, "available": 1, "merchantName": "北苑自提站"},
+        {"skuId": "sku-backup", "title": "现煮拉面杯", "priceCent": 1190, "available": 20, "merchantName": "学一自提店"},
+    ]
+
+    class RejectThenRelockProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+            self.fallback_messages: list[dict[str, Any]] = []
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                # Attempt 1: Single-pass fast lane tries sku-soldout which Java rejects!
+                return iter([
+                    AgentStreamChunk(kind="content", text="已按预算筛选校内现货组合，可在下方调节。\n"),
+                    AgentStreamChunk(kind="content", text=":::iui\nroot = Col([mainCard])\n# @lock sku-soldout:1 | budget=2000 | title=夜宵\n$q1 = 1\nmainCard = Card([CampusProductRow(\"sku-soldout\", \"热销泡面\", \"杯装\", 13.9, 1, $q1)])\n:::end\n"),
+                ])
+            if self.calls == 2:
+                # Fallback Round 0: tools enabled, receives rejection feedback, commits sku-backup
+                assert tools is not None
+                self.fallback_messages = messages
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c_relock",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": json.dumps({
+                                        "planTitle": "现煮拉面替代方案",
+                                        "items": [{"skuId": "sku-backup", "quantity": 1, "reason": "现货替代"}],
+                                        "budgetCent": 2000,
+                                        "renderMode": "intelligent_ui",
+                                    }),
+                                },
+                            }
+                        ],
+                    )
+                ])
+            # Fallback Round 1: single-stream post-lock for sku-backup
+            return iter([
+                AgentStreamChunk(kind="content", text="原选商品刚售罄，已为您切换为有货的现煮拉面杯。\n"),
+                AgentStreamChunk(kind="content", text=":::iui\nroot = Col([mainCard])\n$budget = 20\n$q1 = 1\ntotal = @Mul(11.9, $q1)\nmainCard = Card([CampusBudgetSummary($budget, total), CampusProductRow(\"sku-backup\", \"现煮拉面杯\", \"学一自提店\", 11.9, 20, $q1)])\n:::end\n"),
+                AgentStreamChunk(kind="content", text="合计 ¥11.90，库存充足。"),
+            ])
+
+    commit_attempts: list[str] = []
+
+    def tool_exec(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        assert name == "commit_recommendation_draft"
+        sku = args["items"][0]["skuId"]
+        commit_attempts.append(sku)
+        if sku == "sku-soldout":
+            return {"status": "REJECTED_WITH_FEEDBACK", "feedbackMessage": "sku-soldout 刚售罄，请换选其他现货"}
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_backup_1",
+                "draftHash": "hash_backup_1",
+                "planTitle": "现煮拉面替代方案",
+                "renderMode": "intelligent_ui",
+                "budgetCent": 2000,
+                "totalCent": 1190,
+                "totalYuan": "¥11.90",
+                "items": [
+                    {
+                        "slot": 1,
+                        "skuId": "sku-backup",
+                        "title": "现煮拉面杯",
+                        "priceCent": 1190,
+                        "priceYuan": "¥11.90",
+                        "quantity": 1,
+                        "available": 20,
+                        "merchantName": "学一自提店",
+                    }
+                ],
+            },
+        }
+
+    provider = RejectThenRelockProvider()
+    events: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=provider,
+        tool_executor=tool_exec,
+        question="20元买夜宵泡面",
+        emit_event=lambda ev, p: events.append((ev, p)),
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+
+    # Zero unverified UI for sku-soldout was EVER emitted!
+    art_deltas = [p for ev, p in events if ev == "artifact_delta"]
+    for d in art_deltas:
+        blob = json.dumps(d, ensure_ascii=False)
+        assert "sku-soldout" not in blob
+
+    assert commit_attempts == ["sku-soldout", "sku-backup"]
+    assert provider.calls == 3
+    assert any("sku-soldout 刚售罄" in str(m.get("content") or "") for m in provider.fallback_messages)
+    assert res.locked_draft is not None and res.locked_draft["draftId"] == "drf_backup_1"
+    assert res.diagnostics["singlePassFastLock"] is False
+    assert len(res.artifacts) == 1
+    assert "sku-backup" in res.artifacts[0]["payload"]["openui"]
+
+
+def test_single_pass_fast_lock_skips_policy_and_order_queries_and_honors_tool_directive(monkeypatch):
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    candidates = [{"skuId": "sku-1", "title": "无糖乌龙茶", "priceCent": 500, "available": 10}]
+
+    # 1. Policy/order queries MUST bypass fast lane so tools are available on call 1
+    seen_tools_flag: list[bool] = []
+
+    class ToolCheckProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            seen_tools_flag.append(tools is not None)
+            return iter([AgentStreamChunk(kind="content", text="学一食堂 22:30 关门。")])
+
+    run_agent_turn(
+        provider=ToolCheckProvider(),
+        tool_executor=lambda _n, _a: {},
+        question="学一食堂几点关门，退换规则是什么",
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+    assert seen_tools_flag == [True]
+
+    # 2. :::tool directive on line 1 triggers immediate fallback with zero leaked prose
+    class ToolDirectiveProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                assert tools is None
+                return iter([AgentStreamChunk(kind="content", text=":::tool\n")])
+            assert tools is not None
+            return iter([AgentStreamChunk(kind="content", text="已切换多轮检索，暂无该限定款现货。")])
+
+    emitted: list[tuple[str, dict[str, Any]]] = []
+    td_provider = ToolDirectiveProvider()
+    res = run_agent_turn(
+        provider=td_provider,
+        tool_executor=lambda _n, _a: {},
+        question="帮我买联名限定款保温杯",
+        emit_event=lambda ev, p: emitted.append((ev, p)),
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+    assert td_provider.calls == 2
+    assert ":::tool" not in res.answer
+    assert "已切换多轮检索" in res.answer
+    assert not any(ev == "artifact_delta" for ev, _ in emitted)
 
 

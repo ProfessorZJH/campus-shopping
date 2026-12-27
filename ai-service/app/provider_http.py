@@ -1211,6 +1211,7 @@ def build_agent_messages_payload(
     max_bytes: int = MAX_LLM_REQUEST_BYTES,
     token_param: str = "AUTO",
     supports_stream_usage: bool = False,
+    reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
     """构造原生多轮 OpenAI messages[] + tools[] 请求体（Agent v5，不再将历史塞入单条 JSON）。"""
     clean_model = (model or "").strip().lower()
@@ -1232,6 +1233,9 @@ def build_agent_messages_payload(
         data["tools"] = tools
         if tool_choice is not None:
             data["tool_choice"] = tool_choice
+    eff_reasoning = (reasoning_effort or "").strip().lower()
+    if eff_reasoning and eff_reasoning != "none":
+        data["reasoning_effort"] = eff_reasoning
     if stream and supports_stream_usage:
         data["stream_options"] = {"include_usage": True}
     assert_payload_size(data, max_bytes, "模型请求")
@@ -1258,11 +1262,14 @@ def open_agent_chat_stream_with_usage_fallback(
     sleeper: Callable[[float], None],
     on_attempt: Callable[[], None],
     open_stream_fn: Callable[..., Any] | None = None,
+    reasoning_effort: str | None = None,
 ):
-    """打开原生多轮 Tool-Calling SSE 连接；上游拒绝 stream_options.include_usage 时自动降级重试。"""
+    """打开原生多轮 Tool-Calling SSE 连接；上游拒绝 reasoning_effort 或 stream_options (400/422) 时自动降级重试。"""
     eff_open_stream = open_stream_with_retry if open_stream_fn is None else open_stream_fn
+    eff_reasoning_raw = (reasoning_effort or "").strip().lower()
+    eff_reasoning: str | None = eff_reasoning_raw if (eff_reasoning_raw and eff_reasoning_raw != "none") else None
 
-    def _open(include_stream_usage: bool):
+    def _open(include_stream_usage: bool, effort: str | None):
         req_body = build_agent_messages_payload(
             model,
             messages,
@@ -1270,6 +1277,7 @@ def open_agent_chat_stream_with_usage_fallback(
             tool_choice=tool_choice,
             stream=True,
             supports_stream_usage=include_stream_usage,
+            reasoning_effort=effort,
         )
         return eff_open_stream(
             http_client_fn,
@@ -1290,13 +1298,24 @@ def open_agent_chat_stream_with_usage_fallback(
         )
 
     try:
-        cm = _open(want_usage)
+        cm = _open(want_usage, eff_reasoning)
         return cm, cm.__enter__()
     except httpx.HTTPStatusError as status_err:
         code = getattr(getattr(status_err, "response", None), "status_code", None)
-        if want_usage and code in (400, 422) and clock() < deadline:
-            cm = _open(False)
-            return cm, cm.__enter__()
+        if code in (400, 422) and clock() < deadline:
+            if eff_reasoning is not None:
+                try:
+                    cm = _open(want_usage, None)
+                    return cm, cm.__enter__()
+                except httpx.HTTPStatusError as retry_err:
+                    code2 = getattr(getattr(retry_err, "response", None), "status_code", None)
+                    if want_usage and code2 in (400, 422) and clock() < deadline:
+                        cm = _open(False, None)
+                        return cm, cm.__enter__()
+                    raise
+            if want_usage:
+                cm = _open(False, None)
+                return cm, cm.__enter__()
         raise
 
 

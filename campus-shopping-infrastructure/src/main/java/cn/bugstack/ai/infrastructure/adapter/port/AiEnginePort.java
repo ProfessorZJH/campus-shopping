@@ -1051,6 +1051,9 @@ public class AiEnginePort implements IAiEnginePort {
         // 内部知识文档标题物理零外发：绝不向 Python 推理进程发送 nonPublicTitles
         body.put("nonPublicTitles", List.of());
         body.put("enableIntelligentUi", req.enableIntelligentUi());
+        if (req.preVerifiedCandidates() != null && !req.preVerifiedCandidates().isEmpty()) {
+            body.put("preVerifiedCandidates", req.preVerifiedCandidates());
+        }
         return body;
     }
 

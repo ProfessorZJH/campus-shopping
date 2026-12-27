@@ -15,10 +15,15 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Any
+from typing import Any, Callable
 
 _UNIT_PRICE_NUM_RE = re.compile(r"(\d+(?:\.\d+)?)")
 _OPENUI_ROOT_RE = re.compile(r"(?m)^\s*root\s*=\s*(?:Col|Card|Stack)\s*\(")
+_FAST_LOCK_LINE_RE = re.compile(r"^\s*#\s*@lock\b\s*(.+?)\s*$", re.IGNORECASE)
+_NUM_LITERAL_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
+_IDENT_CHAR_RE = re.compile(r"[A-Za-z0-9_.$@]")
+_BUTTON_SIZE_LITERALS = frozenset({'"sm"', '"md"', '"lg"'})
+_BUTTON_VARIANT_LITERALS = frozenset({'"solid"', '"outline"', '"soft"', '"ghost"'})
 _CAFFEINE_MG_TAG_RE = re.compile(r"(\d+)\s*mg", re.IGNORECASE)
 _CLOSING_TIME_TAG_RE = re.compile(r"(\d{1,2}:\d{2})\s*打烊")
 _PICKUP_ZONE_SUFFIXES = ("区", "连廊", "中心", "食堂")
@@ -482,11 +487,13 @@ class SingleStreamInterleavedSplitter:
     _IUI_OPEN_LINE_RE = re.compile(r"^[ \t]{0,3}:::iui(?=[ \t\r\n]|$)[^\n]*\n")
     _IUI_OPEN_EOF_RE = re.compile(r"^[ \t]{0,3}:::iui(?=[ \t\r]|$)[^\n]*$")
     _IUI_END_LINE_RE = re.compile(r"^[ \t]{0,3}:::end(?=[ \t\r\n]|$)")
+    _TOOL_FALLBACK_LINE_RE = re.compile(r"^[ \t]{0,3}:::tool(?=[ \t\r\n]|$)[^\n]*\n")
+    _TOOL_FALLBACK_EOF_RE = re.compile(r"^[ \t]{0,3}:::tool(?=[ \t\r]|$)[^\n]*$")
     _JS_OPEN_LINE_RE = re.compile(r"^[ \t]{0,3}:::js(?=[ \t\r\n]|$)[^\n]*\n")
     _JS_OPEN_EOF_RE = re.compile(r"^[ \t]{0,3}:::js(?=[ \t\r]|$)[^\n]*$")
     _JS_OPEN_RE = re.compile(r"^\s*:::js\b")
     _JS_CLOSE_RE = re.compile(r"^\s*:::\s*$")
-    _OPEN_HEADER_WAIT_NL_RE = re.compile(r"^:::(?:iui|js)(?:[ \t\r][^\n]{0,24})?$")
+    _OPEN_HEADER_WAIT_NL_RE = re.compile(r"^:::(?:iui|js|tool)(?:[ \t\r][^\n]{0,24})?$")
     _TAG_TOKEN_RE = re.compile(r"<(/?)([A-Z][A-Za-z0-9]*)(?=[\s/>]|$)")
 
     def __init__(self) -> None:
@@ -518,7 +525,11 @@ class SingleStreamInterleavedSplitter:
             return False
         if not stripped:
             return True
-        if len(stripped) <= 6 and (":::iui".startswith(stripped) or ":::js".startswith(stripped)):
+        if len(stripped) <= 7 and (
+            ":::iui".startswith(stripped)
+            or ":::js".startswith(stripped)
+            or ":::tool".startswith(stripped)
+        ):
             return True
         if cls._OPEN_HEADER_WAIT_NL_RE.match(stripped):
             return True
@@ -628,6 +639,10 @@ class SingleStreamInterleavedSplitter:
                 if nl != -1:
                     line = self._buf[: nl + 1]
                     self._buf = self._buf[nl + 1 :]
+                    if self._TOOL_FALLBACK_LINE_RE.match(line):
+                        events.append(("tool_fallback", line.strip()))
+                        self._at_line_start = True
+                        continue
                     if self._IUI_OPEN_LINE_RE.match(line):
                         self.phase = "ui"
                         self._ui_mode = "fenced_iui"
@@ -716,7 +731,9 @@ class SingleStreamInterleavedSplitter:
         events: list[tuple[str, str]] = []
         if self._buf:
             if self.phase == "lead":
-                if self._at_line_start and self._IUI_OPEN_EOF_RE.match(self._buf):
+                if self._at_line_start and self._TOOL_FALLBACK_EOF_RE.match(self._buf):
+                    events.append(("tool_fallback", self._buf.strip()))
+                elif self._at_line_start and self._IUI_OPEN_EOF_RE.match(self._buf):
                     self.phase = "ui"
                     events.append(("ui_end", ""))
                     self.phase = "tail"
@@ -767,9 +784,14 @@ def _parse_unit_price_cent(unit_price_label: str, fallback_cent: int) -> int:
 
 
 def _extract_operational_metadata(attrs: dict[str, Any]) -> tuple[int, str, str]:
-    """严格从结构化 `attributes.tags` 与 `attributes.caffeine` 提取 `caffeineMg`/`closingTime`/`pickupZone`，绝不从标题猜测。"""
-    raw_tags = attrs.get("tags") if isinstance(attrs.get("tags"), list) else []
-    tags = [str(t).strip() for t in raw_tags if isinstance(t, str) and t.strip()]
+    """严格从结构化 `attributes.tags`（兼容 Java 扁平逗号分隔字符串与 Python 列表）及 `attributes.caffeine` 提取 `caffeineMg`/`closingTime`/`pickupZone`，绝不从标题猜测。"""
+    raw_tags_val = attrs.get("tags")
+    if isinstance(raw_tags_val, list):
+        tags = [str(t).strip() for t in raw_tags_val if isinstance(t, str) and t.strip()]
+    elif isinstance(raw_tags_val, str) and raw_tags_val.strip():
+        tags = [seg.strip() for seg in re.split(r"[,，;；]", raw_tags_val) if seg.strip()]
+    else:
+        tags = []
     caffeine_raw = str(attrs.get("caffeine") or "").strip().lower()
 
     caffeine_mg = 0
@@ -885,3 +907,659 @@ def build_authority_from_locked_draft(locked_draft: dict[str, Any]) -> dict[str,
         "budgetMaxCent": locked_draft.get("budgetCent"),
         "totalCent": locked_draft.get("totalCent"),
     }
+
+
+def _inject_fast_lock_into_exemplar(exemplar: str, *, lock_comment: str) -> str:
+    """在单引擎范例 `root = Col(...)` 之后插入标准 `# @lock` 注释行，对齐单轮快锁格式。"""
+    marker = ":::iui\n"
+    idx = exemplar.find(marker)
+    if idx == -1:
+        return exemplar
+    body_start = idx + len(marker)
+    nl = exemplar.find("\n", body_start)
+    if nl == -1:
+        return exemplar
+    return exemplar[: nl + 1] + lock_comment + "\n" + exemplar[nl + 1 :]
+
+
+def build_single_pass_fast_lock_prompt(
+    question: str,
+    candidates: list[dict[str, Any]],
+    *,
+    history: list[dict[str, Any]] | None = None,
+    rolling_summary: dict[str, Any] | None = None,
+    user_preferences: dict[str, Any] | None = None,
+    ui_canvas_state: dict[str, Any] | None = None,
+    budget_cent: int | None = None,
+) -> str:
+    """构建 Wave 3 单轮并发快锁提示词：1 次 LLM 流式输出 `lead_md`（不含具体金额）+ `:::iui` + `# @lock` + OpenUI Lang + `tail_md`。"""
+    items_payload: list[dict[str, Any]] = []
+    for idx, raw in enumerate(candidates or [], start=1):
+        if not isinstance(raw, dict) or not raw.get("skuId"):
+            continue
+        attrs = raw.get("attributes") if isinstance(raw.get("attributes"), dict) else {}
+        price_cent = int(raw.get("priceCent") or 0)
+        available = int(raw.get("available") or 0)
+        if price_cent <= 0 or available <= 0:
+            continue
+        sugar_raw = str(attrs.get("sugarLevel") or "").strip().lower()
+        caffeine_raw = str(attrs.get("caffeine") or "").strip().lower()
+        sugar_label, sugar_score = _SUGAR_LEVEL_MAP.get(sugar_raw, ("", 0))
+        caffeine_label, caffeine_score = _CAFFEINE_LEVEL_MAP.get(caffeine_raw, ("", 0))
+        caffeine_mg, closing_time, pickup_zone = _extract_operational_metadata(attrs)
+        flavor_raw = str(attrs.get("flavor") or "").lower()
+        store_name = str(raw.get("merchantName") or raw.get("storeName") or "校内门店")
+        items_payload.append({
+            "var": f"$q{idx}",
+            "skuId": str(raw["skuId"]),
+            "merchantId": str(raw.get("merchantId") or ""),
+            "categoryCode": str(raw.get("categoryCode") or ""),
+            "title": str(raw.get("title") or ""),
+            "storeName": store_name,
+            "specKey": str(raw.get("specKey") or ""),
+            "priceCent": price_cent,
+            "priceYuan": round(price_cent / 100.0, 2),
+            "priceLabel": str(raw.get("priceYuan") or f"¥{price_cent / 100.0:.2f}"),
+            "unitPriceLabel": str(raw.get("unitPriceLabel") or ""),
+            "sugarLabel": sugar_label,
+            "sugarScore": sugar_score,
+            "caffeineLabel": caffeine_label,
+            "caffeineScore": caffeine_score,
+            "caffeineMg": caffeine_mg,
+            "closingTime": closing_time,
+            "pickupZone": pickup_zone,
+            "nonSpicy": "spicy" not in flavor_raw,
+            "available": available,
+            "imageUrl": str(raw.get("imageUrl") or ""),
+        })
+
+    budget_yuan = round(budget_cent / 100.0, 2) if isinstance(budget_cent, int) and budget_cent > 0 else 0
+    forbid_chart, _ = _is_chart_forbidden(question, item_count=len(items_payload), items=items_payload)
+    layout_route = select_layout_archetype_guidance(
+        question,
+        item_count=len(items_payload),
+        items=items_payload,
+    )
+    base_exemplar = _select_openui_exemplar(
+        question,
+        budget_yuan=budget_yuan,
+        forbid_chart=forbid_chart,
+    )
+    if base_exemplar is OPENUI_LANG_EXEMPLAR_COMPARE:
+        ex_lock = "# @lock sku-1:1,sku-2:1 | title=3款无糖饮品关键参数对比"
+    elif base_exemplar is OPENUI_LANG_EXEMPLAR_GROUP:
+        ex_lock = "# @lock sku-1:2,sku-2:1 | budget=5000 | title=宿舍多人采购分配"
+    elif base_exemplar is OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE:
+        ex_lock = "# @lock sku-coffee-1:1,sku-tea-2:1 | budget=3000 | title=期末熬夜提神搭配"
+    else:
+        ex_lock = "# @lock sku-1:1,sku-2:1 | budget=3000 | title=30元夜宵搭配"
+    chosen_exemplar = _inject_fast_lock_into_exemplar(base_exemplar, lock_comment=ex_lock)
+
+    chart_rule_line = (
+        f"   - **本轮图表禁令（严禁违反）**：{_IRON_CHART_BAN_RULE}；本轮禁止输出任何 `Chart(...)`，优先用极简卡片、`Table` 与校园微工具表达；严禁使用 `HtmlView` 或 `YouTube`。"
+        if forbid_chart
+        else f"   - **图表使用纪律**：{_IRON_CHART_BAN_RULE}；严禁使用 `HtmlView` 或 `YouTube`。"
+    )
+    catalog_json = json.dumps(
+        {
+            "budgetCent": budget_cent if isinstance(budget_cent, int) and budget_cent > 0 else None,
+            "budgetYuan": budget_yuan,
+            "candidates": items_payload,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    parts: list[str] = [
+        "你是校园智能商城「校园买手 Agent」极速单轮直出通道。下方已附带服务端实时查库预核验的在售现货候选池。",
+        "若候选池无法满足用户诉求（如点名特定型号无现货、缺核心品类或需额外查询门店政策/个人订单），**请在第一行单独顶格输出 `:::tool`**（不要输出其他任何正文），系统会立即无缝切换为多轮工具检索。",
+        "若候选池已覆盖用户需求，你必须在 **单次流式回复** 中按以下严格顺序直出「1句无金额开场导语 + `:::iui` + `# @lock` 并发锁价指令 + OpenUI Lang 交互界面 + `:::end` + 1–2句买手收尾」：",
+        "",
+        f"## 本轮推荐布局：{layout_route['title']}（`{layout_route['archetype']}`）",
+        f"- {layout_route['guidance']}",
+        "",
+        "## 强制单轮快锁输出协议（严禁最外层包裹 ```markdown 围栏）",
+        "1. **极速开场导语（<0.8s 首字）**：仅输出 1 句简洁自然的中文；**在完成 `# @lock` 锁价前严禁在开场导语中出现具体 `¥` 金额、单价或库存数字**（例如写“已按预算与口味筛选出校内现货组合，可在下方实时调节件数与预算。”），严禁内部字段名与 Emoji 刷屏。",
+        "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着严格按以下前两行起手：",
+        "   - **第 1 行必须是 `root = Col([...])`**（自顶向下声明提升）；",
+        "   - **第 2 行必须是标准 `#` 注释锁价指令**：`# @lock skuId1:qty1,skuId2:qty2 | budget=预算分值 | title=方案短标题`（例如 `# @lock sku-1:2,sku-2:1 | budget=3000 | title=30元夜宵搭配`；所选 `skuId` 必须全部来自下方候选池，且若用户有预算上限则必须保证 `sum(priceCent * qty) <= budget`；无明确预算上限时省略 `| budget=...`）；",
+        "   - 后续行依次声明 `$budget` / `$sleepHour` / `$q1..$qN`、金额计算（`@Mul(priceYuan, $q1)` / `total = @Sum([...])`）、`Card([...])` 与 `CampusProductRow(...)` 等组件，结束后另起一行顶格输出 `:::end`；",
+        "   - 必须使用下方候选池真实 `skuId`、`title`、`storeName`、`priceYuan`、`available`、`imageUrl`、`caffeineMg`、`closingTime`、`pickupZone`（缺失属性直接省略，严禁猜测或输出 `—` 占位行）；",
+        "   - 若提问涉及熬夜/复习/早八/提神/咖啡/茶/睡得着且商品含 `caffeineMg > 0`，主动渲染 `CampusCaffeineSandbox(items, $sleepHour)`；若跨 ≥2 家门店或涉及自提/打烊时间，主动渲染 `CampusPickupRouteBar(stores)`；",
+        chart_rule_line,
+        "3. **精炼买手收尾**：在 `:::end` 后另起一行，用 1–2 句自然克制的中文点出核心取舍亮点（严禁复读商品清单，也不要输出套话式免责声明）。",
+        "",
+        OPENUI_LANG_COMPONENT_SPEC,
+        "",
+        "## 本轮服务端预核验校内现货候选池（只读数据源）",
+        catalog_json,
+    ]
+    if isinstance(rolling_summary, dict) and rolling_summary:
+        parts.extend([
+            "",
+            "## 早先会话结构化摘要（只读参考）",
+            json.dumps(rolling_summary, ensure_ascii=False, separators=(",", ":")),
+        ])
+    if isinstance(user_preferences, dict) and user_preferences:
+        parts.extend([
+            "",
+            "## 跨会话用户偏好提示（只读数据，当轮显式诉求优先）",
+            json.dumps(user_preferences, ensure_ascii=False, separators=(",", ":")),
+        ])
+    if isinstance(ui_canvas_state, dict) and ui_canvas_state:
+        parts.extend([
+            "",
+            "## 前端当前画布状态与实时 $variables（只读数据）",
+            json.dumps(ui_canvas_state, ensure_ascii=False, separators=(",", ":")),
+        ])
+    if history:
+        compact_hist = [
+            {"role": str(h.get("role") or ""), "content": str(h.get("content") or "")[:300]}
+            for h in history[-4:]
+            if isinstance(h, dict) and h.get("role") in ("user", "assistant") and str(h.get("content") or "").strip()
+        ]
+        if compact_hist:
+            parts.extend([
+                "",
+                "## 最近多轮对话脉络（只读参考）",
+                json.dumps(compact_hist, ensure_ascii=False, separators=(",", ":")),
+            ])
+    parts.extend([
+        "",
+        "## 单轮并发快锁 OpenUI Lang 极简编辑风范例（严格对齐第 1 行 `root` + 第 2 行 `# @lock`）",
+        chosen_exemplar,
+    ])
+    return "\n".join(parts)
+
+
+def parse_fast_lock_directive(line: str) -> dict[str, Any] | None:
+    """解析 OpenUI Lang 第 2 行并发锁价注释 `# @lock sku-1:2,sku-2:1 | budget=3000 | title=30元夜宵搭配`。"""
+    if not line:
+        return None
+    m = _FAST_LOCK_LINE_RE.match(line.strip())
+    if not m:
+        return None
+    body = m.group(1).strip()
+    if not body:
+        return None
+    segments = [seg.strip() for seg in body.split("|") if seg.strip()]
+    if not segments:
+        return None
+
+    items: list[dict[str, Any]] = []
+    seen_skus: dict[str, int] = {}
+    for raw_pair in re.split(r"[,，]+", segments[0]):
+        pair = raw_pair.strip()
+        if not pair:
+            continue
+        sep_idx = max(pair.rfind(":"), pair.rfind("："))
+        if sep_idx != -1:
+            sku_raw = pair[:sep_idx].strip().strip("\"'")
+            qty_raw = pair[sep_idx + 1 :].strip().strip("\"'")
+            try:
+                qty = int(qty_raw)
+            except ValueError:
+                return None
+        else:
+            sku_raw = pair.strip().strip("\"'")
+            qty = 1
+        if not sku_raw or len(sku_raw) > 64 or any(c.isspace() or ord(c) < 32 for c in sku_raw):
+            return None
+        if qty <= 0:
+            continue
+        qty = min(20, qty)
+        if sku_raw in seen_skus:
+            idx = seen_skus[sku_raw]
+            items[idx]["quantity"] = min(20, int(items[idx]["quantity"]) + qty)
+        else:
+            if len(items) >= 10:
+                break
+            seen_skus[sku_raw] = len(items)
+            items.append({"skuId": sku_raw, "quantity": qty, "reason": "校内现货优选"})
+
+    if not items:
+        return None
+
+    budget_cent: int | None = None
+    plan_title = ""
+    for seg in segments[1:]:
+        if "=" not in seg:
+            continue
+        k, v = seg.split("=", 1)
+        key = k.strip().lower()
+        val = v.strip().strip("\"'")
+        if not val:
+            continue
+        if key in ("budget", "budgetcent", "budget_cent"):
+            try:
+                if val.endswith(("元", "块")) or "." in val:
+                    num = float(val.rstrip("元块").strip())
+                    parsed_cent = int(round(num * 100))
+                else:
+                    parsed_cent = int(val)
+                if 1 <= parsed_cent <= 100_000_000:
+                    budget_cent = parsed_cent
+            except ValueError:
+                pass
+        elif key in ("title", "plantitle", "plan_title"):
+            plan_title = val[:60]
+
+    out: dict[str, Any] = {
+        "planTitle": plan_title or "校内现货搭配方案",
+        "items": items,
+        "renderMode": "intelligent_ui",
+    }
+    if budget_cent is not None:
+        out["budgetCent"] = budget_cent
+    return out
+
+
+def _find_matching_paren(text: str, open_idx: int) -> int:
+    depth = 0
+    in_quote: str | None = None
+    escaped = False
+    n = len(text)
+    i = open_idx
+    while i < n:
+        ch = text[i]
+        if in_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return i
+        i += 1
+    return -1
+
+
+def _split_top_level_args(args_str: str) -> list[str]:
+    if not args_str.strip():
+        return []
+    args: list[str] = []
+    buf: list[str] = []
+    depth_paren = 0
+    depth_brack = 0
+    depth_brace = 0
+    in_quote: str | None = None
+    escaped = False
+    for ch in args_str:
+        if in_quote is not None:
+            buf.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            buf.append(ch)
+        elif ch == "(":
+            depth_paren += 1
+            buf.append(ch)
+        elif ch == ")":
+            depth_paren = max(0, depth_paren - 1)
+            buf.append(ch)
+        elif ch == "[":
+            depth_brack += 1
+            buf.append(ch)
+        elif ch == "]":
+            depth_brack = max(0, depth_brack - 1)
+            buf.append(ch)
+        elif ch == "{":
+            depth_brace += 1
+            buf.append(ch)
+        elif ch == "}":
+            depth_brace = max(0, depth_brace - 1)
+            buf.append(ch)
+        elif ch == "," and depth_paren == 0 and depth_brack == 0 and depth_brace == 0:
+            args.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    if buf or args:
+        args.append("".join(buf).strip())
+    return args
+
+
+def _unquote_string_literal(raw: str) -> str | None:
+    s = (raw or "").strip()
+    if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+        try:
+            decoded = json.loads(s)
+            return decoded if isinstance(decoded, str) else None
+        except Exception:
+            return s[1:-1]
+    if len(s) >= 2 and s[0] == "'" and s[-1] == "'":
+        return s[1:-1]
+    return None
+
+
+def _rewrite_named_calls(
+    text: str,
+    targets: frozenset[str],
+    replacer: Callable[[str, list[str]], str | None],
+) -> str:
+    """括号与字符串字面量感知的递归调用重写器，确保字符串内逗号与嵌套组件调用均零误伤。"""
+    if not text or "(" not in text:
+        return text
+    out: list[str] = []
+    n = len(text)
+    i = 0
+    in_quote: str | None = None
+    escaped = False
+    while i < n:
+        ch = text[i]
+        if in_quote is not None:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            out.append(ch)
+            i += 1
+            continue
+
+        matched_name: str | None = None
+        if ch == "@" or ch.isalpha() or ch == "_":
+            prev_ok = (i == 0) or (not _IDENT_CHAR_RE.match(text[i - 1]))
+            if prev_ok:
+                j = i + 1
+                while j < n and (text[j].isalnum() or text[j] == "_"):
+                    j += 1
+                cand = text[i:j]
+                if cand in targets and j < n and text[j] == "(":
+                    matched_name = cand
+                    open_idx = j
+        if matched_name is not None:
+            close_idx = _find_matching_paren(text, open_idx)
+            if close_idx != -1:
+                inner_raw = text[open_idx + 1 : close_idx]
+                inner_rewritten = _rewrite_named_calls(inner_raw, targets, replacer)
+                args = _split_top_level_args(inner_rewritten)
+                replaced = replacer(matched_name, args)
+                if replaced is not None:
+                    out.append(replaced)
+                else:
+                    out.append(f"{matched_name}({inner_rewritten})")
+                i = close_idx + 1
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def _format_yuan_number(price_cent: int) -> str:
+    return str(round(int(price_cent) / 100.0, 2))
+
+
+def _collect_campus_row_var_bindings(text: str) -> dict[str, str]:
+    """扫描文本中的 `CampusProductRow("skuId", ..., $qN)`，提取 `$qN -> skuId` 绑定映射。"""
+    bindings: dict[str, str] = {}
+
+    def _inspect(name: str, args: list[str]) -> str | None:
+        if name == "CampusProductRow" and len(args) >= 6:
+            sku_id = _unquote_string_literal(args[0])
+            q_var = args[5].strip()
+            if sku_id and q_var.startswith("$") and len(q_var) >= 2:
+                bindings[q_var] = sku_id
+        return None
+
+    _rewrite_named_calls(text, frozenset({"CampusProductRow"}), _inspect)
+    return bindings
+
+
+def enforce_authoritative_campus_rows(
+    openui_line: str,
+    authority: dict[str, Any],
+    *,
+    var_sku_overrides: dict[str, str] | None = None,
+) -> str:
+    """权威价格/库存强制覆写门禁：
+    - 将 `CampusProductRow("skuId", title, subtitle, priceYuan, maxStock, ...)` 中的 `priceYuan` 与 `maxStock`
+      覆写为 Java 锁定快照的精确 `round(priceCent / 100.0, 2)` 与 `available`；
+    - 同步将 `@Mul(wrongPrice, $qN)` / `@Mul($qN, wrongPrice)` 中的单价覆写为权威锁定价。
+    """
+    if not openui_line or not isinstance(authority, dict):
+        return openui_line
+    items_by_sku: dict[str, dict[str, Any]] = {}
+    raw_by_sku = authority.get("itemsBySku")
+    if isinstance(raw_by_sku, dict):
+        for k, v in raw_by_sku.items():
+            if isinstance(v, dict):
+                items_by_sku[str(k)] = v
+    raw_items = authority.get("items") if isinstance(authority.get("items"), list) else []
+    if not items_by_sku:
+        for it in raw_items:
+            if isinstance(it, dict) and it.get("skuId"):
+                items_by_sku[str(it["skuId"])] = it
+    if not items_by_sku:
+        return openui_line
+
+    var_to_item: dict[str, dict[str, Any]] = {}
+    for idx, it in enumerate(raw_items, start=1):
+        if not isinstance(it, dict):
+            continue
+        var_to_item[f"$q{idx}"] = it
+        slot = it.get("slot")
+        if isinstance(slot, int) and slot >= 1:
+            var_to_item[f"$q{slot}"] = it
+
+    inline_bindings = _collect_campus_row_var_bindings(openui_line)
+    for q_var, sku_id in inline_bindings.items():
+        if sku_id in items_by_sku:
+            var_to_item[q_var] = items_by_sku[sku_id]
+    if var_sku_overrides:
+        for q_var, sku_id in var_sku_overrides.items():
+            if sku_id in items_by_sku:
+                var_to_item[q_var] = items_by_sku[sku_id]
+
+    def _rewrite_auth(name: str, args: list[str]) -> str | None:
+        if name == "CampusProductRow" and len(args) >= 5:
+            sku_id = _unquote_string_literal(args[0])
+            if not sku_id or sku_id not in items_by_sku:
+                return None
+            auth_item = items_by_sku[sku_id]
+            auth_price = _format_yuan_number(int(auth_item.get("priceCent") or 0))
+            auth_stock = str(max(0, int(auth_item.get("available") or 0)))
+            if args[3].strip() == auth_price and args[4].strip() == auth_stock:
+                return None
+            new_args = list(args)
+            new_args[3] = auth_price
+            new_args[4] = auth_stock
+            return f"CampusProductRow({', '.join(new_args)})"
+        if name == "@Mul" and len(args) == 2:
+            a0, a1 = args[0].strip(), args[1].strip()
+            if _NUM_LITERAL_RE.fullmatch(a0) and a1 in var_to_item:
+                auth_price = _format_yuan_number(int(var_to_item[a1].get("priceCent") or 0))
+                if a0 != auth_price:
+                    return f"@Mul({auth_price}, {a1})"
+            elif a0 in var_to_item and _NUM_LITERAL_RE.fullmatch(a1):
+                auth_price = _format_yuan_number(int(var_to_item[a0].get("priceCent") or 0))
+                if a1 != auth_price:
+                    return f"@Mul({a0}, {auth_price})"
+        return None
+
+    return _rewrite_named_calls(openui_line, frozenset({"CampusProductRow", "@Mul"}), _rewrite_auth)
+
+
+def _auto_close_unbalanced_delimiters(line: str) -> str:
+    """自动闭合被截断语句末尾未闭合的引号与 `)` / `]` / `}`（绝不篡改合法语句）。"""
+    stack: list[str] = []
+    in_quote: str | None = None
+    escaped = False
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    closers = {")": "(", "]": "[", "}": "{"}
+    for ch in line:
+        if in_quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+        elif ch in pairs:
+            stack.append(ch)
+        elif ch in closers:
+            if stack and stack[-1] == closers[ch]:
+                stack.pop()
+    suffix = ""
+    if in_quote is not None:
+        suffix += in_quote
+    while stack:
+        suffix += pairs[stack.pop()]
+    return line + suffix if suffix else line
+
+
+def _replace_outside_strings(line: str, old: str, new: str) -> str:
+    if old not in line:
+        return line
+    out: list[str] = []
+    n = len(line)
+    m = len(old)
+    i = 0
+    in_quote: str | None = None
+    escaped = False
+    while i < n:
+        ch = line[i]
+        if in_quote is not None:
+            out.append(ch)
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == in_quote:
+                in_quote = None
+            i += 1
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            out.append(ch)
+            i += 1
+            continue
+        if line.startswith(old, i):
+            out.append(new)
+            i += m
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def verify_and_hotpatch_openui_program(
+    openui_code: str,
+    authority: dict[str, Any],
+) -> tuple[str, list[str]]:
+    """零阻塞流尾单句静态校验与热修复（<1ms 纯 Python，绝不阻断 token 流）：
+    - 自动修复常见位置参数误写：`Card([...], 16, 12)` -> `Card([...])`、
+      `Button(lbl, act, "secondary", "sm")` -> `Button(lbl, act, "outline", "primary", "sm")`、
+      `Button(lbl, act, "primary", "sm")` -> `Button(lbl, act, "solid", "primary", "sm")`；
+    - 修正 `@FormatNumber(` -> `@Format(`；
+    - 剥离禁用组件 `HtmlView(...)` / `YouTube(...)` 为 `Caption("")`；
+    - 自动闭合截断语句末尾缺失的 `)` / `]` / `}`；
+    - 全程序复验 `CampusProductRow` 与 `@Mul` 权威锁价/库存。
+    返回 `(patched_full_code, hotpatched_lines)`。
+    """
+    if not openui_code:
+        return "", []
+    ends_with_nl = openui_code.endswith("\n")
+    raw_lines = openui_code.splitlines()
+
+    # 预扫全程序建立精确 $qVar -> skuId 映射（覆盖跨行乱序绑定）
+    pre_closed_lines = [
+        ln if (not ln.strip() or ln.lstrip().startswith("#")) else _auto_close_unbalanced_delimiters(ln)
+        for ln in raw_lines
+    ]
+    var_sku_overrides = _collect_campus_row_var_bindings("\n".join(pre_closed_lines))
+
+    def _hotpatch_call(name: str, args: list[str]) -> str | None:
+        if name in ("HtmlView", "YouTube"):
+            return 'Caption("")'
+        if name == "Card":
+            if len(args) >= 2 and _NUM_LITERAL_RE.fullmatch(args[1].strip()):
+                return f"Card({args[0]})"
+            if len(args) >= 3:
+                has_pixel_gap = False
+                for extra in args[2:]:
+                    e = extra.strip()
+                    if _NUM_LITERAL_RE.fullmatch(e):
+                        try:
+                            if float(e) > 6:
+                                has_pixel_gap = True
+                                break
+                        except ValueError:
+                            pass
+                if has_pixel_gap:
+                    if args[1].strip() == "null":
+                        return f"Card({args[0]})"
+                    return f"Card({args[0]}, {args[1]})"
+            return None
+        if name == "Button" and len(args) >= 3:
+            a2 = args[2].strip()
+            a3 = args[3].strip() if len(args) >= 4 else ""
+            if len(args) == 4 and a3 in _BUTTON_SIZE_LITERALS:
+                if a2 == '"secondary"':
+                    return f'Button({args[0]}, {args[1]}, "outline", "primary", {a3})'
+                if a2 == '"primary"':
+                    return f'Button({args[0]}, {args[1]}, "solid", "primary", {a3})'
+                if a2 == '"danger"':
+                    return f'Button({args[0]}, {args[1]}, "solid", "danger", {a3})'
+                if a2 == '"success"':
+                    return f'Button({args[0]}, {args[1]}, "solid", "success", {a3})'
+                if a2 in _BUTTON_VARIANT_LITERALS:
+                    return f'Button({args[0]}, {args[1]}, {a2}, "primary", {a3})'
+            elif len(args) == 3:
+                if a2 == '"secondary"':
+                    return f'Button({args[0]}, {args[1]}, "outline", "primary")'
+                if a2 == '"primary"':
+                    return f'Button({args[0]}, {args[1]}, "solid", "primary")'
+                if a2 == '"danger"':
+                    return f'Button({args[0]}, {args[1]}, "solid", "danger")'
+            elif len(args) >= 5:
+                if a2 == '"secondary"':
+                    new_args = list(args)
+                    new_args[2] = '"outline"'
+                    return f"Button({', '.join(new_args)})"
+                if a2 == '"primary"':
+                    new_args = list(args)
+                    new_args[2] = '"solid"'
+                    return f"Button({', '.join(new_args)})"
+        return None
+
+    hotpatch_targets = frozenset({"HtmlView", "YouTube", "Card", "Button"})
+    patched_lines: list[str] = []
+    hotpatched_lines: list[str] = []
+
+    for orig_line, closed_line in zip(raw_lines, pre_closed_lines):
+        if not orig_line.strip() or orig_line.lstrip().startswith("#"):
+            patched_lines.append(orig_line)
+            continue
+        cur = _replace_outside_strings(closed_line, "@FormatNumber(", "@Format(")
+        cur = _rewrite_named_calls(cur, hotpatch_targets, _hotpatch_call)
+        cur = enforce_authoritative_campus_rows(cur, authority, var_sku_overrides=var_sku_overrides)
+        if cur != orig_line:
+            hotpatched_lines.append(cur.strip())
+        patched_lines.append(cur)
+
+    patched_code = "\n".join(patched_lines) + ("\n" if ends_with_nl else "")
+    return patched_code, hotpatched_lines
