@@ -2479,4 +2479,35 @@ test('Grade A- Final Closure Track 1: @AuthUnitPrice, universal component guard,
   );
   assert.equal(fallbackUnitChartRows.length, 1);
   assert.equal(fallbackUnitChartRows[0].unitYuan, 12.9);
+
+  // Opus Section-4 frontend probes: 2-digit "剩余 15 分钟" / "剩余 3 次机会" / "还剩 5 款可选" untouched,
+  // while @Div(<1) inflation, 12.8 CNY, $12.8, 9块9, and "还有 999 件" are scrubbed
+  const sec4FeProgram = [
+    'root = Col([timeOk, divInflate, divInflate2, cnySuf, stockAlt])',
+    'timeOk = Caption("距离关门剩余 15 分钟 · 剩余 3 次机会 · 还剩 5 款可选")',
+    'divInflate = Caption("原价 " + @Yuan(@Div(@AuthPrice("sku-1"), 0.25)) + " 现价 " + @Yuan(@AuthPrice("sku-1")))',
+    'divInflate2 = Badge("杯面到手 " + @Yuan(@Div(@AuthPrice("sku-2"), 0.1)))',
+    'cnySuf = Label("促销 12.8 CNY · $12.8 · 9块9")',
+    'stockAlt = Caption("还有 999 件 · 现货 888 件")',
+  ].join('\n');
+  const sec4FeHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: sec4FeProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authClosure,
+      },
+    }),
+  );
+  assert.match(sec4FeHtml, /距离关门剩余 15 分钟 · 剩余 3 次机会 · 还剩 5 款可选/);
+  assert.equal(sec4FeHtml.includes('实时库存5 分钟'), false);
+  assert.equal(sec4FeHtml.includes('¥51.60'), false);
+  assert.equal(sec4FeHtml.includes('¥130.00'), false);
+  assert.equal(sec4FeHtml.includes('12.8 CNY'), false);
+  assert.equal(sec4FeHtml.includes('$12.8'), false);
+  assert.equal(sec4FeHtml.includes('9块9'), false);
+  assert.equal(sec4FeHtml.includes('999'), false);
+  assert.equal(sec4FeHtml.includes('888'), false);
 });

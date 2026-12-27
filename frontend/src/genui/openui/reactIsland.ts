@@ -186,12 +186,12 @@ const Sub = defineFunction({
 
 const Div = defineFunction({
   name: 'Div',
-  description: 'Divide a by b safely',
+  description: 'Divide a by b safely (divisor must be >= 1)',
   params: z.object({ a: z.number(), b: z.number() }),
   returns: z.number(),
   fn: ({ a, b }) => {
     const denom = toNum(b, 0);
-    return denom > 0 ? Number((toNum(a, 0) / denom).toFixed(2)) : 0;
+    return denom >= 1 ? Number((toNum(a, 0) / denom).toFixed(2)) : 0;
   },
 });
 

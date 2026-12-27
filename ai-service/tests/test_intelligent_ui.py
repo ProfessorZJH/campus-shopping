@@ -1058,10 +1058,9 @@ def test_s3_all_six_opus_reaudit_bypasses_and_nfkc_closed():
     # Probe 3: bare numeric total NOT in CampusBudgetSummary is desensitized (never lied to @Sum)
     assert "total = 19.9" not in patched and "19.9" not in patched
     assert 'b2 = Badge("合计 " + "实时锁定价", "info")' in patched
-    # Probe 4: Chart matched price corrected, ghost row DROPPED (never written as 0)
-    assert 'name: "日式浓汤泡面", priceYuan: 13.9' in patched
+    # Probe 4: Chart unrecognized price/ghost rows DROPPED (never guessed or written as 0)
+    assert 'ch = Caption("")' in patched
     assert "幽灵商品" not in patched and "priceYuan: 0" not in patched
-    assert '"bar"' in patched and '"name"' in patched and '["priceYuan"]' in patched
     assert "8.8" not in patched and "3.3" not in patched
     # Probe 5: nested @Mul compiled; standalone literal-only @Sum zeroed
     assert 'sub1 = @LineTotal("sku-1", $q1)' in patched
@@ -1500,6 +1499,31 @@ def test_grade_a_final_closure_desensitize_only_and_red_team_probes():
     splitter = SingleStreamInterleavedSplitter()
     assert not hasattr(splitter, "_scan_jsx_chunk")
     assert not hasattr(splitter, "_ui_mode")
+
+    # 6. Final 4 Opus Section-4 probes: Chart subtotal kept / fake dropped, @Div <1 blocked, slash unit whitelist, 9块9 / 12.8 CNY / 剩余 3 次机会
+    sec4_prog = "\n".join([
+        "root = Col([cOk, cBad, divFake1, divFake2, slash1, slash2, slash3, col1, opp1])",
+        'cOk = Chart("bar", [{name: "无糖原叶乌龙茶", subtotal: 11.0}], "name", ["subtotal"])',
+        'cBad = Chart("bar", [{name: "无糖原叶乌龙茶", subtotal: 9.9}, {name: "无糖原叶乌龙茶", price: 8.8}], "name", ["subtotal"])',
+        'divFake1 = Caption("原价 " + @Yuan(@Div(@AuthPrice("sku-2"), 0.25)) + " 现价 " + @Yuan(@AuthPrice("sku-2")))',
+        'divFake2 = Badge("到手 " + @Yuan(@Div(@AuthPrice("sku-1"), 0.1)))',
+        'slash1 = Caption("合计 ¥19.40 / 4 人")',
+        'slash2 = Caption("¥99.00 /2人AA")',
+        'slash3 = Caption("RMB 12.8 / 12.8 CNY")',
+        'col1 = Caption("特惠 9块9 或 12块8")',
+        'opp1 = Caption("剩余 15 分钟 · 剩余 3 次机会 · 还剩 5 款可选")',
+    ])
+    sec4_out, _ = verify_and_hotpatch_openui_program(sec4_prog, authority_live)
+    assert 'subtotal: 11.0' in sec4_out, f"Valid 2x subtotal must not be overwritten to 5.5: {sec4_out}"
+    assert 'cBad = Caption("")' in sec4_out
+    assert '@Yuan(@Div(@AuthPrice("sku-2"), 0.25))' not in sec4_out
+    assert 'divFake1 = Caption("原价 " + "实时锁定价" + " 现价 " + @Yuan(@AuthPrice("sku-2")))' in sec4_out
+    assert 'divFake2 = Badge("到手 " + "实时锁定价")' in sec4_out
+    assert 'slash1 = Caption("合计 ¥19.40 / 4 人")' in sec4_out
+    assert 'slash2 = Caption("实时锁定价 /2人AA")' in sec4_out
+    assert 'slash3 = Caption("实时锁定价 / 实时锁定价")' in sec4_out
+    assert 'col1 = Caption("特惠 实时锁定价 或 实时锁定价")' in sec4_out
+    assert 'opp1 = Caption("剩余 15 分钟 · 剩余 3 次机会 · 还剩 5 款可选")' in sec4_out
 
     # 5. Style gate on iui_authority_guard.py: <=115 chars/line, zero __setitem__, zero comprehension mutations, zero nested ternaries
     guard_path = Path(__file__).resolve().parents[1] / "app" / "iui_authority_guard.py"

@@ -77,10 +77,10 @@ export interface AllowedAuthorityNumbers {
 }
 
 const CURRENCY_PATTERN_RE =
-  /(?:[-−]?(?:[¥￥]|(?<![A-Za-z])(?:RMB|CNY)\s*)[-−]?[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?|[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?\s*(?:元|块)钱?(?:\/(?:100ml|100g|件|瓶|包|支))?|[一二两兩三四五六七八九十百]+[块元](?:[一二两兩三四五六七八九毛角分]+|[零〇][一二两兩三四五六七八九分]+)?钱?)/gi;
+  /(?:[-−]?(?:[¥￥]|\$(?=\s*[\d０-９])|(?<![A-Za-z])(?:RMB|CNY)\s*)[-−]?[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?|[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?\s*(?:RMB|CNY)\b|[\d０-９]+\s*(?:元|块)\s*[\d０-９]{1,2}(?![\d０-９.．])|[\d０-９]+(?:[,，][\d０-９]{3})*(?:[.．][\d０-９]+)?\s*(?:元|块)钱?(?:\/(?:100ml|100g|500ml|500g|kg|ml|g|L|件|瓶|包|支|盒|袋|罐|杯|份|个))?|[一二两兩三四五六七八九十百]+[块元](?:[一二两兩三四五六七八九毛角分]+|[零〇][一二两兩三四五六七八九分]+)?钱?)/gi;
 
 const STOCK_PATTERN_RE =
-  /(?:(?:库存|余量)\s*[:：]?\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*[件瓶包份个盒袋罐支杯])?|(?:仅剩|还剩|剩余|只剩)\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*[件瓶包份个盒袋罐支杯]|(?!\s*(?:[.．]|分钟|小时|秒|天|米|公里|人|元|块|折|%|％))))/g;
+  /(?:(?:库存量?|余量)\s*[:：]?\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*[件瓶包份个盒袋罐支杯])?|(?:还有|现货)\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)\s*[件瓶包份个盒袋罐支杯]|(?:仅剩|还剩|剩余|只剩)\s*(?:[\d０-９]+|[一二两兩三四五六七八九十百]+)(?:\s*[件瓶包份个盒袋罐支杯]|(?!\s*(?:[\d０-９]|[一二两兩三四五六七八九十百]|[.．]|分钟|小时|秒|天|米|公里|人|元|块|折|%|％|次|款|种|家|店|门|位|名|步|轮|项|条|页))))/g;
 
 const FULL_WIDTH_DIGITS_RE = /[\d０-９]+/;
 const CHINESE_NUMERAL_RE = /[一二两兩三四五六七八九十百]+/;
@@ -581,11 +581,20 @@ function parseCurrencyTokenToCent(rawToken: string): number | null {
   if (CHINESE_NUMERAL_RE.test(rawToken) && !FULL_WIDTH_DIGITS_RE.test(rawToken)) {
     return parseColloquialChineseCurrencyToCent(rawToken);
   }
-  const normalized = rawToken
-    .normalize('NFKC')
-    .replace(/\/(?:100ml|100g|件|瓶|包|支)$/i, '')
+  const nfkc = rawToken.normalize('NFKC').trim();
+  const colloqDigits = /^([-−]?\d+)\s*[块元]\s*(\d{1,2})$/.exec(nfkc.replace(/−/g, '-'));
+  if (colloqDigits) {
+    const yuan = Math.abs(Number.parseInt(colloqDigits[1], 10));
+    const frac =
+      colloqDigits[2].length === 1
+        ? Number.parseInt(colloqDigits[2], 10) * 10
+        : Number.parseInt(colloqDigits[2], 10);
+    return yuan * 100 + frac;
+  }
+  const normalized = nfkc
+    .replace(/\/(?:100ml|100g|500ml|500g|kg|ml|g|L|件|瓶|包|支|盒|袋|罐|杯|份|个)$/i, '')
     .replace(/RMB|CNY/gi, '')
-    .replace(/[¥￥元块钱,，\s]/g, '')
+    .replace(/[¥￥$元块钱,，\s]/g, '')
     .replace(/−/g, '-');
   const num = Number(normalized);
   if (!Number.isFinite(num)) return null;
@@ -705,8 +714,15 @@ export function sanitizeOpenUiDisplayText(text: string, allowed: AllowedAuthorit
       const after = full.slice(offset + match.length);
       if (TOGETHER_IDIOM_FOLLOW_RE.test(after)) return match;
     }
+    const before = full.slice(Math.max(0, offset - 10), offset);
+    if (/(?:原价|划线价|市场价|门市价)\s*[:：]?\s*$/.test(before)) {
+      return '实时锁定价';
+    }
     const cent = parseCurrencyTokenToCent(match);
     if (cent === null) return match;
+    if (cent === 0 && /(?:原价|划线价|市场价|到手|现价|特价|折后)/.test(full)) {
+      return '实时锁定价';
+    }
     return isCentAllowed(cent, effectiveCents) ? match : '实时锁定价';
   });
   return afterCurrency.replace(STOCK_PATTERN_RE, (match) => {

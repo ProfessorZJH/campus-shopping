@@ -59,8 +59,12 @@ _CHART_UNIT_KEY_RE = re.compile(
     r"^(?:unitprice|unitpriceyuan|unityuan|折合单价)$",
     re.IGNORECASE,
 )
-_CHART_PRICE_KEY_RE = re.compile(
-    r"^(?:price|priceyuan|amount|cost|total|subtotal|价格|单价|金额|总价|小计)$",
+_CHART_SINGLE_PRICE_KEY_RE = re.compile(
+    r"^(?:price|priceyuan|价格|单价)$",
+    re.IGNORECASE,
+)
+_CHART_AGGREGATE_KEY_RE = re.compile(
+    r"^(?:amount|cost|total|subtotal|linetotal|totalyuan|金额|总价|小计)$",
     re.IGNORECASE,
 )
 _CHART_GENERIC_KEY_RE = re.compile(r"^(?:value|val|y)$", re.IGNORECASE)
@@ -119,18 +123,24 @@ _AUTH_PAIR_CALLS = frozenset({"@Sub", "@Clamp", "@Default"})
 _SAFE_TEXT_NODE_FNS = frozenset({"Label", "Caption", "Text"})
 
 _UNIT_SUFFIX_PAT = (
-    r"\s*/\s*(?:100ml|100g|"
-    r"(?![Rr][Mm][Bb]\b|[Cc][Nn][Yy]\b|[一二两三四五六七八九十百]+[块元])"
-    r"[A-Za-z0-9\u4e00-\u9fa5]+)"
+    r"\s*/\s*(?:100ml|100g|500ml|500g|1000ml|1kg|kg|ml|g|L|l|"
+    r"件|瓶|包|支|盒|袋|罐|杯|份|个|桶|提|箱|组|听|张|本)"
+    r"(?![A-Za-z0-9\u4e00-\u9fa5])"
+)
+_NON_STOCK_NEXT_PAT = (
+    r"\d|[一二两三四五六七八九十百]|\s*(?:分钟|小时|秒|天|米|公里|人|元|块|折|%"
+    r"|次|款|种|家|店|门|位|名|步|轮|项|条|页)"
 )
 _NFKC_TOKEN_RE = re.compile(
-    r"(?:库存|仅剩|还剩|剩余|只剩|余量)\s*:?\s*"
+    r"(?:库存量?|仅剩|还剩|剩余|只剩|余量)\s*:?\s*"
     r"(?P<stock_val>\d+|[一二两三四五六七八九十百]+)"
-    r"(?:\s*[件瓶包份个盒袋罐支]|"
-    r"(?!\d|[一二两三四五六七八九十百]|\s*(?:分钟|小时|秒|天|米|公里|人|元|块|折|%)))"
-    rf"|¥\s*(?P<cnum>\d+(?:,\d{{3}})*(?:\.\d+)?)(?P<cunit>{_UNIT_SUFFIX_PAT})?"
+    rf"(?:\s*[件瓶包份个盒袋罐支杯]|(?!{_NON_STOCK_NEXT_PAT}))"
+    r"|(?:还有|现货)\s*(?P<stock_alt>\d+|[一二两三四五六七八九十百]+)\s*[件瓶包份个盒袋罐支杯]"
+    rf"|(?:¥|\$(?=\s*\d))\s*(?P<cnum>\d+(?:,\d{{3}})*(?:\.\d+)?)(?P<cunit>{_UNIT_SUFFIX_PAT})?"
     rf"|(?:[Rr][Mm][Bb]|[Cc][Nn][Yy])\s*(?P<rnum>\d+(?:,\d{{3}})*(?:\.\d+)?)"
     rf"(?P<runit>{_UNIT_SUFFIX_PAT})?"
+    r"|(?P<rsuf_num>\d+(?:,\d{3})*(?:\.\d+)?)\s*(?:[Rr][Mm][Bb]|[Cc][Nn][Yy])\b"
+    r"|(?P<colloq_num>\d+\s*[块元]\s*\d{1,2})(?!\d|\.)"
     rf"|(?P<ynum>\d+(?:,\d{{3}})*(?:\.\d+)?)\s*(?:元|块)"
     rf"(?:(?P<yunit>{_UNIT_SUFFIX_PAT})"
     r"|(?P<ysuf>以内|以下|左右|预算|上限|内))?"
@@ -462,10 +472,20 @@ def _resolve_currency_replacement(
     force_desensitize: bool,
     in_openui_literal: bool,
 ) -> str:
-    if force_desensitize or has_fw_digit or match.group("cn_yuan") is not None:
+    if (
+        force_desensitize
+        or has_fw_digit
+        or match.group("cn_yuan") is not None
+        or match.group("colloq_num") is not None
+    ):
         return "实时锁定价"
 
-    num_raw = match.group("cnum") or match.group("rnum") or match.group("ynum")
+    num_raw = (
+        match.group("cnum")
+        or match.group("rnum")
+        or match.group("rsuf_num")
+        or match.group("ynum")
+    )
     if num_raw is None:
         return "实时锁定价"
     try:
@@ -537,7 +557,7 @@ def _scrub_text(
         end_orig = idx_map[match.end() - 1] + 1
         orig = text[start_orig:end_orig]
         has_fw_digit = any("\uff10" <= ch <= "\uff19" for ch in orig)
-        stock_val = match.group("stock_val")
+        stock_val = match.group("stock_val") or match.group("stock_alt")
         if stock_val is not None:
             rep = _resolve_stock_replacement(
                 stock_val,
@@ -750,11 +770,11 @@ def _is_auth_derived_expr(expr: str, auth_vars: set[str] | frozenset[str]) -> bo
         num, den = args[0].strip(), args[1].strip()
         if not _is_auth_derived_expr(num, auth_vars):
             return False
-        if den == "$people" or _is_auth_derived_expr(den, auth_vars):
+        if den == "$people":
             return True
-        if _NUM_RE.fullmatch(den):
+        if _INT_RE.fullmatch(den):
             try:
-                return float(den) > 0
+                return int(den) >= 1
             except ValueError:
                 return False
         return False
@@ -958,37 +978,46 @@ def _validate_chart_metric_value(
 ) -> str | None:
     parsed_call = _parse_single_call(val_raw)
     if parsed_call is not None and parsed_call[0] in ("@AuthPrice", "@AuthUnitPrice"):
-        fn_name, fn_args = parsed_call
+        _fn_name, fn_args = parsed_call
         if len(fn_args) != 1:
             return None
         sid = _unquote(fn_args[0])
         if not sid or _valid_price_cent(ctx["by_sku"].get(sid)) is None:
             return None
-        if fn_name == "@AuthUnitPrice" and _CHART_UNIT_KEY_RE.fullmatch(key_name):
-            if _valid_price_cent(ctx["by_sku"].get(sid)) is None:
-                return None
         return val_raw
 
     if _NUM_RE.fullmatch(val_raw):
         if matched_item is None:
             return None
+        try:
+            num_val = float(val_raw)
+        except ValueError:
+            return None
+        if num_val <= 0:
+            return None
+        val_cent = int(round(num_val * 100))
         if _CHART_UNIT_KEY_RE.fullmatch(key_name):
             uc = _unit_cent(matched_item)
-            if uc is None:
-                return None
-            return str(round(uc / 100.0, 2))
-        if _CHART_PRICE_KEY_RE.fullmatch(key_name):
+            if uc is not None and abs(val_cent - uc) <= 1:
+                return val_raw
+            return None
+        if _CHART_SINGLE_PRICE_KEY_RE.fullmatch(key_name):
+            pc = _valid_price_cent(matched_item)
+            if pc is not None and abs(val_cent - pc) <= 1:
+                return val_raw
+            return None
+        if _CHART_AGGREGATE_KEY_RE.fullmatch(key_name):
             pc = _valid_price_cent(matched_item)
             if pc is None:
                 return None
-            return str(round(pc / 100.0, 2))
+            avail = max(1, min(int(matched_item.get("available") or 1), 99))
+            for mult in range(1, avail + 1):
+                if abs(val_cent - mult * pc) <= 1:
+                    return val_raw
+            if key_name.lower() in ("total", "totalyuan", "总价") and val_cent in ctx["summaries"]:
+                return val_raw
+            return None
         if _CHART_GENERIC_KEY_RE.fullmatch(key_name):
-            try:
-                num_val = float(val_raw)
-            except ValueError:
-                return None
-            if num_val <= 0:
-                return None
             for allowed in _allowed_generic_chart_values(matched_item):
                 if abs(num_val - allowed) <= 1e-6:
                     return val_raw
