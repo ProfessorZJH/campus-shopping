@@ -232,7 +232,7 @@ test('OpenUI Intelligent UI Library security & streaming parser contract', async
     join(FRONTEND_SRC_ROOT, '../../ai-service/app/intelligent_ui.py'),
     'utf8',
   );
-  const exemplarBlocks = [...pySrc.matchAll(/:::iui\n([\s\S]*?)\n:::end/g)].map((m) => m[1]);
+  const exemplarBlocks = [...pySrc.matchAll(/:::iui\r?\n([\s\S]*?)\r?\n:::end/g)].map((m) => m[1]);
   assert.ok(exemplarBlocks.length >= 3, 'Expected >= 3 OpenUI Lang exemplars in intelligent_ui.py');
   const fullParser = createParser(schema);
   for (let idx = 0; idx < exemplarBlocks.length; idx++) {
@@ -303,8 +303,12 @@ test('openuiStaticCssPlugin enforces zero runtime <style> CSP compliance and pre
   }
 });
 
-test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules files, stubs katex/Prism, and fails closed on drift or missed targets', () => {
+test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules files, stubs katex/Prism, tree-shakes Lucide icons, and fails closed on drift or missed targets', () => {
   const nodeModulesRoot = join(FRONTEND_SRC_ROOT, '../node_modules');
+  const lucideTarget = join(
+    nodeModulesRoot,
+    '@openuidev/react-components/dist/components/_shared/icons/lucide/lucideDynamicImports.mjs',
+  );
   const realTargets = [
     join(nodeModulesRoot, '@openuidev/react-components/dist/styles/defaults.mjs'),
     join(nodeModulesRoot, '@openuidev/react-components/dist/styles/css.mjs'),
@@ -317,9 +321,15 @@ test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules fil
       '@openuidev/intelligent-ui-library/dist/components/ThemeProvider/ThemeProvider.mjs',
     ),
     join(nodeModulesRoot, '@openuidev/react-lang/dist/index.mjs'),
+    lucideTarget,
   ];
 
   const plugin = openuiStaticCssPlugin();
+  assert.equal(
+    plugin.config,
+    undefined,
+    'openuiStaticCssPlugin must not duplicate Vite manualChunks config()',
+  );
   plugin.configResolved({ command: 'build' });
   plugin.buildStart();
   plugin.transform('// host', '/app/frontend/src/genui/openui/OpenUiHost.vue');
@@ -333,8 +343,14 @@ test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules fil
       false,
       `Real file ${absTarget} must have zero document.head.appendChild(style) after transform`,
     );
+    if (absTarget === lucideTarget) {
+      assert.equal(transformed.code.includes('lucide-react/dynamicIconImports.mjs'), false);
+      assert.match(transformed.code, /lucide-react\/dist\/esm\/icons\/circle\.js/);
+      assert.match(transformed.code, /lucide-react\/dist\/esm\/icons\/circle-dot\.js/);
+      assert.match(transformed.code, /"circle": \(\) => Promise\.resolve\(\{ default:/);
+    }
   }
-  // All 5 real targets hit -> buildEnd succeeds cleanly
+  // All 6 real targets hit -> buildEnd succeeds cleanly
   assert.doesNotThrow(() => plugin.buildEnd());
 
   // Unused katex & PrismRenderer transitive bloat are stubbed out
@@ -373,7 +389,7 @@ test('P0-6 / P1-1 / P1-9: openuiStaticCssPlugin transforms real node_modules fil
   for (const driftedId of realTargets) {
     assert.throws(
       () => plugin.transform('export const driftedNoTargetPattern = 1;\n', driftedId),
-      /Expected CSP target pattern not found/,
+      /Expected (?:CSP target|lucide dynamic import) pattern not found/,
       `Drifted ${driftedId} must throw fail-closed error`,
     );
   }
@@ -1094,7 +1110,7 @@ test('P0-1 & P1-3: CampusProductRow authoritative binding, host pricing function
     AuthorityContext,
     CampusOpenUiErrorBoundary,
     CartBridgeContext,
-    createAuthoritativeOpenUiLibrary,
+    createCampusOpenUiLibrary,
   } = await import('../src/genui/openui/reactIsland.ts');
 
   const authority = {
@@ -1124,11 +1140,13 @@ test('P0-1 & P1-3: CampusProductRow authoritative binding, host pricing function
     },
   };
 
-  // 1. Authoritative host functions @AuthPrice, @LineTotal, @AuthStock
-  const authLib = createAuthoritativeOpenUiLibrary(authority.itemsBySku);
+  // 1. Authoritative host functions @AuthPrice, @LineTotal, @AuthStock via official createLibrary
+  const authLib = createCampusOpenUiLibrary({ current: authority });
   assert.equal(authLib.functions.AuthPrice.fn({ skuId: 'sku-real' }), 5.5);
+  assert.equal(authLib.functions.AuthPrice.fn({ skuId: 'sku-soldout' }), 0);
   assert.equal(authLib.functions.AuthPrice.fn({ skuId: 'sku-hallucinated' }), 0);
   assert.equal(authLib.functions.LineTotal.fn({ skuId: 'sku-real', qty: 3 }), 16.5);
+  assert.equal(authLib.functions.LineTotal.fn({ skuId: 'sku-soldout', qty: 2 }), 0);
   assert.equal(authLib.functions.LineTotal.fn({ skuId: 'sku-hallucinated', qty: 5 }), 0);
   assert.equal(authLib.functions.AuthStock.fn({ skuId: 'sku-real' }), 4);
   assert.equal(authLib.functions.AuthStock.fn({ skuId: 'sku-soldout' }), 0);
@@ -1362,4 +1380,340 @@ test('P0-4 & P1-2: Guide.vue handleIntelligentUiAction sends clean question with
     q1: '2',
     note: '少冰无糖',
   });
+});
+
+test('Plan B Track 1: explicit per-island authority isolation, all 6 Opus S3 render-layer probes, and unified normalizeUiState', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { Renderer } = await import('@openuidev/react-lang');
+  const { ThemeProvider } = await import('@openuidev/intelligent-ui-library');
+  const {
+    AuthorityContext,
+    campusOpenUiDarkTheme,
+    campusOpenUiLightTheme,
+    createCampusOpenUiLibrary,
+  } = await import('../src/genui/openui/reactIsland.ts');
+  const { normalizeUiState } = await import('../src/services/guide-conversation.js');
+  const { createAiStreamClient } = await import('../src/services/ai-stream-client.ts');
+
+  // 1. Global implicit authority channel is completely removed
+  const blockSrc = readFileSync(
+    join(FRONTEND_SRC_ROOT, 'genui/iui/IntelligentUiBlock.vue'),
+    'utf8',
+  );
+  const hostSrc = readFileSync(join(FRONTEND_SRC_ROOT, 'genui/openui/OpenUiHost.vue'), 'utf8');
+  const islandSrc = readFileSync(join(FRONTEND_SRC_ROOT, 'genui/openui/reactIsland.ts'), 'utf8');
+  assert.equal(blockSrc.includes('AUTHORITY_CHANNEL_SYMBOL'), false);
+  assert.equal(blockSrc.includes('data-iui-block-id'), false);
+  assert.match(blockSrc, /:authority="effectiveAuthority"/);
+  assert.match(hostSrc, /authority\?:\s*OpenUiAuthoritySnapshot\s*\|\s*null/);
+  assert.equal(islandSrc.includes('AUTHORITY_CHANNEL_SYMBOL'), false);
+  assert.equal(islandSrc.includes('data-iui-block-id'), false);
+  assert.equal(islandSrc.includes('createAuthoritativeOpenUiLibrary'), false);
+
+  // 2. Concurrent isolated library instances with zero global channel
+  const authA = {
+    budgetMaxCent: 3000,
+    defaultSkuIds: ['sku-1', 'sku-2'],
+    proposalQuantities: { 'sku-1': 1, 'sku-2': 1 },
+    itemsBySku: {
+      'sku-1': {
+        skuId: 'sku-1',
+        title: '招牌冰美式',
+        priceCent: 1290,
+        available: 6,
+        tradable: true,
+      },
+      'sku-2': {
+        skuId: 'sku-2',
+        title: '抹茶贝果',
+        priceCent: 1300,
+        available: 3,
+        tradable: true,
+      },
+      'sku-zero': {
+        skuId: 'sku-zero',
+        title: '异常零价商品',
+        priceCent: 0,
+        available: 5,
+        tradable: true,
+      },
+      'sku-off': {
+        skuId: 'sku-off',
+        title: '下架商品',
+        priceCent: 1100,
+        available: 5,
+        tradable: false,
+      },
+    },
+  };
+  const authB = {
+    budgetMaxCent: 5000,
+    itemsBySku: {
+      'sku-1': {
+        skuId: 'sku-1',
+        title: '大杯热拿铁',
+        priceCent: 1850,
+        available: 9,
+        tradable: true,
+      },
+    },
+  };
+  const libA = createCampusOpenUiLibrary({ current: authA });
+  const libB = createCampusOpenUiLibrary({ current: authB });
+
+  const isolatedProgram = [
+    'root = Col([Badge(@Yuan(@AuthPrice("sku-1"))), Badge(@Yuan(@LineTotal("sku-1", 2))), Caption("库存 " + @AuthStock("sku-1")), Caption("零价 " + @AuthPrice("sku-zero")), Caption("下架 " + @AuthPrice("sku-off"))])',
+  ].join('\n');
+  const htmlA = renderToStaticMarkup(
+    React.createElement(
+      AuthorityContext.Provider,
+      { value: authA },
+      React.createElement(
+        ThemeProvider,
+        { mode: 'light', lightTheme: campusOpenUiLightTheme, darkTheme: campusOpenUiDarkTheme },
+        React.createElement(Renderer, { response: isolatedProgram, library: libA }),
+      ),
+    ),
+  );
+  const htmlB = renderToStaticMarkup(
+    React.createElement(
+      AuthorityContext.Provider,
+      { value: authB },
+      React.createElement(
+        ThemeProvider,
+        { mode: 'light', lightTheme: campusOpenUiLightTheme, darkTheme: campusOpenUiDarkTheme },
+        React.createElement(Renderer, { response: isolatedProgram, library: libB }),
+      ),
+    ),
+  );
+  assert.match(htmlA, /¥12\.90/);
+  assert.match(htmlA, /¥25\.80/);
+  assert.match(htmlA, /库存 6/);
+  assert.match(htmlA, /零价 0/);
+  assert.match(htmlA, /下架 0/);
+  assert.equal(htmlA.includes('¥18.50'), false);
+
+  assert.match(htmlB, /¥18\.50/);
+  assert.match(htmlB, /¥37\.00/);
+  assert.match(htmlB, /库存 9/);
+  assert.equal(htmlB.includes('¥12.90'), false);
+
+  // 3. All 6 Opus S3 adversarial probes are blocked/sanitized while legitimate totals & budget survive
+  const s3Program = [
+    'root = Col([p1, p2, p3, p4, p5, p6, legitTotal, legitBudget])',
+    'total = 19.9',
+    'p1 = Label("特价 ¥9.90")',
+    'p2 = Button("¥5 加购")',
+    'p3 = Caption("只要 9.9 元")',
+    'p4 = Badge("合计 " + @Yuan(total))',
+    'p5 = Chart([{name: "幻觉新品", priceYuan: 8.8}], "bar", "name", ["priceYuan"])',
+    'p6 = Label("特惠 ¥１２")',
+    'legitTotal = Badge("核验合计 " + @Yuan(@Sum([@LineTotal("sku-1", 1), @LineTotal("sku-2", 1)])))',
+    'legitBudget = Caption("30元预算")',
+  ].join('\n');
+  const s3Html = renderToStaticMarkup(
+    React.createElement(
+      AuthorityContext.Provider,
+      { value: authA },
+      React.createElement(
+        ThemeProvider,
+        { mode: 'light', lightTheme: campusOpenUiLightTheme, darkTheme: campusOpenUiDarkTheme },
+        React.createElement(Renderer, { response: s3Program, library: libA }),
+      ),
+    ),
+  );
+  for (const leaked of ['¥9.90', '¥5 ', '9.9 元', '¥19.90', '8.8', '¥１２', '¥12']) {
+    assert.equal(
+      s3Html.includes(leaked),
+      false,
+      `Opus S3 probe value "${leaked}" must NEVER render when authority is active`,
+    );
+  }
+  assert.match(s3Html, /实时锁定价/);
+  assert.match(s3Html, /¥25\.90/);
+  assert.match(s3Html, /30元预算/);
+
+  // 4. Unified normalizeUiState in guide-conversation.js & direct delegation in ai-stream-client.ts
+  assert.equal(normalizeUiState(null), null);
+  assert.deepEqual(
+    normalizeUiState({
+      selectedSkuIds: ['sku-1'],
+      itemQuantities: { 'sku-1': 2 },
+      activeCanvasTab: 'proposal',
+    }),
+    {
+      selectedSkuIds: ['sku-1'],
+      itemQuantities: { 'sku-1': 2 },
+      activeCanvasTab: 'proposal',
+    },
+  );
+  assert.deepEqual(
+    normalizeUiState({
+      selectedSkuIds: ['sku-1'],
+      itemQuantities: { 'sku-1': 2 },
+      activeCanvasTab: 'proposal',
+      canvasVariables: {},
+    }),
+    {
+      selectedSkuIds: ['sku-1'],
+      itemQuantities: { 'sku-1': 2 },
+      activeCanvasTab: 'proposal',
+    },
+  );
+
+  const manyVars = {};
+  for (let i = 1; i <= 15; i += 1) {
+    manyVars[`$k${i}`] = `val_${i}_` + 'x'.repeat(30);
+  }
+  manyVars.ctrl = 'ok\x00\x07\nline';
+  const normalizedMany = normalizeUiState({
+    selectedSkuIds: ['sku-1'],
+    itemQuantities: { 'sku-1': 1 },
+    activeCanvasTab: 'bag',
+    canvasVariables: manyVars,
+  });
+  assert.equal(Object.keys(normalizedMany.canvasVariables).length, 12);
+  assert.equal(Object.prototype.hasOwnProperty.call(normalizedMany.canvasVariables, 'k1'), true);
+  assert.equal(Object.prototype.hasOwnProperty.call(normalizedMany.canvasVariables, 'k13'), false);
+  assert.equal(normalizedMany.canvasVariables.k1.length, 24);
+
+  const normalizedCtrl = normalizeUiState({
+    selectedSkuIds: [],
+    itemQuantities: {},
+    activeCanvasTab: null,
+    canvasVariables: {
+      $budget: 30,
+      note: '少冰\x00\n去糖',
+      'bad-key!': 'drop',
+      __proto__: 'evil',
+    },
+  });
+  assert.deepEqual(normalizedCtrl.canvasVariables, { budget: '30', note: '少冰去糖' });
+
+  let capturedBody = null;
+  const streamClient = createAiStreamClient({
+    streamRequest: async (_path, opts) => {
+      capturedBody = opts.body;
+      await opts.onEvent('completed', {
+        schemaVersion: 2,
+        seq: 1,
+        revision: 1,
+        conversationId: 'conv-unified-1',
+        data: { conversationId: 'conv-unified-1', answer: 'ok', proposal: null },
+      });
+    },
+  });
+  await streamClient.streamTurn({
+    question: '测试统一通道',
+    uiState: {
+      selectedSkuIds: ['sku-1'],
+      itemQuantities: { 'sku-1': 2 },
+      activeCanvasTab: 'proposal',
+      canvasVariables: { $people: 3, 'bad!': 'no' },
+    },
+  });
+  assert.deepEqual(capturedBody.uiState, {
+    selectedSkuIds: ['sku-1'],
+    itemQuantities: { 'sku-1': 2 },
+    activeCanvasTab: 'proposal',
+    canvasVariables: { people: '3' },
+  });
+
+  // 5. Dynamic $qN / $people / $budget Frame-0 evaluation (before useEffect) & live :authority truth signature updates
+  const { OpenUiIslandRuntime, computeAuthorityTruthSignature } =
+    await import('../src/genui/openui/reactIsland.ts');
+  const noopBridge = {
+    reportSkuQty() {},
+    reportBudgetYuan() {},
+    reportVariables() {},
+  };
+  const dynamicQtyProgram = [
+    'root = Col([sumBadge, aaBadge, budgetCap, r1, r2])',
+    '$budget = 45',
+    'people = 4',
+    'q1 = 2',
+    'q2 = 1',
+    'total = @Sum([@LineTotal("sku-1", q1), @LineTotal("sku-2", q2)])',
+    'perPerson = @Round(@Div(total, people), 2)',
+    'sumBadge = Badge("合计 " + @Yuan(total))',
+    'aaBadge = Badge("人均 " + @Yuan(perPerson))',
+    'budgetCap = Caption("当前上限 45元")',
+    'r1 = CampusProductRow("sku-1", "招牌冰美式", "中杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), q1)',
+    'r2 = CampusProductRow("sku-2", "抹茶贝果", "单个", @AuthPrice("sku-2"), @AuthStock("sku-2"), q2)',
+  ].join('\n');
+  const authInitial = {
+    proposalId: 'draft-dyn-1',
+    totalCent: 2590,
+    proposalQuantities: { 'sku-1': 1, 'sku-2': 1 },
+    defaultSkuIds: ['sku-1', 'sku-2'],
+    itemsBySku: authA.itemsBySku,
+  };
+  const frame0Html = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: dynamicQtyProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authInitial,
+      },
+    }),
+  );
+  assert.match(frame0Html, /合计 ¥38\.80/, 'Modified $q1=2 total must not be scrubbed on Frame 0');
+  assert.match(frame0Html, /人均 ¥9\.70/, 'Modified AA per-person must not be scrubbed on Frame 0');
+  assert.match(
+    frame0Html,
+    /当前上限 45元/,
+    'Declared $budget=45 when budgetMaxCent is null must survive Frame 0',
+  );
+  assert.equal(frame0Html.includes('实时锁定价'), false);
+
+  // Live :authority update (price change ¥12.90 -> ¥15.00 and sold-out available -> 0) updates signature & totals
+  const authRepriced = {
+    ...authInitial,
+    itemsBySku: {
+      ...authInitial.itemsBySku,
+      'sku-1': { ...authInitial.itemsBySku['sku-1'], priceCent: 1500 },
+    },
+  };
+  const authSoldOut = {
+    ...authInitial,
+    itemsBySku: {
+      ...authInitial.itemsBySku,
+      'sku-1': { ...authInitial.itemsBySku['sku-1'], priceCent: 1500, available: 0 },
+    },
+  };
+  assert.notEqual(
+    computeAuthorityTruthSignature(authInitial),
+    computeAuthorityTruthSignature(authRepriced),
+  );
+  assert.notEqual(
+    computeAuthorityTruthSignature(authRepriced),
+    computeAuthorityTruthSignature(authSoldOut),
+  );
+  const repricedHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: dynamicQtyProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authRepriced,
+      },
+    }),
+  );
+  assert.match(repricedHtml, /合计 ¥43\.00/);
+  const soldOutHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: dynamicQtyProgram,
+        streaming: false,
+        mode: 'light',
+        bridge: noopBridge,
+        authority: authSoldOut,
+      },
+    }),
+  );
+  assert.match(soldOutHtml, /合计 ¥13\.00/, 'Sold-out SKU must clamp @LineTotal to 0');
 });

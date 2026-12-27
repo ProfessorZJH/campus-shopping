@@ -87,6 +87,9 @@ export function registerSfcTestHooks() {
         const lines = exportsList.map(
           (name) => `export const ${name} = (...args) => globalThis.Vue.${name}(...args);`,
         );
+        lines.push(
+          'export const defineAsyncComponent = (...args) => (typeof globalThis.Vue?.defineAsyncComponent === "function" ? globalThis.Vue.defineAsyncComponent(...args) : { name: "AsyncComponentStub" });',
+        );
         lines.push('export default globalThis.Vue;');
         return { format: 'module', shortCircuit: true, source: lines.join('\n') };
       }

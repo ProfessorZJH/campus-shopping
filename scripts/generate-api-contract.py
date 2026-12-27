@@ -57,6 +57,9 @@ def java_type_schema(text):
                                'page': {'type': 'integer'}, 'size': {'type': 'integer'},
                                'total': {'type': 'integer', 'format': 'int64'}, 'hasNext': {'type': 'boolean'}}}
     if text.startswith('Map<'):
+        parts = split_top(text[4:-1])
+        if len(parts) == 2 and parts[1] not in {'Object', '?'}:
+            return {'type': 'object', 'additionalProperties': java_type_schema(parts[1])}
         return {'type': 'object', 'additionalProperties': True}
     if text in {'int', 'Integer'}: return {'type': 'integer', 'format': 'int32'}
     if text in {'long', 'Long'}: return {'type': 'integer', 'format': 'int64'}

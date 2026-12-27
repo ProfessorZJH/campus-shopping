@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   mountOpenUiReactIsland,
   type OpenUiAssistantActionPayload,
+  type OpenUiAuthoritySnapshot,
   type OpenUiIslandHandle,
   type ReactOpenUiBridge,
 } from './reactIsland.ts';
@@ -11,9 +12,11 @@ const props = withDefaults(
   defineProps<{
     code: string;
     streaming?: boolean;
+    authority?: OpenUiAuthoritySnapshot | null;
   }>(),
   {
     streaming: false,
+    authority: null,
   },
 );
 
@@ -117,6 +120,7 @@ function syncIslandImmediate() {
     streaming: Boolean(props.streaming),
     mode: readColorMode(),
     bridge,
+    authority: props.authority ?? null,
     onReady: handleIslandReady,
     onAssistantAction: handleAssistantAction,
   });
@@ -146,6 +150,7 @@ onMounted(() => {
     streaming: Boolean(props.streaming),
     mode: readColorMode(),
     bridge,
+    authority: props.authority ?? null,
     onReady: handleIslandReady,
     onAssistantAction: handleAssistantAction,
   });
@@ -158,7 +163,7 @@ onMounted(() => {
   }
 });
 
-watch([() => props.code, () => props.streaming], () => {
+watch([() => props.code, () => props.streaming, () => props.authority], () => {
   scheduleSyncIsland();
 });
 

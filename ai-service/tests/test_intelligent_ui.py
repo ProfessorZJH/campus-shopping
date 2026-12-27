@@ -633,14 +633,14 @@ def test_parse_fast_lock_directive_and_enforce_authoritative_campus_rows():
         ],
     })
 
-    # Hallucinated prices & stocks in both CampusProductRow and @Mul MUST be overwritten to Java truth
+    # Hallucinated prices & stocks in both CampusProductRow and @Mul MUST compile to @AuthPrice/@AuthStock/@LineTotal
     wrong_row = 'item1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯, 浓汤", 9.9, 999, $q1, "/img/a.png")'
     fixed_row = enforce_authoritative_campus_rows(wrong_row, authority)
-    assert fixed_row == 'item1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯, 浓汤", 13.9, 18, $q1, "/img/a.png")'
+    assert fixed_row == 'item1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯, 浓汤", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)'
 
     wrong_mul = "total = @Sum([@Mul(9.9, $q1), @Mul($q2, 99.5)])"
     fixed_mul = enforce_authoritative_campus_rows(wrong_mul, authority)
-    assert fixed_mul == "total = @Sum([@Mul(13.9, $q1), @Mul($q2, 12.0)])"
+    assert fixed_mul == 'total = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])'
 
 
 def test_verify_and_hotpatch_openui_program_repairs_positional_and_safety_defects():
@@ -686,9 +686,10 @@ def test_verify_and_hotpatch_openui_program_repairs_positional_and_safety_defect
     assert 'badYt = Caption("")' in patched
     assert "HtmlView(" not in patched and "YouTube(" not in patched
     assert 'hdr = Title("30元夜宵搭配", "md")' in patched
-    assert "@Mul(13.9, $q1)" in patched and "@Mul(12.0, $q2)" in patched
-    assert 'CampusProductRow("sku-1", "泡面", "双杯", 13.9, 15, $q1)' in patched
-    assert 'CampusProductRow("sku-2", "乌龙茶", "1.5L", 12.0, 42, $q2)' in patched
+    assert '@LineTotal("sku-1", $q1)' in patched and '@LineTotal("sku-2", $q2)' in patched
+    assert 'CampusProductRow("sku-1", "泡面", "双杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)' in patched
+    assert 'CampusProductRow("sku-2", "乌龙茶", "1.5L", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2)' in patched
+    assert "8.8" not in patched and "7.7" not in patched and "999" not in patched and "888" not in patched
 
     # Clean program needs zero hotpatches
     patched_again, hotpatched_again = verify_and_hotpatch_openui_program(patched, authority)
@@ -808,7 +809,7 @@ def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
         "available": 5,
     }
 
-    # Bypass 1: direct infix `<num> * $qN` and `$qN * <num>`
+    # Bypass 1: direct infix `<num> * $qN` and `$qN * <num>` -> canonical @LineTotal
     infix_prog = "\n".join([
         "sub1 = 9.9 * $q1",
         "sub2 = $q2 * 88.5",
@@ -816,8 +817,10 @@ def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
         'r2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 12.0, 49, $q2)',
     ])
     fixed_infix = enforce_authoritative_campus_rows(infix_prog, authority)
-    assert "sub1 = 13.9 * $q1" in fixed_infix
-    assert "sub2 = $q2 * 12.0" in fixed_infix
+    assert 'sub1 = @LineTotal("sku-1", $q1)' in fixed_infix
+    assert 'sub2 = @LineTotal("sku-2", $q2)' in fixed_infix
+    assert 'CampusProductRow("sku-1", "日式浓汤泡面", "双杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)' in fixed_infix
+    assert 'CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2)' in fixed_infix
     assert "9.9" not in fixed_infix and "88.5" not in fixed_infix
 
     # Bypass 2: variable-held price `p1 = 9.9` with `@Mul(p1, $q1)` and `p2 * $q2` + multi-SKU reuse conflict
@@ -833,11 +836,13 @@ def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
         'r2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 12.0, 49, $q2)',
     ])
     fixed_var = enforce_authoritative_campus_rows(var_prog, authority)
-    assert "p1 = 13.9" in fixed_var
-    assert "p2 = 12.0" in fixed_var
-    assert "sub3 = $q2 * 12.0" in fixed_var
-    assert "sub4 = @Mul(13.9, $q1)" in fixed_var
-    assert "9.9" not in fixed_var and "77.7" not in fixed_var
+    assert 'p1 = @AuthPrice("sku-1")' in fixed_var
+    assert 'p2 = @AuthPrice("sku-2")' in fixed_var
+    assert 'sub1 = @LineTotal("sku-1", $q1)' in fixed_var
+    assert 'sub2 = @LineTotal("sku-2", $q2)' in fixed_var
+    assert 'sub3 = @LineTotal("sku-2", $q2)' in fixed_var
+    assert 'sub4 = @LineTotal("sku-1", $q1)' in fixed_var
+    assert "9.9" not in fixed_var and "77.7" not in fixed_var and "1.1" not in fixed_var
 
     # Bypass 3: Table / TextContent / Callout / subtitle unverified ¥99.00 & 库存 999
     text_prog = "\n".join([
@@ -877,9 +882,9 @@ def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
     assert 'rowFake = Caption("")' in patched_bad
     assert 'rowZero = Caption("")' in patched_bad
     assert 'rowMiss = Caption("")' in patched_bad
-    assert "subFake = @Mul(0, $q2)" in patched_bad
-    assert "subZero = @Mul(0, $q3)" in patched_bad
-    assert "subMiss = @Mul(0, $q4)" in patched_bad
+    assert "subFake = 0" in patched_bad
+    assert "subZero = 0" in patched_bad
+    assert "subMiss = 0" in patched_bad
 
     # Bypass 5: `@Mul` and `*` BEFORE `CampusProductRow` with swapped `$q1 -> sku-2`, `$q2 -> sku-1`
     swapped_prog = "\n".join([
@@ -891,10 +896,11 @@ def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
         'r2 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 8.8, 888, $q2)',
     ])
     patched_swapped, _ = verify_and_hotpatch_openui_program(swapped_prog, authority)
-    assert "sub1 = @Mul(12.0, $q1)" in patched_swapped
-    assert "sub2 = 13.9 * $q2" in patched_swapped
-    assert 'CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", 12.0, 49, $q1)' in patched_swapped
-    assert 'CampusProductRow("sku-1", "日式浓汤泡面", "双杯", 13.9, 18, $q2)' in patched_swapped
+    assert 'sub1 = @LineTotal("sku-2", $q1)' in patched_swapped
+    assert 'sub2 = @LineTotal("sku-1", $q2)' in patched_swapped
+    assert 'CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q1)' in patched_swapped
+    assert 'CampusProductRow("sku-1", "日式浓汤泡面", "双杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q2)' in patched_swapped
+    assert "9.9" not in patched_swapped and "8.8" not in patched_swapped and "999" not in patched_swapped and "888" not in patched_swapped
 
     # Idempotency check
     reparsed, hp2 = verify_and_hotpatch_openui_program(patched_swapped, authority)
@@ -915,6 +921,9 @@ def test_p0_2_parse_fast_lock_directive_budget_unit_disambiguation():
         ("# @lock sku-1:1 | budget=3000 | title=测试", 3000),
         ("# @lock sku-1:1 | budgetCent=30 | title=测试", 30),
         ("# @lock sku-1:1 | budget=¥25.5 | title=测试", 2550),
+        ("# @lock sku-1:1 | budget=500 | title=测试", 50000),
+        ("# @lock sku-1:1 | budget=501 | title=测试", 50100),
+        ("# @lock sku-1:1 | budget=600 | title=测试", 60000),
     ]
     for directive, expected_cent in cases:
         parsed = parse_fast_lock_directive(directive)
@@ -953,6 +962,7 @@ def test_p1_10_main_does_not_pass_api_key_into_compiler_service_key(monkeypatch)
         llm_model="deepseek-chat",
         redis_enabled=False,
     )
+    monkeypatch.setenv("AI_SERVICE_API_KEY", settings.api_key)
     client = TestClient(create_app(settings))
     resp = client.post(
         "/v1/agent/run",
@@ -965,4 +975,251 @@ def test_p1_10_main_does_not_pass_api_key_into_compiler_service_key(monkeypatch)
         },
     )
     assert resp.status_code == 200
-    assert seen_calls == [(None, None)]
+    assert seen_calls == []
+    assert orig_fn() == ""
+    assert settings.api_key not in orig_fn()
+
+
+def test_s3_all_six_opus_reaudit_bypasses_and_nfkc_closed():
+    from app.intelligent_ui import (
+        OPENUI_LANG_COMPONENT_SPEC,
+        verify_and_hotpatch_openui_program,
+    )
+
+    for fn_name in ("@AuthPrice(", "@LineTotal(", "@AuthStock("):
+        assert fn_name in OPENUI_LANG_COMPONENT_SPEC
+
+    authority = build_authority_from_locked_draft({
+        "draftId": "d-s3",
+        "draftHash": "h-s3",
+        "budgetCent": 3000,
+        "totalCent": 2940,
+        "items": [
+            {
+                "slot": 1,
+                "skuId": "sku-1",
+                "title": "日式浓汤泡面",
+                "priceCent": 1390,
+                "available": 18,
+                "quantity": 1,
+                "imageUrl": "/media/noodle-auth.png",
+            },
+            {
+                "slot": 2,
+                "skuId": "sku-2",
+                "title": "无糖原叶乌龙茶",
+                "priceCent": 1550,
+                "available": 49,
+                "quantity": 1,
+                "imageUrl": "/media/tea-auth.png",
+            },
+        ],
+    })
+
+    adversarial_prog = "\n".join([
+        "root = Col([mainCard])",
+        "$q1 = 1",
+        "$q2 = 1",
+        "sub1 = @Mul(@Mul(9.9, 1), $q1)",
+        "total = 19.9",
+        "total2 = @Sum([9.9, 8.8])",
+        'l1 = Label("特价 ¥9.90")',
+        'b1 = Button("¥5 加购", Action([@Set($q1, 1)]), "outline", "primary", "sm")',
+        'c1 = Caption("只要 9.9 元")',
+        'c2 = Caption("立减后 8.8块")',
+        'b2 = Badge("合计 " + @Yuan(total), "info")',
+        'ch = Chart("bar", [{name: "日式浓汤泡面", priceYuan: 8.8}, {name: "幽灵商品", priceYuan: 3.3}], "name", ["priceYuan"])',
+        'l2 = Label("特惠 ¥１２")',
+        'c3 = Caption("惊爆价 ¥９.９０")',
+        'r1 = CampusProductRow("sku-1", "假标题", "双杯", 9.9, 999, $q1, "/evil.png")',
+        'r2 = CampusProductRow("sku-2", "假茶名", "1.5L", 8.8, 888, $q2, "/evil2.png")',
+        "mainCard = Card([l1, b1, c1, c2, b2, ch, l2, c3, r1, r2])",
+    ])
+
+    patched, hp1 = verify_and_hotpatch_openui_program(adversarial_prog, authority)
+    assert len(hp1) >= 10
+    # Probe 1: Label & Button unverified currency scrubbed
+    assert 'l1 = Label("特价 实时锁定价")' in patched
+    assert 'b1 = Button("实时锁定价 加购", Action([@Set($q1, 1)]), "outline", "primary", "sm")' in patched
+    assert "¥9.90" not in patched and "¥5" not in patched
+    # Probe 2: 元 / 块 currency scrubbed
+    assert 'c1 = Caption("只要 实时锁定价")' in patched
+    assert 'c2 = Caption("立减后 实时锁定价")' in patched
+    assert "9.9 元" not in patched and "8.8块" not in patched
+    # Probe 3: bare numeric total compiled to @Sum([@LineTotal(...)])
+    assert "total = 19.9" not in patched and "19.9" not in patched
+    assert 'total = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])' in patched
+    # Probe 4: Chart data object literals corrected/zeroed while keeping chart keys intact
+    assert 'name: "日式浓汤泡面", priceYuan: 13.9' in patched
+    assert 'name: "幽灵商品", priceYuan: 0' in patched
+    assert '"bar"' in patched and '"name"' in patched and '["priceYuan"]' in patched
+    assert "8.8" not in patched and "3.3" not in patched
+    # Probe 5: nested @Mul & literal-only @Sum compiled
+    assert 'sub1 = @LineTotal("sku-1", $q1)' in patched
+    assert 'total2 = @Sum([@LineTotal("sku-1", $q1), @LineTotal("sku-2", $q2)])' in patched
+    assert "9.9" not in patched
+    # Probe 6: Full-width NFKC digits scrubbed
+    assert 'l2 = Label("特惠 实时锁定价")' in patched
+    assert 'c3 = Caption("惊爆价 实时锁定价")' in patched
+    assert "１２" not in patched and "９.９０" not in patched
+    # Canonical CampusProductRow title, @AuthPrice, @AuthStock, imageUrl
+    assert 'CampusProductRow("sku-1", "日式浓汤泡面", "双杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1, "/media/noodle-auth.png")' in patched
+    assert 'CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2, "/media/tea-auth.png")' in patched
+
+    # Strict idempotency
+    reparsed, hp2 = verify_and_hotpatch_openui_program(patched, authority)
+    assert hp2 == []
+    assert reparsed == patched
+
+
+def test_s1_exemplar_tails_and_streaming_tail_prose_scrub_unverified_prices(monkeypatch):
+    import json
+    import re
+    from typing import Any
+    from app.agent_loop import run_agent_turn
+    from app.provider_stream import AgentStreamChunk
+
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    # 1. None of the 4 exemplars contain hardcoded total/SKU ¥ prices in tail_md or @Mul in :::iui
+    for name, exemplar in (
+        ("BUDGET", OPENUI_LANG_EXEMPLAR_BUDGET),
+        ("COMPARE", OPENUI_LANG_EXEMPLAR_COMPARE),
+        ("GROUP", OPENUI_LANG_EXEMPLAR_GROUP),
+        ("STUDY_CAFFEINE", OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE),
+    ):
+        ui_block = exemplar.split(":::iui\n", 1)[1].split("\n:::end", 1)[0]
+        tail_md = exemplar.split(":::end", 1)[1]
+        assert "@LineTotal(" in ui_block, f"{name} must use @LineTotal"
+        assert "@AuthPrice(" in ui_block and "@AuthStock(" in ui_block, f"{name} must use @AuthPrice/@AuthStock"
+        assert "@Mul(" not in ui_block, f"{name} must not use @Mul"
+        assert not re.search(r"[¥￥]\s*\d", tail_md), f"{name} tail_md must not hardcode ¥ prices: {tail_md!r}"
+        for forbidden in ("¥25.90", "¥5.50", "¥9.95", "¥24.90"):
+            assert forbidden not in tail_md
+
+    # 2. Streaming fast-lane tail_md AND Round 1 tail_md scrub split 2-char chunks while keeping verified prices & user budget
+    candidates = [
+        {"skuId": "sku-1", "title": "日式浓汤泡面", "priceCent": 1390, "available": 18, "merchantName": "北苑站"},
+        {"skuId": "sku-2", "title": "无糖原叶乌龙茶", "priceCent": 1200, "available": 49, "merchantName": "学一店"},
+    ]
+    tail_text = "组合实算 ¥25.90，单品 ¥13.90，30元以内搞定；绝不该出现的 ¥9.90、9.9 元、¥１２ 和 库存 999。"
+    split_tail_chunks = [tail_text[i : i + 2] for i in range(0, len(tail_text), 2)]
+
+    def _locked_draft_resp(_n: str, _a: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_s1_1",
+                "draftHash": "h_s1_1",
+                "planTitle": "夜宵搭配",
+                "renderMode": "intelligent_ui",
+                "budgetCent": 3000,
+                "totalCent": 2590,
+                "totalYuan": "¥25.90",
+                "items": [
+                    {"slot": 1, "skuId": "sku-1", "title": "日式浓汤泡面", "priceCent": 1390, "available": 18, "quantity": 1},
+                    {"slot": 2, "skuId": "sku-2", "title": "无糖原叶乌龙茶", "priceCent": 1200, "available": 49, "quantity": 1},
+                ],
+            },
+        }
+
+    # 2a. Fast-lane 2-char streaming tail_md
+    class FastTailProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            yield AgentStreamChunk(kind="content", text="已为您锁定校内现货组合。\n")
+            yield AgentStreamChunk(
+                kind="content",
+                text=(
+                    ":::iui\n"
+                    "root = Col([mainCard])\n"
+                    "# @lock sku-1:1,sku-2:1 | budget=30元 | title=夜宵搭配\n"
+                    "$q1 = 1\n"
+                    "$q2 = 1\n"
+                    'sub1 = @LineTotal("sku-1", $q1)\n'
+                    'sub2 = @LineTotal("sku-2", $q2)\n'
+                    "total = @Sum([sub1, sub2])\n"
+                    'r1 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1)\n'
+                    'r2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2)\n'
+                    "mainCard = Card([r1, r2])\n"
+                    ":::end\n"
+                ),
+            )
+            for piece in split_tail_chunks:
+                yield AgentStreamChunk(kind="content", text=piece)
+
+    fast_events: list[tuple[str, dict[str, Any]]] = []
+    res_fast = run_agent_turn(
+        provider=FastTailProvider(),
+        tool_executor=_locked_draft_resp,
+        question="30元以内买夜宵泡面和无糖乌龙茶",
+        emit_event=lambda ev, p: fast_events.append((ev, p)),
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+    fast_streamed_ans = "".join(p["text"] for ev, p in fast_events if ev == "answer_delta")
+    for text_check in (fast_streamed_ans, res_fast.artifacts[0]["payload"]["tailMarkdown"]):
+        assert "¥25.90" in text_check
+        assert "¥13.90" in text_check
+        assert "30元" in text_check
+        assert "9.90" not in text_check and "9.9 元" not in text_check
+        assert "¥１２" not in text_check and "１２" not in text_check
+        assert "999" not in text_check
+        assert "实时锁定价" in text_check and "实时库存" in text_check
+
+    # 2b. Round 1 2-char streaming tail_md
+    class Round1TailProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                yield AgentStreamChunk(
+                    kind="tool_calls",
+                    finish_reason="tool_calls",
+                    tool_calls=[{
+                        "id": "c_r1_lock",
+                        "type": "function",
+                        "function": {
+                            "name": "commit_recommendation_draft",
+                            "arguments": json.dumps({
+                                "planTitle": "夜宵搭配",
+                                "budgetCent": 3000,
+                                "renderMode": "intelligent_ui",
+                                "items": [
+                                    {"skuId": "sku-1", "quantity": 1, "reason": "热食"},
+                                    {"skuId": "sku-2", "quantity": 1, "reason": "无糖"},
+                                ],
+                            }),
+                        },
+                    }],
+                )
+                return
+            yield AgentStreamChunk(kind="content", text="已锁定组合。\n:::iui\nroot = Col([mainCard])\n$q1 = 1\nmainCard = Card([CampusProductRow(\"sku-1\", \"日式浓汤泡面\", \"双杯\", @AuthPrice(\"sku-1\"), @AuthStock(\"sku-1\"), $q1)])\n:::end\n")
+            for piece in split_tail_chunks:
+                yield AgentStreamChunk(kind="content", text=piece)
+
+    r1_events: list[tuple[str, dict[str, Any]]] = []
+    res_r1 = run_agent_turn(
+        provider=Round1TailProvider(),
+        tool_executor=_locked_draft_resp,
+        question="30元以内买夜宵泡面和无糖乌龙茶",
+        emit_event=lambda ev, p: r1_events.append((ev, p)),
+        enable_intelligent_ui=True,
+        enable_single_pass_fast_lock=False,
+    )
+    r1_streamed_ans = "".join(p["text"] for ev, p in r1_events if ev == "answer_delta")
+    for text_check in (r1_streamed_ans, res_r1.artifacts[0]["payload"]["tailMarkdown"]):
+        assert "¥25.90" in text_check
+        assert "¥13.90" in text_check
+        assert "30元" in text_check
+        assert "9.90" not in text_check and "9.9 元" not in text_check
+        assert "¥１２" not in text_check and "１２" not in text_check
+        assert "999" not in text_check
+        assert "实时锁定价" in text_check and "实时库存" in text_check

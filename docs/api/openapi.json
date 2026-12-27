@@ -31493,7 +31493,10 @@
           },
           "customCounters": {
             "type": "object",
-            "additionalProperties": true,
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
             "description": "自定义业务与运行态计数器键值映射"
           }
         },
@@ -33671,7 +33674,10 @@
           },
           "itemQuantities": {
             "type": "object",
-            "additionalProperties": true,
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            },
             "description": "当前在导购画布中调整的 SKU 数量映射（最多 20 项，服务端自动收敛至 1～99）"
           },
           "activeCanvasTab": {
@@ -33680,7 +33686,9 @@
           },
           "canvasVariables": {
             "type": "object",
-            "additionalProperties": true,
+            "additionalProperties": {
+              "type": "string"
+            },
             "description": "当前在生成式导购画布中调整的受控交互参数映射（如预算、人数、睡眠时间等，最多 12 项、单值最长 24 字符，纯辅助上下文）"
           }
         },

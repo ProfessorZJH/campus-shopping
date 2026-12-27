@@ -396,6 +396,10 @@ class AgentToolGatewayAndTruthLockTest {
         // 若实时目录返回非空集合但该 SKU 已下架/缺失，必须拒绝恢复
         when(catalog.availableOffers(anyList())).thenReturn(List.of(a));
         assertTrue(gw.verifyAndRecoverSignedDraft(claims, delimWire).isEmpty(), "实时目录确认 SKU 已缺失时应拒绝恢复");
+
+        // S2: 若实时目录返回空集合（草稿内全部 SKU 均已下架/删除），同样必须拒绝恢复，严禁跳过回填放行旧快照
+        when(catalog.availableOffers(anyList())).thenReturn(List.of());
+        assertTrue(gw.verifyAndRecoverSignedDraft(claims, delimWire).isEmpty(), "实时目录返回空集合（全部下架）时必须拒绝恢复");
     }
 
     @Test

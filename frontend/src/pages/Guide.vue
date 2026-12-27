@@ -17,9 +17,14 @@ import { DEMO_CHAT, DEMO_PRODUCTS } from '../services/demo.js';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
 import { abortableWait, normalizeMessageBlocks } from '../services/guide-conversation.js';
 import {
+  buildInterleavedLiveIuiBlocks,
   buildUiStatePayload,
   computeCanvasProposalTotal,
+  formatGuideHistoryTime as formatHistoryTime,
+  formatGuideTime as formatTime,
+  resolveComposerKeyAction,
   resolveDefaultCanvasTab,
+  resolveNextOpenUiSource,
   sanitizeCanvasVariables,
 } from '../services/guide-workspace.js';
 import {
@@ -69,21 +74,13 @@ import {
   GUIDE_QUICK_ATTRIBUTE_FILTERS,
   resolveGuideDegradedNotice,
 } from '../services/product-attributes';
-import * as VueRuntime from 'vue';
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 
-const GuideCommandPalette =
-  typeof VueRuntime.defineAsyncComponent === 'function'
-    ? VueRuntime.defineAsyncComponent(() => import('../components/GuideCommandPalette.vue'))
-    : { name: 'GuideCommandPaletteStub' };
+const GuideCommandPalette = defineAsyncComponent(
+  () => import('../components/GuideCommandPalette.vue'),
+);
 
-export function resolveComposerKeyAction(event, { disabled = false, text = '' } = {}) {
-  if (!event || event.key !== 'Enter') return 'noop';
-  if (event.shiftKey) return 'newline';
-  if (event.isComposing || event.keyCode === 229) return 'noop';
-  if (disabled || !String(text || '').trim()) return 'prevent';
-  return 'submit';
-}
+export { buildInterleavedLiveIuiBlocks, resolveComposerKeyAction, resolveNextOpenUiSource };
 
 let openUiPreloadScheduled = false;
 
@@ -102,76 +99,6 @@ export function preloadOpenUiHost() {
     }
   }
   return true;
-}
-
-/**
- * @param {unknown} prevOpenui
- * @param {Record<string, any> | null | undefined} [payload]
- * @returns {string}
- */
-export function resolveNextOpenUiSource(prevOpenui, payload = {}) {
-  if (payload?.reset) {
-    return typeof payload?.openui === 'string' ? payload.openui : '';
-  }
-  if (typeof payload?.openui === 'string') {
-    return payload.openui;
-  }
-  if (typeof payload?.openuiDelta === 'string') {
-    return String(prevOpenui || '') + payload.openuiDelta;
-  }
-  return String(prevOpenui || '');
-}
-
-export function buildInterleavedLiveIuiBlocks(
-  iuiBlock,
-  fullText = '',
-  splitLen = null,
-  explicitLead = '',
-) {
-  if (!iuiBlock) return [];
-  const raw = String(fullText || '');
-  let leadText = '';
-  let tailText = '';
-  if (splitLen === null || splitLen === undefined) {
-    leadText = raw || String(explicitLead || '');
-    tailText = '';
-  } else {
-    const clamped = Math.max(0, Math.min(raw.length, Number(splitLen) || 0));
-    leadText = raw.slice(0, clamped) || (raw.length === 0 ? String(explicitLead || '') : '');
-    tailText = raw.slice(clamped);
-  }
-  return [
-    ...(leadText.trim()
-      ? [
-          {
-            id: 'blk-md-lead',
-            index: 0,
-            kind: 'markdown',
-            component: null,
-            status: 'streaming',
-            text: leadText,
-            props: null,
-          },
-        ]
-      : []),
-    {
-      ...iuiBlock,
-      index: 1,
-    },
-    ...(tailText.trim()
-      ? [
-          {
-            id: 'blk-md-tail',
-            index: 2,
-            kind: 'markdown',
-            component: null,
-            status: 'streaming',
-            text: tailText,
-            props: null,
-          },
-        ]
-      : []),
-  ];
 }
 
 const prompts = [
@@ -380,23 +307,6 @@ function persistActiveConversationId(id, actor) {
   }
   syncConversationHash(cleanId);
 }
-
-const formatTime = () =>
-  new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-
-const formatHistoryTime = (value) => {
-  if (!value) return '暂无时间';
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? '暂无时间'
-    : date.toLocaleString('zh-CN', {
-        month: 'numeric',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      });
-};
 
 function seedQuantitiesFromItems(items) {
   const map = {};
