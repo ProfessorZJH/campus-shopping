@@ -57,6 +57,7 @@ const props = withDefaults(
     sameStoreUnavailable?: boolean;
     hideBudgetBar?: boolean;
     hideCompareToggle?: boolean;
+    allowCanvasExpand?: boolean;
     isMobile?: boolean;
   }>(),
   {
@@ -71,6 +72,7 @@ const props = withDefaults(
     sameStoreUnavailable: false,
     hideBudgetBar: false,
     hideCompareToggle: false,
+    allowCanvasExpand: false,
     isMobile: false,
   },
 );
@@ -236,7 +238,7 @@ function stockBadgeText(item: Recommendation): string {
         </div>
 
         <button
-          v-if="!previewStage"
+          v-if="!previewStage && allowCanvasExpand"
           type="button"
           class="genui-canvas-expand-btn"
           @click="$emit('open-canvas', viewMode === 'compare' ? 'compare' : 'proposal')"

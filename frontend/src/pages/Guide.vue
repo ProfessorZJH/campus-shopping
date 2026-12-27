@@ -80,6 +80,25 @@ export function resolveComposerKeyAction(event, { disabled = false, text = '' } 
   return 'submit';
 }
 
+let openUiPreloadScheduled = false;
+
+export function preloadOpenUiHost() {
+  if (openUiPreloadScheduled || typeof window === 'undefined') return false;
+  openUiPreloadScheduled = true;
+  const trigger = () => {
+    void import('../genui/openui/OpenUiHost.vue').catch(() => {});
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(trigger, { timeout: 600 });
+  } else {
+    const timer = setTimeout(trigger, 150);
+    if (timer && typeof timer === 'object' && typeof timer.unref === 'function') {
+      timer.unref();
+    }
+  }
+  return true;
+}
+
 export function buildInterleavedLiveIuiBlocks(
   iuiBlock,
   fullText = '',
@@ -380,7 +399,7 @@ export default {
     HomeImageSearchModal,
   },
   setup() {
-    const useLegacyGuide = ref(true);
+    const useLegacyGuide = ref(false);
     const openLogin = (options) => openAuthModal(options);
     const bagRefreshKey = ref(0);
     const canvasOpen = ref(false);
@@ -537,7 +556,6 @@ export default {
     });
     let revealPacer = null;
     let revealBlockPacer = null;
-    let prewarmTimer = null;
     let liveIuiBlock = null;
     let liveIuiLeadSplitLen = null;
     let liveIuiExplicitLead = '';
@@ -1117,15 +1135,7 @@ export default {
         ensureWorkspaceLoaded();
         syncCartBadgeCount();
         refreshUserMemory();
-        if (typeof window !== 'undefined' && typeof Worker !== 'undefined') {
-          prewarmTimer = setTimeout(() => {
-            prewarmTimer = null;
-            void import('../genui/openui/OpenUiHost.vue').catch(() => {});
-            import('../genui/iui/sharedClient.ts')
-              .then((m) => m.prewarmSharedSandboxClient?.())
-              .catch(() => {});
-          }, 60);
-        }
+        preloadOpenUiHost();
       }
       if (preview) {
         messages.value = DEMO_CHAT.map((m, idx) => ({
@@ -1154,10 +1164,6 @@ export default {
     });
 
     onUnmounted(() => {
-      if (prewarmTimer !== null) {
-        clearTimeout(prewarmTimer);
-        prewarmTimer = null;
-      }
       if (hiddenUndoTimer !== null) {
         clearTimeout(hiddenUndoTimer);
         hiddenUndoTimer = null;
@@ -2651,14 +2657,33 @@ export default {
       activeCanvasTab.value = tab;
     }
 
-    /** 在右侧画布内检视商品详情，不离开当前对话流也不丢失滚动位置。 */
+    /** 检视商品详情：在极简 `/ai` 视图直接打开商品详情或平滑定位至工作台，旧模式仍走右侧画布。 */
     function openDetail(item) {
       if (!item) return;
+      highlightedSkuId.value = String(item.skuId || '');
+      if (!useLegacyGuide.value) {
+        if (item.productId && (preview || item.detailAvailable !== false)) {
+          go('/detail/' + encodeURIComponent(item.productId));
+          return;
+        }
+        if (typeof document !== 'undefined') {
+          const el =
+            document.querySelector('[data-testid="intelligent-ui-block"]') ||
+            document.querySelector('.recommendation-panel');
+          if (el && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            return;
+          }
+        }
+        if (item.title) {
+          notify(`${item.title}${item.specKey ? ' · ' + item.specKey : ''}`);
+        }
+        return;
+      }
       if (activeCanvasTab.value !== 'detail') {
         previousCanvasTab.value = activeCanvasTab.value;
       }
       inspectedItem.value = item;
-      highlightedSkuId.value = String(item.skuId || '');
       activeCanvasTab.value = 'detail';
       canvasOpen.value = true;
       maybeAutoCollapseSidebarForCanvas();
@@ -3237,7 +3262,7 @@ export default {
         'has-proposal': showProposal,
         'is-sidebar-collapsed': sidebarCollapsed,
         'is-mobile-sidebar-open': mobileDrawerOpen,
-        'is-canvas-open': canvasOpen && !isSheetCanvasViewport,
+        'is-canvas-open': useLegacyGuide && canvasOpen && !isSheetCanvasViewport,
       }"
     >
       <div
@@ -3430,6 +3455,7 @@ export default {
 
           <div class="guide-topbar-right">
             <button
+              v-if="useLegacyGuide"
               type="button"
               class="guide-canvas-toggle"
               :class="{ 'is-active': canvasOpen }"
@@ -3443,6 +3469,15 @@ export default {
               <em v-else-if="displayItems.length > 0" class="guide-canvas-pill-dot">
                 {{ displayItems.length }}
               </em>
+            </button>
+            <button
+              v-else-if="store.cartCount > 0"
+              type="button"
+              class="guide-topbar-cart-pill"
+              aria-label="查看购物车"
+              @click="go('/cart')"
+            >
+              <span>购物车 · {{ store.cartCount }}</span>
             </button>
           </div>
         </header>
@@ -3523,6 +3558,7 @@ export default {
           </div>
 
           <GuidePreviewStrip
+            v-if="useLegacyGuide"
             :thinking="thinking"
             :reconnecting="reconnecting"
             :cancel-requested="cancelRequested"
@@ -3592,60 +3628,15 @@ export default {
                     <span>{{ chip.label }}</span>
                   </button>
                 </div>
-                <div v-else class="guide-constraint-bar" aria-label="发问约束选项">
-                  <button
-                    v-for="opt in STRUCTURED_BUDGET_OPTIONS"
-                    :key="opt.cent"
-                    type="button"
-                    class="guide-constraint-chip"
-                    :class="{ 'is-active': activeBudgetCent === opt.cent }"
-                    :aria-pressed="activeBudgetCent === opt.cent"
-                    :disabled="thinking || openingConversation"
-                    @click="toggleBudgetConstraint(opt.cent)"
-                  >
-                    <span>{{ opt.label }}</span>
-                  </button>
+                <div v-else-if="!preview" class="guide-constraint-bar is-minimal-actions">
                   <button
                     type="button"
-                    class="guide-constraint-chip"
-                    :class="{ 'is-active': sameStoreOnly }"
-                    :aria-pressed="sameStoreOnly"
-                    :disabled="thinking || openingConversation"
-                    @click="toggleSameStoreConstraint"
-                  >
-                    <Icon name="store" :size="12" />
-                    <span>同店自提</span>
-                  </button>
-                  <button
-                    v-for="attrOpt in GUIDE_QUICK_ATTRIBUTE_FILTERS"
-                    :key="attrOpt.id"
-                    type="button"
-                    class="guide-constraint-chip is-attr-filter"
-                    :class="{ 'is-active': selectedAttributeFilterIds.includes(attrOpt.id) }"
-                    :aria-pressed="selectedAttributeFilterIds.includes(attrOpt.id)"
-                    :disabled="thinking || openingConversation"
-                    @click="toggleAttributeFilter(attrOpt.id)"
-                  >
-                    <span>{{ attrOpt.label }}</span>
-                  </button>
-                  <button
-                    v-if="!preview"
-                    type="button"
-                    class="guide-constraint-chip is-camera"
+                    class="guide-composer-quiet-action"
                     :disabled="thinking"
                     @click="openImageSearchTrigger"
                   >
-                    <Icon name="camera" :size="12" />
+                    <Icon name="camera" :size="13" />
                     <span>拍照搭单</span>
-                  </button>
-                  <button
-                    v-if="hasActiveConstraints"
-                    type="button"
-                    class="guide-constraint-apply-btn"
-                    :disabled="thinking || openingConversation || proposalBusy"
-                    @click="applyActiveConstraintsNow"
-                  >
-                    {{ hasConversationContext ? '按条件重算' : '立即推荐' }}
                   </button>
                 </div>
               </template>
@@ -3656,6 +3647,7 @@ export default {
 
       <!-- 右侧 ChatGPT Canvas 风格三标签交互购物画布（桌面可拖拽调宽分栏 / 移动自适应 Bottom Sheet） -->
       <GuideCanvasPane
+        v-if="useLegacyGuide"
         :open="canvasOpen"
         :active-tab="activeCanvasTab"
         :items="displayItems"

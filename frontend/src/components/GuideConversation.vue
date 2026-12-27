@@ -692,10 +692,10 @@ async function copyMessageContent(message: Message, index: number) {
 
 function canOpenCanvasForMessage(message: Message, index: number): boolean {
   if (message.role === 'user') return false;
+  if (messageHasUiComponent(message, 'intelligent_ui')) return false;
   return (
     messageHasUiComponent(message, 'proposal_cards') ||
     messageHasUiComponent(message, 'compare_matrix') ||
-    messageHasUiComponent(message, 'intelligent_ui') ||
     isMessageActiveProposalOwner(index) ||
     Boolean(message.proposalSnapshot?.items?.length)
   );

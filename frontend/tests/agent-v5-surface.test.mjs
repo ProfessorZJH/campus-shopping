@@ -17,7 +17,21 @@ registerSfcTestHooks();
  * into executable Vue 3 ESM components for behavioral SSR rendering tests.
  */
 registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.endsWith('openui/OpenUiHost.vue')) {
+      return { url: 'campus-test:openui-host-stub', shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
   load(url, context, nextLoad) {
+    if (url === 'campus-test:openui-host-stub') {
+      return {
+        format: 'module',
+        shortCircuit: true,
+        source:
+          'export default { props: ["code", "streaming"], emits: ["ready", "draft-change"], render() { return null; } };',
+      };
+    }
     if (!url.endsWith('.vue')) {
       return nextLoad(url, context);
     }
@@ -98,8 +112,6 @@ if (typeof globalThis.sessionStorage === 'undefined') {
 
 const { createGuideConversationTransport } = await import('../src/services/guide-conversation.js');
 const { buildFollowUpChips } = await import('../src/services/guide-helpers.ts');
-const { resetSharedSandboxClientForTest, setSharedSandboxClientFactoryForTest } =
-  await import('../src/genui/iui/sharedClient.ts');
 const { default: BuyerThoughtTrace } = await import('../src/components/BuyerThoughtTrace.vue');
 const { default: MemoryChipsBar } = await import('../src/components/MemoryChipsBar.vue');
 const { default: GuideConversation } = await import('../src/components/GuideConversation.vue');
@@ -117,39 +129,6 @@ async function renderSfc(component, props = {}) {
     },
   });
   return renderToString(app);
-}
-
-function createFakeSandboxClient() {
-  const calls = { loadProgram: [] };
-  return {
-    calls,
-    async loadProgram(program, _limits, opts) {
-      calls.loadProgram.push({ program, opts });
-      return {
-        protocolVersion: 'genui-proto/1.0.0',
-        identity: program.identity,
-        programVersion: program.programVersion || 1,
-        renderSequence: 1,
-        tree: { id: 'root', component: 'Stack', props: {}, children: [] },
-        activeEventIds: [],
-        patches: [],
-        reconcileStats: { patchedNodes: 0, replacedNodes: 0, totalNodes: 1 },
-        executionMs: 1,
-        stateKeys: [],
-        warnings: [],
-        proposalDraft: [{ skuId: 'sku-1', quantity: 1 }],
-        proposalBudgetCent: 2000,
-      };
-    },
-    async setAuthority() {
-      return null;
-    },
-    async dispatchEvent() {
-      return null;
-    },
-    async dispose() {},
-    terminate() {},
-  };
 }
 
 function baseConversationProps(overrides = {}) {
@@ -356,12 +335,7 @@ test('MemoryChipsBar renders dietary, taste, pickup, budget chips with remove/cl
   assert.equal(emptyHtml.includes('data-testid="memory-chips-bar"'), false);
 });
 
-test('GuideConversation mounts IntelligentUiBlock cleanly and deduplicates cancelled pill', async (t) => {
-  resetSharedSandboxClientForTest();
-  const fakeClient = createFakeSandboxClient();
-  setSharedSandboxClientFactoryForTest(() => fakeClient);
-  t.after(() => resetSharedSandboxClientForTest());
-
+test('GuideConversation mounts IntelligentUiBlock cleanly and deduplicates cancelled pill', async () => {
   const iuiItem = {
     skuId: 'sku-1',
     productId: 'prod-1',
@@ -409,21 +383,15 @@ test('GuideConversation mounts IntelligentUiBlock cleanly and deduplicates cance
               props: {
                 conversationId: 'conv-v5',
                 messageId: 'a1',
+                protocolVersion: 'openui-lang-v1',
+                format: 'openui-lang',
+                openui: 'root = Col([Title("无糖茶方案")])',
                 authority: {
                   proposalId: 'prop-1',
                   proposalStatus: 'PENDING',
                   budgetMaxCent: 2000,
                   items: [iuiItem],
                   itemsBySku: { 'sku-1': iuiItem },
-                },
-                program: {
-                  code: 'export default function() {}',
-                  programVersion: 1,
-                  identity: {
-                    conversationId: 'conv-v5',
-                    messageId: 'a1',
-                    instanceId: 'iui-1',
-                  },
                 },
               },
             },
@@ -436,12 +404,59 @@ test('GuideConversation mounts IntelligentUiBlock cleanly and deduplicates cance
   assert.match(iuiHtml, /data-testid="intelligent-ui-block"/);
   assert.match(iuiHtml, /is-breakout-wide is-ui-hydrated/);
   assert.match(iuiHtml, /首选东方树叶乌龙茶。/);
-  assert.equal(fakeClient.calls.loadProgram.length, 1);
-  assert.equal(fakeClient.calls.loadProgram[0].program.identity.messageId, 'a1');
-  assert.equal(
-    fakeClient.calls.loadProgram[0].program.authority.itemsBySku['sku-1'].title,
-    '东方树叶乌龙茶',
+  assert.match(iuiHtml, /data-testid="iui-locked-skeleton"/);
+
+  // Legacy fallback block without `openui` must render authoritative truth fallback in SSR
+  const fallbackHtml = await renderSfc(
+    GuideConversation,
+    baseConversationProps({
+      showProposal: true,
+      activeProposalId: 'prop-1',
+      displayItems: [iuiItem],
+      selectedIds: ['sku-1'],
+      itemQuantities: { 'sku-1': 1 },
+      total: 450,
+      messages: [
+        { id: 'u1-fb', role: 'user', content: '20元内无糖茶', time: '刚刚' },
+        {
+          id: 'a1-fb',
+          role: 'assistant',
+          content: '首选东方树叶乌龙茶。',
+          time: '刚刚',
+          blocks: [
+            {
+              id: 'blk-md-fb',
+              kind: 'markdown',
+              text: '首选东方树叶乌龙茶。',
+              status: 'done',
+            },
+            {
+              id: 'blk-iui-fb',
+              kind: 'ui',
+              component: 'intelligent_ui',
+              status: 'done',
+              props: {
+                conversationId: 'conv-v5',
+                messageId: 'a1-fb',
+                authority: {
+                  proposalId: 'prop-1',
+                  proposalStatus: 'PENDING',
+                  budgetMaxCent: 2000,
+                  items: [iuiItem],
+                  itemsBySku: { 'sku-1': iuiItem },
+                },
+              },
+            },
+          ],
+        },
+      ],
+    }),
   );
+
+  assert.match(fallbackHtml, /data-testid="intelligent-ui-block"/);
+  assert.match(fallbackHtml, /is-breakout-wide is-ui-hydrated/);
+  assert.match(fallbackHtml, /data-testid="iui-truth-fallback"/);
+  assert.match(fallbackHtml, /东方树叶乌龙茶/);
 
   // Empty cancelled message must NOT duplicate "已停止生成" with .chat-cancelled-pill
   const emptyCancelHtml = await renderSfc(

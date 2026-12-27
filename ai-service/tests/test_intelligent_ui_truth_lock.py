@@ -1,7 +1,12 @@
-"""验证 Intelligent UI 严格绑定 LockedDraftSnapshot 真相锁与失败时优雅回退（Task 5.1）。"""
+"""验证单引擎 OpenUI Lang Intelligent UI 严格绑定 LockedDraftSnapshot 真相锁与异常时优雅回退。"""
 from __future__ import annotations
 
+import json
+from typing import Any
+
 from app import intelligent_ui as iui
+from app.agent_loop import run_agent_turn
+from app.provider_stream import AgentStreamChunk
 
 
 def _sample_locked_draft():
@@ -49,51 +54,106 @@ def test_authority_preserves_locked_slot_order_and_prices():
     assert [it["slot"] for it in auth["items"]] == [1, 2]
     assert [it["priceCent"] for it in auth["items"]] == [450, 900]
     assert auth["budgetMaxCent"] == 2000
+    assert auth["items"][0]["sugarLabel"] == "无糖"
+    assert auth["items"][0]["caffeineLabel"] == "无咖啡因"
 
 
-def test_build_locked_iui_gracefully_returns_none_when_compiler_unavailable(monkeypatch):
-    monkeypatch.setattr(iui, "compiler_available", lambda: False)
-    assert iui.build_locked_intelligent_ui_program(object(), _sample_locked_draft(), "对比饮品") is None
+def test_openui_turn_falls_back_to_native_when_iui_disabled(monkeypatch):
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "false")
 
-
-def test_build_locked_iui_repairs_once_and_falls_back_on_persistent_failure(monkeypatch):
-    monkeypatch.setattr(iui, "compiler_available", lambda: True)
-
-    class _FakeProvider:
+    class _Provider:
         def __init__(self):
             self.calls = 0
 
-        def stream_complete(self, _prompt, _payload, json_mode=False):
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
             self.calls += 1
-            return iter(["<Box><Text>demo</Text></Box>"])
+            if self.calls == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c1",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": json.dumps({
+                                        "planTitle": "无糖饮品糖度价格对比",
+                                        "items": [{"skuId": "sku-1", "quantity": 1, "reason": "无糖乌龙"}],
+                                        "budgetCent": 2000,
+                                        "renderMode": "intelligent_ui",
+                                    }),
+                                },
+                            }
+                        ],
+                    )
+                ])
+            return iter([
+                AgentStreamChunk(kind="content", text="已锁定 **[#1] 东方树叶乌龙茶**（¥4.50）与 **[#2] 元气森林白桃气泡水**（¥9.00）。"),
+                AgentStreamChunk(kind="done", finish_reason="stop"),
+            ])
 
-    class _FakeClient:
-        def __init__(self, *args, **kwargs):
-            pass
+    res = run_agent_turn(
+        provider=_Provider(),
+        tool_executor=lambda _n, _a: {"status": "LOCKED", "draft": _sample_locked_draft()},
+        question="对比两款饮品",
+        enable_intelligent_ui=True,
+    )
+    assert len(res.artifacts) == 1
+    assert res.artifacts[0]["artifactType"] == "recommendation"
+    assert res.diagnostics["iuiFallback"] is True
 
-        def push_chunk(self, chunk, is_final=False):
-            return {"program": {"code": "export default () => null;"}}
 
-        def dispose(self):
-            pass
+def test_openui_turn_falls_back_gracefully_when_openui_root_invalid(monkeypatch):
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
 
-    monkeypatch.setattr(iui, "IncrementalCompileClient", _FakeClient)
+    class _InvalidOpenUiProvider:
+        def __init__(self):
+            self.calls = 0
 
-    # 1) 首次预检失败，修复后通过
-    verify_calls = {"n": 0}
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return iter([
+                    AgentStreamChunk(
+                        kind="tool_calls",
+                        finish_reason="tool_calls",
+                        tool_calls=[
+                            {
+                                "id": "c1",
+                                "type": "function",
+                                "function": {
+                                    "name": "commit_recommendation_draft",
+                                    "arguments": json.dumps({
+                                        "planTitle": "无糖饮品糖度价格对比",
+                                        "items": [
+                                            {"skuId": "sku-1", "quantity": 1, "reason": "无糖乌龙"},
+                                            {"skuId": "sku-2", "quantity": 1, "reason": "清爽气泡"},
+                                        ],
+                                        "budgetCent": 2000,
+                                        "renderMode": "intelligent_ui",
+                                    }),
+                                },
+                            }
+                        ],
+                    )
+                ])
+            return iter([
+                AgentStreamChunk(kind="content", text="先看推荐方案：\n:::iui\nnot valid openui program\n:::end\n两款均为无糖饮品，按需选择即可。"),
+                AgentStreamChunk(kind="done", finish_reason="stop"),
+            ])
 
-    def _verify_once_fail(prog, auth):
-        verify_calls["n"] += 1
-        assert [it["skuId"] for it in auth["items"]] == ["sku-1", "sku-2"]
-        return {"ok": True} if verify_calls["n"] >= 2 else {"ok": False, "errorCode": "REF_ERROR", "message": "x not defined"}
-
-    monkeypatch.setattr(iui, "verify_program_in_quickjs", _verify_once_fail)
-    prov = _FakeProvider()
-    built = iui.build_locked_intelligent_ui_program(prov, _sample_locked_draft(), "对比饮品")
-    assert built is not None
-    assert built["draftId"] == "drf_iui_1"
-    assert prov.calls == 2
-
-    # 2) 修复后仍失败 -> 返回 None（由调用方回退原生 Artifact）
-    monkeypatch.setattr(iui, "verify_program_in_quickjs", lambda _p, _a: {"ok": False, "errorCode": "REF_ERROR", "message": "still broken"})
-    assert iui.build_locked_intelligent_ui_program(_FakeProvider(), _sample_locked_draft(), "对比饮品") is None
+    emitted: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=_InvalidOpenUiProvider(),
+        tool_executor=lambda _n, _a: {"status": "LOCKED", "draft": _sample_locked_draft()},
+        question="对比两款饮品",
+        emit_event=lambda ev, p: emitted.append((ev, p)),
+        enable_intelligent_ui=True,
+    )
+    assert len(res.artifacts) == 1
+    assert res.artifacts[0]["artifactType"] == "recommendation"
+    assert res.diagnostics["iuiFirstCompileOk"] is False
+    assert res.diagnostics["iuiFallback"] is True
+    assert any(ev == "artifact_locked" and p["artifactType"] == "recommendation" for ev, p in emitted)

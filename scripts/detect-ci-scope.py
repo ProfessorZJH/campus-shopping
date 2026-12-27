@@ -108,7 +108,7 @@ def compute_scope(event_name: str, changed_files: list[str] | None) -> dict[str,
             selected["delivery_images"] = True
             matched = True
 
-        if path.startswith(("frontend/", "genui-engine/")):
+        if path.startswith("frontend/"):
             selected["frontend"] = True
             selected["browser"] = True
             matched = True
