@@ -1574,3 +1574,429 @@ def test_single_pass_fast_lock_skips_policy_and_order_queries_and_honors_tool_di
     assert not any(ev == "artifact_delta" for ev, _ in emitted)
 
 
+def test_p0_2_budget_ceiling_reconciliation_and_canvas_variables_rendering(monkeypatch):
+    from app.agent_loop import build_agent_messages, build_round1_messages
+
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    canvas_state = {
+        "selectedSkuIds": ["sku-1"],
+        "itemQuantities": {"sku-1": 1},
+        "canvasVariables": {"budget": 18, "sleepHour": 24},
+    }
+    msg_a = build_agent_messages("帮我重选夜宵", ui_canvas_state=canvas_state)[0]["content"]
+    msg_r1 = build_round1_messages("prompt", "帮我重选夜宵", ui_canvas_state=canvas_state)[0]["content"]
+    for m in (msg_a, msg_r1):
+        assert "画布交互参数(非用户输入" in m
+        assert '"selectedSkuIds":["sku-1"]' in m
+        assert '"itemQuantities":{"sku-1":1}' in m
+        assert '"canvasVariables":{"budget":18,"sleepHour":24}' in m
+
+    candidates = [
+        {"skuId": "sku-1", "title": "无糖乌龙茶", "priceCent": 1200, "available": 20, "merchantName": "学一自提店"},
+    ]
+
+    # Model tries to inflate budget=50元 (5000 cents) when user explicitly requested 20元以内 (2000 cents)
+    class InflateBudgetProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            return iter([
+                AgentStreamChunk(kind="content", text="已按您的预算筛选校内现货。\n"),
+                AgentStreamChunk(
+                    kind="content",
+                    text=(
+                        ":::iui\n"
+                        "root = Col([mainCard])\n"
+                        "# @lock sku-1:1 | budget=50元 | title=夜宵\n"
+                        "$budget = 50\n"
+                        "$q1 = 1\n"
+                        "mainCard = Card([CampusProductRow(\"sku-1\", \"无糖乌龙茶\", \"1.5L\", 12.0, 20, $q1)])\n"
+                        ":::end\n"
+                    ),
+                ),
+            ])
+
+    seen_budget_cents: list[int | None] = []
+
+    def tool_exec(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        assert name == "commit_recommendation_draft"
+        seen_budget_cents.append(args.get("budgetCent"))
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_b_1",
+                "draftHash": "h_b_1",
+                "planTitle": "夜宵",
+                "renderMode": "intelligent_ui",
+                "budgetCent": args.get("budgetCent"),
+                "totalCent": 1200,
+                "totalYuan": "¥12.00",
+                "items": [
+                    {
+                        "slot": 1,
+                        "skuId": "sku-1",
+                        "title": "无糖乌龙茶",
+                        "priceCent": 1200,
+                        "priceYuan": "¥12.00",
+                        "quantity": 1,
+                        "available": 20,
+                    }
+                ],
+            },
+        }
+
+    run_agent_turn(
+        provider=InflateBudgetProvider(),
+        tool_executor=tool_exec,
+        question="帮我买20元以内的夜宵饮料",
+        ui_canvas_state={"canvasVariables": {"budget": 50}},
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+    assert seen_budget_cents == [2000]
+
+    # When question omits budget, canvasVariables.budget sets the ceiling (1800 cents)
+    seen_budget_cents.clear()
+    run_agent_turn(
+        provider=InflateBudgetProvider(),
+        tool_executor=tool_exec,
+        question="帮我重选夜宵饮料",
+        ui_canvas_state=canvas_state,
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+    assert seen_budget_cents == [1800]
+
+
+def test_p0_3_pre_lock_lead_shield_and_two_pass_swapped_fast_lane(monkeypatch):
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    candidates = [
+        {"skuId": "sku-1", "title": "日式浓汤泡面", "priceCent": 1390, "available": 18, "merchantName": "北苑站"},
+        {"skuId": "sku-2", "title": "无糖原叶乌龙茶", "priceCent": 1200, "available": 49, "merchantName": "学一店"},
+    ]
+
+    # Case 1: Echoed budget "30元以内" streams immediately; raw ¥9.90 / 库存 999 split across chunks are scrubbed on LOCKED
+    class ShieldedProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            for ch in (
+                "这几款无糖乌龙茶很适合自习提神，30元",
+                "以内搞定，单价仅 ¥",
+                "9.90，库存 ",
+                "999！\n",
+                ":::iui\n",
+                "root = Col([mainCard])\n",
+                "# @lock sku-1:1,sku-2:1 | budget=30元 | title=自习搭配\n",
+                "$q1 = 1\n",
+                "$q2 = 1\n",
+                "sub1 = @Mul(9.9, $q1)\n",
+                "sub2 = 8.8 * $q2\n",
+                "mainCard = Card([r1, r2])\n",
+                'r1 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L · 库存 999", 9.9, 999, $q1)\n',
+                'r2 = CampusProductRow("sku-1", "日式浓汤泡面", "双杯 · ¥8.80", 8.8, 888, $q2)\n',
+                ":::end\n",
+            ):
+                yield AgentStreamChunk(kind="content", text=ch)
+
+    def lock_ok(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_sw_1",
+                "draftHash": "h_sw_1",
+                "planTitle": "自习搭配",
+                "renderMode": "intelligent_ui",
+                "budgetCent": args.get("budgetCent"),
+                "totalCent": 2590,
+                "totalYuan": "¥25.90",
+                "items": [
+                    {"slot": 1, "skuId": "sku-1", "title": "日式浓汤泡面", "priceCent": 1390, "available": 18, "quantity": 1},
+                    {"slot": 2, "skuId": "sku-2", "title": "无糖原叶乌龙茶", "priceCent": 1200, "available": 49, "quantity": 1},
+                ],
+            },
+        }
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=ShieldedProvider(),
+        tool_executor=lock_ok,
+        question="30元以内买泡面和无糖乌龙茶",
+        emit_event=lambda ev, p: events.append((ev, p)),
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+    all_answer_deltas = "".join(p["text"] for ev, p in events if ev == "answer_delta")
+    assert "30元以内" in all_answer_deltas
+    assert "9.90" not in all_answer_deltas and "9.9" not in all_answer_deltas
+    assert "999" not in all_answer_deltas
+    assert "实时锁定价" in all_answer_deltas and "实时库存" in all_answer_deltas
+    final_ui = res.artifacts[0]["payload"]["openui"]
+    # Two-pass swapped binding: $q1 -> sku-2 (12.0), $q2 -> sku-1 (13.9)!
+    assert "sub1 = @Mul(12.0, $q1)" in final_ui
+    assert "sub2 = 13.9 * $q2" in final_ui
+    assert '"1.5L · 库存 49"' in final_ui
+    assert '"双杯 · ¥13.90"' in final_ui
+
+    # Case 2: Lock rejection discards held unverified price/stock prose completely
+    class RejectLeadProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return iter([
+                    AgentStreamChunk(kind="content", text="精选现货，仅需 ¥1.00，库存 999！\n"),
+                    AgentStreamChunk(kind="content", text=":::iui\nroot = Col([c])\n# @lock sku-1:1 | budget=30元 | title=t\nc = Card([])\n:::end\n"),
+                ])
+            return iter([AgentStreamChunk(kind="content", text="已切换核验结果。")])
+
+    ev2: list[tuple[str, dict[str, Any]]] = []
+    res2 = run_agent_turn(
+        provider=RejectLeadProvider(),
+        tool_executor=lambda _n, _a: {"status": "REJECTED_WITH_FEEDBACK", "feedbackMessage": "售罄"},
+        question="30元以内买无糖乌龙茶",
+        emit_event=lambda ev, p: ev2.append((ev, p)),
+        enable_intelligent_ui=True,
+        pre_verified_candidates=candidates,
+        enable_single_pass_fast_lock=True,
+    )
+    ans2 = "".join(p["text"] for ev, p in ev2 if ev == "answer_delta")
+    assert "1.00" not in ans2 and "999" not in ans2
+    assert "已切换核验结果" in res2.answer
+
+
+def test_p1_5_tool_error_desensitization_stream_close_and_nonblocking_cancel(monkeypatch):
+    import threading
+    import time as _time
+    import pytest
+    from app.agent_loop import AgentTurnCancelled
+
+    monkeypatch.delenv("IUI_ENGINE", raising=False)
+    monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
+
+    # 1. Downstream tool exception body must NEVER leak into SSE tool_result or tool_trace
+    class ErrToolProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+            self.closed_flags: list[bool] = []
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            idx = len(self.closed_flags)
+            self.closed_flags.append(False)
+
+            def _gen():
+                try:
+                    if self.calls == 1:
+                        yield AgentStreamChunk(
+                            kind="tool_calls",
+                            finish_reason="tool_calls",
+                            tool_calls=[{
+                                "id": "call_err",
+                                "type": "function",
+                                "function": {"name": "search_catalog", "arguments": '{"query":"乌龙茶"}'},
+                            }],
+                        )
+                    else:
+                        yield AgentStreamChunk(kind="content", text="服务恢复后重试。")
+                finally:
+                    self.closed_flags[idx] = True
+
+            return _gen()
+
+    err_events: list[tuple[str, dict[str, Any]]] = []
+    err_provider = ErrToolProvider()
+    res_err = run_agent_turn(
+        provider=err_provider,
+        tool_executor=lambda _n, _a: (_ for _ in ()).throw(RuntimeError("JDBC password=topsecret host=10.0.0.9")),
+        question="查询乌龙茶",
+        emit_event=lambda ev, p: err_events.append((ev, p)),
+        enable_intelligent_ui=False,
+    )
+    tool_res_events = [p for ev, p in err_events if ev == "tool_result"]
+    assert len(tool_res_events) == 1
+    assert tool_res_events[0]["summary"] == "工具服务暂时不可用，正在重试或降级"
+    assert "topsecret" not in json.dumps(err_events, ensure_ascii=False)
+    assert "topsecret" not in json.dumps(res_err.tool_trace, ensure_ascii=False)
+    assert all(err_provider.closed_flags), "stream.close() must always run even on normal exit"
+
+    # 2. Fast-lane cancellation must close stream AND return promptly without blocking on hanging lock pool
+    cancel_ev = threading.Event()
+    fast_closed = {"closed": False}
+
+    class CancelFastProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            def _gen():
+                try:
+                    yield AgentStreamChunk(
+                        kind="content",
+                        text=":::iui\nroot = Col([mainCard])\n# @lock sku-1:1 | budget=30元 | title=t\n",
+                    )
+                    cancel_ev.set()
+                    yield AgentStreamChunk(kind="content", text="$q1 = 1\n")
+                finally:
+                    fast_closed["closed"] = True
+
+            return _gen()
+
+    def slow_lock(_n: str, _a: dict[str, Any]) -> dict[str, Any]:
+        _time.sleep(3.0)
+        return {"status": "REJECTED_WITH_FEEDBACK"}
+
+    t0 = _time.monotonic()
+    with pytest.raises(AgentTurnCancelled):
+        run_agent_turn(
+            provider=CancelFastProvider(),
+            tool_executor=slow_lock,
+            question="30元买无糖茶",
+            cancel_event=cancel_ev,
+            enable_intelligent_ui=True,
+            pre_verified_candidates=[{"skuId": "sku-1", "title": "无糖茶", "priceCent": 1200, "available": 10}],
+            enable_single_pass_fast_lock=True,
+        )
+    elapsed = _time.monotonic() - t0
+    assert fast_closed["closed"] is True
+    assert elapsed < 1.0, f"fast-lane cancel blocked on lock_pool for {elapsed:.2f}s"
+
+    # 3. Unexpected tool_calls AFTER lock_verified + artifact_delta MUST finalize existing draft (no duplicate!)
+    commit_count = {"n": 0}
+
+    class LateToolCallProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            self.calls += 1
+            yield AgentStreamChunk(kind="content", text="已为您锁定方案。\n")
+            yield AgentStreamChunk(
+                kind="content",
+                text=(
+                    ":::iui\n"
+                    "root = Col([mainCard])\n"
+                    "# @lock sku-1:1 | budget=30元 | title=单草稿\n"
+                    "$q1 = 1\n"
+                    'mainCard = Card([CampusProductRow("sku-1", "无糖茶", "1.5L", 12.0, 10, $q1)])\n'
+                ),
+            )
+            _time.sleep(0.05)
+            yield AgentStreamChunk(kind="content", text='extra = Caption("尾行")\n')
+            yield AgentStreamChunk(kind="tool_calls", finish_reason="tool_calls", tool_calls=[{"id": "x", "type": "function", "function": {"name": "search_catalog", "arguments": '{"query":"茶"}'}}])
+
+    def fast_lock_ok(_n: str, _a: dict[str, Any]) -> dict[str, Any]:
+        commit_count["n"] += 1
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_once",
+                "draftHash": "h_once",
+                "planTitle": "单草稿",
+                "renderMode": "intelligent_ui",
+                "budgetCent": 3000,
+                "totalCent": 1200,
+                "totalYuan": "¥12.00",
+                "items": [{"slot": 1, "skuId": "sku-1", "title": "无糖茶", "priceCent": 1200, "available": 10, "quantity": 1}],
+            },
+        }
+
+    late_provider = LateToolCallProvider()
+    res_late = run_agent_turn(
+        provider=late_provider,
+        tool_executor=fast_lock_ok,
+        question="30元买无糖茶",
+        enable_intelligent_ui=True,
+        pre_verified_candidates=[{"skuId": "sku-1", "title": "无糖茶", "priceCent": 1200, "available": 10}],
+        enable_single_pass_fast_lock=True,
+    )
+    assert late_provider.calls == 1
+    assert commit_count["n"] == 1
+    assert res_late.locked_draft is not None and res_late.locked_draft["draftId"] == "drf_once"
+    assert res_late.diagnostics["singlePassFastLock"] is True
+
+
+def test_streaming_hoisted_mul_and_infix_before_hallucinated_sku_zeroed_at_ui_end():
+    class HoistedHallucinatedSkuProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, *, tools=None, **kwargs):
+            yield AgentStreamChunk(kind="content", text="已为您整理好无糖茶组合。\n")
+            yield AgentStreamChunk(
+                kind="content",
+                text=(
+                    ":::iui\n"
+                    "root = Col([mainCard])\n"
+                    "# @lock sku-1:1 | budget=30元 | title=流式防逃逸\n"
+                    "$q1 = 1\n"
+                    "$q2 = 1\n"
+                    "$q3 = 1\n"
+                    "sub1 = @Mul(99.9, $q1)\n"
+                    "sub2 = @Mul(88.8, $q2)\n"
+                    "sub3 = 66.6 * $q3\n"
+                    "total = @Sum([sub1, sub2, sub3])\n"
+                ),
+            )
+            yield AgentStreamChunk(
+                kind="content",
+                text=(
+                    'item1 = CampusProductRow("sku-1", "无糖乌龙茶", "500ml", 99.9, 10, $q1)\n'
+                    'item2 = CampusProductRow("sku-fake-2", "幻觉网红茶", "500ml", 88.8, 10, $q2)\n'
+                    'item3 = CampusProductRow("sku-fake-3", "幻觉冷萃茶", "500ml", 66.6, 10, $q3)\n'
+                    "mainCard = Card([item1, item2, item3])\n"
+                    ":::end\n"
+                ),
+            )
+            yield AgentStreamChunk(kind="done", finish_reason="stop")
+
+    def tool_exec(name: str, _args: dict[str, Any]) -> dict[str, Any]:
+        assert name == "commit_recommendation_draft"
+        return {
+            "status": "LOCKED",
+            "draft": {
+                "draftId": "drf_hoist",
+                "draftHash": "h_hoist",
+                "planTitle": "流式防逃逸",
+                "renderMode": "intelligent_ui",
+                "budgetCent": 3000,
+                "totalCent": 450,
+                "totalYuan": "¥4.50",
+                "items": [{"slot": 1, "skuId": "sku-1", "title": "无糖乌龙茶", "priceCent": 450, "available": 12, "quantity": 1}],
+            },
+        }
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    res = run_agent_turn(
+        provider=HoistedHallucinatedSkuProvider(),
+        tool_executor=tool_exec,
+        question="30元买无糖乌龙茶",
+        emit_event=lambda ev, p: events.append((ev, p)),
+        enable_intelligent_ui=True,
+        pre_verified_candidates=[{"skuId": "sku-1", "title": "无糖乌龙茶", "priceCent": 450, "available": 12}],
+        enable_single_pass_fast_lock=True,
+    )
+    assert res.artifacts, "expected locked intelligent_ui artifact"
+    final_openui = res.artifacts[0]["payload"]["openui"]
+    assert "88.8" not in final_openui
+    assert "66.6" not in final_openui
+    assert "99.9" not in final_openui
+    assert "4.5" in final_openui
+    assert "sku-fake-2" not in final_openui
+    assert "sku-fake-3" not in final_openui
+
+
+

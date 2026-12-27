@@ -28,7 +28,7 @@
   "dependencies": {
     "@openuidev/intelligent-ui-library": "0.0.7",
     "@openuidev/react-components": "^0.0.9",
-    "@openuidev/react-lang": "^1.4.2",
+    "@openuidev/react-lang": "1.4.2",
     "lucide-vue-next": "^1.0.0",
     "marked": "^18.4.2",
     "react": "^19.3.1",

@@ -41,10 +41,10 @@ def case_shell_bundle():
             pass
 
         def end_headers(self):
-            # 与 SessionSecurityConfig.cspPolicy 保持一致；允许同源脚本、QuickJS WASM 与同源 Worker。
+            # 与 SessionSecurityConfig.cspPolicy 保持一致；严守同源脚本与样式（零 wasm-unsafe-eval / worker-src）。
             self.send_header(
                 'Content-Security-Policy',
-                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; "
+                "default-src 'self'; script-src 'self'; style-src 'self'; "
                 "img-src 'self' data:; connect-src 'self'; object-src 'none'; "
                 "base-uri 'self'; frame-ancestors 'none'",
             )

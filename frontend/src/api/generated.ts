@@ -819,6 +819,7 @@ export interface UiStateDTO {
   selectedSkuIds?: string[];
   itemQuantities?: Record<string, unknown>;
   activeCanvasTab?: string;
+  canvasVariables?: Record<string, unknown>;
 }
 
 export interface UserMemoryResponseDTO {

@@ -704,6 +704,7 @@ DTO_FIELD_OVERRIDES: dict[str, str] = {
     'MessageBlockResponseDTO.props': '经 Java/MySQL 实时核验并水合后的组件属性载荷（markdown 块为 null）',
     'UiStateDTO.selectedSkuIds': '当前在导购画布中勾选的 SKU ID 列表（最多 20 项，服务端仅作上下文参考）',
     'UiStateDTO.itemQuantities': '当前在导购画布中调整的 SKU 数量映射（最多 20 项，服务端自动收敛至 1～99）',
+    'UiStateDTO.canvasVariables': '当前在生成式导购画布中调整的受控交互参数映射（如预算、人数、睡眠时间等，最多 12 项、单值最长 24 字符，纯辅助上下文）',
     'ConfirmProposalRequestDTO.itemQuantities': '可选按 SKU 指定本次确认加购数量（1～99，缺省回退提案默认数量；事务内实时复验可售库存）',
     'RenameConversationRequestDTO.title': '新的导购会话显示标题（1～60 字符，不含控制字符，首尾空白自动清理）',
     'ProductAttributesDTO.tags': '商家补充短标签数组（最多 8 个，单标签最长 16 字符）',

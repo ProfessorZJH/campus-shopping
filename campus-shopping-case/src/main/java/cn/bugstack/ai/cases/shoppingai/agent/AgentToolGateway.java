@@ -716,7 +716,17 @@ public class AgentToolGateway {
         String planTitle = ArtifactDraftAssembler.sanitizeTitle(request.planTitle(), "校内实时核验推荐方案");
         String renderMode = "intelligent_ui".equals(request.renderMode()) ? "intelligent_ui" : "native";
         List<String> compareDims = ArtifactDraftAssembler.sanitizeCompareDims(request.compareDims());
-        String signedPayload = signLockedDraft(claims, draftId, outcome.draftHash(), outcome.totalCent(), outcome.budgetCent(), proposalItems);
+        String signedPayload = signLockedDraft(
+            claims,
+            draftId,
+            outcome.draftHash(),
+            planTitle,
+            renderMode,
+            outcome.sameStore(),
+            outcome.totalCent(),
+            outcome.budgetCent(),
+            proposalItems
+        );
 
         LockedDraftSnapshot snapshot = new LockedDraftSnapshot(
             draftId,
@@ -775,7 +785,17 @@ public class AgentToolGateway {
                 )
             )
             .toList();
-        String expected = signLockedDraft(claims, snapshot.draftId(), snapshot.draftHash(), snapshot.totalCent(), snapshot.budgetCent(), items);
+        String expected = signLockedDraft(
+            claims,
+            snapshot.draftId(),
+            snapshot.draftHash(),
+            nullSafe(snapshot.planTitle()),
+            nullSafe(snapshot.renderMode()),
+            snapshot.sameStore(),
+            snapshot.totalCent(),
+            snapshot.budgetCent(),
+            items
+        );
         return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), snapshot.signedPayload().getBytes(StandardCharsets.UTF_8));
     }
 
@@ -797,6 +817,9 @@ public class AgentToolGateway {
         if (!(rawLockedDraft.get("draftId") instanceof String draftId) || draftId.isBlank()) return Optional.empty();
         if (!(rawLockedDraft.get("draftHash") instanceof String draftHash) || draftHash.isBlank()) return Optional.empty();
         if (!(rawLockedDraft.get("signedPayload") instanceof String signedPayload) || signedPayload.isBlank()) return Optional.empty();
+        if (!(rawLockedDraft.get("planTitle") instanceof String planTitle)) return Optional.empty();
+        if (!(rawLockedDraft.get("renderMode") instanceof String renderMode)) return Optional.empty();
+        if (!(rawLockedDraft.get("sameStore") instanceof Boolean sameStore)) return Optional.empty();
         if (!(rawLockedDraft.get("items") instanceof List<?> rawItems) || rawItems.isEmpty()) return Optional.empty();
 
         List<ProposalItemVO> items = new ArrayList<>(rawItems.size());
@@ -827,20 +850,56 @@ public class AgentToolGateway {
         if (totalCent != computedTotalCent) {
             return Optional.empty();
         }
-        String expected = signLockedDraft(claims, draftId, draftHash, totalCent, budgetCent, items);
+        String expected = signLockedDraft(claims, draftId, draftHash, planTitle, renderMode, sameStore, totalCent, budgetCent, items);
         if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), signedPayload.getBytes(StandardCharsets.UTF_8))) {
             return Optional.empty();
+        }
+        boolean recoveredSameStore = sameStore;
+        if (catalog != null) {
+            List<String> skuIds = items.stream().map(ProposalItemVO::skuId).distinct().toList();
+            List<SkuOfferVO> offers = Optional.ofNullable(catalog.availableOffers(skuIds)).orElse(List.of());
+            if (!offers.isEmpty()) {
+                Map<String, SkuOfferVO> liveBySku = new HashMap<>();
+                for (SkuOfferVO offer : offers) {
+                    if (offer != null && offer.skuId() != null && isLiveSellable(offer)) {
+                        liveBySku.put(offer.skuId(), offer);
+                    }
+                }
+                List<ProposalItemVO> backfilled = new ArrayList<>(items.size());
+                for (ProposalItemVO it : items) {
+                    SkuOfferVO live = liveBySku.get(it.skuId());
+                    if (live == null) {
+                        return Optional.empty();
+                    }
+                    backfilled.add(
+                        new ProposalItemVO(
+                            live.skuId(),
+                            live.merchantId(),
+                            live.title(),
+                            live.specKey(),
+                            it.priceCent(),
+                            it.quoteVersion(),
+                            it.quantity(),
+                            nullSafe(live.imageUrl()),
+                            live.productId(),
+                            it.reason()
+                        )
+                    );
+                }
+                items = backfilled;
+                recoveredSameStore = backfilled.stream().map(ProposalItemVO::merchantId).distinct().count() == 1;
+            }
         }
         LockedDraftSnapshot recoveredSnapshot = new LockedDraftSnapshot(
             draftId,
             draftHash,
-            rawLockedDraft.get("planTitle") instanceof String s ? s : "校内实时核验推荐方案",
-            rawLockedDraft.get("renderMode") instanceof String s ? s : "native",
+            planTitle,
+            renderMode,
             totalCent,
             ArtifactDraftAssembler.formatYuan(totalCent),
             budgetCent,
             budgetCent == null ? null : budgetCent - totalCent,
-            Boolean.TRUE.equals(rawLockedDraft.get("sameStore")),
+            recoveredSameStore,
             List.of(),
             List.of(),
             List.of(),
@@ -881,39 +940,36 @@ public class AgentToolGateway {
         TurnCapabilityTokenService.Claims claims,
         String draftId,
         String draftHash,
+        String planTitle,
+        String renderMode,
+        boolean sameStore,
         long totalCent,
         Long budgetCent,
         List<ProposalItemVO> items
     ) {
-        StringBuilder sb = new StringBuilder("drf-sig-v2|")
-            .append(claims.actor())
-            .append('|')
-            .append(claims.conversationId())
-            .append('|')
-            .append(claims.turnToken())
-            .append('|')
-            .append(draftId)
-            .append('|')
-            .append(draftHash)
-            .append('|')
-            .append(totalCent)
-            .append('|')
-            .append(budgetCent == null ? "none" : budgetCent)
-            .append('|')
-            .append(items.size());
+        StringBuilder sb = new StringBuilder("drf-sig-v3|");
+        appendSignedField(sb, claims.actor());
+        appendSignedField(sb, claims.conversationId());
+        appendSignedField(sb, claims.turnToken());
+        appendSignedField(sb, draftId);
+        appendSignedField(sb, draftHash);
+        appendSignedField(sb, planTitle);
+        appendSignedField(sb, renderMode);
+        sb.append(sameStore ? '1' : '0').append('|');
+        sb.append(totalCent).append('|');
+        sb.append(budgetCent == null ? "none" : budgetCent).append('|');
+        sb.append(items.size()).append('|');
         for (ProposalItemVO it : items) {
-            sb.append('|')
-                .append(nullSafe(it.skuId()))
-                .append(':')
-                .append(nullSafe(it.productId()))
-                .append(':')
-                .append(nullSafe(it.merchantId()))
-                .append(':')
-                .append(it.priceCent())
-                .append(':')
-                .append(it.quoteVersion())
-                .append(':')
-                .append(it.quantity());
+            appendSignedField(sb, it.skuId());
+            appendSignedField(sb, it.productId());
+            appendSignedField(sb, it.merchantId());
+            sb.append(it.priceCent()).append('|');
+            sb.append(it.quoteVersion()).append('|');
+            sb.append(it.quantity()).append('|');
+            appendSignedField(sb, it.title());
+            appendSignedField(sb, it.specKey());
+            appendSignedField(sb, it.imageUrl());
+            appendSignedField(sb, it.reason());
         }
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
@@ -924,6 +980,11 @@ public class AgentToolGateway {
         } catch (GeneralSecurityException ex) {
             throw new IllegalStateException(ex);
         }
+    }
+
+    private static void appendSignedField(StringBuilder sb, String value) {
+        byte[] bytes = nullSafe(value).getBytes(StandardCharsets.UTF_8);
+        sb.append(bytes.length).append(':').append(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)).append('|');
     }
 
     private Map<String, Long> loadAvailableStock(List<String> skuIds) {
