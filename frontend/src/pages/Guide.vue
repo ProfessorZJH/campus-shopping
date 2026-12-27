@@ -2657,36 +2657,33 @@ export default {
       activeCanvasTab.value = tab;
     }
 
-    /** 检视商品详情：在极简 `/ai` 视图直接打开商品详情或平滑定位至工作台，旧模式仍走右侧画布。 */
+    /** 检视商品详情：同步更新详情状态机以兼容快捷键回退，并在极简 `/ai` 视图直接打开商品详情或平滑定位至工作台。 */
     function openDetail(item) {
       if (!item) return;
-      highlightedSkuId.value = String(item.skuId || '');
-      if (!useLegacyGuide.value) {
-        if (item.productId && (preview || item.detailAvailable !== false)) {
-          go('/detail/' + encodeURIComponent(item.productId));
-          return;
-        }
-        if (typeof document !== 'undefined') {
-          const el =
-            document.querySelector('[data-testid="intelligent-ui-block"]') ||
-            document.querySelector('.recommendation-panel');
-          if (el && typeof el.scrollIntoView === 'function') {
-            el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-            return;
-          }
-        }
-        if (item.title) {
-          notify(`${item.title}${item.specKey ? ' · ' + item.specKey : ''}`);
-        }
-        return;
-      }
       if (activeCanvasTab.value !== 'detail') {
         previousCanvasTab.value = activeCanvasTab.value;
       }
       inspectedItem.value = item;
+      highlightedSkuId.value = String(item.skuId || '');
       activeCanvasTab.value = 'detail';
       canvasOpen.value = true;
-      maybeAutoCollapseSidebarForCanvas();
+      if (useLegacyGuide.value) {
+        maybeAutoCollapseSidebarForCanvas();
+        return;
+      }
+      if (item.productId && (preview || item.detailAvailable !== false)) {
+        go('/detail/' + encodeURIComponent(item.productId));
+        return;
+      }
+      if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
+        const el =
+          document.querySelector('[data-testid="intelligent-ui-block"]') ||
+          document.querySelector('.recommendation-panel');
+        if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          return;
+        }
+      }
     }
 
     function openProductPage(item) {
