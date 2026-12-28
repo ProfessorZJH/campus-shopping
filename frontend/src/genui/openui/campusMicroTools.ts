@@ -19,6 +19,7 @@ import {
 import {
   isSafeImageUrl,
   normalizeAuthorityItemsBySku,
+  sanitizeUnlockedDisplayText,
   toNum,
   type ActiveSkuItemSummary,
   type OpenUiAuthoritySnapshot,
@@ -260,7 +261,11 @@ export function CampusProductRowView({
         .join(' · ')
     : String(props.subtitle || '');
   const resolvedImageUrl = authSku?.imageUrl || props.imageUrl;
-  const swapHintLabel = typeof props.swapHint === 'string' ? props.swapHint.trim() : '';
+  const rawSwapHintLabel = typeof props.swapHint === 'string' ? props.swapHint.trim() : '';
+  const swapHintLabel =
+    hasAuthority && rawSwapHintLabel
+      ? sanitizeUnlockedDisplayText(rawSwapHintLabel)
+      : rawSwapHintLabel;
   const overBudgetActive = Boolean(bridge?.isOverBudget?.());
   const showSwapPill =
     Boolean(swapHintLabel) || lowStock || isSoldOut || (overBudgetActive && isSelected);
@@ -529,6 +534,38 @@ export function CampusBudgetSummaryView({
   const hasAuthoritativeDraftRows =
     hasAuthority && (Boolean(bridge?.hasReportedAuthoritativeRows?.()) || activeItems.length > 0);
   const budget = Math.max(0, toNum(props.budgetYuan, 0));
+  const computeAuthorityFallbackTotalYuan = (): number => {
+    const qtyMap =
+      authority?.proposalQuantities && typeof authority.proposalQuantities === 'object'
+        ? authority.proposalQuantities
+        : {};
+    const defaultIds =
+      Array.isArray(authority?.defaultSkuIds) && authority.defaultSkuIds.length > 0
+        ? authority.defaultSkuIds
+        : Object.keys(qtyMap).length > 0
+          ? Object.keys(qtyMap)
+          : [];
+    let sumCent = 0;
+    for (const rawId of defaultIds) {
+      const authSku = authorityItemsBySku[String(rawId || '').trim()];
+      if (!authSku || authSku.available <= 0 || authSku.tradable === false) continue;
+      const rawQty = qtyMap[authSku.skuId];
+      const q =
+        typeof rawQty === 'number' && Number.isFinite(rawQty)
+          ? Math.max(0, Math.min(authSku.available, Math.trunc(rawQty)))
+          : 1;
+      sumCent += Math.max(0, Math.trunc(toNum(authSku.priceCent, 0))) * q;
+    }
+    if (sumCent > 0) return sumCent / 100;
+    if (
+      typeof authority?.totalCent === 'number' &&
+      Number.isFinite(authority.totalCent) &&
+      authority.totalCent >= 0
+    ) {
+      return Math.trunc(authority.totalCent) / 100;
+    }
+    return 0;
+  };
   const total = hasAuthoritativeDraftRows
     ? activeItems.reduce((sumCent, item) => {
         const authSku = authorityItemsBySku[item.skuId];
@@ -539,7 +576,9 @@ export function CampusBudgetSummaryView({
         const q = Math.max(0, Math.trunc(toNum(item.qty, 0)));
         return sumCent + priceCent * q;
       }, 0) / 100
-    : Math.max(0, toNum(props.totalYuan, 0));
+    : hasAuthority
+      ? computeAuthorityFallbackTotalYuan()
+      : Math.max(0, toNum(props.totalYuan, 0));
   const people = Math.max(0, Math.trunc(toNum(props.people, 0)));
   const remain = Number((budget - total).toFixed(2));
   const over = budget > 0 && total > budget;

@@ -854,40 +854,40 @@ public class AgentToolGateway {
         if (!MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), signedPayload.getBytes(StandardCharsets.UTF_8))) {
             return Optional.empty();
         }
-        boolean recoveredSameStore = sameStore;
-        if (catalog != null) {
-            List<String> skuIds = items.stream().map(ProposalItemVO::skuId).distinct().toList();
-            List<SkuOfferVO> offers = Optional.ofNullable(catalog.availableOffers(skuIds)).orElse(List.of());
-            Map<String, SkuOfferVO> liveBySku = new HashMap<>();
-            for (SkuOfferVO offer : offers) {
-                if (offer != null && offer.skuId() != null && isLiveSellable(offer)) {
-                    liveBySku.put(offer.skuId(), offer);
-                }
-            }
-            List<ProposalItemVO> backfilled = new ArrayList<>(items.size());
-            for (ProposalItemVO it : items) {
-                SkuOfferVO live = liveBySku.get(it.skuId());
-                if (live == null) {
-                    return Optional.empty();
-                }
-                backfilled.add(
-                    new ProposalItemVO(
-                        live.skuId(),
-                        live.merchantId(),
-                        live.title(),
-                        live.specKey(),
-                        it.priceCent(),
-                        it.quoteVersion(),
-                        it.quantity(),
-                        nullSafe(live.imageUrl()),
-                        live.productId(),
-                        it.reason()
-                    )
-                );
-            }
-            items = backfilled;
-            recoveredSameStore = backfilled.stream().map(ProposalItemVO::merchantId).distinct().count() == 1;
+        if (catalog == null) {
+            return Optional.empty();
         }
+        List<String> skuIds = items.stream().map(ProposalItemVO::skuId).distinct().toList();
+        List<SkuOfferVO> offers = Optional.ofNullable(catalog.availableOffers(skuIds)).orElse(List.of());
+        Map<String, SkuOfferVO> liveBySku = new HashMap<>();
+        for (SkuOfferVO offer : offers) {
+            if (offer != null && offer.skuId() != null && isLiveSellable(offer)) {
+                liveBySku.put(offer.skuId(), offer);
+            }
+        }
+        List<ProposalItemVO> backfilled = new ArrayList<>(items.size());
+        for (ProposalItemVO it : items) {
+            SkuOfferVO live = liveBySku.get(it.skuId());
+            if (live == null || live.priceCent() != it.priceCent() || live.version() != it.quoteVersion()) {
+                return Optional.empty();
+            }
+            backfilled.add(
+                new ProposalItemVO(
+                    live.skuId(),
+                    live.merchantId(),
+                    live.title(),
+                    live.specKey(),
+                    live.priceCent(),
+                    live.version(),
+                    it.quantity(),
+                    nullSafe(live.imageUrl()),
+                    live.productId(),
+                    it.reason()
+                )
+            );
+        }
+        items = backfilled;
+        boolean recoveredSameStore = backfilled.stream().map(ProposalItemVO::merchantId).distinct().count() == 1;
         LockedDraftSnapshot recoveredSnapshot = new LockedDraftSnapshot(
             draftId,
             draftHash,

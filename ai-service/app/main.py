@@ -1358,14 +1358,28 @@ def create_app(settings: Settings | None = None):
             return getattr(store, "iui_provider", None) or store.provider
         return store.provider
 
+    def _resolve_agent_trace_id(http_request: Request) -> str:
+        raw = (
+            http_request.headers.get("X-Trace-Id")
+            or http_request.headers.get("X-Request-Id")
+            or obs_trace_id.get()
+            or "-"
+        )
+        cleaned = raw.strip()
+        if not cleaned or any(ord(ch) < 32 or ord(ch) >= 127 for ch in cleaned):
+            return "-"
+        return cleaned[:64]
+
     @app.post("/v1/agent/run", dependencies=[Depends(authorized)])
     def agent_run(request: AgentTurnRequest, http_request: Request):
+        from .agent_fast_lane import CURRENT_TRACE_ID
         from .agent_loop import is_in_catalog_prefetch, run_agent_turn
         from .tool_rpc_client import JavaToolRpcClient
 
         deadline_sec = _parse_deadline_seconds(http_request)
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
+        trace_tok = CURRENT_TRACE_ID.set(_resolve_agent_trace_id(http_request))
         deadline_tok = request_deadline_mono.set(time.monotonic() + deadline_sec) if deadline_sec is not None else None
         try:
             with JavaToolRpcClient(
@@ -1415,16 +1429,19 @@ def create_app(settings: Settings | None = None):
             failure("agent.run", error)
             raise HTTPException(503, "导购推理服务暂不可用") from None
         finally:
+            CURRENT_TRACE_ID.reset(trace_tok)
             if deadline_tok is not None:
                 request_deadline_mono.reset(deadline_tok)
             gate.release()
 
     @app.post("/v1/agent/stream", dependencies=[Depends(authorized)])
     async def agent_stream(request: AgentTurnRequest, http_request: Request):
+        from .agent_fast_lane import CURRENT_TRACE_ID
         from .agent_loop import AgentTurnCancelled, is_in_catalog_prefetch, run_agent_turn
         from .tool_rpc_client import JavaToolRpcClient
 
         header_deadline_sec = _parse_deadline_seconds(http_request)
+        stream_trace_id = _resolve_agent_trace_id(http_request)
         stream_deadline_mono = (time.monotonic() + header_deadline_sec) if header_deadline_sec is not None else None
         if not gate.acquire(blocking=False):
             raise HTTPException(429, "推理服务繁忙")
@@ -1463,6 +1480,7 @@ def create_app(settings: Settings | None = None):
                     loop.call_soon_threadsafe(queue.put_nowait, (ev_name, payload))
 
             def work():
+                trace_tok = CURRENT_TRACE_ID.set(stream_trace_id)
                 deadline_tok = request_deadline_mono.set(stream_deadline_mono) if stream_deadline_mono is not None else None
                 try:
                     with JavaToolRpcClient(
@@ -1517,6 +1535,7 @@ def create_app(settings: Settings | None = None):
                     failure("agent.stream", error)
                     publish("failed", {"errorCode": "AI_UNAVAILABLE"})
                 finally:
+                    CURRENT_TRACE_ID.reset(trace_tok)
                     if deadline_tok is not None:
                         request_deadline_mono.reset(deadline_tok)
                     release_gate()

@@ -34,6 +34,8 @@ from .agent_fast_lane import (
     _compact_prefetch_items,
     _extract_budget_cent,
     _is_single_pass_fast_lock_eligible,
+    current_trace_id,
+    sanitize_log_token,
 )
 from .provider_http import finalize_llm_call_ledger, new_llm_call_ledger, request_deadline_mono
 from .provider_stream import AgentStreamChunk
@@ -738,7 +740,6 @@ def run_agent_turn(
     max_tool_calls: int = MAX_TOOL_CALLS_PER_TURN,
     iui_builder: Callable[[dict[str, Any], str], dict[str, Any] | None] | None = None,
     enable_intelligent_ui: bool = False,
-    iui_service_key: str | None = None,
     iui_provider: Any | None = None,
     conversation_id: str = "guide",
     single_stream_iui: bool | None = None,
@@ -876,7 +877,13 @@ def run_agent_turn(
             if not isinstance(result, dict):
                 result = {"error": "工具返回格式异常"}
         except Exception as exc:
-            logger.warning("agent_tool_call_failed tool=%s error_type=%s", tool_name, exc.__class__.__name__)
+            logger.warning(
+                "agent_tool_call_failed tool=%s error_type=%s trace_id=%s conversation_id=%s",
+                tool_name,
+                exc.__class__.__name__,
+                current_trace_id(),
+                sanitize_log_token(conversation_id),
+            )
             dur = round((time.perf_counter() - t0) * 1000)
             safe_summary = "工具服务暂时不可用，正在重试或降级"
             err_payload = {"error": safe_summary}
@@ -919,7 +926,13 @@ def run_agent_turn(
                     if not isinstance(res, dict):
                         res = {"items": []}
                 except Exception as exc:
-                    logger.warning("agent_tool_call_failed tool=%s error_type=%s", "search_catalog", exc.__class__.__name__)
+                    logger.warning(
+                        "agent_tool_call_failed tool=%s error_type=%s trace_id=%s conversation_id=%s",
+                        "search_catalog",
+                        exc.__class__.__name__,
+                        current_trace_id(),
+                        sanitize_log_token(conversation_id),
+                    )
                     res = {"items": []}
                 finally:
                     _IN_CATALOG_PREFETCH.reset(pf_tok)
@@ -1270,9 +1283,11 @@ def run_agent_turn(
             r1_final_openui = ""
             r1_var_sku_overrides: dict[str, str] = {}
             r1_price_var_overrides: dict[str, str] = {}
+            r1_auth_vars: set[str] = set()
 
             def _handle_splitter_events(ev_list: list[tuple[str, str]]) -> bool:
-                nonlocal ui_seen, skeleton_emitted_ms, stream_frames, r1_hotpatched_lines, r1_final_openui
+                nonlocal ui_seen, skeleton_emitted_ms, stream_frames
+                nonlocal r1_hotpatched_lines, r1_final_openui, r1_auth_vars
                 for kind, piece in ev_list:
                     if kind == "lead_md":
                         if not _feed_lead_prose(piece):
@@ -1314,6 +1329,11 @@ def run_agent_turn(
                                 authority,
                                 var_sku_overrides=r1_var_sku_overrides,
                                 price_var_overrides=r1_price_var_overrides,
+                                known_auth_vars=r1_auth_vars,
+                            )
+                            r1_auth_vars = _iui_mod.collect_auth_derived_vars(
+                                rewritten_piece,
+                                seed_vars=r1_auth_vars,
                             )
                             pending_ui_lines.append(rewritten_piece)
                             now_mono = time.perf_counter()
@@ -1324,16 +1344,20 @@ def run_agent_turn(
                             return False
                         if ui_seen:
                             _flush_openui_delta(is_final=True)
-                            raw_full_r1 = "".join(openui_lines)
+                            streamed_full_r1 = "".join(openui_lines)
+                            raw_source_r1 = splitter.ui_source or streamed_full_r1
                             patched_r1, cur_r1_patched = _iui_mod.verify_and_hotpatch_openui_program(
-                                raw_full_r1,
+                                raw_source_r1,
                                 authority,
                                 var_sku_overrides=r1_var_sku_overrides,
                                 price_var_overrides=r1_price_var_overrides,
                             )
                             r1_hotpatched_lines = cur_r1_patched
                             r1_final_openui = patched_r1.strip()
-                            if r1_hotpatched_lines and _iui_mod.has_valid_openui_root(r1_final_openui):
+                            needs_override_r1 = bool(r1_hotpatched_lines) or (
+                                r1_final_openui != streamed_full_r1.strip()
+                            )
+                            if needs_override_r1 and _iui_mod.has_valid_openui_root(r1_final_openui):
                                 stream_frames += 1
                                 emit("artifact_delta", {
                                     "draftId": cur_locked_draft.get("draftId"),
@@ -1343,7 +1367,7 @@ def run_agent_turn(
                                         "format": "openui-lang",
                                         "openui": r1_final_openui,
                                         "hotpatched": True,
-                                        "hotpatchedCount": len(r1_hotpatched_lines),
+                                        "hotpatchedCount": max(1, len(r1_hotpatched_lines)),
                                         "messageId": msg_id,
                                         "conversationId": conversation_id,
                                         "draftId": authority["draftId"],
@@ -1713,7 +1737,13 @@ def run_agent_turn(
                                         iui_fallback = True
                                 except AgentTurnCancelled:
                                     raise
-                                except Exception:
+                                except Exception as exc:
+                                    logger.warning(
+                                        "agent_iui_builder_failed error_type=%s trace_id=%s conversation_id=%s",
+                                        exc.__class__.__name__,
+                                        current_trace_id(),
+                                        sanitize_log_token(conversation_id),
+                                    )
                                     iui_compile_total_ms = round((time.perf_counter() - t_iui_start) * 1000)
                                     iui_first_compile_ok = False
                                     iui_fallback = True
@@ -1886,7 +1916,7 @@ def _run_local_demo_agent_turn(
             if not isinstance(res, dict):
                 res = {"error": "工具返回格式异常"}
         except Exception as exc:
-            res = {"error": str(exc)}
+            res = {"error": "TOOL_EXECUTION_FAILED", "errorType": exc.__class__.__name__}
         dur = round((time.perf_counter() - t0) * 1000)
         summary, status = _summarize_tool_result(tool_name, res)
         emit("tool_result", {"callId": call_id, "tool": tool_name, "summary": summary, "durationMs": dur, "status": status})
