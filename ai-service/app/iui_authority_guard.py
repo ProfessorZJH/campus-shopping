@@ -55,9 +55,28 @@ _AA_KW_RE = re.compile(r"人均|AA|平摊|分摊|/[ \t]*\d+[ \t]*人", re.IGNORE
 _DISCOUNT_KW_RE = re.compile(r"立减|折扣|秒杀|特价|特惠|仅需|只要|惊爆|平替|折后|券后")
 _BUDGET_SUFFIXES = frozenset({"以内", "以下", "预算", "上限", "内"})
 
+_CHART_UNIT_KEY_PAT = (
+    r"unitprice|unitpriceyuan|unityuan|unit_yuan|unit_price|"
+    r"(?:每\s*100\s*(?:ml|g|毫升|克))?(?:折算|折合|单位)(?:单)?价(?:[（(]元[)）])?|"
+    r"每\s*100\s*(?:ml|g|毫升|克)(?:单价|价格|成本)(?:[（(]元[)）])?"
+)
+_CHART_SINGLE_PRICE_KEY_PAT = (
+    r"price|priceyuan|price_yuan|"
+    r"(?:实时|当前|单瓶|单杯|单件)?(?:售价|现价|单价|价格)(?:[（(]元[)）])?"
+)
+_CHART_AGGREGATE_KEY_PAT = (
+    r"amount|cost|total|subtotal|linetotal|totalyuan|"
+    r"(?:金额|总价|小计|合计)(?:[（(]元[)）])?"
+)
+_CHART_GENERIC_KEY_PAT = r"value|val|y"
+
+_CHART_UNIT_KEY_RE = re.compile(rf"^(?:{_CHART_UNIT_KEY_PAT})$", re.IGNORECASE)
+_CHART_SINGLE_PRICE_KEY_RE = re.compile(rf"^(?:{_CHART_SINGLE_PRICE_KEY_PAT})$", re.IGNORECASE)
+_CHART_AGGREGATE_KEY_RE = re.compile(rf"^(?:{_CHART_AGGREGATE_KEY_PAT})$", re.IGNORECASE)
+_CHART_GENERIC_KEY_RE = re.compile(rf"^(?:{_CHART_GENERIC_KEY_PAT})$", re.IGNORECASE)
 _CHART_METRIC_KEY_RE = re.compile(
-    r"^(?:price|priceyuan|unitprice|unitpriceyuan|unityuan|amount|cost|"
-    r"total|totalyuan|linetotal|subtotal|value|val|y|价格|单价|金额|折合单价|总价|小计)$",
+    rf"^(?:{_CHART_UNIT_KEY_PAT}|{_CHART_SINGLE_PRICE_KEY_PAT}"
+    rf"|{_CHART_AGGREGATE_KEY_PAT}|{_CHART_GENERIC_KEY_PAT})$",
     re.IGNORECASE,
 )
 _CHART_NON_PRICE_ATTR_KEY_RE = re.compile(
@@ -66,19 +85,6 @@ _CHART_NON_PRICE_ATTR_KEY_RE = re.compile(
     r"calories|kcal|ml|volumeml|weightg|咖啡因|糖分|热量|卡路里|容量|克重)$",
     re.IGNORECASE,
 )
-_CHART_UNIT_KEY_RE = re.compile(
-    r"^(?:unitprice|unitpriceyuan|unityuan|折合单价)$",
-    re.IGNORECASE,
-)
-_CHART_SINGLE_PRICE_KEY_RE = re.compile(
-    r"^(?:price|priceyuan|价格|单价)$",
-    re.IGNORECASE,
-)
-_CHART_AGGREGATE_KEY_RE = re.compile(
-    r"^(?:amount|cost|total|subtotal|linetotal|totalyuan|金额|总价|小计)$",
-    re.IGNORECASE,
-)
-_CHART_GENERIC_KEY_RE = re.compile(r"^(?:value|val|y)$", re.IGNORECASE)
 _CHART_LABEL_KEY_RE = re.compile(
     r"^(?:name|title|label|skuid|product|item|category|group|color|fill|"
     r"名称|商品|品名|分类)$",
@@ -481,7 +487,11 @@ def _build_ctx(
         for p_count in range(2, 21):
             aa_cents.add(int(round(t_cent / p_count)))
 
-    ub = user_budget_cent if _is_positive_int(user_budget_cent) else None
+    ub: int | None = None
+    if _is_positive_int(user_budget_cent):
+        ub = user_budget_cent
+    elif _is_positive_int(budget_max):
+        ub = budget_max
     return {
         "by_sku": by_sku,
         "raw": raw_items,
@@ -646,7 +656,11 @@ def _resolve_currency_replacement(
         return "实时锁定价"
 
     if bound_item is not None:
-        if ysuf in _BUDGET_SUFFIXES and ub is not None and cent == ub:
+        if (
+            (ysuf in _BUDGET_SUFFIXES or any(k in before_norm for k in ("预算", "上限", "控制在", "不超过")))
+            and ub is not None
+            and cent == ub
+        ):
             return orig
         bp = _valid_price_cent(bound_item)
         if bp is not None and cent == bp:

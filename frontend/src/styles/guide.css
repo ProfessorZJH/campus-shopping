@@ -136,11 +136,11 @@ html[data-color-mode='dark'][data-consumer-theme] .consumer-shell.consumer-page-
 }
 .application:has(.consumer-page-ai) > .toast,
 .consumer-page-ai .toast {
-  top: 64px;
+  top: 9px;
   bottom: auto;
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
+  left: auto;
+  right: 176px;
+  transform: none;
   z-index: 60;
 }
 .guide-chatgpt-shell * {

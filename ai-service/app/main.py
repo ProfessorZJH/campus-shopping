@@ -88,6 +88,69 @@ _FORBIDDEN_HTTP_EXC_HEADERS = frozenset(
         "set-cookie",
     }
 )
+
+
+class _FailoverIuiAgentProvider:
+    """Dedicated Intelligent UI provider wrapper with pre-first-token failover + cooldown."""
+
+    def __init__(
+        self,
+        iui_prov: Any,
+        fallback_prov: Any,
+        *,
+        cooldown_sec: float = 300.0,
+        cooldown_until_cell: list[float] | None = None,
+    ) -> None:
+        self._iui = iui_prov
+        self._fallback = fallback_prov
+        self._cooldown_sec = max(0.0, float(cooldown_sec))
+        self._cooldown_until = cooldown_until_cell if cooldown_until_cell is not None else [0.0]
+
+    @property
+    def is_chat_configured(self) -> bool:
+        return bool(
+            getattr(self._iui, "is_chat_configured", False)
+            or getattr(self._fallback, "is_chat_configured", False)
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        active = self._fallback if time.monotonic() < self._cooldown_until[0] else self._iui
+        return getattr(active, name)
+
+    def stream_agent_messages(self, messages: list[dict[str, Any]], **kwargs: Any):
+        if (
+            time.monotonic() < self._cooldown_until[0]
+            or not getattr(self._iui, "is_chat_configured", False)
+        ):
+            yield from self._fallback.stream_agent_messages(messages, **kwargs)
+            return
+        emitted_visible = False
+        cancel_fn = kwargs.get("cancel_check")
+        try:
+            for chunk in self._iui.stream_agent_messages(messages, **kwargs):
+                if chunk.kind == "content" and chunk.text:
+                    emitted_visible = True
+                elif chunk.kind == "tool_calls" and chunk.tool_calls:
+                    emitted_visible = True
+                yield chunk
+            return
+        except StreamCancelled:
+            raise
+        except Exception as exc:
+            if emitted_visible or (callable(cancel_fn) and cancel_fn()):
+                raise
+            self._cooldown_until[0] = time.monotonic() + self._cooldown_sec
+            if isinstance(kwargs.get("meta_sink"), dict):
+                kwargs["meta_sink"].clear()
+            import logging
+            from .agent_fast_lane import CURRENT_TRACE_ID, sanitize_log_token
+
+            logging.getLogger(__name__).warning(
+                "iui_provider_failover_to_primary trace_id=%s error_type=%s",
+                sanitize_log_token(CURRENT_TRACE_ID.get()),
+                exc.__class__.__name__,
+            )
+        yield from self._fallback.stream_agent_messages(messages, **kwargs)
 _ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 _INTERNAL_PATH_OR_TRACE_RE = re.compile(
     r"(?i)(?:Traceback \(most recent call last\)|File \"[^\"]+\"|line \d+, in [^\s]+|"
@@ -1353,9 +1416,20 @@ def create_app(settings: Settings | None = None):
             pass
         return []
 
+    iui_failover_until = [0.0]
+
     def _resolve_iui_provider() -> Any:
         if settings.iui_llm_provider:
-            return getattr(store, "iui_provider", None) or store.provider
+            iui_prov = getattr(store, "iui_provider", None)
+            if iui_prov is not None and iui_prov is not store.provider:
+                if getattr(store.provider, "is_chat_configured", False):
+                    return _FailoverIuiAgentProvider(
+                        iui_prov,
+                        store.provider,
+                        cooldown_sec=300.0,
+                        cooldown_until_cell=iui_failover_until,
+                    )
+                return iui_prov
         return store.provider
 
     def _resolve_agent_trace_id(http_request: Request) -> str:

@@ -520,6 +520,58 @@ function buildAuthoritativeHostFunctions(
   return [AuthPrice, LineTotal, AuthStock, AuthUnitPrice, AuthUnitPriceLabel] as const;
 }
 
+const CHART_METRIC_KEY_LABELS: Record<string, string> = {
+  unitYuan: '每100ml折算价(元)',
+  unitPriceYuan: '每100ml折算价(元)',
+  unitPrice: '折算单价(元)',
+  priceYuan: '单价(元)',
+  price: '单价(元)',
+  subtotal: '小计(元)',
+  totalYuan: '合计(元)',
+  caffeineMg: '咖啡因(mg)',
+  caffeine: '咖啡因(mg)',
+  sugarScore: '甜度分值',
+  stock: '可售库存',
+};
+
+export function humanizeChartPropsForDisplay(
+  rawProps: Record<string, unknown> | null | undefined,
+): Record<string, unknown> {
+  if (!rawProps || typeof rawProps !== 'object') {
+    return (rawProps || {}) as Record<string, unknown>;
+  }
+  const xKey = typeof rawProps.x === 'string' && rawProps.x.trim() ? rawProps.x.trim() : 'name';
+  const protectedKeys = new Set([xKey, 'name', 'label', 'title', 'skuId']);
+  const nextSeries = Array.isArray(rawProps.series)
+    ? rawProps.series.map((s) =>
+        typeof s === 'string' && !protectedKeys.has(s) && CHART_METRIC_KEY_LABELS[s]
+          ? CHART_METRIC_KEY_LABELS[s]
+          : s,
+      )
+    : rawProps.series;
+  const nextData = Array.isArray(rawProps.data)
+    ? rawProps.data.map((row) => {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+        const src = row as Record<string, unknown>;
+        const out: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(src)) {
+          const alias = !protectedKeys.has(k) ? CHART_METRIC_KEY_LABELS[k] : undefined;
+          if (alias && !(alias in src)) {
+            out[alias] = v;
+          } else {
+            out[k] = v;
+          }
+        }
+        return out;
+      })
+    : rawProps.data;
+  return {
+    ...rawProps,
+    ...(nextSeries !== undefined ? { series: nextSeries } : {}),
+    ...(nextData !== undefined ? { data: nextData } : {}),
+  };
+}
+
 function wrapDisplayComponent(
   orig: DefinedComponent<any>,
   authorityRef: { current: OpenUiAuthoritySnapshot | null },
@@ -539,13 +591,17 @@ function wrapDisplayComponent(
         ctxAuthority ?? authorityRef.current,
         guardRef?.current,
       );
-      const nextProps = allowed.hasAuthority
+      const sanitizedProps = allowed.hasAuthority
         ? sanitizeComponentProps(
             orig.name,
             (renderProps.props || {}) as Record<string, unknown>,
             allowed,
           )
         : renderProps.props;
+      const nextProps =
+        orig.name === 'Chart'
+          ? humanizeChartPropsForDisplay((sanitizedProps || {}) as Record<string, unknown>)
+          : sanitizedProps;
       return React.createElement(OriginalComponent, {
         ...renderProps,
         props: nextProps,

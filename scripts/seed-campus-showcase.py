@@ -41,11 +41,16 @@ def upload_asset(client, merchant_id: str, filename: str, *, store: bool = False
     return res["url"]
 
 
+class _ShowcaseClient(smoke_mod.Client):
+    def call(self, method, path, body=None, key=None, code="0000", status=(200, 201, 204)):
+        return super().call(method, path, body=body, key=key, code=code, status=status)
+
+
 def seed_showcase(base_url: str, admin_user: str, admin_pwd: str, *, db_conn=None) -> dict:
     if urllib.parse.urlsplit(base_url).hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise ValueError("仅允许对本地隔离或开发服务执行演示数据初始化")
 
-    admin = smoke_mod.Client(base_url)
+    admin = _ShowcaseClient(base_url)
     admin.login(admin_user, admin_pwd)
 
     categories = [
@@ -74,7 +79,7 @@ def seed_showcase(base_url: str, admin_user: str, admin_pwd: str, *, db_conn=Non
     buyer2_pwd = "ShowcaseMate!" + secrets.token_hex(8)
 
     def reg_login(username: str, password: str, display: str):
-        cli = smoke_mod.Client(base_url)
+        cli = _ShowcaseClient(base_url)
         cli.call("POST", "/auth/register", {"username": username, "password": password, "displayName": display})
         cli.login(username, password)
         return cli
@@ -714,7 +719,7 @@ def seed_showcase(base_url: str, admin_user: str, admin_pwd: str, *, db_conn=Non
             "filename": "pickup.md",
             "contentType": "text/markdown",
             "base64": base64.b64encode(
-                "学一食堂东侧自提店每天08:00至22:30营业，付款并备餐完成后凭门店取餐号（如A-101）及6位数字取件码或动态二维码到一层东侧102柜台核销取货；支持大课间与午休预约自提；已支付未提货订单支持整单退款，商户驳回后可申请平台介入（最多3轮）。".encode("utf-8")
+                "校内自提订单提交后未付款保留15分钟（超时15分钟未支付系统自动取消订单并释放锁定库存）；学一食堂东侧自提店每天08:00至22:30营业，付款并备餐完成后凭门店取餐号（如A-101）及6位数字取件码或动态二维码到一层东侧102柜台核销取货；支持大课间与午休预约自提；已支付未提货订单支持整单退款，商户驳回后可申请平台介入（最多3轮）。".encode("utf-8")
             ).decode("ascii"),
         },
     )

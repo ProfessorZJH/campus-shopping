@@ -69,7 +69,7 @@ import {
   notify,
   replaceSession,
 } from '../services/store.js';
-import { designTheme } from '../services/design-theme.js';
+import { designTheme, toggleColorMode } from '../services/design-theme.js';
 import {
   GUIDE_QUICK_ATTRIBUTE_FILTERS,
   resolveGuideDegradedNotice,
@@ -3220,6 +3220,8 @@ export default {
       onImageSearchKeyword,
       openImageMatchProduct,
       onImageSearchCartAdded,
+      designTheme,
+      toggleColorMode,
       onSyncIntelligentDraft,
       handleIntelligentUiAction,
     };
@@ -3426,6 +3428,17 @@ export default {
           </div>
 
           <div class="guide-topbar-right">
+            <button
+              type="button"
+              class="guide-topbar-cart-pill guide-color-mode-btn"
+              data-testid="guide-color-mode-toggle"
+              :aria-label="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换深色模式'"
+              :title="designTheme.colorMode === 'dark' ? '切换浅色模式' : '切换深色模式'"
+              @click="toggleColorMode()"
+            >
+              <Icon :name="designTheme.colorMode === 'dark' ? 'sun' : 'moon'" :size="14" />
+              <span>{{ designTheme.colorMode === 'dark' ? '浅色' : '深色' }}</span>
+            </button>
             <button
               v-if="store.cartCount > 0"
               type="button"

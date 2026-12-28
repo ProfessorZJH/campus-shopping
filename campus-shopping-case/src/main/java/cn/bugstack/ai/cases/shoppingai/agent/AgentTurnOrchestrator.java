@@ -65,7 +65,8 @@ public class AgentTurnOrchestrator {
 
     private static final Logger log = LoggerFactory.getLogger(AgentTurnOrchestrator.class);
     private static final int HISTORY_LIMIT = 16;
-    private static final int PRE_VERIFIED_CANDIDATE_LIMIT = 16;
+    private static final int PRE_VERIFIED_CANDIDATE_LIMIT = 20;
+    private static final int PRE_VERIFIED_FETCH_LIMIT = 24;
     private static final Pattern CONTROL_CHARS_RE = Pattern.compile("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]");
     private static final Pattern NON_SHOPPING_STATUS_RE = Pattern.compile(
         "(我的订单|查订单|查下订单|订单状态|订单进度|订单详情|订单备好|备好货|取件码|提货码|自提码|核销码|核销进度|退款进度|退款状态|申请退款|退货|售后|投诉|取消订单)"
@@ -186,7 +187,8 @@ public class AgentTurnOrchestrator {
             Map<String, Object> canvasState = toCanvasStateMap(uiState);
             String capToken = tokenService.issue(actor, turn.conversationId(), turn.token(), fingerprint, Duration.ofSeconds(600));
             TurnCapabilityTokenService.Claims claims = tokenService.verify(capToken);
-            List<Map<String, Object>> preVerifiedCandidates = streamEventListener != null ? buildPreVerifiedCandidatePool(claims, question) : List.of();
+            List<Map<String, Object>> preVerifiedCandidates =
+                streamEventListener != null ? buildPreVerifiedCandidatePool(claims, question, historyMsgs) : List.of();
 
             AiAgentTurnModels.AgentTurnRequest req = new AiAgentTurnModels.AgentTurnRequest(
                 question,
@@ -292,16 +294,34 @@ public class AgentTurnOrchestrator {
         }
     }
 
-    /** 仅对导购/比价/预算类问题在进程内预取全量召回+实时库存价格复验的公开候选池，失败静默降级不阻塞主循环。 */
-    private List<Map<String, Object>> buildPreVerifiedCandidatePool(TurnCapabilityTokenService.Claims claims, String question) {
+    /** 仅对导购/比价/预算类问题在进程内通过单次混合目录检索预取实时库存价格复验候选池，支持多轮追问上下文补齐与跨品类轮询均衡。 */
+    private List<Map<String, Object>> buildPreVerifiedCandidatePool(
+        TurnCapabilityTokenService.Claims claims,
+        String question,
+        List<AiAgentTurnModels.HistoryMessage> historyMsgs
+    ) {
         if (toolGateway == null || claims == null || !shouldPrefetchCatalog(question)) {
             return List.of();
         }
         try {
+            String topicSource = question;
+            boolean hasCurrentTopic = SHOPPING_TOPIC_RE.matcher(question.toLowerCase(Locale.ROOT)).find();
+            if (!hasCurrentTopic && historyMsgs != null && !historyMsgs.isEmpty()) {
+                for (int i = historyMsgs.size() - 1; i >= 0; i--) {
+                    AiAgentTurnModels.HistoryMessage prev = historyMsgs.get(i);
+                    if (prev != null && "user".equals(prev.role()) && prev.content() != null && !prev.content().isBlank()) {
+                        if (SHOPPING_TOPIC_RE.matcher(prev.content().toLowerCase(Locale.ROOT)).find()) {
+                            topicSource = prev.content() + " " + question;
+                            break;
+                        }
+                    }
+                }
+            }
+
             SearchCatalogResponse response = toolGateway.searchCatalog(
                 claims,
                 new SearchCatalogRequest(
-                    question,
+                    topicSource,
                     null,
                     null,
                     null,
@@ -311,20 +331,41 @@ public class AgentTurnOrchestrator {
                     List.of(),
                     List.of(),
                     "relevance",
-                    PRE_VERIFIED_CANDIDATE_LIMIT
+                    PRE_VERIFIED_FETCH_LIMIT
                 )
             );
             if (response == null || response.items() == null || response.items().isEmpty()) {
                 return List.of();
             }
-            List<Map<String, Object>> pool = new ArrayList<>(response.items().size());
+
+            Map<String, List<CatalogItemView>> byCategory = new LinkedHashMap<>();
             for (CatalogItemView item : response.items()) {
                 if (item == null || item.skuId() == null || item.skuId().isBlank()) {
                     continue;
                 }
-                pool.add(toPreVerifiedCandidateMap(item));
+                String catKey = item.categoryCode() == null || item.categoryCode().isBlank() ? "_default" : item.categoryCode();
+                byCategory.computeIfAbsent(catKey, k -> new ArrayList<>()).add(item);
             }
-            return pool.isEmpty() ? List.of() : Collections.unmodifiableList(pool);
+            if (byCategory.isEmpty()) {
+                return List.of();
+            }
+
+            List<List<CatalogItemView>> categoryStreams = List.copyOf(byCategory.values());
+            Map<String, Map<String, Object>> dedupedBySku = new LinkedHashMap<>();
+            int maxLen = categoryStreams.stream().mapToInt(List::size).max().orElse(0);
+            for (int cursor = 0; cursor < maxLen && dedupedBySku.size() < PRE_VERIFIED_CANDIDATE_LIMIT; cursor++) {
+                for (List<CatalogItemView> stream : categoryStreams) {
+                    if (cursor >= stream.size()) continue;
+                    CatalogItemView item = stream.get(cursor);
+                    if (!dedupedBySku.containsKey(item.skuId())) {
+                        dedupedBySku.put(item.skuId(), toPreVerifiedCandidateMap(item));
+                        if (dedupedBySku.size() >= PRE_VERIFIED_CANDIDATE_LIMIT) {
+                            break;
+                        }
+                    }
+                }
+            }
+            return dedupedBySku.isEmpty() ? List.of() : List.copyOf(dedupedBySku.values());
         } catch (RuntimeException ex) {
             log.debug("SSE pre-verified candidate prefetch skipped on error: {}", ex.getClass().getSimpleName());
             return List.of();

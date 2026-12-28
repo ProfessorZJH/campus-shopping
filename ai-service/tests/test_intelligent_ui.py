@@ -1596,3 +1596,165 @@ def test_opus_round3_newline_prelock_context_and_linetotal_zero_closure():
     assert 'a8 = Caption(lbl + "实时锁定价" + " 现价 " + @Yuan(@AuthPrice("sku-1")))' in out
     assert 'k1 = Caption("乌龙茶 ¥5.50 / 500ml")' in out
     assert 'c1 = Caption("")' in out and 'c2 = Caption("")' in out and 'c3 = Caption("")' in out
+
+
+def test_live_polish_iui_provider_failover_and_budget_qualified_sku_title():
+    from app.agent_loop import AgentStreamChunk
+    from app.iui_authority_guard import verify_and_hotpatch_openui_program
+    from app.main import _FailoverIuiAgentProvider
+
+    class Failing401Provider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, **kwargs):
+            self.calls += 1
+            raise RuntimeError("HTTP 401 unauthorized")
+            yield  # pragma: no cover
+
+    class WorkingPrimaryProvider:
+        is_chat_configured = True
+
+        def __init__(self):
+            self.calls = 0
+
+        def stream_agent_messages(self, messages, **kwargs):
+            self.calls += 1
+            yield AgentStreamChunk(kind="content", text="root = Col([])")
+
+    bad = Failing401Provider()
+    good = WorkingPrimaryProvider()
+    failover = _FailoverIuiAgentProvider(bad, good, cooldown_sec=300.0)
+    chunks1 = list(failover.stream_agent_messages([{"role": "user", "content": "hi"}]))
+    assert [c.text for c in chunks1] == ["root = Col([])"]
+    assert bad.calls == 1 and good.calls == 1
+
+    # Second call within cooldown skips broken iui_provider immediately (0 extra 401 latency)
+    chunks2 = list(failover.stream_agent_messages([{"role": "user", "content": "hi2"}]))
+    assert [c.text for c in chunks2] == ["root = Col([])"]
+    assert bad.calls == 1 and good.calls == 2
+
+    # Mid-stream failure AFTER yielding a chunk must NOT replay on primary (prevents duplicate UI stream)
+    class MidStreamFailProvider:
+        is_chat_configured = True
+
+        def stream_agent_messages(self, messages, **kwargs):
+            yield AgentStreamChunk(kind="content", text="partial")
+            raise RuntimeError("socket reset")
+
+    mid_failover = _FailoverIuiAgentProvider(MidStreamFailProvider(), good, cooldown_sec=300.0)
+    import pytest
+
+    with pytest.raises(RuntimeError):
+        list(mid_failover.stream_agent_messages([{"role": "user", "content": "hi3"}]))
+    assert good.calls == 2
+
+    # Budget-qualified SKU title ("25元内冰萃美式+解馋小食") preserved when budgetMaxCent=2500,
+    # while unqualified wrong price ("25元冰萃美式") is still scrubbed to "实时锁定价冰萃美式".
+    auth_s8 = {
+        "budgetMaxCent": 2500,
+        "totalCent": 1290,
+        "itemsBySku": {
+            "sku-coffee": {
+                "skuId": "sku-coffee",
+                "title": "12h低温冰萃美式黑咖啡",
+                "priceCent": 1290,
+                "available": 58,
+                "tradable": True,
+            }
+        },
+    }
+    prog_s8 = "\n".join(
+        [
+            "root = Col([t1, t2, t3, r1])",
+            "$q1 = 1",
+            't1 = Title("25元内冰萃美式+解馋小食", "md")',
+            't2 = Title("预算25元冰萃美式组合", "md")',
+            't3 = Title("25元冰萃美式", "md")',
+            'r1 = CampusProductRow("sku-coffee", "12h低温冰萃美式黑咖啡", "330ml", @AuthPrice("sku-coffee"), @AuthStock("sku-coffee"), $q1)',
+        ]
+    )
+    patched_s8, _ = verify_and_hotpatch_openui_program(prog_s8, auth_s8)
+    assert 't1 = Title("25元内冰萃美式+解馋小食", "md")' in patched_s8
+    assert 't2 = Title("预算25元冰萃美式组合", "md")' in patched_s8
+    assert 't3 = Title("实时锁定价冰萃美式", "md")' in patched_s8
+
+    # Markdown-wrapped policy prose ("**已付款**并备餐完成后...") must NOT false-trigger StreamSecurityBuffer,
+    # while concrete fake execution claims ("我已经帮您**已付款**") must STILL be blocked.
+    from app.stream_security import StreamSecurityBuffer
+
+    policy_prose = (
+        "校内自提订单未付款保留15分钟超时自动取消；图书馆南门连廊自提窗在**07:30-22:00**营业，"
+        "**已付款**并备餐完成后，凭门店取餐号及6位数字取件码到窗口核销；**已支付**但未提货订单支持整单退款。"
+    )
+    sec_ok = StreamSecurityBuffer()
+    emitted_ok = "".join(sec_ok.feed(ch) for ch in policy_prose) + sec_ok.finalize()
+    assert not sec_ok.aborted
+    assert emitted_ok == policy_prose
+
+    # Long (>200 chars) policy answer mentioning 取件码 / 核销码 / 自提码 followed by >128 chars of store hours
+    # must NOT hit SENSITIVE_PREFIX_HOLD_EXCEEDED, while whitespace-padded Bearer / real 6-digit PINs still abort.
+    long_s7_policy = (
+        "1. **未付款自动取消**：校内自提订单下单成功后，超过 15 分钟仍未付款，系统会自动取消订单并释放锁定库存。\n"
+        "2. **到店凭码核销取货**：订单已付款后，凭门店取餐号（如 A-101）及 6 位数字取件码或动态二维码前往自提点核销；"
+        "学一食堂东侧自提店每天 08:00 至 22:30 营业（一层东侧 102 柜台），图书馆南门连廊自提窗每天 07:30 至 22:00 营业（馆外南门 08 号窗口，无需刷入馆闸机）。\n"
+        "补充：已支付但未提货的订单支持整单退款；已下单但未付款的订单保留 15 分钟。"
+    )
+    sec_long = StreamSecurityBuffer()
+    emitted_long = "".join(sec_long.feed(ch) for ch in long_s7_policy) + sec_long.finalize()
+    assert not sec_long.aborted, f"unexpected abort: {sec_long.abort_reason}"
+    assert emitted_long == long_s7_policy
+
+    for fake_claim in (
+        "我已经帮您**已付款**，请直接去柜台取餐。",
+        "已付款后共扣19.4元",
+        "已扣款后单号123456已生成",
+        "下单成功后单号已出票",
+        "支付成功后请直接去窗口取餐",
+        "Bearer" + (" " * 140),
+    ):
+        sec_bad = StreamSecurityBuffer()
+        _ = "".join(sec_bad.feed(ch) for ch in fake_claim) + sec_bad.finalize()
+        assert sec_bad.aborted, f"must block fake claim or padded bearer: {fake_claim!r}"
+
+    # Chinese Chart unit-price series keys ("每100ml折算单价", "折算单价", "售价") keep @AuthUnitPrice/@AuthPrice
+    # rows intact instead of turning Chart into empty Caption(""), while "原价" is still dropped.
+    auth_s4 = {
+        "totalCent": 1890,
+        "itemsBySku": {
+            "sku-c1": {
+                "skuId": "sku-c1",
+                "title": "12h低温冰萃美式黑咖啡",
+                "priceCent": 1290,
+                "unitPriceCent": 391,
+                "unitPriceLabel": "¥3.91/100ml",
+                "available": 58,
+                "tradable": True,
+            },
+            "sku-t1": {
+                "skuId": "sku-t1",
+                "title": "无糖原叶乌龙茶",
+                "priceCent": 600,
+                "unitPriceCent": 120,
+                "unitPriceLabel": "¥1.20/100ml",
+                "available": 60,
+                "tradable": True,
+            },
+        },
+    }
+    prog_s4 = "\n".join(
+        [
+            "root = Col([chOk, chStrike, r1, r2])",
+            "$q1 = 1",
+            "$q2 = 1",
+            'chOk = Chart("bar", [{name: "12h低温冰萃美式黑咖啡", "每100ml折算单价": @AuthUnitPrice("sku-c1")}, {name: "无糖原叶乌龙茶", "每100ml折算单价": @AuthUnitPrice("sku-t1")}], "name", ["每100ml折算单价"])',
+            'chStrike = Chart("bar", [{name: "无糖原叶乌龙茶", "原价": 15.0}], "name", ["原价"])',
+            'r1 = CampusProductRow("sku-c1", "12h低温冰萃美式黑咖啡", "330ml", @AuthPrice("sku-c1"), @AuthStock("sku-c1"), $q1)',
+            'r2 = CampusProductRow("sku-t1", "无糖原叶乌龙茶", "500ml", @AuthPrice("sku-t1"), @AuthStock("sku-t1"), $q2)',
+        ]
+    )
+    patched_s4, _ = verify_and_hotpatch_openui_program(prog_s4, auth_s4)
+    assert "chOk = Chart(" in patched_s4 and '"每100ml折算单价": @AuthUnitPrice("sku-c1")' in patched_s4
+    assert 'chStrike = Caption("")' in patched_s4

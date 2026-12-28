@@ -255,7 +255,7 @@ export function parseRichBlocks(content: string): RichBlock[] {
   while (i < allLines.length) {
     const rawLine = allLines[i];
     const trimmed = rawLine.trim();
-    if (!trimmed) {
+    if (!trimmed || trimmed === '*' || trimmed === '**') {
       i += 1;
       continue;
     }
