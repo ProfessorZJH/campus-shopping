@@ -872,6 +872,7 @@ function onWindowScroll() {
 let rafScrollId: number | null = null;
 let pendingScrollInstant = false;
 let pendingScrollForce = false;
+let pendingScrollPinBottom = false;
 
 function cancelPendingRafScroll() {
   if (rafScrollId !== null && typeof cancelAnimationFrame === 'function') {
@@ -938,27 +939,71 @@ const liveTelemetrySummary = computed(() => {
   return parts.join(' · ');
 });
 
-function performScrollToBottom(instant: boolean, force: boolean) {
+function resolveSmartScrollTargetTop(threadEl: HTMLElement, pinBottom: boolean): number {
+  const bottomAlignedTop = Math.max(0, threadEl.scrollHeight - threadEl.clientHeight);
+  if (pinBottom || typeof threadEl.querySelectorAll !== 'function') {
+    return bottomAlignedTop;
+  }
+  const streamingRow = threadEl.querySelector('.chat-row.is-streaming-row') as HTMLElement | null;
+  let activeAssistantRow: HTMLElement | null = streamingRow;
+  if (!activeAssistantRow) {
+    const assistantRows = threadEl.querySelectorAll('.chat-row.is-assistant');
+    if (assistantRows && assistantRows.length > 0) {
+      activeAssistantRow = assistantRows[assistantRows.length - 1] as HTMLElement;
+    }
+  }
+  if (!activeAssistantRow || typeof activeAssistantRow.querySelector !== 'function') {
+    return bottomAlignedTop;
+  }
+  const iuiBlock = activeAssistantRow.querySelector(
+    '[data-testid="intelligent-ui-block"], .guide-inline-proposal-wrap',
+  ) as HTMLElement | null;
+  if (!iuiBlock) {
+    return bottomAlignedTop;
+  }
+  const threadRect = threadEl.getBoundingClientRect();
+  const rowRect = activeAssistantRow.getBoundingClientRect();
+  const blockRect = iuiBlock.getBoundingClientRect();
+  const rowOffsetTop = threadEl.scrollTop + (rowRect.top - threadRect.top);
+  const blockOffsetTop = threadEl.scrollTop + (blockRect.top - threadRect.top);
+  const blockHeight = blockRect.height;
+  const maxTopKeepHeaderVisible = Math.max(0, Math.round(rowOffsetTop - 16));
+  const usableViewport = Math.max(240, threadEl.clientHeight - 28);
+  if (blockHeight > 0 && blockHeight <= usableViewport) {
+    const fitEntireCardTop = Math.max(
+      0,
+      Math.round(blockOffsetTop + blockHeight + 22 - threadEl.clientHeight),
+    );
+    return Math.min(bottomAlignedTop, Math.max(maxTopKeepHeaderVisible, fitEntireCardTop));
+  }
+  return Math.min(bottomAlignedTop, maxTopKeepHeaderVisible);
+}
+
+function performScrollToBottom(instant: boolean, force: boolean, pinBottom = false) {
   if (typeof window === 'undefined') return;
   if (!force && !isNearBottom.value) return;
   const threadEl = threadRef.value;
   if (threadEl && isThreadSelfScrolling()) {
+    const targetTop = resolveSmartScrollTargetTop(threadEl, pinBottom);
+    if (!pinBottom && targetTop < threadEl.scrollTop - 2) {
+      return;
+    }
     if (instant) {
       if (typeof threadEl.scrollTo === 'function') {
         try {
-          threadEl.scrollTo({ top: threadEl.scrollHeight, behavior: 'instant' as ScrollBehavior });
+          threadEl.scrollTo({ top: targetTop, behavior: 'instant' as ScrollBehavior });
         } catch {
-          threadEl.scrollTop = threadEl.scrollHeight;
+          threadEl.scrollTop = targetTop;
         }
       } else {
-        threadEl.scrollTop = threadEl.scrollHeight;
+        threadEl.scrollTop = targetTop;
       }
       return;
     }
     if (typeof threadEl.scrollTo === 'function') {
-      threadEl.scrollTo({ top: threadEl.scrollHeight, behavior: 'smooth' });
+      threadEl.scrollTo({ top: targetTop, behavior: 'smooth' });
     } else {
-      threadEl.scrollTop = threadEl.scrollHeight;
+      threadEl.scrollTop = targetTop;
     }
     return;
   }
@@ -970,13 +1015,16 @@ function performScrollToBottom(instant: boolean, force: boolean) {
   });
 }
 
-function scheduleScrollToBottom(instant: boolean, force = false) {
+function scheduleScrollToBottom(instant: boolean, force = false, pinBottom = false) {
   pendingScrollInstant = instant;
   pendingScrollForce = pendingScrollForce || force;
+  pendingScrollPinBottom = pendingScrollPinBottom || pinBottom;
   if (typeof requestAnimationFrame !== 'function') {
     const useForce = pendingScrollForce;
+    const usePin = pendingScrollPinBottom;
     pendingScrollForce = false;
-    performScrollToBottom(instant, useForce);
+    pendingScrollPinBottom = false;
+    performScrollToBottom(instant, useForce, usePin);
     return;
   }
   if (rafScrollId !== null) return;
@@ -984,14 +1032,16 @@ function scheduleScrollToBottom(instant: boolean, force = false) {
     rafScrollId = null;
     const useInstant = pendingScrollInstant;
     const useForce = pendingScrollForce;
+    const usePin = pendingScrollPinBottom;
     pendingScrollForce = false;
-    performScrollToBottom(useInstant, useForce);
+    pendingScrollPinBottom = false;
+    performScrollToBottom(useInstant, useForce, usePin);
   });
 }
 
 function jumpToBottom() {
   isNearBottom.value = true;
-  performScrollToBottom(false, true);
+  performScrollToBottom(false, true, true);
 }
 
 defineExpose({ jumpToBottom });
@@ -1050,7 +1100,7 @@ watch(
     if (!isNearBottom.value) return;
     const isLiveStream = Boolean(props.thinking || lastAssistantMessage.value?.streamingReveal);
     await nextTick();
-    scheduleScrollToBottom(!isDiscrete && isLiveStream, newestIsUser);
+    scheduleScrollToBottom(!isDiscrete && isLiveStream, newestIsUser, newestIsUser);
   },
 );
 </script>

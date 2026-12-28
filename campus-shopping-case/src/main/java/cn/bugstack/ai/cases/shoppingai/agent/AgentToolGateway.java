@@ -1207,9 +1207,46 @@ public class AgentToolGateway {
     }
 
     private static final Pattern SEARCH_FILLER_RE = Pattern.compile(
-        "(?:预算|不超过|以内|以下|左右|最多|推荐|帮我|给我|请问|想要|想买|我要|来|买)?[一二两三四五六七八九十\\d]+(?:\\.\\d+)?(?:元|块|支|瓶|盒|包|份|件|杯|个|本|袋)|^(?:请|麻烦|帮我|给我|我想|我要|想要|预算|推荐|买|选购|挑选|这款|这个)+"
+        "(?:预算|控制在|不超过|以内|以下|左右|最多|推荐|帮我|帮我们|给我|请问|想要|想买|我要|来|买)?[一二两三四五六七八九十\\d]+(?:\\.\\d+)?(?:元|块|支|瓶|盒|包|份|件|杯|个|本|袋|人)|^(?:请|麻烦|帮我|帮我们|给我|我想|我要|想要|预算|推荐|买|选购|挑选|这款|这个)+"
     );
-    private static final Set<String> SEARCH_STOP_TERMS = Set.of("预算", "推荐", "以内", "以下", "左右", "几点", "自提", "怎么", "什么", "可以", "请问", "帮我");
+    private static final Pattern SEARCH_CLAUSE_SPLIT_RE = Pattern.compile(
+        "(?:预算|控制在|不超过|以内|以下|左右|上限|帮我|帮我们|给我|请问|顺便|看下|看看|怎么搭|最划算|现在在售|校内|一下|一套|几款|各挑一样|凑一单|排个|直观|[的与和及或跟加配搭挑凑选买])"
+    );
+    private static final Set<String> SEARCH_STOP_TERMS = Set.of(
+        "预算",
+        "总预算",
+        "推荐",
+        "以内",
+        "以下",
+        "左右",
+        "几点",
+        "自提",
+        "怎么",
+        "什么",
+        "可以",
+        "请问",
+        "帮我",
+        "我们",
+        "今晚",
+        "明天",
+        "宿舍",
+        "门店",
+        "同一",
+        "方便",
+        "平摊",
+        "清单",
+        "对比",
+        "价格",
+        "容量",
+        "折算",
+        "单价",
+        "原价",
+        "便宜",
+        "多少",
+        "现货",
+        "平替",
+        "组合"
+    );
 
     private static List<String> extractSearchTerms(String query, String categoryCode) {
         Set<String> terms = new LinkedHashSet<>();
@@ -1220,7 +1257,8 @@ public class AgentToolGateway {
             }
         }
         if (query != null && !query.isBlank()) {
-            String cleaned = SEARCH_FILLER_RE.matcher(query.trim()).replaceAll(" ");
+            String qLower = query.toLowerCase(Locale.ROOT);
+            String cleaned = SEARCH_CLAUSE_SPLIT_RE.matcher(SEARCH_FILLER_RE.matcher(query.trim()).replaceAll(" ")).replaceAll(" ");
             List<String> rawTokens = new ArrayList<>();
             Matcher m = TOKEN_RE.matcher(cleaned);
             while (m.find()) {
@@ -1232,7 +1270,60 @@ public class AgentToolGateway {
             if (rawTokens.isEmpty()) {
                 Matcher fallback = TOKEN_RE.matcher(query.trim());
                 while (fallback.find()) {
-                    rawTokens.add(fallback.group().toLowerCase(Locale.ROOT));
+                    String tok = fallback.group().toLowerCase(Locale.ROOT);
+                    if (!tok.matches("\\d+") && !SEARCH_STOP_TERMS.contains(tok)) {
+                        rawTokens.add(tok);
+                    }
+                }
+            }
+            // 优先保留最多 3 个 2..4 字精准商品词，为多品类类目锚点预留槽位（总词数上限 8）
+            for (String tok : rawTokens) {
+                if (terms.size() >= 3) break;
+                if (tok.length() >= 2 && tok.length() <= 4 && tok.matches("[\\p{L}\\p{N}_-]+")) {
+                    terms.add(tok);
+                }
+            }
+            // 按用户提及的多品类意图注入核心类目与锚点词，确保单次 SQL 即可同时召回饮品、零食/夜宵、鲜果等全部请求品类
+            if (qLower.contains("美式") || qLower.contains("咖啡") || qLower.contains("拿铁") || qLower.contains("冷萃")) {
+                for (String syn : List.of("美式", "drink")) {
+                    if (terms.size() < 8) terms.add(syn);
+                }
+            }
+            if (qLower.contains("茶") || qLower.contains("饮品") || qLower.contains("饮料") || qLower.contains("冰饮") || qLower.contains("无糖")) {
+                for (String syn : List.of("乌龙", "drink")) {
+                    if (terms.size() < 8) terms.add(syn);
+                }
+            }
+            if (
+                qLower.contains("夜宵") ||
+                qLower.contains("宵夜") ||
+                qLower.contains("泡面") ||
+                qLower.contains("方便面") ||
+                qLower.contains("牛肉面") ||
+                qLower.contains("拉面")
+            ) {
+                for (String syn : List.of("泡面", "food")) {
+                    if (terms.size() < 8) terms.add(syn);
+                }
+            }
+            if (qLower.contains("零食") || qLower.contains("零嘴") || qLower.contains("小食") || qLower.contains("小吃") || qLower.contains("解馋")) {
+                for (String syn : List.of("零食", "food")) {
+                    if (terms.size() < 8) terms.add(syn);
+                }
+            }
+            if (qLower.contains("水果") || qLower.contains("果切") || qLower.contains("鲜果") || qLower.contains("脐橙") || qLower.contains("酸奶")) {
+                for (String syn : List.of("水果", "fruit")) {
+                    if (terms.size() < 8) terms.add(syn);
+                }
+            }
+            if (qLower.contains("文具") || qLower.contains("笔记本") || qLower.contains("荧光笔")) {
+                for (String syn : List.of("stationery", "考试笔", "笔记本")) {
+                    if (terms.size() < 8) terms.add(syn);
+                }
+            }
+            if (qLower.contains("日用") || qLower.contains("湿巾") || qLower.contains("抽纸") || qLower.contains("纸巾")) {
+                for (String syn : List.of("daily", "抽纸", "湿巾")) {
+                    if (terms.size() < 8) terms.add(syn);
                 }
             }
             for (String tok : rawTokens) {
@@ -1241,48 +1332,16 @@ public class AgentToolGateway {
                     terms.add(tok);
                 }
             }
-            // 中文三字及以上复合词（如“无糖茶”->“无糖”+“糖茶”、“小零食”->“零食”、“速干笔”->“速干”）切分双字词，严守 CatalogService 长度>=2 与总数<=8 契约
+            // 中文三字及以上复合词切分双字词，严守 CatalogService 长度>=2 与总数<=8 契约
             for (String tok : rawTokens) {
                 if (terms.size() >= 8) break;
                 if (tok.length() >= 3 && tok.codePointAt(0) >= 0x3400) {
-                    for (int i = tok.length() - 2; i >= 0 && terms.size() < 8; i -= 2) {
-                        String gram = tok.substring(i, i + 2);
-                        if (!SEARCH_STOP_TERMS.contains(gram)) {
-                            terms.add(gram);
-                        }
-                    }
                     for (int i = 0; i <= tok.length() - 2 && terms.size() < 8; i++) {
                         String gram = tok.substring(i, i + 2);
                         if (!SEARCH_STOP_TERMS.contains(gram)) {
                             terms.add(gram);
                         }
                     }
-                }
-            }
-            String qLower = query.toLowerCase(Locale.ROOT);
-            if (qLower.contains("茶饮") || qLower.contains("饮品") || qLower.contains("饮料") || qLower.contains("冰饮") || qLower.contains("无糖茶")) {
-                for (String syn : List.of("drink", "乌龙", "咖啡", "拿铁")) {
-                    if (terms.size() < 8) terms.add(syn);
-                }
-            }
-            if (qLower.contains("零食") || qLower.contains("零嘴") || qLower.contains("小吃") || qLower.contains("夜宵") || qLower.contains("解馋")) {
-                for (String syn : List.of("food", "坚果", "拉面", "能量棒")) {
-                    if (terms.size() < 8) terms.add(syn);
-                }
-            }
-            if (qLower.contains("水果") || qLower.contains("果切") || qLower.contains("鲜果")) {
-                for (String syn : List.of("fruit", "草莓", "果切")) {
-                    if (terms.size() < 8) terms.add(syn);
-                }
-            }
-            if (qLower.contains("文具")) {
-                for (String syn : List.of("stationery", "考试笔", "方格本")) {
-                    if (terms.size() < 8) terms.add(syn);
-                }
-            }
-            if (qLower.contains("日用")) {
-                for (String syn : List.of("daily", "抽纸", "湿巾")) {
-                    if (terms.size() < 8) terms.add(syn);
                 }
             }
         }

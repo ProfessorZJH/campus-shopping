@@ -2659,3 +2659,100 @@ test('Grade A- Round 3 closure: NaN propagation in Mul/Sub/Div(0), unbound $q9/$
     0,
   );
 });
+
+test('Live browser polish closure: remaining budget %, zero-budget summary, sleep slider label, Chart metric humanization, and budget-qualified SKU title', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { OpenUiIslandRuntime, humanizeChartPropsForDisplay } =
+    await import('../src/genui/openui/reactIsland.ts');
+
+  const authority = {
+    proposalId: 'p-live-polish',
+    defaultSkuIds: ['sku-tea'],
+    proposalQuantities: { 'sku-tea': 1 },
+    budgetMaxCent: 3500,
+    totalCent: 600,
+    remainingBudgetCent: 2900,
+    itemsBySku: {
+      'sku-tea': {
+        skuId: 'sku-tea',
+        title: '无糖原叶乌龙茶',
+        priceCent: 600,
+        unitPriceCent: 120,
+        unitPriceLabel: '¥1.20/100ml',
+        available: 60,
+        tradable: true,
+      },
+    },
+  };
+
+  const progWithBudget = [
+    'root = Col([tOk, tBad, sumWithBudget, sumNoBudget, sleepSlider, r1])',
+    '$budget = 35',
+    '$sleepHour = 25',
+    '$q1 = 1',
+    'sub1 = @LineTotal("sku-tea", $q1)',
+    'tOk = Title("35元内无糖乌龙茶+鲜果", "md")',
+    'tBad = Title("35元无糖乌龙茶", "md")',
+    'sumWithBudget = CampusBudgetSummary($budget, sub1)',
+    'sumNoBudget = CampusBudgetSummary(0, sub1)',
+    'sleepSlider = CampusBudgetSlider("拟入睡时间（24点后可用 25 表示凌晨 1 点）", 22, 27, 1, "小时", 25)',
+    'r1 = CampusProductRow("sku-tea", "无糖原叶乌龙茶", "500ml", @AuthPrice("sku-tea"), @AuthStock("sku-tea"), $q1)',
+  ].join('\n');
+
+  const html = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: progWithBudget,
+        streaming: false,
+        mode: 'dark',
+        bridge: { reportSkuQty() {}, reportBudgetYuan() {}, reportVariables() {} },
+        authority,
+      },
+    }),
+  );
+
+  // 1. Remaining budget % is 83% (29 / 35), NOT spent % (17%)
+  assert.match(html, /剩余预算 \(83%\)/);
+  assert.equal(html.includes('剩余预算 (17%)'), false);
+
+  // 2. Zero-budget CampusBudgetSummary(0, sub1) renders clean 2-cell summary without ¥0.00 budget or negative remaining
+  assert.match(html, /方案合计/);
+  assert.equal(html.includes('剩余预算 (0%)'), false);
+  assert.equal(html.includes('-¥6.00'), false);
+
+  // 3. Sleep-hour slider strips parenthetical hint and formats 25 as 次日 01:00 instead of 25小时
+  assert.match(html, /拟入睡时间/);
+  assert.match(html, /次日 01:00/);
+  assert.equal(html.includes('25小时'), false);
+  assert.equal(html.includes('可用 25 表示'), false);
+
+  // 4. Budget-qualified title preserved; unqualified wrong SKU price scrubbed
+  assert.match(html, /35元内无糖乌龙茶\+鲜果/);
+  assert.match(html, /实时锁定价无糖乌龙茶/);
+
+  // 5. Chart camelCase series key unitYuan humanized to Chinese label
+  const humanized = humanizeChartPropsForDisplay({
+    type: 'bar',
+    x: 'name',
+    series: ['unitYuan'],
+    data: [{ name: '无糖原叶乌龙茶', unitYuan: 1.2 }],
+  });
+  assert.deepEqual(humanized.series, ['每100ml折算价(元)']);
+  assert.deepEqual(humanized.data, [{ name: '无糖原叶乌龙茶', '每100ml折算价(元)': 1.2 }]);
+
+  // 6. Chinese Chart unit-price series keys ("每100ml折算单价", "折算单价", "售价") pass sanitizeChartRows
+  // while "原价" is still dropped.
+  const { sanitizeChartRows, computeAllowedAuthorityNumbers } =
+    await import('../src/genui/openui/reactIsland.ts');
+  const allowedS4 = computeAllowedAuthorityNumbers(authority);
+  assert.equal(
+    sanitizeChartRows([{ name: '无糖原叶乌龙茶', 每100ml折算单价: 1.2 }], allowedS4).length,
+    1,
+  );
+  assert.equal(
+    sanitizeChartRows([{ name: '无糖原叶乌龙茶', 折算单价: 1.2, 售价: 6.0 }], allowedS4).length,
+    1,
+  );
+  assert.equal(sanitizeChartRows([{ name: '无糖原叶乌龙茶', 原价: 12.0 }], allowedS4).length, 0);
+});

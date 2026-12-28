@@ -318,7 +318,7 @@ def _is_single_pass_fast_lock_eligible(
 def _compact_prefetch_items(
     raw_items: list[dict[str, Any]],
     *,
-    max_items: int = 16,
+    max_items: int = 20,
 ) -> list[dict[str, Any]]:
     compact: list[dict[str, Any]] = []
     seen_skus: set[str] = set()

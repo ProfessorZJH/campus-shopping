@@ -318,9 +318,9 @@ export function CampusProductRowView({
     {
       className: `iui-row iui-items-center iui-justify-between iui-border-bottom iui-campus-row${isSelected ? ' is-selected' : ' is-zero'}`,
       style: {
-        paddingTop: '11px',
-        paddingBottom: '11px',
-        gap: '12px',
+        paddingTop: '8px',
+        paddingBottom: '8px',
+        gap: '10px',
         width: '100%',
         opacity: isSelected ? 1 : 0.56,
         transition: 'opacity 0.16s ease',
@@ -330,7 +330,7 @@ export function CampusProductRowView({
       'div',
       {
         className: 'iui-row iui-items-center',
-        style: { flex: '1', minWidth: '0', gap: '12px' },
+        style: { flex: '1', minWidth: '0', gap: '10px' },
       },
       showImage
         ? React.createElement('img', {
@@ -339,9 +339,9 @@ export function CampusProductRowView({
             loading: 'lazy',
             onError: () => setImgFailed(true),
             style: {
-              width: '48px',
-              height: '48px',
-              borderRadius: '11px',
+              width: '44px',
+              height: '44px',
+              borderRadius: '10px',
               objectFit: 'cover',
               flexShrink: 0,
               border: '1px solid var(--openui-border-default, rgba(0, 0, 0, 0.08))',
@@ -469,6 +469,16 @@ export function CampusBudgetSliderView({
   const stepVal = Math.max(1, toNum(props.step, 1));
   const curVal = toNum(field.value, minVal);
   const pct = Math.max(0, Math.min(100, ((curVal - minVal) / (maxVal - minVal)) * 100));
+  const rawLabel = String(props.label || '').trim();
+  const cleanLabel =
+    rawLabel
+      .replace(/\s*[（(][^）)]*(?:24\s*点|表示|凌晨|可选|范围|示例)[^）)]*[）)]\s*/g, '')
+      .trim() || rawLabel;
+  const unitStr = String(props.unit || '').trim();
+  const isSleepSlider =
+    /入睡|睡觉|作息|就寝/.test(cleanLabel) ||
+    (/^(?:点|时|小时|h)$/i.test(unitStr) && minVal >= 18 && maxVal >= 24 && maxVal <= 30);
+  const displayValueText = isSleepSlider ? formatCampusSleepHour(curVal) : `${curVal}${unitStr}`;
 
   useEffect(() => {
     const label = String(props.label || '');
@@ -484,12 +494,8 @@ export function CampusBudgetSliderView({
     React.createElement(
       'div',
       { className: 'iui-slider-head' },
-      React.createElement('span', { className: 'iui-control-label' }, props.label),
-      React.createElement(
-        'span',
-        { className: 'iui-slider-value' },
-        `${curVal}${props.unit || ''}`,
-      ),
+      React.createElement('span', { className: 'iui-control-label' }, cleanLabel),
+      React.createElement('span', { className: 'iui-slider-value' }, displayValueText),
     ),
     React.createElement(
       'div',
@@ -509,7 +515,7 @@ export function CampusBudgetSliderView({
         max: maxVal,
         step: stepVal,
         value: curVal,
-        'aria-label': props.label || '滑杆调节',
+        'aria-label': cleanLabel || '滑杆调节',
         onChange: (ev: React.ChangeEvent<HTMLInputElement>) => {
           const next = Number(ev.target.value);
           if (Number.isFinite(next)) {
@@ -533,7 +539,16 @@ export function CampusBudgetSummaryView({
   const activeItems = bridge?.getActiveItems?.() || [];
   const hasAuthoritativeDraftRows =
     hasAuthority && (Boolean(bridge?.hasReportedAuthoritativeRows?.()) || activeItems.length > 0);
-  const budget = Math.max(0, toNum(props.budgetYuan, 0));
+  const authFallbackBudgetYuan =
+    typeof authority?.budgetMaxCent === 'number' &&
+    Number.isFinite(authority.budgetMaxCent) &&
+    authority.budgetMaxCent > 0
+      ? Math.trunc(authority.budgetMaxCent) / 100
+      : 0;
+  const budget =
+    props.budgetYuan === undefined || props.budgetYuan === null
+      ? authFallbackBudgetYuan
+      : Math.max(0, toNum(props.budgetYuan, 0));
   const computeAuthorityFallbackTotalYuan = (): number => {
     const qtyMap =
       authority?.proposalQuantities && typeof authority.proposalQuantities === 'object'
@@ -580,12 +595,28 @@ export function CampusBudgetSummaryView({
       ? computeAuthorityFallbackTotalYuan()
       : Math.max(0, toNum(props.totalYuan, 0));
   const people = Math.max(0, Math.trunc(toNum(props.people, 0)));
+  const hasBudget = budget > 0;
   const remain = Number((budget - total).toFixed(2));
-  const over = budget > 0 && total > budget;
-  const rawPct = budget > 0 ? Math.round((total / budget) * 100) : 0;
+  const over = hasBudget && total > budget;
+  const rawPct = hasBudget ? Math.round((total / budget) * 100) : 0;
+  const remainPct = hasBudget ? Math.max(0, 100 - rawPct) : 0;
+  const overPct = over ? Math.max(1, rawPct - 100) : 0;
   const fillPct = Math.max(0, Math.min(100, rawPct));
   const perPerson = people > 1 ? total / people : 0;
   const budgetLabel = Number.isInteger(budget) ? String(budget) : budget.toFixed(2);
+  const selectedQtyCount = hasAuthoritativeDraftRows
+    ? activeItems.reduce((sum, item) => {
+        const authSku = authorityItemsBySku[item.skuId];
+        if (!authSku || authSku.available <= 0 || authSku.tradable === false) {
+          return sum;
+        }
+        return sum + Math.max(0, Math.trunc(toNum(item.qty, 0)));
+      }, 0)
+    : Object.values(
+        authority?.proposalQuantities && typeof authority.proposalQuantities === 'object'
+          ? authority.proposalQuantities
+          : {},
+      ).reduce((sum, q) => sum + Math.max(0, Math.trunc(toNum(q, 0))), 0);
 
   const totalCent = Math.round(total * 100);
   const baseCent = people > 1 ? Math.floor(totalCent / people) : 0;
@@ -620,6 +651,63 @@ export function CampusBudgetSummaryView({
     }
   };
 
+  if (!hasBudget) {
+    return React.createElement(
+      'div',
+      { className: 'iui-dil-summary is-no-budget' },
+      React.createElement(
+        'div',
+        { className: 'iui-dil-summary__grid is-no-budget' },
+        React.createElement(
+          'div',
+          { className: 'iui-dil-summary__cell' },
+          React.createElement('span', { className: 'iui-dil-summary__label' }, '方案合计'),
+          React.createElement(
+            'span',
+            { className: 'iui-dil-summary__val' },
+            `¥${total.toFixed(2)}`,
+          ),
+        ),
+        React.createElement(
+          'div',
+          { className: 'iui-dil-summary__cell' },
+          React.createElement(
+            'span',
+            { className: 'iui-dil-summary__label' },
+            people > 1 ? `人均分摊 (${people}人)` : '当前选配',
+          ),
+          React.createElement(
+            'span',
+            { className: 'iui-dil-summary__val is-meta' },
+            people > 1
+              ? `¥${perPerson.toFixed(2)}`
+              : `${selectedQtyCount > 0 ? `${selectedQtyCount} 件现货` : '按需加减'} · 校内自提`,
+          ),
+        ),
+      ),
+      people > 1 && total > 0
+        ? React.createElement(
+            'div',
+            { className: 'iui-dil-summary__aa-bar' },
+            React.createElement(
+              'span',
+              { className: 'iui-dil-summary__aa-meta' },
+              `群收款实算：人均 ¥${(baseCent / 100).toFixed(2)}${remCent > 0 ? `（其中 ${remCent} 人 ¥${((baseCent + 1) / 100).toFixed(2)}）` : ''}`,
+            ),
+            React.createElement(
+              'button',
+              {
+                type: 'button',
+                className: `iui-micro-action-pill${aaCopied ? ' is-copied' : ''}`,
+                onClick: handleCopyAaBill,
+              },
+              aaCopied ? '已复制 ✓' : '复制群 AA 账单',
+            ),
+          )
+        : null,
+    );
+  }
+
   return React.createElement(
     'div',
     { className: 'iui-dil-summary' },
@@ -652,7 +740,7 @@ export function CampusBudgetSummaryView({
         React.createElement(
           'span',
           { className: 'iui-dil-summary__label' },
-          over ? `超出预算 (${rawPct}%)` : `剩余预算 (${rawPct}%)`,
+          over ? `超出预算 (+${overPct}%)` : `剩余预算 (${remainPct}%)`,
         ),
         React.createElement(
           'span',
@@ -919,9 +1007,78 @@ export function CampusPickupRouteBarView({
   props,
 }: ComponentRenderProps<z.infer<typeof CampusPickupRouteBarSchema>>) {
   const bridge = useContext(CartBridgeContext);
-  const activeStores = (Array.isArray(props.stores) ? props.stores : []).filter(
-    (s) => s && toNum(s.itemCount, 0) > 0,
-  );
+  const authority = useContext(AuthorityContext);
+  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+  const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
+  const rawPropStores = Array.isArray(props.stores) ? props.stores : [];
+
+  const activeStores = useMemo(() => {
+    if (!hasAuthority) {
+      return rawPropStores.filter((s) => s && toNum(s.itemCount, 0) > 0);
+    }
+    const propMetaByStore = new Map<string, { zone?: string; closingTime?: string }>();
+    for (const ps of rawPropStores) {
+      const sName = typeof ps?.storeName === 'string' ? ps.storeName.trim() : '';
+      if (sName) {
+        propMetaByStore.set(sName, { zone: ps.zone, closingTime: ps.closingTime });
+      }
+    }
+    const activeItems = bridge?.getActiveItems?.() || [];
+    const useLiveRows = Boolean(bridge?.hasReportedAuthoritativeRows?.()) || activeItems.length > 0;
+    const skuQtyPairs: Array<[string, number]> = [];
+    if (useLiveRows) {
+      for (const it of activeItems) {
+        if (it && it.skuId && toNum(it.qty, 0) > 0) {
+          skuQtyPairs.push([it.skuId, Math.max(1, Math.trunc(toNum(it.qty, 1)))]);
+        }
+      }
+    } else {
+      const qtyMap =
+        authority?.proposalQuantities && typeof authority.proposalQuantities === 'object'
+          ? authority.proposalQuantities
+          : {};
+      const defaultIds =
+        Array.isArray(authority?.defaultSkuIds) && authority.defaultSkuIds.length > 0
+          ? authority.defaultSkuIds
+          : Object.keys(authorityItemsBySku);
+      for (const sid of defaultIds) {
+        const q = Math.trunc(toNum(qtyMap[sid], 1));
+        if (q > 0) skuQtyPairs.push([sid, q]);
+      }
+    }
+    const grouped = new Map<
+      string,
+      { storeName: string; zone?: string; closingTime?: string; itemCount: number }
+    >();
+    for (const [sid, qty] of skuQtyPairs) {
+      const authSku = authorityItemsBySku[sid];
+      if (!authSku || authSku.available <= 0 || authSku.tradable === false) continue;
+      const storeName = String(authSku.storeName || authSku.merchantName || '').trim();
+      if (!storeName) continue;
+      const propMeta = propMetaByStore.get(storeName);
+      const zone =
+        (typeof authSku.pickupZone === 'string' && authSku.pickupZone.trim()) ||
+        propMeta?.zone ||
+        undefined;
+      const closingTime =
+        (typeof authSku.closingTime === 'string' && authSku.closingTime.trim()) ||
+        propMeta?.closingTime ||
+        undefined;
+      const existing = grouped.get(storeName);
+      if (existing) {
+        existing.itemCount += qty;
+        if (!existing.zone && zone) existing.zone = zone;
+        if (!existing.closingTime && closingTime) existing.closingTime = closingTime;
+      } else {
+        grouped.set(storeName, { storeName, zone, closingTime, itemCount: qty });
+      }
+    }
+    if (grouped.size > 0) {
+      return Array.from(grouped.values());
+    }
+    return rawPropStores.filter((s) => s && toNum(s.itemCount, 0) > 0);
+  }, [hasAuthority, authorityItemsBySku, authority, bridge, rawPropStores]);
+
   if (activeStores.length === 0) return null;
 
   const isMultiStore = activeStores.length >= 2;

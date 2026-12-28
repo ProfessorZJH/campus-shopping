@@ -31,6 +31,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * 验证 Agent v5 权威只读/草稿工具网关（Tasks 2.1, 2.2, 2.3）：
@@ -525,6 +526,75 @@ class AgentToolGatewayAndTruthLockTest {
         assertEquals("¥3.00/支", bySku.get("sku-cnt"));
         assertEquals("¥3.00/瓶", bySku.get("sku-btl"));
         assertEquals("", bySku.get("sku-plain"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void multiCategorySearchCatalogExtractsBothDrinkAndFoodTermsWithinEightTermCap() {
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IOrderQueryCase orderQuery = mock(IOrderQueryCase.class);
+        IMerchantService merchants = mock(IMerchantService.class);
+
+        when(catalog.candidateRecall(anyList(), eq(200))).thenReturn(List.of());
+        AgentToolGateway gw = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            orderQuery,
+            merchants,
+            "cap-sec",
+            "svc-sec"
+        );
+        TurnCapabilityTokenService.Claims claims = new TurnCapabilityTokenService.Claims("u-1", "c-1", "t-1", "fp-1", Instant.now().plusSeconds(300));
+
+        gw.searchCatalog(
+            claims,
+            new SearchCatalogRequest(
+                "25元以内帮我配一杯冰美式和一份解馋小食",
+                null,
+                null,
+                null,
+                Map.of(),
+                Map.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                "relevance",
+                12
+            )
+        );
+        gw.searchCatalog(
+            claims,
+            new SearchCatalogRequest(
+                "预算30元以内，帮我配一份今晚宿舍熬夜写代码的夜宵和无糖饮品，顺便看下怎么搭最划算",
+                null,
+                null,
+                null,
+                Map.of(),
+                Map.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                "relevance",
+                12
+            )
+        );
+
+        ArgumentCaptor<List<String>> termsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(catalog, times(2)).candidateRecall(termsCaptor.capture(), eq(200));
+        List<List<String>> capturedTerms = termsCaptor.getAllValues();
+        assertEquals(2, capturedTerms.size());
+        for (List<String> terms : capturedTerms) {
+            assertTrue(terms.size() <= 8, "CatalogService 词数上限 8: " + terms);
+            assertTrue(terms.stream().allMatch(t -> t.length() >= 2 && t.length() <= 20), "词长须为 2..20: " + terms);
+            assertTrue(terms.contains("drink") || terms.contains("美式") || terms.contains("乌龙"), "须包含饮品/咖啡召回词: " + terms);
+            assertTrue(terms.contains("food") || terms.contains("零食") || terms.contains("泡面"), "须包含夜宵/零食召回词: " + terms);
+        }
     }
 
     private static SkuOfferVO specOnlyOffer(String skuId, String title, String specKey, long priceCent) {

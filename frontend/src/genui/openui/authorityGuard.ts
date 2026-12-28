@@ -20,6 +20,8 @@ export interface AuthoritativeSkuRecord {
   merchantId?: string;
   merchantName?: string;
   storeName?: string;
+  pickupZone?: string;
+  closingTime?: string;
   title?: string;
   specKey?: string;
   imageUrl?: string;
@@ -76,6 +78,7 @@ export interface AllowedAuthorityNumbers {
   singlePriceCents: Set<number>;
   unitMetricCents: Set<number>;
   allowedStocks: Set<number>;
+  budgetCents?: Set<number>;
 }
 
 const CURRENCY_PATTERN_RE =
@@ -91,16 +94,24 @@ const TOGETHER_IDIOM_FOLLOW_RE = /^[买拼凑去喝吃点分自起走聊看同]/
 const PRICE_HEADER_RE = /价格|单价|总价|合计|小计|费用|金额|元|¥|￥|price|cost|amount|total/i;
 const STOCK_HEADER_RE = /库存|剩余|余量|stock/i;
 
-const CHART_UNIT_PRICE_KEYS = new Set([
-  'price',
-  'priceyuan',
+const CHART_UNIT_PRICE_KEYS = new Set(['price', 'priceyuan', '价格', '单价', '售价', '现价']);
+const CHART_CENT_PRICE_KEYS = new Set(['pricecent', 'unitcent']);
+const CHART_NORMALIZED_UNIT_KEYS = new Set([
+  'unityuan',
+  'unitcent',
   'unitprice',
   'unitpriceyuan',
-  '价格',
-  '单价',
+  '折合单价',
+  '折算单价',
+  '折算价',
+  '折合价',
+  '单位价',
 ]);
-const CHART_CENT_PRICE_KEYS = new Set(['pricecent', 'unitcent']);
-const CHART_NORMALIZED_UNIT_KEYS = new Set(['unityuan', 'unitcent', '折合单价']);
+const CHART_NORMALIZED_UNIT_KEY_RE =
+  /^(?:每100(?:ml|g|毫升|克))?(?:折算|折合|单位)(?:单)?价(?:[（(]元[)）])?$|^每100(?:ml|g|毫升|克)(?:单价|价格|成本)(?:[（(]元[)）])?$/i;
+const CHART_SINGLE_PRICE_KEY_RE =
+  /^(?:实时|当前|单瓶|单杯|单件)?(?:售价|现价|单价|价格)(?:[（(]元[)）])?$/i;
+const CHART_AGGREGATE_PRICE_KEY_RE = /^(?:金额|总价|小计|合计)(?:[（(]元[)）])?$/i;
 const CHART_GENERIC_VALUE_KEYS = new Set(['value', 'val', 'y']);
 const CHART_AGGREGATE_PRICE_KEYS = new Set([
   'amount',
@@ -452,6 +463,7 @@ export function computeAllowedAuthorityNumbers(
   const singlePriceCents = new Set<number>();
   const unitMetricCents = new Set<number>();
   const allowedStocks = new Set<number>();
+  const budgetCents = new Set<number>();
 
   if (rows.length === 0) {
     return {
@@ -461,6 +473,7 @@ export function computeAllowedAuthorityNumbers(
       singlePriceCents,
       unitMetricCents,
       allowedStocks,
+      budgetCents,
     };
   }
 
@@ -590,6 +603,7 @@ export function computeAllowedAuthorityNumbers(
     budgets.push(Math.trunc(runtimeState.activeBudgetCent));
   }
   for (const budget of budgets) {
+    budgetCents.add(budget);
     allowedCents.add(budget);
     for (const people of explicitPeopleCandidates) {
       allowedCents.add(Math.round(budget / people));
@@ -614,6 +628,7 @@ export function computeAllowedAuthorityNumbers(
     singlePriceCents,
     unitMetricCents,
     allowedStocks,
+    budgetCents,
   };
 }
 
@@ -791,6 +806,16 @@ export function sanitizeOpenUiDisplayText(text: string, allowed: AllowedAuthorit
       }
       return isCentAllowed(cent, allowed.unitMetricCents) ? match : '实时锁定价';
     }
+    if (mentionedSku && allowed.budgetCents && isCentAllowed(cent, allowed.budgetCents)) {
+      const after = full.slice(offset + match.length, offset + match.length + 10);
+      if (
+        /(?:以内|以下|左右|预算|上限|内)$/.test(nfkcMatch) ||
+        /^\s*(?:以内|以下|左右|预算|上限|内)/.test(after) ||
+        /(?:预算|上限|控制在|不超过)\s*[:：]?\s*$/.test(before)
+      ) {
+        return match;
+      }
+    }
     return isCentAllowed(cent, effectiveCents) ? match : '实时锁定价';
   });
   return afterCurrency.replace(STOCK_PATTERN_RE, (match) => {
@@ -957,7 +982,10 @@ export function sanitizeChartRows(rows: unknown, allowed: AllowedAuthorityNumber
         continue;
       }
 
-      if (CHART_NORMALIZED_UNIT_KEYS.has(normalizedKey)) {
+      if (
+        CHART_NORMALIZED_UNIT_KEYS.has(normalizedKey) ||
+        CHART_NORMALIZED_UNIT_KEY_RE.test(normalizedKey)
+      ) {
         const numeric = parseChartNumeric(value);
         if (numeric === null) {
           out[key] = typeof value === 'string' ? sanitizeOpenUiDisplayText(value, allowed) : value;
@@ -994,7 +1022,11 @@ export function sanitizeChartRows(rows: unknown, allowed: AllowedAuthorityNumber
         continue;
       }
 
-      if (CHART_UNIT_PRICE_KEYS.has(normalizedKey) || normalizedKey === 'pricecent') {
+      if (
+        CHART_UNIT_PRICE_KEYS.has(normalizedKey) ||
+        CHART_SINGLE_PRICE_KEY_RE.test(normalizedKey) ||
+        normalizedKey === 'pricecent'
+      ) {
         const numeric = parseChartNumeric(value);
         if (numeric === null) {
           out[key] = typeof value === 'string' ? sanitizeOpenUiDisplayText(value, allowed) : value;
@@ -1022,7 +1054,10 @@ export function sanitizeChartRows(rows: unknown, allowed: AllowedAuthorityNumber
         continue;
       }
 
-      if (CHART_AGGREGATE_PRICE_KEYS.has(normalizedKey)) {
+      if (
+        CHART_AGGREGATE_PRICE_KEYS.has(normalizedKey) ||
+        CHART_AGGREGATE_PRICE_KEY_RE.test(normalizedKey)
+      ) {
         const numeric = parseChartNumeric(value);
         if (numeric === null) {
           out[key] = typeof value === 'string' ? sanitizeOpenUiDisplayText(value, allowed) : value;
