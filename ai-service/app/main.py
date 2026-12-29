@@ -91,6 +91,14 @@ _FORBIDDEN_HTTP_EXC_HEADERS = frozenset(
 )
 
 
+def _provider_model_name(prov: Any) -> str:
+    settings_obj = getattr(prov, "settings", None)
+    model = getattr(settings_obj, "llm_model", "") if settings_obj is not None else ""
+    if isinstance(model, str) and model.strip():
+        return model.strip()
+    return ""
+
+
 class _FailoverIuiAgentProvider:
     """Dedicated Intelligent UI provider wrapper with pre-first-token failover + cooldown."""
 
@@ -106,6 +114,8 @@ class _FailoverIuiAgentProvider:
         self._fallback = fallback_prov
         self._cooldown_sec = max(0.0, float(cooldown_sec))
         self._cooldown_until = cooldown_until_cell if cooldown_until_cell is not None else [0.0]
+        self.failover_used: bool = False
+        self.effective_model: str = _provider_model_name(iui_prov)
 
     @property
     def is_chat_configured(self) -> bool:
@@ -118,12 +128,27 @@ class _FailoverIuiAgentProvider:
         active = self._fallback if time.monotonic() < self._cooldown_until[0] else self._iui
         return getattr(active, name)
 
+    def _record_provenance(self, meta_sink: Any, *, failover_used: bool, prov: Any) -> None:
+        self.failover_used = failover_used
+        eff = _provider_model_name(prov)
+        if isinstance(meta_sink, dict):
+            if not eff and isinstance(meta_sink.get("model"), str):
+                eff = meta_sink["model"].strip()
+            meta_sink["iuiFailoverUsed"] = failover_used
+            if eff:
+                meta_sink["effectiveModel"] = eff
+        if eff:
+            self.effective_model = eff
+
     def stream_agent_messages(self, messages: list[dict[str, Any]], **kwargs: Any):
+        meta_sink = kwargs.get("meta_sink")
         if (
             time.monotonic() < self._cooldown_until[0]
             or not getattr(self._iui, "is_chat_configured", False)
         ):
+            self._record_provenance(meta_sink, failover_used=True, prov=self._fallback)
             yield from self._fallback.stream_agent_messages(messages, **kwargs)
+            self._record_provenance(meta_sink, failover_used=True, prov=self._fallback)
             return
         emitted_visible = False
         cancel_fn = kwargs.get("cancel_check")
@@ -134,6 +159,7 @@ class _FailoverIuiAgentProvider:
                 elif chunk.kind == "tool_calls" and chunk.tool_calls:
                     emitted_visible = True
                 yield chunk
+            self._record_provenance(meta_sink, failover_used=False, prov=self._iui)
             return
         except (StreamCancelled, AgentTurnCancelled, DeadlineExceededError, TimeoutError):
             raise
@@ -146,17 +172,35 @@ class _FailoverIuiAgentProvider:
             ):
                 raise
             self._cooldown_until[0] = time.monotonic() + self._cooldown_sec
-            if isinstance(kwargs.get("meta_sink"), dict):
-                kwargs["meta_sink"].clear()
+            if isinstance(meta_sink, dict):
+                meta_sink.clear()
+            self._record_provenance(meta_sink, failover_used=True, prov=self._fallback)
             import logging
             from .agent_fast_lane import CURRENT_TRACE_ID, sanitize_log_token
 
             logging.getLogger(__name__).warning(
-                "iui_provider_failover_to_primary trace_id=%s error_type=%s",
+                "iui_provider_failover_to_primary trace_id=%s error_type=%s effective_model=%s",
                 sanitize_log_token(CURRENT_TRACE_ID.get()),
                 exc.__class__.__name__,
+                sanitize_log_token(self.effective_model or "-"),
             )
         yield from self._fallback.stream_agent_messages(messages, **kwargs)
+        self._record_provenance(meta_sink, failover_used=True, prov=self._fallback)
+
+
+def _attach_provider_provenance(diag: dict[str, Any] | None, prov: Any) -> dict[str, Any]:
+    out = dict(diag or {})
+    if isinstance(prov, _FailoverIuiAgentProvider):
+        out["iuiFailoverUsed"] = bool(prov.failover_used)
+        eff = str(prov.effective_model or out.get("model") or "").strip()
+        if eff:
+            out["effectiveModel"] = eff
+    else:
+        out.setdefault("iuiFailoverUsed", False)
+        eff = str(out.get("model") or _provider_model_name(prov) or "").strip()
+        if eff:
+            out["effectiveModel"] = eff
+    return out
 _ASCII_DIGITS_RE = re.compile(r"^[0-9]+$")
 _INTERNAL_PATH_OR_TRACE_RE = re.compile(
     r"(?i)(?:Traceback \(most recent call last\)|File \"[^\"]+\"|line \d+, in [^\s]+|"
@@ -1503,7 +1547,7 @@ def create_app(settings: Settings | None = None):
                 "toolTrace": res.tool_trace,
                 "turnSummary": res.turn_summary,
                 "thoughtSummary": res.thought_summary,
-                "diagnostics": res.diagnostics,
+                "diagnostics": _attach_provider_provenance(res.diagnostics, unified_provider),
                 "latencyMs": res.latency_ms,
             }
         except Exception as error:
@@ -1615,7 +1659,7 @@ def create_app(settings: Settings | None = None):
                         "toolTrace": res.tool_trace,
                         "turnSummary": res.turn_summary,
                         "thoughtSummary": res.thought_summary,
-                        "diagnostics": res.diagnostics,
+                        "diagnostics": _attach_provider_provenance(res.diagnostics, unified_provider),
                         "latencyMs": res.latency_ms,
                     })
                 except AgentTurnCancelled:

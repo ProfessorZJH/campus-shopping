@@ -214,12 +214,12 @@ def test_openui_lang_single_stream_prompt_and_splitter():
     auth = build_authority_from_locked_draft(draft)
     prompt = build_openui_lang_single_stream_prompt("我有30元预算买泡面和无糖乌龙茶", draft, auth)
     assert "root = Col([" in prompt
-    assert "CampusBudgetSummary(" in prompt
-    assert "CampusProductRow(" in prompt
-    assert "CampusBudgetSlider(" in prompt
+    assert "QtyStepper(" in prompt
+    assert "ProductThumb(" in prompt
     assert "SegmentedControl(" in prompt
     assert "Table(" in prompt and "Chart(" in prompt
-    assert "HtmlView" in prompt and "YouTube" in prompt
+    assert "HtmlView" not in prompt and "YouTube" not in prompt
+    assert "CampusBudgetSummary(" not in prompt
     assert "@Sum" in prompt and "@Round" in prompt and "@Yuan(" in prompt
     assert "sku-1" in prompt and "sku-2" in prompt
     assert "确认后仅加入购物车，不会自动下单或付款。" not in prompt
@@ -229,10 +229,10 @@ def test_openui_lang_single_stream_prompt_and_splitter():
         {**draft, "budgetCent": 0},
         build_authority_from_locked_draft({**draft, "budgetCent": 0}),
     )
-    assert "Chart(" in cmp_prompt and "Table(" in cmp_prompt
+    assert "Chart(" in cmp_prompt and "Table(" in cmp_prompt and "Popover(" in cmp_prompt
 
     grp_prompt = build_openui_lang_single_stream_prompt("我们宿舍4个人买夜宵怎么分摊", draft, auth)
-    assert "$people" in grp_prompt and "@Div(" in grp_prompt
+    assert "$people" in grp_prompt and "@AASplit(" in grp_prompt and "Carousel(" in grp_prompt
 
     # All 4 exemplars use root = Col([...]) and have zero mechanical disclaimer boilerplate
     for exemplar in (
@@ -363,10 +363,11 @@ def test_iron_chart_ban_cross_category_and_small_sets_vs_same_category_3plus_and
         {"skuId": "d3", "categoryCode": "drink", "title": "冰萃美式", "priceCent": 1290, "available": 10},
     ]
 
-    # 1. Cross-category (even >=3 items) without explicit chart ask -> FORBID Chart
+    # 1. Cross-category without explicit chart ask -> no blanket ban, balanced visual guidance
     route_cross = select_layout_archetype_guidance("帮我对比泡面、乌龙茶和薯片怎么选", item_count=3, items=cross_items)
     assert route_cross["archetype"] == "side_by_side_editorial"
-    assert "严禁生成 `Chart`" in route_cross["guidance"]
+    assert "严禁生成 `Chart`" not in route_cross["guidance"]
+    assert "按需选用最清晰的视觉形式" in route_cross["guidance"]
 
     cross_draft = {"draftId": "dc", "planTitle": "夜宵组合", "budgetCent": 0, "totalCent": 3390, "items": cross_items}
     cross_prompt = build_openui_lang_single_stream_prompt(
@@ -374,19 +375,17 @@ def test_iron_chart_ban_cross_category_and_small_sets_vs_same_category_3plus_and
         cross_draft,
         build_authority_from_locked_draft(cross_draft),
     )
-    assert "本轮图表禁令" in cross_prompt
-    assert 'unitChart = Chart("bar"' not in cross_prompt
+    assert "本轮图表禁令" not in cross_prompt
 
-    # 2. <=2 items even in same category without explicit chart ask -> FORBID Chart
+    # 2. <=2 items in same category -> still balanced visual guidance (no blanket ban)
     route_two = select_layout_archetype_guidance("对比这两款无糖茶哪个更划算", item_count=2, items=two_same_items)
     assert route_two["archetype"] == "side_by_side_editorial"
-    assert "严禁生成 `Chart`" in route_two["guidance"]
+    assert "严禁生成 `Chart`" not in route_two["guidance"]
 
-    # 3. >=3 same-category items -> ALLOW Chart & route compare exemplar (3 drinks)
+    # 3. >=3 same-category items -> routes side_by_side_editorial with Grid/Popover/Table
     route_three = select_layout_archetype_guidance("对比三款无糖茶哪个更划算", item_count=3, items=three_same_items)
     assert route_three["archetype"] == "side_by_side_editorial"
-    assert "本轮严禁生成 `Chart`" not in route_three["guidance"]
-    assert "≥3 款同品类商品" in route_three["guidance"]
+    assert "Grid(" in route_three["guidance"] and "Popover(" in route_three["guidance"]
 
     three_draft = {"draftId": "dt", "planTitle": "无糖饮品横评", "budgetCent": 0, "totalCent": 3040, "items": three_same_items}
     three_prompt = build_openui_lang_single_stream_prompt(
@@ -395,10 +394,9 @@ def test_iron_chart_ban_cross_category_and_small_sets_vs_same_category_3plus_and
         build_authority_from_locked_draft(three_draft),
     )
     assert "本轮图表禁令" not in three_prompt
-    assert 'unitChart = Chart("bar"' in three_prompt
-    assert "$q3 = 0" in three_prompt
+    assert "cmpTable = Table(" in three_prompt
 
-    # 4. Explicit chart ask overrides ban even for 2 cross-category items
+    # 4. Explicit chart ask routes to chart_focus_canvas
     route_explicit = select_layout_archetype_guidance("用柱状图对比泡面和乌龙茶", item_count=2, items=cross_items[:2])
     assert route_explicit["archetype"] == "chart_focus_canvas"
     assert "Chart(...)" in route_explicit["guidance"]
@@ -410,19 +408,21 @@ def test_study_caffeine_exemplar_routing_microtools_and_zero_unused_vars():
     for q in ("期末熬夜买咖啡", "今晚刷题提神", "复习喝这个晚上睡得着吗", "这杯美式咖啡因高吗"):
         assert _select_openui_exemplar(q, budget_yuan=30) == OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE
 
-    # STUDY_CAFFEINE uses new campus micro-tools, ZERO Chart, and streams cleanly
+    # STUDY_CAFFEINE uses calibrated Svg decay curve with @CaffeineAt and @CaffeineSafeHour
     splitter = SingleStreamInterleavedSplitter()
     events = splitter.feed(OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE)
     events.extend(splitter.finalize())
     ui_code = splitter.ui_source
     assert has_valid_openui_root(ui_code)
-    assert "CampusCaffeineSandbox(" in ui_code
-    assert "CampusPickupRouteBar(" in ui_code
-    assert "CampusBudgetSummary(" in ui_code
-    assert "CampusProductRow(" in ui_code
+    assert "Svg(" in ui_code
+    assert "@CaffeineAt(" in ui_code
+    assert "@CaffeineSafeHour(" in ui_code
+    assert "200mg" in ui_code and "50mg" in ui_code
+    assert "ProductThumb(" in ui_code
+    assert "QtyStepper(" in ui_code
     assert "Chart(" not in ui_code
 
-    # Prompt documents all 5 micro-tools and @ToAssistant
+    # Prompt documents thin interactive primitives, pure host functions, and @ToAssistant
     draft = {
         "draftId": "d-micro",
         "planTitle": "熬夜复习",
@@ -443,11 +443,12 @@ def test_study_caffeine_exemplar_routing_microtools_and_zero_unused_vars():
     }
     prompt = build_openui_lang_single_stream_prompt("期末熬夜复习推荐提神饮品", draft, build_authority_from_locked_draft(draft))
     for sig in (
-        "CampusCaffeineSandbox(",
-        "CampusPickupRouteBar(",
-        "CampusBudgetSummary(",
-        "CampusProductRow(",
-        "CampusBudgetSlider(",
+        "QtyStepper(",
+        "ProductThumb(",
+        "@CaffeineAt(",
+        "@CaffeineSafeHour(",
+        "@AASplit(",
+        "@CartTotal(",
         "@ToAssistant(",
     ):
         assert sig in prompt
@@ -755,19 +756,15 @@ def test_p0_1_exemplars_have_no_hardcoded_stock_or_compare_table_prices():
     ):
         ui_block = exemplar.split(":::iui\n", 1)[1].split("\n:::end", 1)[0]
         assert not re.search(r"库存\s*\d+", ui_block), f"{name} exemplar must not hardcode stock counts"
-    # COMPARE Table & Chart must use @AuthUnitPrice / @AuthPrice / @AuthUnitPriceLabel with zero literals
-    cmp_chart_line = next(
-        ln for ln in OPENUI_LANG_EXEMPLAR_COMPARE.splitlines() if ln.strip().startswith("unitChart = Chart(")
-    )
+    # COMPARE Table must use @AuthTitle / @AuthSpec / @AuthStore / @Yuan(@AuthPrice) / @AuthUnitLabel with zero literals
     cmp_table_line = next(
         ln for ln in OPENUI_LANG_EXEMPLAR_COMPARE.splitlines() if ln.strip().startswith("cmpTable = Table(")
     )
     for forbidden in ("0.8", "1.1", "3.91", "¥0.80/100ml", "¥1.10/100ml", "¥3.91/100ml", "¥12.00", "¥5.50", "¥12.90"):
-        assert forbidden not in cmp_chart_line
         assert forbidden not in cmp_table_line
-    assert '@AuthUnitPrice("sku-2")' in cmp_chart_line
+    assert '@AuthTitle("sku-1")' in cmp_table_line
     assert '@Yuan(@AuthPrice("sku-2"))' in cmp_table_line
-    assert '@AuthUnitPriceLabel("sku-2")' in cmp_table_line
+    assert '@AuthUnitLabel("sku-2")' in cmp_table_line
 
 
 def test_p0_1_enforce_authoritative_campus_rows_closes_all_six_bypasses():
@@ -1045,7 +1042,7 @@ def test_s1_exemplar_tails_and_streaming_tail_prose_scrub_unverified_prices(monk
     monkeypatch.delenv("IUI_ENGINE", raising=False)
     monkeypatch.setenv("INTELLIGENT_UI_ENABLED", "true")
 
-    # 1. None of the 4 exemplars contain hardcoded total/SKU ¥ prices in tail_md or @Mul in :::iui
+    # 1. None of the exemplars contain hardcoded total/SKU ¥ prices in tail_md or @Mul in :::iui
     for name, exemplar in (
         ("BUDGET", OPENUI_LANG_EXEMPLAR_BUDGET),
         ("COMPARE", OPENUI_LANG_EXEMPLAR_COMPARE),
@@ -1054,8 +1051,8 @@ def test_s1_exemplar_tails_and_streaming_tail_prose_scrub_unverified_prices(monk
     ):
         ui_block = exemplar.split(":::iui\n", 1)[1].split("\n:::end", 1)[0]
         tail_md = exemplar.split(":::end", 1)[1]
-        assert "@LineTotal(" in ui_block, f"{name} must use @LineTotal"
-        assert "@AuthPrice(" in ui_block and "@AuthStock(" in ui_block, f"{name} must use @AuthPrice/@AuthStock"
+        assert "@AuthTitle(" in ui_block, f"{name} must use @AuthTitle"
+        assert "QtyStepper(" in ui_block and "ProductThumb(" in ui_block, f"{name} must use thin primitives"
         assert "@Mul(" not in ui_block, f"{name} must not use @Mul"
         assert not re.search(r"[¥￥]\s*\d", tail_md), f"{name} tail_md must not hardcode ¥ prices: {tail_md!r}"
         for forbidden in ("¥25.90", "¥5.50", "¥9.95", "¥24.90"):
@@ -1306,9 +1303,10 @@ def test_grade_a_final_closure_desensitize_only_and_red_team_probes():
     assert '"available":0' in prompt_zero
     assert '"available":10' not in prompt_zero
     assert "@AuthUnitPrice(" in OPENUI_LANG_COMPONENT_SPEC
-    assert "@AuthUnitPriceLabel(" in OPENUI_LANG_COMPONENT_SPEC
+    assert "@AuthUnitLabel(" in OPENUI_LANG_COMPONENT_SPEC
+    assert "@CartTotal(" in OPENUI_LANG_COMPONENT_SPEC
     fast_prompt = build_single_pass_fast_lock_prompt("对比无糖茶", draft["items"])
-    assert "@AuthUnitPrice(" in fast_prompt and "@AuthUnitPriceLabel(" in fast_prompt
+    assert "@AuthUnitPrice(" in fast_prompt and "@AuthUnitLabel(" in fast_prompt
     splitter = SingleStreamInterleavedSplitter()
     assert not hasattr(splitter, "_scan_jsx_chunk")
     assert not hasattr(splitter, "_ui_mode")
