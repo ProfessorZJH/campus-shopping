@@ -2,18 +2,21 @@
 and authoritative LockedDraftSnapshot projection for Campus Shopping Intelligent UI.
 
 Core invariants:
-- Single active engine: `@openuidev/intelligent-ui-library@0.0.7` + 5 Campus Killer Micro-Tools
-  (`CampusBudgetSummary`, `CampusProductRow`, `CampusBudgetSlider`, `CampusCaffeineSandbox`, `CampusPickupRouteBar`),
-  zero `:4192` HTTP compiler or QuickJS runtime.
-- Top-down hoisting (`root = Col([...])` first) with reactive `$budget` / `$sleepHour` / `$q1..$qN` bindings and `@functions`.
-- All prices, unit prices (`unitPriceLabel`), structured `sugarLevel`/`caffeine`/`caffeineMg`/`closingTime`/`pickupZone`
-  attributes, stock, and image URLs come strictly from Java/MySQL precomputed `LockedDraftSnapshot`
-  (zero regex guessing from product titles).
+- Single active engine: `@openuidev/intelligent-ui-library@0.0.7` (50 safe atomic primitives)
+  + 2 ultra-thin borderless campus interactive primitives (`QtyStepper`, `ProductThumb`)
+  + pure authoritative host functions (`@Auth*`, `@LineTotal`, `@CartTotal`, `@AASplit`,
+    `@CaffeineAt`, `@CaffeineSafeHour`, `@Yuan`).
+- Free composition (no forced outer `Card` mold, no legacy fat `Campus*` widgets for new turns).
+- Top-down hoisting (`root = Col([...])` first) with `# @lock` single-pass fast lock.
+- All prices, unit prices (`unitPriceLabel`), structured `sugarLevel`/`caffeine`/`caffeineMg`/
+  `closingTime`/`pickupZone` attributes, stock, and image URLs come strictly from Java/MySQL
+  precomputed `LockedDraftSnapshot` (zero regex guessing from product titles).
 """
 from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 import re
 from typing import Any
 
@@ -35,10 +38,29 @@ _EXPLICIT_CHART_KEYWORDS = (
     "DonutChart",
 )
 _STUDY_CAFFEINE_KEYWORDS = ("熬夜", "期末", "刷题", "复习", "咖啡因", "睡", "早八", "凌晨")
-_IRON_CHART_BAN_RULE = (
-    "跨品类凑单或商品数 ≤2 款时严禁生成 `Chart` 柱状图/饼图，"
-    "绝不允许把泡面和乌龙茶放在同一张图表里比柱子高低！"
-    "仅当 ≥3 款同品类商品且存在真实单位价差、或用户显式点名图表时才允许使用 `Chart`"
+_POLICY_QA_KEYWORDS = (
+    "退款",
+    "退货",
+    "售后",
+    "规则",
+    "政策",
+    "保修",
+    "发票",
+    "投诉",
+    "客服",
+    "营业时间",
+    "几点开门",
+    "几点关门",
+    "怎么取",
+)
+_SOLDOUT_SWAP_KEYWORDS = ("售罄", "缺货", "卖完", "没货", "下架", "断货", "替代", "换一款", "平替")
+_GROUP_AA_KEYWORDS = ("宿舍", "聚会", "看球", "人均", "AA", "社团", "分摊", "派对")
+_MULTI_PEOPLE_RE = re.compile(r"(?:[2-9]|[1-9]\d|两|二|三|四|五|六|七|八|九|十|多)\s*(?:个)?人")
+_EXPLICIT_WORKBENCH_KEYWORDS = ("预算滑块", "滑块", "滑杆", "可调工作台", "工作台", "凑单清单")
+_COMPARE_KEYWORDS = ("对比", "比价", "横评", "哪个好", "哪款更划算", "怎么选", "区别", "甜度", "象限")
+_VISUAL_COMPARISON_GUIDE = (
+    "按需选用最清晰的视觉形式：对比数字差异可用 `Table`、`Chart` 或带刻度的 `Svg`，"
+    "跨品类不强行硬塞柱状图，但也不要为了凑模板省掉真正能帮助理解数据的图表或示意图"
 )
 
 _SUGAR_LEVEL_MAP: dict[str, tuple[str, int]] = {
@@ -74,16 +96,11 @@ def _is_chart_forbidden(
     item_count: int = 0,
     items: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, bool]:
+    """不再一刀切禁用 Chart：由模型根据数据是否真正需要可视化比较来自主判断。"""
     q = (question or "").strip()
     explicit_chart_ask = any(k in q for k in _EXPLICIT_CHART_KEYWORDS)
-    distinct_categories = {
-        str(it.get("categoryCode") or "").strip()
-        for it in (items or [])
-        if isinstance(it, dict) and str(it.get("categoryCode") or "").strip()
-    }
-    effective_count = item_count if item_count > 0 else len(items or [])
-    forbid_chart = (not explicit_chart_ask) and (effective_count <= 2 or len(distinct_categories) > 1)
-    return forbid_chart, explicit_chart_ask
+    _ = (item_count, items)
+    return False, explicit_chart_ask
 
 
 def select_layout_archetype_guidance(
@@ -92,235 +109,214 @@ def select_layout_archetype_guidance(
     item_count: int = 0,
     items: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
-    """根据用户意图与商品品类构成动态路由至 4 种简洁排版模式，并强制执行图表铁律（gap/padding 单位为 4px 步进）。"""
+    """根据用户意图动态路由至彼此迥异的轻量版式（自由原子组合，拒绝单一模板套壳）。"""
     q = (question or "").strip()
-    effective_count = item_count if item_count > 0 else len(items or [])
-    forbid_chart, explicit_chart_ask = _is_chart_forbidden(q, item_count=effective_count, items=items)
-    if explicit_chart_ask or (not forbid_chart and any(k in q for k in ("象限", "趋势", "占比", "分布"))):
+    _forbid_chart, explicit_chart_ask = _is_chart_forbidden(q, item_count=item_count, items=items)
+    has_buy_or_pick = any(k in q for k in ("买", "推荐", "搭配", "凑单", "对比", "比价", "预算", "选", "换"))
+    has_group_aa = any(k in q for k in _GROUP_AA_KEYWORDS) or bool(_MULTI_PEOPLE_RE.search(q))
+    has_explicit_workbench = any(k in q for k in _EXPLICIT_WORKBENCH_KEYWORDS)
+    has_sleep_decay = any(
+        k in q for k in ("熬夜", "失眠", "睡", "代谢", "衰减", "曲线", "半衰期", "几点喝", "几点睡", "期末", "刷题", "复习", "凌晨")
+    )
+    has_compare = any(k in q for k in _COMPARE_KEYWORDS)
+
+    if any(k in q for k in _POLICY_QA_KEYWORDS) and not has_buy_or_pick:
+        return {
+            "archetype": "policy_qa_prose",
+            "title": "纯文字规则问答模式",
+            "guidance": (
+                "无需生成 UI 卡片！直接输出简洁自然的 Markdown 正文 + 可选 `>` 引用块说明关键规则，"
+                "不输出滑块、商品行或多余容器。"
+            ),
+        }
+    if (has_sleep_decay or (any(k in q for k in _STUDY_CAFFEINE_KEYWORDS) and not has_compare)) and not has_explicit_workbench:
+        return {
+            "archetype": "study_caffeine_svg",
+            "title": "咖啡因代谢刻度曲线模式",
+            "guidance": (
+                "顶层 `root = Col([...])`（免套厚外框）：放 1 个入睡时间 `Slider` + 带 Y 轴刻度"
+                "（`0/50/100/150/200mg`）的真实 `Svg` 衰减曲线（`Polyline` + `@CaffeineAt` + `50mg` 水平安全线 + 动态入睡竖线），"
+                "下方用无框 `Row` + `ProductThumb` + `QtyStepper` 调节饮品，无需强制预算滑块。"
+            ),
+        }
+    if any(k in q for k in _SOLDOUT_SWAP_KEYWORDS) and item_count <= 2 and not any(k in q for k in ("预算", "滑块", "凑单")):
+        return {
+            "archetype": "soldout_swap_row",
+            "title": "售罄平替单行模式",
+            "guidance": (
+                "顶层 `root = Col([...])` 极简无外框：放 1 条紧凑无边框媒体行（`Row` + `ProductThumb` + "
+                "行内 `Badge` + `QtyStepper`）+ 1 个一键切换/询问 `Button(@ToAssistant(...))`，禁止多余 KPI 或滑块。"
+            ),
+        }
+    if has_group_aa and not has_explicit_workbench:
+        return {
+            "archetype": "dorm_party_aa_carousel",
+            "title": "多人聚会 AA 横滑模式",
+            "guidance": (
+                "顶层 `root = Col([...])`：用 `IconButton(\"minus\"/\"plus\", ...)` 调节 `$people` 人数，"
+                "直接展示实时 `@AASplit(total, $people)` 分摊文案，商品用横向 `Carousel` + `ProductThumb` + `QtyStepper` 呈现。"
+            ),
+        }
+    if explicit_chart_ask or (not any(k in q for k in ("预算", "滑块", "凑单")) and any(k in q for k in ("象限", "趋势", "占比", "分布"))):
         return {
             "archetype": "chart_focus_canvas",
             "title": "图表主角画布模式",
             "guidance": (
-                "顶层使用 `root = Col([...])`（免填 gap 走默认三级排版节奏，或填 `3` 表示 12px），以 `Chart(...)` 为视觉主角，"
-                "上方仅放 1 行轻量筛选控件（`SegmentedControl` / `Slider`），严禁堆砌多余 KPI 卡。"
+                "顶层 `root = Col([...])`：以 `Chart(...)` 或带刻度 `Svg` 为视觉主角，"
+                "上方仅放 1 行轻量 `SegmentedControl` / `Slider` 切换维度，严禁堆砌多余 KPI 盒。"
             ),
         }
-    if (
-        any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "怎么选"))
-        and not any(k in q for k in ("预算", "预算滑块", "滑块", "凑单", "搭配"))
-    ):
-        if forbid_chart:
-            return {
-                "archetype": "side_by_side_editorial",
-                "title": "单栏对比卡+极细对比表模式",
-                "guidance": (
-                    "顶层使用 `root = Col([...])` 全宽单栏纵向堆叠："
-                    "先用 `Grid([...], 2, 220, 3)`（2 列、最小列宽 220px、间距 3×4=12px）展示核心对比短卡，下方独立全宽放极细横线 `Table` 与 `CampusProductRow`；"
-                    f"**本轮严禁生成 `Chart`**（{_IRON_CHART_BAN_RULE}）；严禁把 `Table` 塞进半栏，也严禁杜撰黑盒综合分。"
-                ),
-            }
+    has_budget_intent = any(
+        k in q for k in ("预算", "滑块", "滑杆", "凑单", "搭配")
+    ) and not any(k in q for k in ("没设预算", "没有设预算", "没有预算", "无预算", "不设预算", "不限预算"))
+    if any(k in q for k in _COMPARE_KEYWORDS) and not has_budget_intent:
         return {
             "archetype": "side_by_side_editorial",
-            "title": "单栏对比卡+横向柱图模式",
+            "title": "双栏对比 + 细节浮层模式",
             "guidance": (
-                "顶层使用 `root = Col([...])` 全宽单栏纵向堆叠："
-                "先用 `Grid([...], 2, 220, 3)`（2 列、最小列宽 220px、间距 3×4=12px）展示核心对比短卡，下方独立全宽放极细横线 `Table`；"
-                "仅当 ≥3 款同品类商品且存在真实单位价差时可补一张全宽 `Chart`；"
-                "严禁把 `Table` 或 `Chart` 塞进半栏，也严禁杜撰黑盒综合分。"
+                "顶层 `root = Col([...])` 无预算滑块：先用 `Grid([...], 2, 180, 3)` 并列展示关键差异与 `@AuthUnitLabel`，"
+                "细节备注收进 `Popover(Icon(\"info\", \"sm\"), ...)`，下方放全宽极细 `Table`；"
+                f"需要直观比较数值时可按需配 `Chart`（{_VISUAL_COMPARISON_GUIDE}）。"
             ),
         }
-    if (
-        effective_count <= 2
-        and not any(k in q for k in ("工作台", "滑块", "滑杆", "凑单", "预算", "人", "清单"))
-    ):
+    if item_count <= 2 and not any(k in q for k in ("工作台", "滑块", "滑杆", "凑单", "预算", "清单")) and not re.search(r"\d+(?:\.\d+)?\s*元", q):
         return {
             "archetype": "inline_prose_calc",
-            "title": "紧凑单卡轻量交互模式",
+            "title": "轻量无框直排模式",
             "guidance": (
-                "无需多余外层容器，顶层使用 `root = Col([mainCard])` + 紧凑单 `Card([hdr, row1, ...])`，"
-                "仅放核心标题与 `CampusProductRow` 件数联动，保持克制与高阅读密度；"
-                f"**本轮严禁生成 `Chart`**（{_IRON_CHART_BAN_RULE}）。"
+                "无需外层 `Card`，顶层 `root = Col([...])` 直接排列标题、简短说明与无边框 `Row` 媒体行"
+                "（`ProductThumb` + `@AuthTitle` + `@AuthPrice` + `QtyStepper`），保持克制呼吸感。"
             ),
         }
-    chart_clause = (
-        f"**本轮严禁生成 `Chart`**（{_IRON_CHART_BAN_RULE}）。"
-        if forbid_chart
-        else f"简单凑单保持克制单卡，非必要不附带图表卡（{_IRON_CHART_BAN_RULE}）。"
-    )
     return {
         "archetype": "budget_workbench_card",
-        "title": "极简预算工作台模式",
+        "title": "极简预算篮子模式",
         "guidance": (
-            "顶层使用 `root = Col([mainCard])` 包裹一张简洁 `Card([...])`，"
-            "包含标题、无框 `CampusBudgetSummary`、`CampusBudgetSlider`、按需组合的校园微工具"
-            "（`CampusCaffeineSandbox` / `CampusPickupRouteBar`）与 `CampusProductRow` 联动采购清单；"
-            + chart_clause
+            "顶层 `root = Col([...])`（不强制套外层 `Card`）：仅放 **1 处**克制的实时合计与预算进度条（拒绝重复 KPI 5 遍）、"
+            "原生 `Slider`、轻量 `SegmentedControl` 快捷预设，以及通透无边框 `Row` 商品行"
+            "（`ProductThumb` + 卖点 `Caption` + `@AuthPrice` + `QtyStepper`）。"
         ),
     }
 
 
-OPENUI_LANG_COMPONENT_SPEC = """## OpenUI Lang 语法铁律（`@openuidev/intelligent-ui-library@0.0.7` + 校园权威 5 大微工具，严禁 JSX/JSON/命名参数冒号）
-1. 每行一条语句：`identifier = Expression` 或响应式状态声明 `$var = initialValue`；
-2. **第一行必须是 `root = Col([...])`**（自顶向下声明提升，浏览器从第一行起逐行边出边渲染）；
-3. **所有参数严格按位置顺序传参（Positional）**：写 `Card([header, body])` 或 `Card([header, body], "soft")`，严禁写命名参数 `Card(variant: "soft")`；跳过中间可选参数必须填 `null`；
-4. **三级间距节奏（`gap` 与 `padding` 单位是 `4px` 步进，不是 px！）**：`1`=4px（标题/副标紧贴），`2`=8px（行内控件/胶囊按钮组），`3`=12px（区块/网格间距），`4`=16px（宽松留白）；顶层 `Col([...])` 与 `Card([...])` 建议省略 `gap`/`padding` 直接复用内置三级编辑排版节奏（24px / 12px / 8px），严禁传 `12`、`16`（会变成 48px、64px 巨型空洞）；
-5. **单主色克制纪律**：整张画布仅保留 1 个 `primary` 主强调色，辅助预设按钮统一用 `"outline"` / `"ghost"`；`danger` 仅用于超预算或临近打烊告警，严禁红黄绿紫多色 `Badge` 彩虹堆砌；
-6. 所有字符串用双引号 `""`；除 `root` 和 `$var` 外，每个定义的变量必须被父节点引用；
-7. **双向响应式绑定**：`$budget = 30`、`$sleepHour = 24`、`$q1 = 1`、`$q2 = 1` 绑定给校园微工具与 `CampusProductRow`，用户拖动滑块或点击步进器时 0ms 重算 `total = @Sum([...])` 并实时同步底部权威加购栏；
-8. **图表铁律（不可违反）**：跨品类凑单或商品数 ≤2 款时严禁生成 `Chart` 柱状图/饼图，绝不允许把泡面和乌龙茶放在同一张图表里比柱子高低！仅当 ≥3 款同品类商品且存在真实单位价差、或用户显式点名图表时才允许使用 `Chart`；
-9. **严禁使用 `HtmlView` 与 `YouTube`**，严禁堆砌 Emoji。
-
-## 可用原子组件签名（严格按位置顺序传参，末尾 `?` 可省略）
-### 布局与排版（`gap`/`padding` 为 4px 步数：`1`=4px, `2`=8px, `3`=12px, `4`=16px）
-- `Col(children, gap?, align?: "start"|"center"|"end"|"stretch")` — 顶层 `root` 必须为 `Col([...])`（省略 `gap` 自动按文章节奏排版）
-- `Row(children, gap?, align?: "start"|"center"|"end"|"stretch", justify?: "start"|"center"|"end"|"between", wrap?: boolean)`
-- `Card(children, variant?: "outline"|"soft", gap?, padding?)` — 默认 `Card([...])` 即带精致细边框与标准内边距
-- `Box(children?, direction?: "row"|"col", gap?, padding?, background?, radius?: "sm"|"md"|"lg"|"xl"|"full", border?: boolean)`
-- `Grid(children, columns?: number, minChildWidth?: number, gap?: number)` — 如双栏自适应 `Grid([c1, c2], 2, 220, 3)`
-- `Divider()` / `Spacer()`
-
-### 文本与状态
-- `Title(text, size?: "sm"|"md"|"lg"|"xl", color?)`
-- `Text(text, size?: "xs"|"sm"|"md"|"lg", color?, weight?: "normal"|"medium"|"semibold")`
-- `Caption(text, color?)`
-- `Label(text)`
-- `Badge(text, color?: "neutral"|"info"|"success"|"warning"|"danger"|"purple"|"pink", icon?)`
-- `Markdown(text)`
-
-### 控件、下一轮演进动作与数据展示
-- `Button(label, action?, variant?: "solid"|"outline"|"soft"|"ghost", color?: "primary"|"danger"|"success", size?: "sm"|"md"|"lg", icon?, disabled?, block?)`
-  - 本地参数预设胶囊：`Button("仅选乌龙茶", Action([@Set($q1, 0), @Set($q2, 1)]), "outline", "primary", "sm")`
-  - 下一轮演进胶囊（`@ToAssistant("简短第一人称意图")`）：`Button("换同店一次取齐", @ToAssistant("帮我合并成同一家校内门店自提，少跑一趟"), "outline", "primary", "sm")`
-- `SegmentedControl($var, options, block?, onChange?, label?)`
-- `Slider($var, min, max, step?, label?, unit?, marks?)` — 注意第 2、3 位必填数字 `min`、`max`！
-- `Checkbox($var, label, lineThrough?)`
-- `Table(columns, rows)`
-- `Chart(type: "bar"|"line"|"area"|"pie"|"donut"|"scatter", data, x?, series?, format?: "number"|"percent", stacked?: boolean, height?: number)` — 仅在 ≥3 款同品类商品且存在真实单位价差或用户显式点名图表时允许使用；指定高度 180px 时第 5、6 位填 `null`：`Chart("bar", rows, "name", ["unitYuan"], null, null, 180)`
-
-### 校园导购权威交易与 5 大校园杀手级微工具（锁定 SKU 行与 0ms 加购同步必须使用）
-- `CampusBudgetSummary(budgetYuan, totalYuan, people?)` — OpenAI Intelligent UI 极简无框 3 列 KPI + 细进度条 + 超预算红字警示；当传入第 3 参 `$people`（多人采购/宿舍聚会/AA）时，组件内自动按精确到分的分摊算法提供「复制群 AA 账单」一键复制按钮！
-- `CampusProductRow(skuId, title, subtitle, @AuthPrice("skuId"), @AuthStock("skuId"), $qN, imageUrl?, swapHint?)` — 第 4、5 参**强制使用 `@AuthPrice("skuId")` 与 `@AuthStock("skuId")`**（严禁手写数字单价或库存字面量），绑定 `$qN` 实时同步底部权威加购栏；第 8 参可选 `swapHint`（字符串，如 `"平替省钱"`），当超预算或库存紧俏（`available <= 5`）时，行内自动展示一键平替胶囊直连下一轮演进！
-- `CampusBudgetSlider(label, min, max, step, unit, $budget)` — 双向绑定 `$budget` / `$people` 等交互数值滑块
-- `CampusCaffeineSandbox(items, $sleepHour, intakeHour?)` — 受控动态 SVG 熬夜咖啡因代谢半衰期曲线沙盘：`items` 为 `[{title: "12h冰萃美式", caffeineMg: 185, qty: $q1}, ...]`，`$sleepHour` 为拟入睡整点（如 `$sleepHour = 24` 表示 00:00，`25` 表示次日 01:00）；**仅当用户提问明确涉及熬夜、凌晨复习、早八、刷题、入睡或咖啡因残留（且商品含 `caffeineMg > 0`）时渲染**，单纯比价或常规买咖啡/茶严禁强塞该沙盘！注意组件内已自带「拟入睡时间」滑块，严禁再额外画重复的 `$sleepHour` `CampusBudgetSlider`！
-- `CampusPickupRouteBar(stores)` — 校内自提顺路与距打烊倒计时微工具：`stores` 为 `[{storeName: "学一食堂东侧自提店", zone: "学一教学区", closingTime: "22:30", itemCount: $q1}, ...]`；自动计算距打烊倒计时，跨 ≥2 店时自动提供「少跑一趟 · 并为同店」一键 `@ToAssistant` 按钮！跨店凑单或询问自提/打烊时间时主动渲染！
-
-## OpenAI Intelligent UI 极简编辑审美原则
-- **克制留白、单卡优先**：简单凑单或 ≤2 款商品保持紧凑单 `Card`（标题 + `CampusBudgetSummary` + `CampusBudgetSlider` + 按需微工具 + `CampusProductRow` + 轻量预设 `Button`），**不要强行追加第二张 `Tabs` 或多余图表卡**；
-- **图表铁律**：跨品类凑单或商品数 ≤2 款时严禁生成 `Chart`，仅当 ≥3 款同品类商品且存在真实单位价差、或用户显式点名图表时再使用 `Chart`；
-- **单源真相价格铁律（不可违反）**：
-  - 行小计与合计**强制**写成 `sub1 = @LineTotal("sku-1", $q1)` + `total = @Sum([sub1, sub2])`，商品行**强制**写成 `CampusProductRow("sku-1", title, subtitle, @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1, imageUrl)`；
-  - **严禁**在 `@Mul(...)`、`*`、`@Sum([...])`、`p1 = 13.9`、`total = 19.9` 中手写任何数字价格字面量，也**严禁**在 `Label`/`Button`/`Caption`/`Badge`/`Table`/`Chart` 或 `:::end` 后的买手收尾文案（`tail_md`）中硬编码 `¥` 单价、合计或库存数字！
-- 零 Emoji 刷屏、零内部英文字段名、零占位空行 `—`。
-
-## 内置纯计算 `@functions`（严禁写 JS 函数）
-- 校园权威单源函数（**强制使用**）：`@AuthPrice("skuId")`（实时锁定单价，元；未锁定返回 `0`）、`@AuthUnitPrice("skuId")`（实时锁定折合单位价数值，元；未锁定返回 `0`）、`@AuthUnitPriceLabel("skuId")`（实时锁定折合单位价文案，如 `"¥0.80/100ml"`；未锁定返回 `""`）、`@LineTotal("skuId", $qN)`（实时锁定行小计 `priceCent * qty / 100`，元；未锁定返回 `0`）、`@AuthStock("skuId")`（实时锁定可售库存整数；未锁定返回 `0`）
-- 官方内置：`@Sum`, `@Avg`, `@Round`, `@Min`, `@Max`, `@Count`, `@Filter`, `@Each`, `@Sort`, `@Allocate`, `@Format`, `@Percent`, `@Clamp`, `@Default`, `@Join`
-- 校园计算助手：`@Mul(a, b)`, `@Sub(a, b)`, `@Div(a, b)`, `@Yuan(n)`, `@Pct(part, total)`, `@Gt(a, b)`, `@Eq(a, b)`, `@If(cond, thenVal, elseVal)`"""
+def _load_official_openui_spec() -> str:
+    spec_path = Path(__file__).with_name("official_openui_spec.txt")
+    return spec_path.read_text(encoding="utf-8").strip()
 
 
-OPENUI_LANG_EXEMPLAR_BUDGET = """已按校内实时报价锁定这套搭配方案，可直接拖动预算滑块或调节件数试算。
+OPENUI_LANG_COMPONENT_SPEC = _load_official_openui_spec()
+
+
+OPENUI_LANG_EXEMPLAR_POLICY_QA = """校内自提点常规营业至当日门店登记打烊时间，未核销订单超过 15 分钟未付款会自动关闭并释放库存。
+
+> 若收到商品临期、破损或漏配情况，请凭取件记录联系对应门店或校内客服处理；已核销取走的生鲜饮品一般不支持无理由退换。"""
+
+
+OPENUI_LANG_EXEMPLAR_SOLDOUT_SWAP = """目标规格暂时缺货，已为你挑好同风味在售平替款，可直接调节件数或让我再帮你换一家更近的门店。
 
 :::iui
-root = Col([mainCard])
-mainCard = Card([hdr, summary, slider, routeBar, sep, store1, item1, store2, item2, presets])
-hdr = Col([Title("30元夜宵搭配", "md"), Caption(@If(over, "当前超出预算上限，可调减件数或放宽预算", "两店顺路自提 · 到店凭码即取"))], 1)
-$budget = 30
+root = Col([swapHead, itemRow, swapBtn])
 $q1 = 1
-$q2 = 1
-sub1 = @LineTotal("sku-1", $q1)
-sub2 = @LineTotal("sku-2", $q2)
-total = @Sum([sub1, sub2])
-over = @Gt(total, $budget)
-summary = CampusBudgetSummary($budget, total)
-slider = CampusBudgetSlider("预算上限", 10, 80, 1, "元", $budget)
-routeBar = CampusPickupRouteBar([{storeName: "北苑4号楼生活自提站", zone: "北苑宿舍区", closingTime: "22:00", itemCount: $q1}, {storeName: "学一食堂东侧自提店", zone: "学一教学区", closingTime: "22:30", itemCount: $q2}])
-sep = Divider()
-store1 = Row([Label("北苑4号楼生活自提站"), Caption("小计 " + @Yuan(sub1))], 2, "center", "between")
-item1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "双杯组合 · 浓汤速食", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1, "/media/demo-noodle.png")
-store2 = Row([Label("学一食堂东侧自提店"), Caption("小计 " + @Yuan(sub2))], 2, "center", "between")
-item2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "1.5L · 0糖 · 原叶茶饮", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2, "/media/demo-tea.png")
-presets = Row([Button("预算内均衡", Action([@Set($q1, 1), @Set($q2, 1)]), "outline", "primary", "sm"), Button("仅选乌龙茶", Action([@Set($q1, 0), @Set($q2, 1)]), "outline", "primary", "sm"), Button("主食加倍", Action([@Set($q1, 2), @Set($q2, 1)]), "outline", "primary", "sm")], 2, "center", "start", true)
+swapHead = Row([Title("在售平替", "sm"), Badge("可即取", "success", "check")], 2, "center")
+itemRow = Row([ProductThumb("sku-alt-1", 1), Caption(@AuthTitle("sku-alt-1") + " · " + @AuthSpec("sku-alt-1") + " · " + @AuthStore("sku-alt-1")), Spacer(), QtyStepper("sku-alt-1", $q1)], 3, "center")
+swapBtn = Button("换一家更近门店看看", @ToAssistant("帮我找离教学楼更近的同风味平替"), "outline", "primary", "sm", "map-pin")
 :::end
 
-这套组合兼顾热食饱腹与零糖解腻，实时合计与预算余量已在上方卡片同步锁定，如需囤货或合并同店自提可直接调节件数。"""
+这款平替口味接近、取货更方便，不合适点一下就能继续换选。"""
 
 
-OPENUI_LANG_EXEMPLAR_COMPARE = """已按校内实时报价与已登记规格属性整理出 3 款无糖饮品的核心参数对比，方便按单位成本与风味取舍。
+OPENUI_LANG_EXEMPLAR_COMPARE = """已把两款饮品的关键差异并排摆开，单位成本差异一目了然，点小圆标可看规格备注。
 
 :::iui
-root = Col([compareCard, pickCard])
-compareCard = Card([cmpHdr, unitChart, cmpTable])
-cmpHdr = Col([Title("3款无糖饮品关键参数对比", "md"), Caption("同品类现货实时售价与每 100ml 折合成本")], 1)
+root = Col([cmpHead, pairGrid, cmpTable])
 $q1 = 1
 $q2 = 1
-$q3 = 0
-sub1 = @LineTotal("sku-1", $q1)
-sub2 = @LineTotal("sku-2", $q2)
-sub3 = @LineTotal("sku-3", $q3)
-total = @Sum([sub1, sub2, sub3])
-unitChart = Chart("bar", [{name: "无糖原叶乌龙茶", unitYuan: @AuthUnitPrice("sku-2")}, {name: "无糖青柑绿茶", unitYuan: @AuthUnitPrice("sku-3")}, {name: "12h冰萃美式", unitYuan: @AuthUnitPrice("sku-1")}], "name", ["unitYuan"], null, null, 180)
-cmpTable = Table(["商品", "规格", "单价", "折合单价", "糖度", "咖啡因"], [["无糖原叶乌龙茶", "1.5L", @Yuan(@AuthPrice("sku-2")), @AuthUnitPriceLabel("sku-2"), "无糖", "低咖啡因"], ["无糖青柑绿茶", "500ml", @Yuan(@AuthPrice("sku-3")), @AuthUnitPriceLabel("sku-3"), "无糖", "低咖啡因"], ["12h冰萃美式", "330ml", @Yuan(@AuthPrice("sku-1")), @AuthUnitPriceLabel("sku-1"), "无糖", "高咖啡因"]])
-pickCard = Card([pickHdr, presets, row1, row2, row3])
-pickHdr = Row([Title("选品与件数调节", "sm"), Badge("合计 " + @Yuan(total), "info")], 2, "center", "between")
-presets = Row([Button("性价比选乌龙", Action([@Set($q1, 0), @Set($q2, 1), @Set($q3, 0)]), "solid", "primary", "sm"), Button("轻巧选青柑绿茶", Action([@Set($q1, 0), @Set($q2, 0), @Set($q3, 1)]), "outline", "primary", "sm"), Button("强提神选美式", Action([@Set($q1, 1), @Set($q2, 0), @Set($q3, 0)]), "outline", "primary", "sm")], 2, "center", "start", true)
-row1 = CampusProductRow("sku-1", "12h冰萃美式黑咖啡", "图书馆南门 · 330ml · 无糖 · 高咖啡因", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1, "/media/coffee-a.png")
-row2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂 · 1.5L · 无糖 · 低咖啡因", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2, "/media/tea-b.png")
-row3 = CampusProductRow("sku-3", "无糖青柑绿茶", "学一食堂 · 500ml · 无糖 · 低咖啡因", @AuthPrice("sku-3"), @AuthStock("sku-3"), $q3, "/media/tea-c.png")
+cmpHead = Row([Title("两款无糖饮品横评", "md"), Popover(Icon("info", "sm", "muted"), "所有价格与单位成本均随实时门店报价更新，点击右下步进器可直接调整件数。")], 2, "center")
+pairGrid = Grid([colA, colB], 2, 180, 3)
+colA = Box([ProductThumb("sku-1", 1.33), Caption(@AuthTitle("sku-1") + " · " + @AuthUnitLabel("sku-1")), QtyStepper("sku-1", $q1)], "col", 2, 3, "surface", "lg")
+colB = Box([ProductThumb("sku-2", 1.33), Caption(@AuthTitle("sku-2") + " · " + @AuthUnitLabel("sku-2")), QtyStepper("sku-2", $q2)], "col", 2, 3, "surface", "lg")
+cmpTable = Table(["商品", "规格", "门店", "单价", "折算成本"], [[@AuthTitle("sku-1"), @AuthSpec("sku-1"), @AuthStore("sku-1"), @Yuan(@AuthPrice("sku-1")), @AuthUnitLabel("sku-1")], [@AuthTitle("sku-2"), @AuthSpec("sku-2"), @AuthStore("sku-2"), @Yuan(@AuthPrice("sku-2")), @AuthUnitLabel("sku-2")]])
 :::end
 
-3 款均为无糖饮品：看重大容量耐喝优先选 **无糖原叶乌龙茶（1.5L）**，便携随行选 **无糖青柑绿茶（500ml）**，需要集中提神选 **12h冰萃美式**。"""
+更看重耐喝和大容量选大容量原叶茶，随身便携或需要更清爽口感选小瓶款。"""
 
 
-OPENUI_LANG_EXEMPLAR_GROUP = """已按同行人数与总预算搭好宿舍分摊方案，拖动滑块即可实时重算人均花费并一键复制群 AA 账单。
+OPENUI_LANG_EXEMPLAR_GROUP = """宿舍聚会按人数实时平摊，点加减号调人数，左右横滑挑零食饮品即可。
 
 :::iui
-root = Col([groupCard])
-groupCard = Card([gHdr, gSummary, gSliders, sep, gItem1, gItem2])
+root = Col([partyHead, splitText, snackStrip])
 $people = 4
-$budget = 50
 $q1 = 2
 $q2 = 1
-sub1 = @LineTotal("sku-1", $q1)
-sub2 = @LineTotal("sku-2", $q2)
-total = @Sum([sub1, sub2])
-perPerson = @Round(@Div(total, $people), 2)
-over = @Gt(total, $budget)
-gHdr = Row([Col([Title("宿舍多人采购分配", "md"), Caption(@If(over, "当前超出预算，可调减件数或放宽上限", "拖动人数与总预算滑块实时算人均"))], 1), Badge("人均 " + @Yuan(perPerson), "info")], 2, "center", "between")
-gSummary = CampusBudgetSummary($budget, total, $people)
-gSliders = Col([CampusBudgetSlider("同行人数", 1, 8, 1, "人", $people), CampusBudgetSlider("总预算上限", 20, 150, 1, "元", $budget)], 2)
-sep = Divider()
-gItem1 = CampusProductRow("sku-1", "日式浓汤豚骨叉烧泡面杯面", "北苑4号楼生活自提站 · 双杯组合", @AuthPrice("sku-1"), @AuthStock("sku-1"), $q1, "/media/demo-noodle.png")
-gItem2 = CampusProductRow("sku-2", "无糖原叶乌龙茶", "学一食堂东侧自提店 · 1.5L 分享瓶", @AuthPrice("sku-2"), @AuthStock("sku-2"), $q2, "/media/demo-tea.png")
+$q3 = 1
+total = @CartTotal("sku-1", $q1, "sku-2", $q2, "sku-3", $q3)
+partyHead = Row([Title("宿舍聚会采购", "md"), Spacer(), IconButton("minus", @Set($people, @Clamp($people - 1, 1, 12)), "减少人数", "outline"), Text($people + " 人", "md", null, "semibold"), IconButton("plus", @Set($people, @Clamp($people + 1, 1, 12)), "增加人数", "outline")], 2, "center")
+splitText = Text(@AASplit(total, $people) + " · 合计 " + @Yuan(total), "sm", "info", "semibold")
+snackStrip = Carousel([s1, s2, s3], 210, 3)
+s1 = Card([ProductThumb("sku-1", 1.33), Label(@AuthTitle("sku-1")), Text(@Yuan(@AuthPrice("sku-1")), "sm", null, "semibold"), QtyStepper("sku-1", $q1)], "soft")
+s2 = Card([ProductThumb("sku-2", 1.33), Label(@AuthTitle("sku-2")), Text(@Yuan(@AuthPrice("sku-2")), "sm", null, "semibold"), QtyStepper("sku-2", $q2)], "soft")
+s3 = Card([ProductThumb("sku-3", 1.33), Label(@AuthTitle("sku-3")), Text(@Yuan(@AuthPrice("sku-3")), "sm", null, "semibold"), QtyStepper("sku-3", $q3)], "soft")
 :::end
 
-按 **4 人** 分摊的人均花费与实时总价已在上方同步锁定，主食与分享瓶搭配均衡，可直接拖动人数试算或一键复制群 AA 账单。"""
+横滑可按人数灵活增减份数，顶部会精确到分同步每人的 AA 分摊金额。"""
 
 
-OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE = """已按熬夜复习提神与入睡代谢余量锁定这套咖啡因搭配，可拖动预算与入睡时间实时查看睡前残留量。
+OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE = """拖动拟入睡时间滑块，可实时看到睡前咖啡因代谢残留是否落进 50mg 安睡线以下。
 
 :::iui
-root = Col([mainCard])
-mainCard = Card([hdr, summary, slider, caffeineBox, routeBar, sep, item1, item2, presets])
-hdr = Col([Title("期末熬夜提神搭配", "md"), Caption(@If(over, "当前超出预算上限，可调减件数或放宽预算", "兼顾提神强度、睡前咖啡因代谢与校内顺路自提"))], 1)
-$budget = 30
+root = Col([cafHead, sleepSlider, decaySvg, drinkRow1, drinkRow2])
 $sleepHour = 24
 $q1 = 1
-$q2 = 1
-sub1 = @LineTotal("sku-coffee-1", $q1)
-sub2 = @LineTotal("sku-tea-2", $q2)
-total = @Sum([sub1, sub2])
-over = @Gt(total, $budget)
-summary = CampusBudgetSummary($budget, total)
-slider = CampusBudgetSlider("预算上限", 10, 60, 1, "元", $budget)
-caffeineBox = CampusCaffeineSandbox([{title: "12h冰萃美式黑咖啡", caffeineMg: 185, qty: $q1}, {title: "无糖原叶乌龙茶", caffeineMg: 35, qty: $q2}], $sleepHour)
-routeBar = CampusPickupRouteBar([{storeName: "图书馆南门咖啡自提点", zone: "图书馆连廊", closingTime: "22:00", itemCount: $q1}, {storeName: "学一食堂东侧自提店", zone: "学一教学区", closingTime: "22:30", itemCount: $q2}])
-sep = Divider()
-item1 = CampusProductRow("sku-coffee-1", "12h冰萃美式黑咖啡", "图书馆南门咖啡自提点 · 330ml · 185mg 咖啡因", @AuthPrice("sku-coffee-1"), @AuthStock("sku-coffee-1"), $q1, "/media/coffee-a.png", "低因平替")
-item2 = CampusProductRow("sku-tea-2", "无糖原叶乌龙茶", "学一食堂东侧自提店 · 1.5L · 35mg 咖啡因", @AuthPrice("sku-tea-2"), @AuthStock("sku-tea-2"), $q2, "/media/tea-b.png")
-presets = Row([Button("强提神仅美式", Action([@Set($q1, 1), @Set($q2, 0)]), "outline", "primary", "sm"), Button("稳睡选低因茶", Action([@Set($q1, 0), @Set($q2, 1)]), "outline", "primary", "sm"), Button("两款错峰搭配", Action([@Set($q1, 1), @Set($q2, 1)]), "outline", "primary", "sm")], 2, "center", "start", true)
+$q2 = 0
+doseMg = 185 * $q1 + 35 * $q2
+elapsed = @Clamp($sleepHour - 18, 0, 10)
+remMg = @CaffeineAt(doseMg, elapsed)
+safeHr = @CaffeineSafeHour(doseMg, 18, 50)
+safeLabel = (safeHr >= 24 ? "次日 " : "") + @Floor(safeHr % 24) + ":00"
+mx = 36 + elapsed * 24.6
+my = 120 - @Clamp(remMg, 0, 200) * 0.5
+tone = remMg > 50 ? "danger" : "success"
+curvePts = "36," + (120 - @Clamp(@CaffeineAt(doseMg, 0), 0, 200) * 0.5) + " 85.2," + (120 - @Clamp(@CaffeineAt(doseMg, 2), 0, 200) * 0.5) + " 134.4," + (120 - @Clamp(@CaffeineAt(doseMg, 4), 0, 200) * 0.5) + " 183.6," + (120 - @Clamp(@CaffeineAt(doseMg, 6), 0, 200) * 0.5) + " 232.8," + (120 - @Clamp(@CaffeineAt(doseMg, 8), 0, 200) * 0.5) + " 282," + (120 - @Clamp(@CaffeineAt(doseMg, 10), 0, 200) * 0.5)
+cafHead = Row([Title("睡前咖啡因残留曲线", "md"), Spacer(), Badge("入睡约 " + remMg + "mg", tone)], 2, "center")
+sleepSlider = Slider($sleepHour, 21, 28, 1, "拟入睡时间（18:00 饮用，24=00:00）", "点")
+decaySvg = Svg([Line(36, 20, 36, 120, "faint", 1), Line(36, 120, 282, 120, "faint", 1), Line(36, 95, 282, 95, "success", 1, 0.7), SvgText("200mg", 32, 23, 9, "muted", "end"), SvgText("150mg", 32, 48, 9, "muted", "end"), SvgText("100mg", 32, 73, 9, "muted", "end"), SvgText("50mg", 32, 98, 9, "success", "end"), SvgText("0mg", 32, 123, 9, "muted", "end"), SvgText("18:00", 36, 134, 9, "muted", "middle"), SvgText("20:00", 85, 134, 9, "muted", "middle"), SvgText("22:00", 134, 134, 9, "muted", "middle"), SvgText("00:00", 184, 134, 9, "muted", "middle"), SvgText("02:00", 233, 134, 9, "muted", "middle"), SvgText("04:00", 282, 134, 9, "muted", "middle"), Polyline(curvePts, "none", "chart1", 2), Line(mx, 20, mx, 120, tone, 1.5, 0.8), Circle(mx, my, 4, tone), SvgText("安全约 " + safeLabel, @Clamp(mx, 80, 236), 14, 10, tone, "middle", "semibold")], "0 0 300 146", "咖啡因 5 小时半衰期衰减与拟入睡残留曲线")
+drinkRow1 = Row([ProductThumb("sku-coffee-1", 1), Caption(@AuthTitle("sku-coffee-1") + " · 约 185mg"), Spacer(), QtyStepper("sku-coffee-1", $q1)], 3, "center")
+drinkRow2 = Row([ProductThumb("sku-tea-2", 1), Caption(@AuthTitle("sku-tea-2") + " · 约 35mg"), Spacer(), QtyStepper("sku-tea-2", $q2)], 3, "center")
 :::end
 
-若计划零点前入睡，建议切换为 **无糖原叶乌龙茶（35mg）**；如需冲刺刷题可选 **12h冰萃美式（185mg）** 并留意门店打烊时间。"""
+想稳睡又不犯困优先切到低因乌龙茶；如果今晚需要高强度冲刺再开冰萃美式并错开睡前时间。"""
+
+
+OPENUI_LANG_EXEMPLAR_BUDGET = """已挑好预算内的清爽夜宵组合，可直接拖动滑块或一键切换搭配预设。
+
+:::iui
+root = Col([headBar, meterTrack, budgetSlider, presetCtrl, Divider(), item1, item2])
+$budget = 30
+$preset = "均衡"
+$q1 = 1
+$q2 = 1
+total = @CartTotal("sku-1", $q1, "sku-2", $q2)
+over = total > $budget
+pct = @Clamp(@Percent(total, $budget), 0, 100)
+headBar = Row([Title("夜宵搭配", "md"), Spacer(), Text(@Yuan(total) + " / " + @Yuan($budget), "md", over ? "danger" : "ink", "semibold", false, false, true)], 2, "center")
+meterTrack = Box([Box([], "row", 0, 0, over ? "danger" : "info", "full", false, pct + "%", 6)], "row", 0, 0, "surface", "full", false, "100%", 6)
+budgetSlider = Slider($budget, 10, 80, 1, "预算上限", "元")
+presetCtrl = SegmentedControl($preset, ["均衡", "解馋", "加量"], true, @Set($q1, $preset == "解馋" ? 0 : ($preset == "加量" ? 2 : 1)), "搭配预设")
+item1 = Row([ProductThumb("sku-1", 1), Col([Text(@AuthTitle("sku-1"), "sm", null, "semibold"), Caption("热食饱腹 · " + @AuthStore("sku-1"))], 1), Spacer(), Text(@Yuan(@AuthPrice("sku-1")), "sm", null, "semibold", false, false, true), QtyStepper("sku-1", $q1)], 3, "center")
+item2 = Row([ProductThumb("sku-2", 1), Col([Text(@AuthTitle("sku-2"), "sm", null, "semibold"), Caption("零糖解腻 · " + @AuthStore("sku-2"))], 1), Spacer(), Text(@Yuan(@AuthPrice("sku-2")), "sm", null, "semibold", false, false, true), QtyStepper("sku-2", $q2)], 3, "center")
+:::end
+
+这套搭配主食管饱、无糖茶解腻，平替思路很稳，不想踩雷按当前件数就刚好合适。"""
+
+
+OPENUI_LANG_EXEMPLARS: dict[str, str] = {
+    "policy_qa": OPENUI_LANG_EXEMPLAR_POLICY_QA,
+    "soldout_swap": OPENUI_LANG_EXEMPLAR_SOLDOUT_SWAP,
+    "compare": OPENUI_LANG_EXEMPLAR_COMPARE,
+    "group": OPENUI_LANG_EXEMPLAR_GROUP,
+    "study_caffeine": OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE,
+    "budget": OPENUI_LANG_EXEMPLAR_BUDGET,
+}
 
 
 def _select_openui_exemplar(
@@ -330,22 +326,58 @@ def _select_openui_exemplar(
     forbid_chart: bool = False,
 ) -> str:
     q = (question or "").strip()
+    has_buy_or_pick = any(k in q for k in ("买", "推荐", "搭配", "凑单", "对比", "比价", "预算", "选", "换"))
+    has_group_aa = any(k in q for k in _GROUP_AA_KEYWORDS) or bool(_MULTI_PEOPLE_RE.search(q))
+    if any(k in q for k in _POLICY_QA_KEYWORDS) and not has_buy_or_pick:
+        return OPENUI_LANG_EXEMPLAR_POLICY_QA
     if any(k in q for k in _STUDY_CAFFEINE_KEYWORDS):
         return OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE
-    if any(k in q for k in ("人", "宿舍", "聚会", "看球", "人均", "AA", "社团")):
+    if any(k in q for k in _SOLDOUT_SWAP_KEYWORDS) and budget_yuan <= 0 and not has_group_aa:
+        return OPENUI_LANG_EXEMPLAR_SOLDOUT_SWAP
+    if has_group_aa:
         return OPENUI_LANG_EXEMPLAR_GROUP
-    if (
-        not forbid_chart
-        and (
-            any(k in q for k in _EXPLICIT_CHART_KEYWORDS)
-            or (
-                any(k in q for k in ("对比", "比价", "横评", "哪个好", "哪款更划算", "甜度", "象限"))
-                and budget_yuan <= 0
-            )
-        )
-    ):
+    if not forbid_chart and any(k in q for k in _COMPARE_KEYWORDS) and budget_yuan <= 0:
         return OPENUI_LANG_EXEMPLAR_COMPARE
     return OPENUI_LANG_EXEMPLAR_BUDGET
+
+
+def _common_composition_rules(
+    *,
+    budget_yuan: float,
+    include_lock_line: bool,
+    skip_lead_prose: bool = False,
+) -> list[str]:
+    lead_rule = (
+        "1. **开场导语已在前序流输出**：本轮**严禁再写开场导语**，第一行必须直接顶格输出 `:::iui` 开始构建界面！"
+        if skip_lead_prose
+        else (
+            "1. **极速开场导语**：仅输出 1 句简洁自然的中文；在完成 `# @lock` 锁价前**严禁在导语里出现具体 `¥` 金额、单价或库存数字**。"
+            if include_lock_line
+            else "1. **开场导语**：1 句简洁自然的中文；纯政策/规则/知识问答直接输出 Markdown + 可选引用块，无需输出 `:::iui`。"
+        )
+    )
+    lock_rule = (
+        "   - **第 2 行必须是标准 `#` 注释锁价指令**：`# @lock skuId1:qty1,skuId2:qty2 | budget=30元 | title=方案短标题`（凡界面中引用 `@Auth*`/`@CartTotal`/`@LineTotal` 的全部 `skuId` 都必须列入 `# @lock`；无明确预算上限时省略 `| budget=...`）；"
+        if include_lock_line
+        else ""
+    )
+    lines = [
+        lead_rule,
+        "2. **OpenUI Lang 自由原子组合块**（仅在需要交互/对比/可视化时输出；纯文字问答直接跳过）：另起一行顶格输出 `:::iui`，结束后另起一行顶格输出 `:::end`。",
+        "   - **第 1 行必须是 `root = Col([...])`**（自顶向下声明提升，按问题自由组织层级与版式，**不要整页盲套单一厚外框卡片**）；",
+    ]
+    if lock_rule:
+        lines.append(lock_rule)
+    lines.extend([
+        "   - **使用 50 个官方安全原子组件 + `QtyStepper(skuId, $qty)` + `ProductThumb(skuId, aspectRatio?)` + `@Auth*`/`@CartTotal`/`@LineTotal`/`@AASplit`/`@CaffeineAt`/`@CaffeineSafeHour`/`@Yuan` 自由组合**；**不要在新回合输出旧版厚重封装组件**；",
+        "   - 金额与商品数据必须全部来自快照与主机函数（`@AuthTitle`/`@AuthPrice`/`@AuthUnitLabel`/`@AuthStock`/`@AuthStore`/`@AuthSpec`/`@CartTotal`/`@LineTotal`/`@Yuan`），**严禁在文本、表格、`Chart` 或 `Slider` 外硬编码任何未经快照证实的价格、总价、折扣或库存数字**；",
+        f"   - {('本轮 `budgetYuan > 0`：仅放 **1 处**克制的实时合计与进度表达 + 原生 `Slider`，不要重复堆砌 5 次 KPI。' if budget_yuan > 0 else '本轮用户**未指定预算上限**（`budgetYuan <= 0`）：**不要渲染预算滑块或预算进度条**！')}",
+        f"   - **图表与绘图**：{_VISUAL_COMPARISON_GUIDE}；熬夜/咖啡因/入睡问题优先用带 Y 轴刻度（`0/50/100/150/200mg`）和 `50mg` 安全线的 `Svg` + `@CaffeineAt` + `@CaffeineSafeHour`；",
+        "   - **零工程师术语**：严禁输出“花费基准”“距花费线差”“已核验 X 款 · XXs”“原价与折扣信息需门店数据支持”“实时锁定价”等内部字眼；自然买手用语（“平替”“划算”“折算”“更轻”“解馋”“提神”“不踩雷”）可自然使用；",
+        "   - **严禁**画与底部权威确认条重复的通栏“确认加购”主按钮；仅使用规范列出的安全组件与纯数学主机函数。",
+        "3. **精炼买手收尾**：若输出了 `:::iui ... :::end`，在 `:::end` 后另起一行用 1–2 句自然克制的中文聚焦口味/规格/咖啡因/自提取舍（**严禁在收尾文案硬编码 `¥` 价格或库存数字**）。",
+    ])
+    return lines
 
 
 def build_openui_lang_single_stream_prompt(
@@ -355,7 +387,7 @@ def build_openui_lang_single_stream_prompt(
     *,
     skip_lead_prose: bool = False,
 ) -> str:
-    """构建单引擎 OpenUI Lang 流式单流提示词：1 次 LLM 流式完成 `lead_md` + `:::iui ... :::end` + `tail_md`。"""
+    """构建单引擎 OpenUI Lang 流式单流提示词：1 次 LLM 流式完成 `lead_md` + 可选 `:::iui ... :::end` + `tail_md`。"""
     tradable_items: list[dict[str, Any]] = []
     items_payload = []
     for idx, it in enumerate(authority.get("items") or [], start=1):
@@ -419,39 +451,26 @@ def build_openui_lang_single_stream_prompt(
         budget_yuan=budget_yuan,
         forbid_chart=forbid_chart,
     )
-    chart_rule_line = (
-        f"   - **本轮图表禁令（严禁违反）**：{_IRON_CHART_BAN_RULE}；本轮禁止输出任何 `Chart(...)`，优先用极简卡片、`Table` 与校园微工具表达；严禁使用 `HtmlView` 或 `YouTube`。"
-        if forbid_chart
-        else f"   - **图表使用纪律**：{_IRON_CHART_BAN_RULE}；严禁使用 `HtmlView` 或 `YouTube`。"
-    )
     return "\n".join(
         [
-            "本轮推荐方案已完成校内实时锁价与库存校验。你现在必须在 **单次流式回复** 中输出「1句开场导语 + `:::iui ... :::end`（OpenUI Lang 交互界面）+ 1–2句买手收尾」（不再调用任何工具）：",
+            "本轮推荐方案已完成校内权威数据锁定。请在 **单次流式回复** 中输出自然导语与最贴合问题的 OpenUI Lang 原子界面（纯文字规则问答可不输出 `:::iui` 卡片）：",
             "",
-            f"## 本轮推荐布局：{layout_route['title']}（`{layout_route['archetype']}`）",
+            f"## 本轮推荐版式：{layout_route['title']}（`{layout_route['archetype']}`）",
             f"- {layout_route['guidance']}",
             "",
-            "## 强制三段式输出格式（严禁最外层包裹 ```markdown 围栏）",
-            (
-                "1. **开场导语已在前序流输出**：本轮**严禁再写开场导语**，第一行必须直接顶格输出 `:::iui` 开始构建界面！"
-                if skip_lead_prose
-                else "1. **开场导语**：1 句简洁自然的中文，严禁出现英文内部字段名（`skuId`、`priceCent`、`MySQL` 等）与 Emoji 刷屏。"
+            "## 输出约定（严禁最外层包裹 ```markdown 围栏）",
+            *_common_composition_rules(
+                budget_yuan=budget_yuan,
+                include_lock_line=False,
+                skip_lead_prose=skip_lead_prose,
             ),
-            "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着输出合法 OpenUI Lang 代码（**第 1 行必须是 `root = Col([...])`，第 2~3 行立即先声明顶层 `Card([...])` 与 `hdr = Col([Title(...), Caption(...)], 1)` 让画布首帧即刻挂载卡片与标题，再自上而下声明 `$budget`/`$qN`/`subN`/`total` 与后续各行控件**），结束后另起一行顶格输出 `:::end`。",
-            "   - 必须使用下方权威快照里真实的 `skuId`、`title`、`storeName`、`initQty`、`imageUrl`、`caffeineMg`、`closingTime`、`pickupZone`（若 `sugarLabel`/`caffeineLabel`/`closingTime`/`pickupZone` 为空则不展示该项，严禁凭空猜测或输出 `—` 占位行）；",
-            "   - 每个商品的初始 `$qN` 必须严格等于快照中的 `initQty`；**强制**使用 `sub1 = @LineTotal(\"sku-1\", $q1)` + `total = @Sum([sub1, sub2])` 计算小计与总价，并统一写成 `CampusProductRow(\"sku-1\", title, subtitle, @AuthPrice(\"sku-1\"), @AuthStock(\"sku-1\"), $q1, imageUrl)`（超预算或库存紧俏 `available <= 5` 时可传第 8 参 `swapHint` 如 `\"平替省钱\"`）；对比表/单位价图必须使用 `@AuthUnitPrice(\"sku-1\")` 与 `@AuthUnitPriceLabel(\"sku-1\")`；**严禁**在 `@Mul(...)`、`*`、`@Sum([...])`、`p1 = 13.9`、`total = 19.9` 中写数字价格字面量，也严禁在 `Label`/`Button`/`Caption`/`Badge`/`Table`/`Chart` 中硬编码 `¥` 单价或库存数字；",
-            "   - 若 `budgetYuan > 0`，定义 `$budget = budgetYuan` 并使用简洁单 `Card` 组合 `CampusBudgetSummary($budget, total)` + `CampusBudgetSlider` + `CampusProductRow`（多人 AA 时传入第 3 参 `$people`）；**若 `budgetYuan <= 0`（用户未指定预算上限），不要渲染 `CampusBudgetSummary(0, total)` 或预算滑块**，改用清爽标题栏或 `Badge(\"合计 \" + @Yuan(total), \"info\")`；",
-            "   - **仅当提问明确涉及熬夜、凌晨复习、早八、刷题、入睡、睡得着或咖啡因残留（且商品含 `caffeineMg > 0`）时**，渲染 `CampusCaffeineSandbox(items, $sleepHour)`（沙盘内已自带入睡滑块，勿再重复生成 `$sleepHour` 的 `CampusBudgetSlider`；单纯比价或常规买咖啡/茶严禁渲染该沙盘）；若跨 ≥2 家门店或询问自提/打烊时间，主动渲染 `CampusPickupRouteBar(stores)`；",
-            "   - 卡片副标题与表格文案保持自然校内买手口语（如“两店顺路自提 · 到店即取”），严禁生硬堆砌“实时锁价”内部术语，也严禁编造外卖“起送费/打包费”（校内门店均为到店自提零附加费）；所有金额拼接统一使用 `@Yuan(...)` 保持两位小数（严禁拼裸浮点输出 `¥29.8`），开场导语严禁提前承诺卡片内未实际渲染的柱状图或“左右分栏”，且卡片内严禁再画与底部权威确认条重复的通栏“确认加购/按这个组合加购”主按钮（预设按钮仅用 `\"outline\"` 轻量胶囊切换 `$qN` 件数）；",
-            chart_rule_line,
-            "3. **精炼买手收尾**：在 `:::end` 后另起一行，用 1–2 句自然克制的中文聚焦口味/咖啡因/规格/自提顺路取舍（**严禁在收尾文案中硬编码手算 `¥` 价格、总价或库存数字**，也不要复读清单或输出套话式免责声明，底部操作栏已自带提示）。",
             "",
             OPENUI_LANG_COMPONENT_SPEC,
             "",
             "## 当前已锁定的权威校内商品快照（只读数据源）",
             catalog_json,
             "",
-            "## OpenUI Lang 极简编辑风范例（严格对齐位置参数与声明提升）",
+            "## 参考结构示意（按问题自由演变，不要照搬固定外壳）",
             chosen_exemplar,
         ]
     )
@@ -793,7 +812,7 @@ def build_single_pass_fast_lock_prompt(
     ui_canvas_state: dict[str, Any] | None = None,
     budget_cent: int | None = None,
 ) -> str:
-    """构建 Wave 3 单轮并发快锁提示词：1 次 LLM 流式输出 `lead_md`（不含具体金额）+ `:::iui` + `# @lock` + OpenUI Lang + `tail_md`。"""
+    """构建单轮并发快锁提示词：1 次 LLM 流式输出 `lead_md`（不含具体金额）+ 按需 `:::iui` + `# @lock` + OpenUI Lang + `tail_md`。"""
     items_payload: list[dict[str, Any]] = []
     for idx, raw in enumerate(candidates or [], start=1):
         if not isinstance(raw, dict) or not raw.get("skuId"):
@@ -849,21 +868,34 @@ def build_single_pass_fast_lock_prompt(
         budget_yuan=budget_yuan,
         forbid_chart=forbid_chart,
     )
-    if base_exemplar is OPENUI_LANG_EXEMPLAR_COMPARE:
-        ex_lock = "# @lock sku-1:1,sku-2:1,sku-3:1 | title=3款无糖饮品关键参数对比"
+    if base_exemplar is OPENUI_LANG_EXEMPLAR_POLICY_QA:
+        chosen_exemplar = base_exemplar
+    elif base_exemplar is OPENUI_LANG_EXEMPLAR_SOLDOUT_SWAP:
+        chosen_exemplar = _inject_fast_lock_into_exemplar(
+            base_exemplar,
+            lock_comment="# @lock sku-alt-1:1 | title=在售平替",
+        )
+    elif base_exemplar is OPENUI_LANG_EXEMPLAR_COMPARE:
+        chosen_exemplar = _inject_fast_lock_into_exemplar(
+            base_exemplar,
+            lock_comment="# @lock sku-1:1,sku-2:1 | title=两款无糖饮品横评",
+        )
     elif base_exemplar is OPENUI_LANG_EXEMPLAR_GROUP:
-        ex_lock = "# @lock sku-1:2,sku-2:1 | budget=50元 | title=宿舍多人采购分配"
+        chosen_exemplar = _inject_fast_lock_into_exemplar(
+            base_exemplar,
+            lock_comment="# @lock sku-1:2,sku-2:1,sku-3:1 | title=宿舍聚会采购",
+        )
     elif base_exemplar is OPENUI_LANG_EXEMPLAR_STUDY_CAFFEINE:
-        ex_lock = "# @lock sku-coffee-1:1,sku-tea-2:1 | budget=30元 | title=期末熬夜提神搭配"
+        chosen_exemplar = _inject_fast_lock_into_exemplar(
+            base_exemplar,
+            lock_comment="# @lock sku-coffee-1:1,sku-tea-2:0 | title=睡前咖啡因残留曲线",
+        )
     else:
-        ex_lock = "# @lock sku-1:1,sku-2:1 | budget=30元 | title=30元夜宵搭配"
-    chosen_exemplar = _inject_fast_lock_into_exemplar(base_exemplar, lock_comment=ex_lock)
+        chosen_exemplar = _inject_fast_lock_into_exemplar(
+            base_exemplar,
+            lock_comment="# @lock sku-1:1,sku-2:1 | budget=30元 | title=夜宵搭配",
+        )
 
-    chart_rule_line = (
-        f"   - **本轮图表禁令（严禁违反）**：{_IRON_CHART_BAN_RULE}；本轮禁止输出任何 `Chart(...)`，优先用极简卡片、`Table` 与校园微工具表达；严禁使用 `HtmlView` 或 `YouTube`。"
-        if forbid_chart
-        else f"   - **图表使用纪律**：{_IRON_CHART_BAN_RULE}；严禁使用 `HtmlView` 或 `YouTube`。"
-    )
     catalog_json = json.dumps(
         {
             "budgetCent": budget_cent if isinstance(budget_cent, int) and budget_cent > 0 else None,
@@ -876,23 +908,16 @@ def build_single_pass_fast_lock_prompt(
     parts: list[str] = [
         "你是校园智能商城「校园买手 Agent」极速单轮直出通道。下方已附带服务端实时查库预核验的在售现货候选池。",
         "若候选池无法满足用户诉求（如点名特定型号无现货、缺核心品类或需额外查询门店政策/个人订单），**请在第一行单独顶格输出 `:::tool`**（不要输出其他任何正文），系统会立即无缝切换为多轮工具检索。",
-        "若候选池已覆盖用户需求，你必须在 **单次流式回复** 中按以下严格顺序直出「1句无金额开场导语 + `:::iui` + `# @lock` 并发锁价指令 + OpenUI Lang 交互界面 + `:::end` + 1–2句买手收尾」：",
+        "若候选池已覆盖用户需求，请在 **单次流式回复** 中输出「1句无金额开场导语 + 按需 `:::iui`（第 1 行 `root = Col([...])` + 第 2 行 `# @lock`）+ 1–2句买手收尾」（纯文字政策问答可直接输出 Markdown + 引用块，无需 UI 卡片）：",
         "",
-        f"## 本轮推荐布局：{layout_route['title']}（`{layout_route['archetype']}`）",
+        f"## 本轮推荐版式：{layout_route['title']}（`{layout_route['archetype']}`）",
         f"- {layout_route['guidance']}",
         "",
         "## 强制单轮快锁输出协议（严禁最外层包裹 ```markdown 围栏）",
-        "1. **极速开场导语（<0.8s 首字）**：仅输出 1 句简洁自然的中文；**在完成 `# @lock` 锁价前严禁在开场导语中出现具体 `¥` 金额、单价或库存数字**（例如写“已按预算与口味筛选出校内现货组合，可在下方实时调节件数与预算。”），严禁内部字段名与 Emoji 刷屏。",
-        "2. **OpenUI Lang 交互块**：单独另起一行顶格输出 `:::iui`，紧接着严格按以下顺序自上而下逐行输出：",
-        "   - **第 1 行必须是 `root = Col([...])`**（自顶向下声明提升）；",
-        "   - **第 2 行必须是标准 `#` 注释锁价指令**：`# @lock skuId1:qty1,skuId2:qty2 | budget=30元 | title=方案短标题`（凡在 `Chart`、`Table` 或 `CampusProductRow` 中引用 `@AuthPrice` / `@AuthUnitPrice` 的全部 `skuId` **都必须列入 `# @lock`**，如每100ml折算单价对比场景需锁定 ≥3 款同品类商品 `# @lock sku-1:1,sku-2:1,sku-3:1 | title=无糖饮品折算比价`，默认不加购的对比参考款可在后续设 `$q3 = 0`；所选 `skuId` 必须全部来自下方候选池，**有预算上限时务必心算核对 `sum(priceYuan * qty) <= budgetYuan`，若某商品多连包超预算请优先选同品单瓶/小规格 SKU**，无明确预算上限时省略 `| budget=...`）；",
-        "   - **第 3~4 行立即先声明顶层 `mainCard = Card([...])` 与标题头 `hdr = Col([Title(...), Caption(...)], 1)`**，随后再声明 `$budget` / `$sleepHour` / `$q1..$qN`、`sub1 = @LineTotal(\"sku-1\", $q1)` + `total = @Sum([sub1, sub2])` 及各行子控件，使浏览器首帧即刻长出卡片框与标题并从上往下逐行长出预算条、滑块、路线和商品行；对比表/单位价图必须使用 `@AuthUnitPrice(\"sku-1\")` 与 `@AuthUnitPriceLabel(\"sku-1\")`，结束后另起一行顶格输出 `:::end`；**严禁**在 `@Mul(...)`、`*`、`@Sum([...])`、`p1 = 13.9`、`total = 19.9` 中手写数字价格字面量，也严禁在 `Label`/`Button`/`Caption`/`Badge`/`Table`/`Chart` 中硬编码 `¥` 单价或库存数字；",
-        "   - 必须使用下方候选池真实 `skuId`、`title`、`storeName`、`imageUrl`、`caffeineMg`、`closingTime`、`pickupZone`（缺失属性直接省略，严禁猜测或输出 `—` 占位行）；",
-        "   - 若 `budgetYuan > 0`，定义 `$budget = budgetYuan` 并组合 `CampusBudgetSummary($budget, total)` + `CampusBudgetSlider`；**若 `budgetYuan <= 0`（用户未设预算上限），不要传 `CampusBudgetSummary(0, total)` 或预算滑块**；",
-        "   - **仅当提问明确涉及熬夜、凌晨复习、早八、刷题、入睡、睡得着或咖啡因残留（且商品含 `caffeineMg > 0`）时**，渲染 `CampusCaffeineSandbox(items, $sleepHour)`（沙盘内已自带入睡滑块，勿再重复生成 `$sleepHour` 的 `CampusBudgetSlider`；单纯比价或普通搭配咖啡/茶严禁强塞该沙盘）；若跨 ≥2 家门店或涉及自提/打烊时间，主动渲染 `CampusPickupRouteBar(stores)`；",
-        "   - 副标题与表格文案保持自然校内自提买手口语，严禁生硬重复“实时锁价”内部词，也严禁虚构外卖“起送费/打包费”；所有金额拼接强制用 `@Yuan(...)` 保持两位小数，开场导语严禁空头承诺未渲染的图表或“左右分栏”，且卡片内严禁画与底部确认栏重复的通栏“确认加购/按此加购”黑色主按钮（预设按钮一律用 `\"outline\"` 小胶囊）；",
-        chart_rule_line,
-        "3. **精炼买手收尾**：在 `:::end` 后另起一行，用 1–2 句自然克制的中文聚焦口味/咖啡因/规格/自提取舍（**严禁在收尾文案中硬编码 `¥` 价格、总价或库存数字**，也不要复读商品清单或输出套话式免责声明）。",
+        *_common_composition_rules(
+            budget_yuan=budget_yuan,
+            include_lock_line=True,
+        ),
         "",
         OPENUI_LANG_COMPONENT_SPEC,
         "",
@@ -931,7 +956,7 @@ def build_single_pass_fast_lock_prompt(
             ])
     parts.extend([
         "",
-        "## 单轮并发快锁 OpenUI Lang 极简编辑风范例（严格对齐第 1 行 `root` + 第 2 行 `# @lock`）",
+        "## 参考结构示意（第 1 行 `root` + 第 2 行 `# @lock`，按问题自由组合原子组件）",
         chosen_exemplar,
     ])
     return "\n".join(parts)

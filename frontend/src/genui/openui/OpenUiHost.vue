@@ -27,10 +27,11 @@ const emit = defineEmits<{
   (
     e: 'draft-change',
     payload: {
-      items: Array<{ skuId: string; quantity: number }>;
+      items?: Array<{ skuId: string; quantity: number }>;
       budgetCent?: number;
     },
   ): void;
+  (e: 'inspect-sku', skuId: string, label: string): void;
   (
     e: 'assistant-action',
     payload: {
@@ -40,16 +41,22 @@ const emit = defineEmits<{
   ): void;
 }>();
 
+const BUDGET_DEBOUNCE_MS = 120;
+
 const containerRef = ref<HTMLElement | null>(null);
 const qtyBySku: Record<string, number> = {};
 let latestVars: Record<string, unknown> = {};
 let budgetCentVal: number | undefined;
 let lastEmittedSig = '';
+let lastEmittedItemsSig = '';
 let hasEmittedReady = false;
 let islandHandle: OpenUiIslandHandle | null = null;
 let themeObserver: MutationObserver | null = null;
 let paintObserver: MutationObserver | null = null;
 let pendingRafId: number | null = null;
+let pendingQtyRafId: number | null = null;
+let budgetDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingBudgetOnlyFlush = false;
 let lastPlanKey = String(props.draftId ?? props.authority?.proposalId ?? '');
 let lastCodeEmpty = !String(props.code || '').trim();
 
@@ -70,13 +77,27 @@ function disconnectPaintObserver() {
   }
 }
 
+function clearDraftTimers() {
+  if (pendingQtyRafId !== null && typeof cancelAnimationFrame === 'function') {
+    cancelAnimationFrame(pendingQtyRafId);
+    pendingQtyRafId = null;
+  }
+  if (budgetDebounceTimer !== null) {
+    clearTimeout(budgetDebounceTimer);
+    budgetDebounceTimer = null;
+  }
+  pendingBudgetOnlyFlush = false;
+}
+
 function resetHostState() {
+  clearDraftTimers();
   for (const key of Object.keys(qtyBySku)) {
     delete qtyBySku[key];
   }
   latestVars = {};
   budgetCentVal = undefined;
   lastEmittedSig = '';
+  lastEmittedItemsSig = '';
   hasEmittedReady = false;
   disconnectPaintObserver();
 }
@@ -109,18 +130,70 @@ function readColorMode(): 'light' | 'dark' {
   return document.documentElement.getAttribute('data-color-mode') === 'dark' ? 'dark' : 'light';
 }
 
-function flushDraftChange() {
+function flushDraftChange(budgetOnly = false) {
+  if (budgetDebounceTimer !== null) {
+    clearTimeout(budgetDebounceTimer);
+    budgetDebounceTimer = null;
+  }
+  pendingBudgetOnlyFlush = false;
   const items = Object.entries(qtyBySku)
     .filter(([, q]) => q > 0)
     .map(([skuId, quantity]) => ({ skuId, quantity }))
     .sort((a, b) => a.skuId.localeCompare(b.skuId));
-  const sig = JSON.stringify({ items, b: budgetCentVal ?? null });
+  const itemsSig = JSON.stringify(items);
+  const sig = `${itemsSig}|${budgetCentVal ?? ''}`;
   if (sig === lastEmittedSig) return;
+  const itemsUnchanged = itemsSig === lastEmittedItemsSig;
   lastEmittedSig = sig;
+  lastEmittedItemsSig = itemsSig;
+  if (budgetOnly && itemsUnchanged && budgetCentVal !== undefined) {
+    emit('draft-change', { budgetCent: budgetCentVal });
+    return;
+  }
   emit('draft-change', {
     items,
     ...(budgetCentVal !== undefined ? { budgetCent: budgetCentVal } : {}),
   });
+}
+
+function scheduleQtyDraftFlush() {
+  if (budgetDebounceTimer !== null) {
+    clearTimeout(budgetDebounceTimer);
+    budgetDebounceTimer = null;
+  }
+  pendingBudgetOnlyFlush = false;
+  if (typeof requestAnimationFrame !== 'function') {
+    flushDraftChange(false);
+    return;
+  }
+  if (pendingQtyRafId !== null) return;
+  pendingQtyRafId = requestAnimationFrame(() => {
+    pendingQtyRafId = null;
+    flushDraftChange(false);
+  });
+}
+
+function scheduleBudgetDraftFlush(isInitialBudget: boolean) {
+  if (isInitialBudget) {
+    flushDraftChange(false);
+    return;
+  }
+  pendingBudgetOnlyFlush = true;
+  if (budgetDebounceTimer !== null) {
+    clearTimeout(budgetDebounceTimer);
+  }
+  budgetDebounceTimer = setTimeout(() => {
+    budgetDebounceTimer = null;
+    if (pendingBudgetOnlyFlush) {
+      flushDraftChange(true);
+    }
+  }, BUDGET_DEBOUNCE_MS);
+}
+
+function handlePointerCommit() {
+  if (pendingBudgetOnlyFlush) {
+    flushDraftChange(true);
+  }
 }
 
 const bridge: ReactOpenUiBridge = {
@@ -128,16 +201,22 @@ const bridge: ReactOpenUiBridge = {
     if (!skuId) return;
     if (qtyBySku[skuId] !== qty) {
       qtyBySku[skuId] = qty;
-      flushDraftChange();
+      scheduleQtyDraftFlush();
     }
   },
   reportBudgetYuan(yuan: number) {
     if (!Number.isFinite(yuan) || yuan <= 0) return;
     const cent = Math.round(yuan * 100);
     if (budgetCentVal !== cent) {
+      const isInitialBudget = budgetCentVal === undefined;
       budgetCentVal = cent;
-      flushDraftChange();
+      scheduleBudgetDraftFlush(isInitialBudget);
     }
+  },
+  inspectSku(skuId: string, label?: string) {
+    const cleanSkuId = String(skuId || '').trim();
+    if (!cleanSkuId) return;
+    emit('inspect-sku', cleanSkuId, String(label || cleanSkuId).trim());
   },
   reportVariables(vars: Record<string, unknown>) {
     latestVars = { ...vars };
@@ -213,6 +292,10 @@ onMounted(() => {
       attributeFilter: ['data-color-mode'],
     });
   }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pointerup', handlePointerCommit, { passive: true });
+    window.addEventListener('pointercancel', handlePointerCommit, { passive: true });
+  }
 });
 
 watch([() => props.code, () => props.streaming, () => props.authority, () => props.draftId], () => {
@@ -238,6 +321,14 @@ watch([() => props.code, () => props.streaming, () => props.authority, () => pro
 });
 
 onBeforeUnmount(() => {
+  if (pendingBudgetOnlyFlush) {
+    flushDraftChange(true);
+  }
+  clearDraftTimers();
+  if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+    window.removeEventListener('pointerup', handlePointerCommit);
+    window.removeEventListener('pointercancel', handlePointerCommit);
+  }
   if (pendingRafId !== null && typeof cancelAnimationFrame === 'function') {
     cancelAnimationFrame(pendingRafId);
     pendingRafId = null;

@@ -54,7 +54,7 @@ _AGGREGATE_KW_RE = re.compile(
     r"合计|总计|总价|小计|共|人均|分摊|AA|预算|差额|还差|超支", re.IGNORECASE
 )
 _AA_KW_RE = re.compile(r"人均|AA|平摊|分摊|/[ \t]*\d+[ \t]*人", re.IGNORECASE)
-_DISCOUNT_KW_RE = re.compile(r"立减|折扣|秒杀|特价|特惠|仅需|只要|惊爆|平替|折后|券后")
+_DISCOUNT_KW_RE = re.compile(r"立减|折扣|秒杀|特价|特惠|仅需|只要|惊爆|折后|券后")
 _BUDGET_SUFFIXES = frozenset({"以内", "以下", "预算", "上限", "内"})
 
 _CHART_UNIT_KEY_PAT = (
@@ -84,7 +84,7 @@ _CHART_METRIC_KEY_RE = re.compile(
 _CHART_NON_PRICE_ATTR_KEY_RE = re.compile(
     r"^(?:caffeinemg|caffeine_mg|caffeine|sugarscore|sugar_score|"
     r"caffeinescore|caffeine_score|sugarg|sugar_g|proteing|protein_g|"
-    r"calories|kcal|ml|volumeml|weightg|咖啡因|糖分|热量|卡路里|容量|克重)$",
+    r"calories|kcal|ml|volumeml|weightg|hours|hour|咖啡因|糖分|热量|卡路里|容量|克重|小时)$",
     re.IGNORECASE,
 )
 _CHART_LABEL_KEY_RE = re.compile(
@@ -109,19 +109,49 @@ _MUL_OP = (
 _INFIX_MUL_RE = re.compile(rf"{_MUL_OP}(?:\s*\*\s*{_MUL_OP})+")
 
 _AUTH_HOST_FNS = frozenset(
-    {"@AuthPrice", "@AuthUnitPrice", "@AuthUnitPriceLabel", "@LineTotal", "@AuthStock"}
+    {
+        "@AuthTitle",
+        "@AuthPrice",
+        "@AuthUnitPrice",
+        "@AuthUnitPriceLabel",
+        "@AuthUnitLabel",
+        "@AuthStock",
+        "@AuthStore",
+        "@AuthSpec",
+        "@AuthImage",
+        "@LineTotal",
+        "@CartTotal",
+    }
 )
 _AUTH_ZERO_FNS = frozenset({"@AuthPrice", "@AuthUnitPrice", "@AuthStock"})
+_AUTH_EMPTY_STR_FNS = frozenset(
+    {
+        "@AuthTitle",
+        "@AuthUnitPriceLabel",
+        "@AuthUnitLabel",
+        "@AuthStore",
+        "@AuthSpec",
+        "@AuthImage",
+    }
+)
 _PRE_PASS_TARGETS = frozenset({"CampusBudgetSummary", "Chart"})
 _PASS1_TARGETS = frozenset(
     {
         "CampusProductRow",
+        "QtyStepper",
+        "ProductThumb",
         "@Mul",
         "@LineTotal",
+        "@CartTotal",
+        "@AuthTitle",
         "@AuthPrice",
         "@AuthUnitPrice",
         "@AuthUnitPriceLabel",
+        "@AuthUnitLabel",
         "@AuthStock",
+        "@AuthStore",
+        "@AuthSpec",
+        "@AuthImage",
         "@Sum",
         "Table",
         "Row",
@@ -132,13 +162,21 @@ _PASS1_TARGETS = frozenset(
 _EXEMPT_LITERAL_TARGETS = frozenset(
     {
         "CampusProductRow",
+        "QtyStepper",
+        "ProductThumb",
         "Table",
         "Chart",
+        "@AuthTitle",
         "@AuthPrice",
         "@AuthUnitPrice",
         "@AuthUnitPriceLabel",
+        "@AuthUnitLabel",
         "@AuthStock",
+        "@AuthStore",
+        "@AuthSpec",
+        "@AuthImage",
         "@LineTotal",
+        "@CartTotal",
     }
 )
 _AUTH_SOURCE_CALLS = frozenset({"@AuthPrice", "@AuthUnitPrice", "@LineTotal"})
@@ -783,16 +821,30 @@ def _scrub_expr_strings(
 def _collect_campus_row_var_bindings(text: str) -> dict[str, str]:
     bindings: dict[str, str] = {}
 
-    def _capture(_name: str, args: list[str]) -> str | None:
-        if len(args) < 6:
-            return None
-        sku_id = _unquote(args[0])
-        qty_var = args[5].strip()
-        if sku_id and qty_var.startswith("$") and len(qty_var) >= 2:
-            bindings[qty_var] = sku_id
+    def _capture(name: str, args: list[str]) -> str | None:
+        if name == "CampusProductRow":
+            if len(args) < 6:
+                return None
+            sku_id = _unquote(args[0])
+            qty_var = args[5].strip()
+            if sku_id and qty_var.startswith("$") and len(qty_var) >= 2:
+                bindings[qty_var] = sku_id
+        elif name == "QtyStepper":
+            if len(args) < 2:
+                return None
+            sku_id = _unquote(args[0])
+            qty_var = args[1].strip()
+            if sku_id and qty_var.startswith("$") and len(qty_var) >= 2:
+                bindings[qty_var] = sku_id
+        elif name == "@CartTotal" and len(args) >= 2 and len(args) % 2 == 0:
+            for idx in range(0, len(args), 2):
+                sku_id = _unquote(args[idx])
+                qty_var = args[idx + 1].strip()
+                if sku_id and qty_var.startswith("$") and len(qty_var) >= 2:
+                    bindings.setdefault(qty_var, sku_id)
         return None
 
-    _rewrite_calls(text, frozenset({"CampusProductRow"}), _capture)
+    _rewrite_calls(text, frozenset({"CampusProductRow", "QtyStepper", "@CartTotal"}), _capture)
     return bindings
 
 
@@ -912,6 +964,15 @@ def _is_auth_derived_expr(
         return bool(
             _Q_VAR_ARG_RE.fullmatch(q_arg) and f"__qbound__:{q_arg}" in auth_vars
         )
+    if name == "@CartTotal" and len(args) >= 2 and len(args) % 2 == 0:
+        for idx in range(0, len(args), 2):
+            sid = _unquote(args[idx])
+            q_arg = args[idx + 1].strip()
+            if not sid:
+                return False
+            if not (_Q_VAR_ARG_RE.fullmatch(q_arg) and f"__qbound__:{q_arg}" in auth_vars):
+                return False
+        return True
     if name in _AUTH_LIST_CALLS and len(args) == 1:
         raw_list = args[0].strip()
         if not (raw_list.startswith("[") and raw_list.endswith("]")):
@@ -1248,6 +1309,8 @@ def _validate_chart_metric_value(
         if not sid or _valid_price_cent(ctx["by_sku"].get(sid)) is None:
             return None
         return val_raw
+    if parsed_call is not None and parsed_call[0] == "@CaffeineAt" and len(parsed_call[1]) == 2:
+        return val_raw
 
     if _NUM_RE.fullmatch(val_raw):
         if matched_item is None:
@@ -1437,6 +1500,26 @@ def _compile_quantity_mul(
     return "0"
 
 
+def _rewrite_qty_stepper(args: list[str], ctx: dict[str, Any]) -> str | None:
+    if len(args) < 2:
+        return 'Caption("")'
+    sku_id = _unquote(args[0])
+    item = ctx["by_sku"].get(sku_id) if sku_id else None
+    if not sku_id or _valid_price_cent(item) is None:
+        return 'Caption("")'
+    return None
+
+
+def _rewrite_product_thumb(args: list[str], ctx: dict[str, Any]) -> str | None:
+    if len(args) < 1:
+        return 'Caption("")'
+    sku_id = _unquote(args[0])
+    item = ctx["by_sku"].get(sku_id) if sku_id else None
+    if not sku_id or _valid_price_cent(item) is None:
+        return 'Caption("")'
+    return None
+
+
 def _rewrite_auth_call(
     name: str,
     args: list[str],
@@ -1445,6 +1528,29 @@ def _rewrite_auth_call(
     invalid_vars: set[str],
 ) -> str | None:
     by_sku: dict[str, dict[str, Any]] = ctx["by_sku"]
+    if name == "@CartTotal":
+        if len(args) < 2 or len(args) % 2 != 0:
+            return "0"
+        kept_args: list[str] = []
+        changed = False
+        for idx in range(0, len(args), 2):
+            sid = _unquote(args[idx])
+            qv = args[idx + 1].strip()
+            valid_sku = bool(sid and _valid_price_cent(by_sku.get(sid)) is not None)
+            valid_q = bool(
+                _Q_VAR_ARG_RE.fullmatch(qv)
+                and qv not in invalid_vars
+                and (qv not in var_to_sku or var_to_sku[qv] == sid)
+            )
+            if valid_sku and valid_q:
+                kept_args.extend([args[idx], args[idx + 1]])
+            else:
+                changed = True
+        if not kept_args:
+            return "0"
+        if changed:
+            return "@CartTotal(" + ", ".join(kept_args) + ")"
+        return None
     if name == "@LineTotal" and len(args) == 2:
         sid = _unquote(args[0])
         qv = args[1].strip()
@@ -1467,7 +1573,7 @@ def _rewrite_auth_call(
         if not is_valid:
             return "0"
         return None
-    if name == "@AuthUnitPriceLabel":
+    if name in _AUTH_EMPTY_STR_FNS:
         if not is_valid:
             return '""'
         return None
@@ -1545,7 +1651,7 @@ def _rewrite_yuan_or_format_calls(
                 pos += 1
                 continue
             matched_fn = ""
-            for fn in ("@Yuan", "@Format"):
+            for fn in ("@Yuan", "@Format", "@AASplit"):
                 if cur_line.startswith(fn, pos):
                     after = pos + len(fn)
                     ws = after
@@ -1585,17 +1691,30 @@ def _rewrite_yuan_or_format_calls(
                 or f"__single__:{target}" in auth_vars
             )
             invalid_people = "__invalid_people__" in auth_vars
+            people_ok = True
+            if matched_fn == "@AASplit":
+                if len(call_args) < 2:
+                    people_ok = False
+                else:
+                    p_arg = call_args[1].strip()
+                    if p_arg in _PEOPLE_VARS:
+                        people_ok = not invalid_people
+                    elif _INT_RE.fullmatch(p_arg):
+                        people_ok = int(p_arg) >= 1
+                    else:
+                        people_ok = p_arg.startswith("$") and not invalid_people
             keep_call = (
                 not is_strike_label
                 and bool(target)
                 and target != "0"
                 and not _PURE_NUM_RE.fullmatch(target)
+                and people_ok
                 and _is_auth_derived_expr(
                     target,
                     auth_vars,
                     invalid_people=invalid_people,
                 )
-                and (not is_any_price_label or is_single_auth)
+                and (matched_fn == "@AASplit" or not is_any_price_label or is_single_auth)
             )
             if keep_call:
                 out_chunks.append(cur_line[: close_idx + 1])
@@ -1696,6 +1815,10 @@ def enforce_authoritative_campus_rows(
     def _pass1_rewrite(name: str, args: list[str]) -> str | None:
         if name == "CampusProductRow":
             return _rewrite_campus_product_row(args, ctx)
+        if name == "QtyStepper":
+            return _rewrite_qty_stepper(args, ctx)
+        if name == "ProductThumb":
+            return _rewrite_product_thumb(args, ctx)
         if name == "@Mul":
             return _compile_quantity_mul(", ".join(args), var_to_sku, invalid_vars)
         if name in _AUTH_HOST_FNS:
@@ -1816,7 +1939,32 @@ def enforce_authoritative_campus_rows(
                 segment,
             )
 
-        cur = _outside_strings(cur, _compile_infix)
+        _non_price_spans: list[str] = []
+
+        def _mask_non_price_call(match_name: str, match_args: list[str]) -> str:
+            idx = len(_non_price_spans)
+            _non_price_spans.append(f"{match_name}({', '.join(match_args)})")
+            return f"__IUI_NP_{idx}__"
+
+        _non_price_targets = frozenset(
+            {
+                "@CaffeineAt",
+                "@CaffeineSafeHour",
+                "Circle",
+                "Ellipse",
+                "Line",
+                "Path",
+                "Polygon",
+                "Polyline",
+                "Rect",
+                "SvgText",
+            }
+        )
+        masked = _rewrite_calls(cur, _non_price_targets, _mask_non_price_call)
+        masked = _outside_strings(masked, _compile_infix)
+        for _np_idx, _np_raw in reversed(list(enumerate(_non_price_spans))):
+            masked = masked.replace(f"__IUI_NP_{_np_idx}__", _np_raw)
+        cur = masked
         stage1_lines.append((cur, newline, False))
 
     if zeroed_lt_vars and canon_total != "0":
@@ -1914,6 +2062,119 @@ def _hotpatch_ui_call(name: str, args: list[str]) -> str | None:
     return None
 
 
+def _delimiter_depth_delta(text: str) -> int:
+    """统计引号外成对括号 `()[]{}` 的净深度变化（多行 statement 合并用）。"""
+    depth = 0
+    quote: str | None = None
+    escaped = False
+    for ch in text:
+        if escaped:
+            escaped = False
+            continue
+        if quote is not None:
+            if ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if ch in ('"', "'"):
+            quote = ch
+        elif ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+    return depth
+
+
+_NEW_STMT_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_]*\s*=(?!=)")
+_CONT_END_CHARS = (",", "(", "[", "{", "+", "-", "*", "/", "?", ":", "&", "|")
+
+
+def _strip_js_line_comments(raw_lines: list[str]) -> list[str]:
+    """剥离 OpenUI 行内/整行 `//` 与非指令 `#` 注释（保留引号内 `https://`/`#10a37f` 与 `# @lock`）。"""
+    cleaned: list[str] = []
+    for line in raw_lines:
+        stripped = line.lstrip()
+        if stripped.startswith("#") and stripped[1:].lstrip().lower().startswith("@lock"):
+            cleaned.append(line)
+            continue
+        if "//" not in line and "#" not in line:
+            cleaned.append(line)
+            continue
+        quote: str | None = None
+        escaped = False
+        cut_idx: int | None = None
+        i = 0
+        n = len(line)
+        while i < n:
+            ch = line[i]
+            if quote is not None:
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == quote:
+                    quote = None
+            else:
+                if ch in ('"', "'"):
+                    quote = ch
+                elif ch == "#":
+                    cut_idx = i
+                    break
+                elif ch == "/" and i + 1 < n and line[i + 1] == "/":
+                    cut_idx = i
+                    break
+            i += 1
+        if cut_idx is None:
+            cleaned.append(line)
+        else:
+            prefix = line[:cut_idx].rstrip()
+            if prefix:
+                cleaned.append(prefix)
+    return cleaned
+
+
+def _coalesce_multiline_statements(raw_lines: list[str]) -> list[str]:
+    """合并缩进/跨行未闭合的 OpenUI Lang 语句，避免逐行补括号把 `Col([` 截成 `Col([])`。
+
+    若前一句末尾非续行符号且新行以顶格 `ident =` 开启新语句，则视为截断语句提前封口。
+    """
+    raw_lines = _strip_js_line_comments(raw_lines)
+    statements: list[str] = []
+    buf: list[str] = []
+    depth = 0
+    for line in raw_lines:
+        stripped = line.strip()
+        if depth <= 0 and (not stripped or stripped.startswith("#")):
+            statements.append(line)
+            continue
+        if depth > 0:
+            prev_tail = buf[-1].rstrip() if buf else ""
+            is_new_top_stmt = (
+                not line[:1].isspace()
+                and bool(_NEW_STMT_RE.match(line))
+                and not prev_tail.endswith(_CONT_END_CHARS)
+            )
+            if is_new_top_stmt:
+                statements.append(" ".join(buf) if len(buf) > 1 else buf[0])
+                buf = [line]
+                depth = _delimiter_depth_delta(line)
+            else:
+                if stripped:
+                    buf.append(stripped)
+                depth += _delimiter_depth_delta(line)
+        else:
+            buf = [line]
+            depth = _delimiter_depth_delta(line)
+        if depth <= 0:
+            statements.append(" ".join(buf) if len(buf) > 1 else buf[0])
+            buf = []
+            depth = 0
+    if buf:
+        statements.append(" ".join(buf))
+    return statements
+
+
 def verify_and_hotpatch_openui_program(
     openui_code: str,
     authority: dict[str, Any],
@@ -1925,7 +2186,7 @@ def verify_and_hotpatch_openui_program(
     if not openui_code:
         return "", []
     ends_nl = openui_code.endswith("\n")
-    raw_lines = openui_code.splitlines()
+    raw_lines = _coalesce_multiline_statements(openui_code.splitlines())
 
     closed_lines: list[str] = []
     for line in raw_lines:

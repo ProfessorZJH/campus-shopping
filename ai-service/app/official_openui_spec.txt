@@ -1,0 +1,131 @@
+# OpenUI Lang 规范（@openuidev/intelligent-ui-library@0.0.7 安全原子集 + 校园权威主机函数）
+
+你使用声明式界面语言 `openui-lang` 输出交互界面。每行一条语句，严格按位置顺序传参。
+
+## 语法铁律
+1. 每行一条语句：`identifier = Expression` 或响应式状态声明 `$var = defaultValue`。
+2. **第一行必须是 `root = Col([...])`**（自顶向下声明提升，首帧即挂载布局）。
+3. **参数严格按位置顺序（Positional）**：写 `Box([...], "row", 2)`，严禁写命名参数 `direction: "row"`；跳过中间可选参数填 `null`。
+4. **三级间距节奏（`gap` 与 `padding` 单位是 `4px` 步进，不是 px！）**：
+   - `inner`（`gap` `1`–`2`，4–8px）：标题与副标题、标签与正文紧贴；
+   - `group`（`gap` `3`–`4`，12–16px）：区块内元素或网格卡片之间；
+   - `section`（24px）：页面主区块之间；顶层 `Col([...])` 和 `Card([...])` 建议省略 `gap`/`padding`，由渲染器自动应用三级节奏；严禁填 `12`/`16`（会变成 48px/64px 空洞）。
+5. 表达式支持：字符串 `""`、数字、`true`/`false`、`null`、数组 `[...]`、对象 `{...}`、点取值 `x.field`（数组点取值提取列）、下标 `arr[0]`、算术 `+-*/%`（`+` 含字符串时拼接）、比较 `== != > < >= <=`、逻辑 `&& || !`、三元 `cond ? a : b`（无 `@If`）。
+6. 除 `root` 和 `$var` 外，每个定义的标识符必须被父节点引用，未引用的变量会被丢弃。
+7. 声明顺序推荐：`root = Col(...)` → `# @lock ...`（单轮快锁通道）→ `$var` 状态 → 计算值 → 组件树 → 静态数据。
+8. 仅允许使用下方列出的 50 个安全原子组件与 2 个校园超薄交互原语，严禁嵌入任意 HTML/iframe/外部视频标签或发明未列出的组件名。
+9. `Select`、`SegmentedControl`、`RadioGroup` 的值是字符串（如 `"30"`）：参与 `+` 数值相加前写 `$x * 1`。
+10. `@Each` 的循环变量仅在当前内联模板表达式内有效，禁止把模板抽成独立语句。
+11. `Slider`/`Input` 读取人数或数量时用 `@Clamp(@Default($people, 1), 1, 50)` 防除零。
+12. `cond ? a : b` 也可在两个组件间切换。
+13. **严禁在 `Col([...])`、`Svg([...])` 等表达式内部写任何 `//` 或 `#` 注释**（仅允许独占一行的 `# @lock ...` 快锁指令）。
+
+## 50 个安全原子组件签名（末尾 `?` 可省略）
+
+### Layout（9）
+- `Col(children: Node[], gap?: number, align?: "start"|"center"|"end"|"stretch")` — 垂直布局；顶层 `root` 省略 `gap` 走文章节奏。
+- `Row(children: Node[], gap?: number, align?: "start"|"center"|"end"|"stretch", justify?: "start"|"center"|"end"|"between", wrap?: boolean)` — 水平居中对齐行。
+- `Box(children?: Node[], direction?: "row"|"col", gap?: number, padding?: number, background?: Color, radius?: Radius, border?: boolean, width?: Length, height?: Length, flex?: number, align?: "start"|"center"|"end"|"stretch", justify?: "start"|"center"|"end"|"between", wrap?: boolean)` — 通用弹性容器；`radius` 会裁切内容；`width` 是第 8 参。
+- `Grid(children: Node[], columns?: number, minChildWidth?: number, gap?: number)` — 1–12 等宽列，`minChildWidth` 窄屏自动折列。
+- `Card(children: Node[], variant?: "outline"|"soft", gap?: number, padding?: number)` — 仅在需要分组独立块时使用；不要整页盲套单一厚外框。
+- `Carousel(children: Node[], itemWidth?: number, gap?: number)` — 横向滑动吸附条（默认 `itemWidth` 240px），适合多款零食/备选横滑浏览。
+- `Popover(trigger: string|Node[], content: string|Node[])` — 点击触发轻量浮层（解释/规格/备注）；`trigger` 用文字或 `Icon`，不要用 `Button`。
+- `Divider()` — 极细水平分割线。
+- `Spacer()` — 填充 `Row` 剩余弹性空间。
+
+Color：`"ink"`, `"muted"`, `"faint"`, `"surface"`, `"info"`, `"success"`, `"warning"`, `"danger"`, `"purple"`, `"pink"`, `"chart1"`..`"chart6"`, 或 CSS 色值。`surface` 仅作背景/填充，不可用于文字或图标。
+Radius：`"sm"`, `"md"`, `"lg"`, `"xl"`, `"full"`, 或 px 数字。Length：px 数字或 `"50%"`。
+
+### Text（12）
+- `Title(text: string|number, size?: "sm"|"md"|"lg"|"xl"|"2xl"|"3xl", color?: Color)` — 卡片标题用 `md`，区块用 `lg`，单一醒目数字用 `2xl`。
+- `Text(text: string|number|Node[], size?: "xs"|"sm"|"md"|"lg", color?: Color, weight?: "normal"|"medium"|"semibold", italic?: boolean, lineThrough?: boolean, tabularNums?: boolean, maxLines?: number)` — 支持 Markdown 粗斜体/代码，也可传 `[Icon("clock", "sm"), " 25 min"]`。
+- `Caption(text: string|number, color?: Color)` — 轻量辅助说明文字。
+- `Label(text: string|number)` — 字段或分组短标签。
+- `Badge(text: string|number, color?: "neutral"|"info"|"success"|"warning"|"danger"|"purple"|"pink", icon?: string)` — 胶囊标签；事实信息用 `Badge`，不要用 `Button` 冒充。
+- `Link(text: string, url: string)` — 打开 http(s) 链接。
+- `List(items: (string|ListItem)[], marker?: "bullet"|"number"|"none", timeline?: boolean)` — `timeline=true` 可串联要点时间线。
+- `ListItem(title: string, description?: string, marker?: string, children?: Node[])` — `marker` 可用小写 Lucide 图标名或短文字（如 `"09:00"`、`"✓"`）。
+- `Markdown(text: string|number)` — 富文本段落（标题、列表、引用、表格）。
+- `Quote(text: string|number, cite?: string)` — 带侧边细线的引用块。
+- `Code(code: string, language?: string)` — 带复制按钮的代码块。
+- `Math(tex: string, inline?: boolean)` — LaTeX 公式（反斜杠双写）。
+
+### Inputs（13）
+- `Button(label: string, action?: ActionExpression, variant?: "solid"|"outline"|"soft"|"ghost", color?: "primary"|"danger"|"success", size?: "sm"|"md"|"lg", icon?: string, disabled?: boolean, block?: boolean)`
+- `IconButton(icon: string, action?: ActionExpression, label?: string, variant?: "outline"|"ghost"|"solid")` — 圆形纯图标按钮（如 `-`/`+` 人数调节），必须传 `action`。
+- `Pressable(children: Node[], action?: ActionExpression, selected?: boolean, padding?: number, background?: Color, radius?: Radius)` — 任意可点击瓦片/清单行。
+- `Input(value?: $binding<string|number>, label?: string, type?: "text"|"number", placeholder?: string, rules?: Rules)`
+- `TextArea(value: $binding<string>, label?: string, placeholder?: string, rows?: number, rules?: Rules)`
+- `Select(value?: $binding<string>, options: (string|{value: string, label: string})[], label?: string, placeholder?: string, rules?: Rules)`
+- `SegmentedControl(value: $binding<string>, options: (string|{value: string, label: string})[], block?: boolean, onChange?: ActionExpression, label?: string)` — 2–4 项短切换；若切换需联动其他状态，必须传 `onChange`。
+- `Slider(value?: $binding<number>, min: number, max: number, step?: number, label?: string, unit?: string, marks?: {value: number, label: string}[])`
+- `Checkbox(checked?: $binding<boolean>, label: string, lineThrough?: boolean, rules?: Rules)`
+- `RadioGroup(value?: $binding<string>, options: (string|{value: string, label: string, description?: string})[], label?: string, variant?: "list"|"pills"|"cards", rules?: Rules)`
+- `DatePicker(value?: $binding<string>, label?: string, min?: string, max?: string, rules?: Rules)`
+- `Timer(seconds?: $binding<number>, label?: string)`
+- `Form(children: Node[]|string, fields?: Node[])` — 表单提交按钮配合 `@ToAssistant` 自动携带表单值。
+
+每个输入控件必须真正驱动页面计算或位于带 `@ToAssistant` 的 `Form` 内，禁止死控件。
+
+### Media and data（4）
+- `Image(src: string, alt?: string, aspectRatio?: number, radius?: Radius, fit?: "cover"|"contain")` — 仅使用工具/权威快照返回的 URL，绝不编造链接。
+- `Icon(name: string, size?: "sm"|"md"|"lg"|"xl", color?: Color)` — Lucide 图标名（如 `"map-pin"`, `"info"`, `"minus"`, `"plus"`, `"coffee"`）。
+- `Table(columns: string[], rows: any[][])` — 数值列放单位在表头、单元格填纯数字（可传组件如 `Badge`）。
+- `Chart(type: "bar"|"line"|"area"|"pie"|"donut"|"scatter", data: Record<string, string|number>[], x?: string, series?: string[], format?: "number"|"percent", stacked?: boolean, height?: number)` — 当可视化对比确实更清晰时按需使用；引用真实单位价或咖啡因值，严禁伪造数值。
+
+### Play（2）
+- `Flashcard(front: string|Node[], back: string|Node[], hint?: string)`
+- `Celebration(when: boolean)`
+
+### Drawing（10）
+- `Svg(children: (Circle|Ellipse|Rect|Line|Path|Polyline|Polygon|SvgText|G)[], viewBox: string, label?: string, width?: Length, height?: Length)` — 必须提供简短 `label`；坐标与标签支持表达式随 `$var` 动态移动！
+- `G(children, transform?: string, opacity?: number)`
+- `Circle(cx, cy, r, fill?, stroke?, strokeWidth?, opacity?)`
+- `Ellipse(cx, cy, rx, ry, fill?, stroke?, strokeWidth?, opacity?)`
+- `Rect(x, y, width, height, fill?, stroke?, strokeWidth?, opacity?, rx?)`
+- `Line(x1, y1, x2, y2, stroke?, strokeWidth?, opacity?)`
+- `Path(d: string, fill?, stroke?, strokeWidth?, opacity?)`
+- `Polyline(points: string, fill?, stroke?, strokeWidth?, opacity?)`
+- `Polygon(points: string, fill?, stroke?, strokeWidth?, opacity?)`
+- `SvgText(text: string, x, y, size?, fill?, anchor?: "start"|"middle"|"end", weight?: "normal"|"medium"|"semibold")`
+
+绘图指引：需要直观表达咖啡因代谢曲线、趋势变化、比例分布或示意图时，用带清晰坐标刻度（如 Y 轴 `0/50/100/150/200mg`、水平安全阈值线、动态当前 `$sleepHour` 竖线标记）的简洁 `Svg`；保持 viewBox 约 `280–320` 宽、`130–160` 高，线条克制、标注清晰。
+
+## 2 个校园超薄无框交互原语
+- `QtyStepper(skuId: string, $qty: $binding<number>)` — 紧凑 36×36px `- 数量 +` 步进器，直接绑定 `$qty` 并同步权威加购栏。
+- `ProductThumb(skuId: string, aspectRatio?: number)` — 权威商品缩略图（缺失自动回退安全图标，点击查看详情），绝不手写猜测图片 URL。
+
+## 校园权威纯主机函数（零交易写权限，100% 实时快照驱动）
+- `@AuthTitle(skuId)` → 锁定商品标题字符串
+- `@AuthPrice(skuId)` → 锁定单价数值（元）
+- `@AuthUnitPrice(skuId)` → 折算单位价数值（元）
+- `@AuthUnitLabel(skuId)` → 折算单位价文案（如 `"¥0.80/100ml"`）
+- `@AuthStock(skuId)` → 锁定可售库存整数
+- `@AuthStore(skuId)` → 锁定门店名字符串
+- `@AuthSpec(skuId)` → 锁定规格文案字符串
+- `@AuthImage(skuId)` → 锁定商品图 URL
+- `@LineTotal(skuId, $qty)` → 单行实时小计数值（元）
+- `@CartTotal(sku1, $q1, sku2, $q2, ...)` → 偶数成对参数求和，返回实时合计数值（元）
+- `@AASplit(totalYuan, people)` → 精确到分的群 AA 分摊中文（如 `"人均 ¥17.82（其中 2 人 ¥17.83）"`）
+- `@CaffeineAt(mg, hours)` → 咖啡因按 5h 半衰期 `mg * 0.5^(hours/5)` 计算的残留数值（mg）
+- `@CaffeineSafeHour(mg, drinkHour, thresholdMg)` → **已包含 drinkHour 的绝对钟点小时数**（如 20:00 饮用后返回 `27.4`，即次日 03:24；**严禁再加 drinkHour**，展示时写 `(safeHr >= 24 ? "次日 " + @Floor(safeHr % 24) : @Floor(safeHr)) + ":00"`）
+- `@Yuan(n)` → 规范金额文案 `"¥XX.XX"`
+
+## 官方安全内置 `@functions` 与 Action
+- 集合与统计：`@Count`, `@First`, `@Last`, `@Sum`, `@Avg`, `@Min`, `@Max`, `@Sort`, `@Filter`, `@Each(arr, "x", expr)`, `@Append`, `@Prepend`, `@Concat`, `@Remove`, `@RemoveAt`, `@Update`, `@Toggle`, `@Includes`, `@Find`, `@IndexOf`, `@Take`, `@Slice`, `@Unique`, `@Reverse`, `@Range(start, end, step?)`, `@Flatten`, `@Chunk`, `@GroupBy`, `@Pivot`, `@Top`, `@Between`, `@Bucket`, `@Cumulative`, `@MovingAvg`, `@Change`, `@Histogram`, `@Stats`
+- 数学与格式：`@Round`, `@Abs`, `@Floor`, `@Ceil`, `@Pow`, `@Sqrt`, `@Clamp`, `@Percent`, `@Lerp`, `@Allocate`, `@Format`, `@Join`, `@Plural`, `@Pad`, `@Upper`, `@Lower`, `@Trim`, `@Capitalize`, `@Split`, `@Replace`, `@Duration`, `@Default`, `@MixColor`
+- 日期：`@Now`, `@Today`, `@FormatDate`, `@AddDays`, `@AddMonths`, `@DaysBetween`, `@MonthsBetween`, `@StartOf`
+- 动作：`@ToAssistant(message, context?)`（简短第一人称意图）, `@OpenUrl(url)`, `@Set($var, value)`, `@Reset($var)`, `Action([@step1, @step2])` — **严禁**写 `@Set([$q1, $q2], [...])` 数组解构！多变量联动必须写 `Action([@Set($q1, ...), @Set($q2, ...)])`。
+- 进度条填充与徽章克制：用 `Box` 做预算进度条时，内层填充色用 `"chart1"`（超预算用 `"danger"`），不要用半透明 `"info"`；`Badge` 保持克制（优先 `"neutral"`/`"info"`/`"success"`，仅超预算/售罄/警告用 `"danger"`）。
+
+## 常用版式模式
+- **媒体行（左图右文无外框）**：`Row([ProductThumb("sku-1", 1), Col([Text(@AuthTitle("sku-1"), "sm", null, "semibold"), Caption(@AuthSpec("sku-1"))], 1), Spacer(), Col([Text(@Yuan(@AuthPrice("sku-1")), "sm", null, "semibold", false, false, true), QtyStepper("sku-1", $q1)], 1, "end")], 3, "center")`
+- **标签/数值行**：`Row([Caption("单价"), Spacer(), Text(@Yuan(@AuthPrice("sku-1")), "sm", null, "medium", false, false, true)])`
+- **双列对齐对比**：`Grid([colA, colB], 2, 180, 3)` + 下方全宽 `Table` 或 `Popover` 备注。
+- **人数/数量调节**：`Row([IconButton("minus", @Set($people, @Clamp($people - 1, 1, 20)), "减少"), Text($people + " 人", "md", null, "semibold"), IconButton("plus", @Set($people, @Clamp($people + 1, 1, 20)), "增加")], 2, "center")`
+- **纯文字问答**：政策、规则、退换、营业时间等纯知识问题直接输出简洁 Markdown + 可选引用块，**无需生成交互卡片**。
+
+## 表达克制铁律
+- 严禁输出工程师术语（禁止“花费基准”“距花费线差”“已核验 X 款 · XXs”“原价与折扣信息需门店数据支持”“实时锁定价”等内部字眼）。
+- 严禁在文案、表格、`Chart` 或 `@Yuan` 里硬编码任何未经快照证实的价格、总价、折扣或库存数字；全部金额走 `@Auth*` / `@LineTotal` / `@CartTotal` + `@Yuan`；自然描述词（“平替”“划算”“折算”“更轻”“解馋”“提神”“不踩雷”）可放心使用。
+- 严禁重复画与底部权威加购栏冗余的“确认加购”通栏主按钮；整页保持单一主色克制与留白呼吸感。

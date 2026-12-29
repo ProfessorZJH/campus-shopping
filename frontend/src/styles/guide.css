@@ -1521,8 +1521,8 @@ details.citation-chip > summary::-webkit-details-marker {
 /* ---------- 4. Breakout 3-Column Thread, Inline Chips & o3 Thinking Accordion ---------- */
 .guide-chatgpt-shell .chat-thread {
   overscroll-behavior: contain;
-  padding: 20px 0 120px;
-  scroll-padding-bottom: 120px;
+  padding: 20px 0 148px;
+  scroll-padding-bottom: 148px;
 }
 .chat-stream-flow {
   display: grid;
@@ -1534,6 +1534,7 @@ details.citation-chip > summary::-webkit-details-marker {
     )
     [full-end];
   row-gap: 20px;
+  padding-bottom: 20px;
   align-content: start;
 }
 .guide-chatgpt-shell .chat-row {
@@ -3643,8 +3644,8 @@ details.citation-chip > summary::-webkit-details-marker {
     height: 32px;
   }
   .guide-chatgpt-shell .chat-thread {
-    padding: 16px 0 calc(140px + env(safe-area-inset-bottom, 0px));
-    scroll-padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+    padding: 16px 0 calc(168px + env(safe-area-inset-bottom, 0px));
+    scroll-padding-bottom: calc(168px + env(safe-area-inset-bottom, 0px));
   }
   .genui-compare-strip {
     flex-wrap: wrap;

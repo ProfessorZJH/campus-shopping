@@ -51,10 +51,15 @@ export interface OpenUiAuthoritySnapshot {
 export interface ReactOpenUiBridge {
   reportSkuQty: (skuId: string, qty: number, meta?: { title?: string; unitPrice?: number }) => void;
   reportBudgetYuan: (yuan: number) => void;
+  inspectSku?: (skuId: string, label?: string) => void;
   triggerAssistantAction?: (prompt: string, extraVars?: Record<string, unknown>) => void;
   reportVariables?: (vars: Record<string, unknown>) => void;
   reportOverBudget?: (over: boolean) => void;
   isOverBudget?: () => boolean;
+  reportBudgetDragging?: (dragging: boolean) => void;
+  isBudgetDragging?: () => boolean;
+  subscribeCart?: (listener: () => void) => () => void;
+  getCartVersion?: () => number;
   getActiveItems?: () => ActiveSkuItemSummary[];
   hasReportedAuthoritativeRows?: () => boolean;
 }
@@ -69,6 +74,8 @@ export interface AuthorityGuardRuntimeState {
   activeBudgetCent?: number | null;
   activePeople?: number | null;
   evaluatedQtyBySku?: Record<string, number>;
+  evaluatedSumsCent?: Set<number>;
+  version?: number;
 }
 
 export interface AllowedAuthorityNumbers {
@@ -247,7 +254,15 @@ export function toNum(v: unknown, fallback = 0): number {
 export function isSafeImageUrl(url?: string): boolean {
   if (!url) return false;
   const s = url.trim();
-  return s.startsWith('/media/') || s.startsWith('https://') || s.startsWith('http://');
+  if (s.startsWith('https://') || s.startsWith('http://')) return true;
+  if (
+    (s.startsWith('/media/') || s.startsWith('/images/') || s.startsWith('./images/')) &&
+    !s.includes('..') &&
+    !s.includes('\\')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 function parseChineseInt(raw: string): number | null {
@@ -461,9 +476,9 @@ export function normalizeAuthorityItemsBySku(
 
 export function isCentAllowed(cent: number, allowedCents: Set<number>): boolean {
   const rounded = Math.round(cent);
-  return (
-    allowedCents.has(rounded) || allowedCents.has(rounded - 1) || allowedCents.has(rounded + 1)
-  );
+  if (allowedCents.has(rounded)) return true;
+  if (rounded <= 1) return false;
+  return allowedCents.has(rounded - 1) || allowedCents.has(rounded + 1);
 }
 
 export function computeAllowedAuthorityNumbers(
@@ -548,6 +563,15 @@ export function computeAllowedAuthorityNumbers(
     }
     if (hasEvalEntry) {
       candidateSums.add(evalSumCent);
+    }
+  }
+
+  const evaluatedSumsCent = runtimeState?.evaluatedSumsCent;
+  if (evaluatedSumsCent && evaluatedSumsCent.size > 0) {
+    for (const s of evaluatedSumsCent) {
+      if (typeof s === 'number' && Number.isFinite(s) && s >= 0) {
+        candidateSums.add(Math.trunc(s));
+      }
     }
   }
 
@@ -1143,7 +1167,9 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   const proto = Object.getPrototypeOf(value);
   if (proto !== Object.prototype && proto !== null) return false;
   const rec = value as Record<string, unknown>;
-  if ('$$typeof' in rec || '__reactive' in rec) return false;
+  if ('$$typeof' in rec || '__reactive' in rec || '$binding' in rec || 'setValue' in rec) {
+    return false;
+  }
   if (Array.isArray(rec.steps)) return false;
   if (typeof rec.target === 'string' && ('type' in rec || 'source' in rec || 'value' in rec)) {
     return false;
@@ -1429,34 +1455,60 @@ export function sanitizeComponentProps(
 }
 
 export const GUARDED_DISPLAY_COMPONENTS = new Set([
-  'Label',
-  'Button',
-  'Caption',
-  'Badge',
-  'Text',
+  // Layout
+  'Col',
+  'Row',
+  'Box',
+  'Grid',
+  'Card',
+  'Carousel',
+  'Popover',
+  'Divider',
+  'Spacer',
+  // Text
   'Title',
-  'Markdown',
-  'Quote',
+  'Text',
+  'Caption',
+  'Label',
+  'Badge',
   'Link',
   'List',
   'ListItem',
+  'Markdown',
+  'Quote',
+  'Code',
+  'Math',
+  // Inputs
+  'Button',
+  'IconButton',
+  'Pressable',
+  'Input',
+  'TextArea',
+  'Select',
+  'SegmentedControl',
+  'Slider',
+  'Checkbox',
+  'RadioGroup',
+  'DatePicker',
+  'Timer',
+  'Form',
+  // Media and data (YouTube strictly removed)
+  'Image',
+  'Icon',
   'Table',
   'Chart',
-  'Checkbox',
-  'CheckBoxItem',
-  'SegmentedControl',
-  'RadioGroup',
-  'Select',
-  'Slider',
-  'Tabs',
-  'Accordion',
-  'Steps',
-  'Callout',
-  'Tag',
-  'Row',
-  'Col',
-  'Stack',
-  'Card',
-  'Box',
-  'Grid',
+  // Play
+  'Flashcard',
+  'Celebration',
+  // Drawing (HtmlView strictly removed)
+  'Svg',
+  'G',
+  'Circle',
+  'Ellipse',
+  'Rect',
+  'Line',
+  'Path',
+  'Polyline',
+  'Polygon',
+  'SvgText',
 ]);

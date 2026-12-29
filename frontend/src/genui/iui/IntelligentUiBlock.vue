@@ -584,8 +584,19 @@ function syncDraftToHost(nextDraft: ProposalDraftItem[] | null | undefined) {
   }
 }
 
+function computeDraftItemsSignature(
+  items: Array<{ skuId: string; quantity: number }> | null | undefined,
+): string {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  return items
+    .filter((it) => it && it.skuId && Number(it.quantity) > 0)
+    .map((it) => `${String(it.skuId).trim()}:${Math.max(0, Math.trunc(Number(it.quantity) || 0))}`)
+    .sort()
+    .join(',');
+}
+
 function handleOpenUiDraftChange(payload: {
-  items: Array<{ skuId: string; quantity: number }>;
+  items?: Array<{ skuId: string; quantity: number }>;
   budgetCent?: number;
 }) {
   if (isUnmounted || isConfirmedStatus.value) return;
@@ -597,8 +608,20 @@ function handleOpenUiDraftChange(payload: {
     reportedBudgetCent.value = payload.budgetCent;
   }
   if (Array.isArray(payload.items)) {
+    const nextSig = computeDraftItemsSignature(payload.items);
+    const curSig = computeDraftItemsSignature(draftItems.value ?? activeDraftSelection.value);
+    if (draftItems.value !== null && nextSig === curSig) {
+      return;
+    }
     syncDraftToHost(payload.items);
   }
+}
+
+function handleOpenUiInspectSku(skuId: string, label: string) {
+  if (isUnmounted) return;
+  const cleanSkuId = String(skuId || '').trim();
+  if (!cleanSkuId) return;
+  emit('inspect-sku', cleanSkuId, String(label || cleanSkuId).trim());
 }
 
 function handleOpenUiAssistantAction(payload: {
@@ -774,6 +797,7 @@ onBeforeUnmount(() => {
           :authority="effectiveAuthority"
           @ready="islandReady = true"
           @draft-change="handleOpenUiDraftChange"
+          @inspect-sku="handleOpenUiInspectSku"
           @assistant-action="handleOpenUiAssistantAction"
         />
       </div>
