@@ -627,7 +627,7 @@ test('W1-3/W1-4/W1-7: Guide.vue non-destructive cancelTurn preserves user messag
   assert.equal(imgUserMsg.attachment.recognizedName, '东方树叶茉莉花茶');
 });
 
-test('Wave 1 absolute invariants: zero v-html, zero #ff5000, prose 15.5px/1.7, and mobile inline citation bugfix', () => {
+test('Wave 1 absolute invariants: zero v-html, zero #ff5000, prose 16px/1.74, and mobile inline citation bugfix', () => {
   const srcFiles = walkFiles(FRONTEND_SRC_ROOT);
   const vHtmlViolations = [];
   for (const file of srcFiles) {
@@ -639,8 +639,8 @@ test('Wave 1 absolute invariants: zero v-html, zero #ff5000, prose 15.5px/1.7, a
   const guideCss = readFileSync(join(FRONTEND_SRC_ROOT, 'styles', 'guide.css'), 'utf8');
   assert.equal(guideCss.toLowerCase().includes('#ff5000'), false, 'ZERO #ff5000 in guide.css');
   assert.ok(guideCss.includes('.chat-prose'), 'guide.css must style .chat-prose');
-  assert.ok(guideCss.includes('font-size: 15.5px;'), '.chat-prose lifted to 15.5px');
-  assert.ok(guideCss.includes('line-height: 1.7;'), '.chat-prose lifted to line-height 1.7');
+  assert.ok(guideCss.includes('font-size: 16px;'), '.chat-prose lifted to 16px');
+  assert.ok(guideCss.includes('line-height: 1.74;'), '.chat-prose lifted to line-height 1.74');
   assert.ok(guideCss.includes('@keyframes aiDotPulse'), 'ChatGPT pulsing dot animation present');
   assert.ok(guideCss.includes('@keyframes genuiReveal'), 'GenUI reveal entrance animation present');
 
@@ -791,4 +791,60 @@ test('W1-8: createBlockStreamPacer normalizes 144Hz speed, preserves progress on
   assert.ok(doneBlocks && doneBlocks.length === 3);
   assert.equal(doneBlocks[0].text, mdText + '确认后仅加入购物车。');
   assert.equal(doneBlocks[0].status, 'done');
+});
+
+test('W1-9: createBlockStreamPacer mounts live streaming intelligent_ui immediately without waiting for lead typewriter', (t) => {
+  const prevWindow = globalThis.window;
+  const rafQueue = [];
+  let nextRafId = 1;
+  globalThis.window = {
+    requestAnimationFrame(cb) {
+      const id = nextRafId++;
+      rafQueue.push({ id, cb });
+      return id;
+    },
+    cancelAnimationFrame(id) {
+      const idx = rafQueue.findIndex((item) => item.id === id);
+      if (idx >= 0) rafQueue.splice(idx, 1);
+    },
+  };
+  t.after(() => {
+    globalThis.window = prevWindow;
+  });
+
+  const snapshots = [];
+  const pacer = createBlockStreamPacer({
+    maxFinishMs: 1800,
+    sequentialUiReveal: true,
+    uiRevealStaggerMs: 140,
+    onUpdate: (blocks) => snapshots.push(blocks),
+  });
+
+  pacer.pushBlocks([
+    {
+      id: 'blk-md-lead',
+      kind: 'markdown',
+      text: '已按预算筛选校内现货组合，可在下方实时调节件数与预算。',
+      status: 'streaming',
+    },
+    {
+      id: 'blk-iui-live',
+      kind: 'ui',
+      component: 'intelligent_ui',
+      status: 'hydrated',
+      props: { openui: 'root = Col([mainCard])\n', streaming: true },
+    },
+    {
+      id: 'blk-md-tail',
+      kind: 'markdown',
+      text: '收尾说明等待画布流结束后再出现。',
+      status: 'streaming',
+    },
+  ]);
+
+  // Frame 0: intelligent_ui mounts IMMEDIATELY alongside lead markdown, while tail markdown waits
+  const first = snapshots[snapshots.length - 1];
+  assert.equal(first.length, 2);
+  assert.equal(first[0].id, 'blk-md-lead');
+  assert.equal(first[1].id, 'blk-iui-live');
 });

@@ -1279,7 +1279,7 @@ details.citation-chip > summary::-webkit-details-marker {
   align-items: center;
   text-align: center;
   gap: 8px;
-  font-size: 15.5px;
+  font-size: 16px;
   color: var(--ai-ink-secondary);
 }
 .guide-empty-hero h2 {
@@ -1348,7 +1348,7 @@ details.citation-chip > summary::-webkit-details-marker {
   border: 0;
   background: transparent;
   color: var(--ai-ink-primary);
-  font: 400 15.5px/1.55 var(--font-sans);
+  font: 400 16px/1.58 var(--font-sans);
   resize: none;
   outline: none;
 }
@@ -1559,7 +1559,7 @@ details.citation-chip > summary::-webkit-details-marker {
   padding: 10px 16px;
   border-radius: 20px;
   background: var(--ai-bg-surface);
-  font: 400 15px/1.55 var(--font-sans);
+  font: 400 16px/1.6 var(--font-sans);
   word-break: break-word;
 }
 .chat-row.is-assistant .chat-body > :not(.genui-block-stream, .is-breakout-wide),
@@ -1575,8 +1575,8 @@ details.citation-chip > summary::-webkit-details-marker {
   background: transparent;
   font-family: var(--font-sans);
   font-weight: 400;
-  font-size: 15.5px;
-  line-height: 1.7;
+  font-size: 16px;
+  line-height: 1.74;
 }
 .chat-user-attach-badge {
   display: flex;
@@ -1801,15 +1801,15 @@ details.citation-chip > summary::-webkit-details-marker {
   letter-spacing: -0.01em;
 }
 .ai-md-heading.is-h2 {
-  font-size: 17px;
+  font-size: 18.5px;
   line-height: 1.4;
 }
 .ai-md-heading.is-h3 {
-  font-size: 15.5px;
+  font-size: 16.5px;
   line-height: 1.45;
 }
 .ai-md-heading.is-h4 {
-  font-size: 14.5px;
+  font-size: 15.5px;
   line-height: 1.45;
 }
 .ai-md-blockquote {
@@ -1861,8 +1861,8 @@ details.citation-chip > summary::-webkit-details-marker {
 .guide-chatgpt-shell table.ai-md-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 14.5px;
+  line-height: 1.55;
 }
 .guide-chatgpt-shell table.ai-md-table th {
   background: var(--ai-bg-sidebar);
@@ -2616,7 +2616,7 @@ details.citation-chip > summary::-webkit-details-marker {
 .guide-chatgpt-shell table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 .guide-chatgpt-shell :is(th, td) {
   padding: 9px 10px;
@@ -2735,13 +2735,13 @@ details.citation-chip > summary::-webkit-details-marker {
   gap: 6px;
 }
 .guide-chatgpt-shell .guide-followup-chip {
-  height: 30px;
-  padding: 0 11px;
+  height: 32px;
+  padding: 0 13px;
   border: 1px solid var(--ai-border);
   border-radius: 999px;
   background: var(--ai-bg-canvas);
   color: var(--ai-ink-secondary);
-  font: 500 12px/1 var(--font-sans);
+  font: 500 13.5px/1 var(--font-sans);
 }
 .guide-chatgpt-shell .guide-followup-chip:hover:not(:disabled) {
   background: var(--ai-bg-surface);
@@ -4172,11 +4172,11 @@ html[data-color-mode='dark'] .guide-chatgpt-shell .rec-item.is-single-item .rec-
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 9px 13px;
   border: none;
   background: transparent;
   color: #475569;
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   text-align: left;
