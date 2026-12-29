@@ -1,6 +1,6 @@
 import '../security/zodCspInit.ts';
 import 'virtual:openui-static.css';
-import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { z } from 'zod/v4';
 import {
@@ -23,10 +23,12 @@ import { buildCampusDarkThemeTokens, buildCampusLightThemeTokens } from './theme
 import {
   computeAllowedAuthorityNumbers,
   getSkuUnitPriceCent,
+  isSafeImageUrl,
   normalizeAuthorityItemsBySku,
   sanitizeComponentProps,
   toNum,
   type ActiveSkuItemSummary,
+  type AllowedAuthorityNumbers,
   type AuthorityGuardRuntimeState,
   type AuthoritativeSkuRecord,
   type OpenUiAssistantActionPayload,
@@ -42,6 +44,8 @@ import {
   CampusPickupRouteBarView,
   CampusProductRowView,
   CartBridgeContext,
+  ProductThumbView,
+  QtyStepperView,
   buildDormAaBillText,
   campusMicroToolComponents,
   computeStoreClosingStatus,
@@ -69,6 +73,8 @@ export {
   CampusPickupRouteBarView,
   CampusProductRowView,
   CartBridgeContext,
+  ProductThumbView,
+  QtyStepperView,
   buildDormAaBillText,
   computeAllowedAuthorityNumbers,
   computeStoreClosingStatus,
@@ -152,7 +158,11 @@ export function computeAuthorityTruthSignature(authority?: OpenUiAuthoritySnapsh
         (typeof r.attributes?.unitPriceLabel === 'string' ? r.attributes.unitPriceLabel : '') ||
         '',
     ).trim();
-    return `${k}:${r.priceCent}:${r.available}:${r.tradable === false ? 0 : 1}:${unitCent}:${unitLabel}`;
+    const title = String(r.title || '').trim();
+    const store = String(r.storeName || r.merchantName || '').trim();
+    const spec = String(r.specKey || '').trim();
+    const img = String(r.imageUrl || '').trim();
+    return `${k}:${r.priceCent}:${r.available}:${r.tradable === false ? 0 : 1}:${unitCent}:${unitLabel}:${title}:${store}:${spec}:${img}`;
   });
   return `${parts.join('|')}#${authority?.totalCent ?? ''}#${authority?.budgetMaxCent ?? ''}#${authority?.remainingBudgetCent ?? ''}`;
 }
@@ -235,6 +245,19 @@ function collectRowBoundQtyVars(code: string): Map<string, string> {
       bound.set(qtyVar, skuId);
     }
   }
+  const stepperRe = /\bQtyStepper\s*\(/g;
+  while ((match = stepperRe.exec(code)) !== null) {
+    const openIdx = code.indexOf('(', match.index);
+    const closeIdx = findMatchingCloseParen(code, openIdx);
+    if (closeIdx === -1) continue;
+    const args = splitTopLevelCallArgs(code.slice(openIdx + 1, closeIdx));
+    if (args.length < 2) continue;
+    const skuId = unquoteSimpleLiteral(args[0]);
+    const qtyVar = args[1].trim();
+    if (skuId && /^\$?[A-Za-z_][A-Za-z0-9_]*$/.test(qtyVar)) {
+      bound.set(qtyVar, skuId);
+    }
+  }
   return bound;
 }
 
@@ -265,7 +288,7 @@ function collectSlotBoundVars(authority?: OpenUiAuthoritySnapshot | null): Map<s
   return slots;
 }
 
-function enforceReactiveLineTotalInCode(
+export function enforceReactiveLineTotalInCode(
   code: string,
   authority?: OpenUiAuthoritySnapshot | null,
 ): string {
@@ -425,18 +448,173 @@ const If = defineFunction({
   fn: ({ cond, thenVal, elseVal }) => (cond ? thenVal : elseVal),
 });
 
-const CAMPUS_PURE_FUNCTIONS = [Yuan, Mul, Sub, Div, Pct, Gt, Eq, If];
+const AASplit = defineFunction({
+  name: 'AASplit',
+  description:
+    'Exact cent-fair AA split summary string (e.g. "人均 ¥17.82（其中 2 人 ¥17.83）" or "人均 ¥17.80")',
+  params: z.object({ totalYuan: z.number(), people: z.number() }),
+  returns: z.string(),
+  fn: ({ totalYuan, people }) => {
+    if (typeof totalYuan === 'number' && Number.isNaN(totalYuan)) {
+      return '实时锁定价';
+    }
+    const totalCent = Math.max(0, Math.round(toNum(totalYuan, 0) * 100));
+    const headcount = Math.max(1, Math.trunc(toNum(people, 1)));
+    const baseCent = Math.floor(totalCent / headcount);
+    const rem = totalCent % headcount;
+    const baseStr = (baseCent / 100).toFixed(2);
+    if (rem > 0) {
+      const highStr = ((baseCent + 1) / 100).toFixed(2);
+      return `人均 ¥${baseStr}（其中 ${rem} 人 ¥${highStr}）`;
+    }
+    return `人均 ¥${baseStr}`;
+  },
+});
+
+const CaffeineAt = defineFunction({
+  name: 'CaffeineAt',
+  description: 'Remaining caffeine (mg) after elapsed hours using 5h half-life',
+  params: z.object({ mg: z.number(), hours: z.number() }),
+  returns: z.number(),
+  fn: ({ mg, hours }) => {
+    const safeMg = Math.max(0, toNum(mg, 0));
+    const safeHours = Math.max(0, toNum(hours, 0));
+    return Math.round(safeMg * Math.pow(0.5, safeHours / 5.0));
+  },
+});
+
+const CaffeineSafeHour = defineFunction({
+  name: 'CaffeineSafeHour',
+  description:
+    'Numeric offset hour when caffeine decays <= thresholdMg (default 50mg) using 5h half-life',
+  params: z.object({
+    mg: z.number(),
+    drinkHour: z.number(),
+    thresholdMg: z.number().optional(),
+  }),
+  returns: z.number(),
+  fn: ({ mg, drinkHour, thresholdMg }) => {
+    const safeMg = Math.max(0, toNum(mg, 0));
+    const safeDrink = toNum(drinkHour, 14);
+    const safeThreshold = Math.max(1, toNum(thresholdMg ?? 50, 50));
+    if (safeMg <= safeThreshold) {
+      return Number(safeDrink.toFixed(1));
+    }
+    const hoursNeeded = Math.min(48, Math.max(0, 5.0 * Math.log2(safeMg / safeThreshold)));
+    return Number((safeDrink + hoursNeeded).toFixed(1));
+  },
+});
+
+const CAMPUS_PURE_FUNCTIONS = [
+  Yuan,
+  Mul,
+  Sub,
+  Div,
+  Pct,
+  Gt,
+  Eq,
+  If,
+  AASplit,
+  CaffeineAt,
+  CaffeineSafeHour,
+];
+
+const CART_TOTAL_MAX_PAIRS = 16;
+
+function buildCartTotalParamsSchema() {
+  const shape: Record<string, z.ZodTypeAny> = {
+    s1: z.union([z.string(), z.array(z.unknown())]).optional(),
+    q1: z.number().optional(),
+  };
+  for (let idx = 2; idx <= CART_TOTAL_MAX_PAIRS; idx += 1) {
+    shape[`s${idx}`] = z.string().optional();
+    shape[`q${idx}`] = z.number().optional();
+  }
+  return z.object(shape);
+}
+
+const CartTotalParamsSchema = buildCartTotalParamsSchema();
+
+function resolveAuthoritySnapshot(
+  authorityRef: { current: OpenUiAuthoritySnapshot | null } | OpenUiAuthoritySnapshot | null,
+): OpenUiAuthoritySnapshot | null {
+  if (!authorityRef) return null;
+  if (typeof authorityRef === 'object' && 'current' in authorityRef) {
+    return authorityRef.current ?? null;
+  }
+  return authorityRef as OpenUiAuthoritySnapshot;
+}
 
 function buildAuthoritativeHostFunctions(
   authorityRef: { current: OpenUiAuthoritySnapshot | null },
   guardRef?: { current: AuthorityGuardRuntimeState },
 ) {
+  const lookupLockedRow = (skuId: string): AuthoritativeSkuRecord | undefined => {
+    const map = normalizeAuthorityItemsBySku(resolveAuthoritySnapshot(authorityRef));
+    return map[String(skuId || '').trim()];
+  };
+
   const lookupTradableRow = (skuId: string): AuthoritativeSkuRecord | undefined => {
-    const map = normalizeAuthorityItemsBySku(authorityRef.current);
-    const row = map[String(skuId || '').trim()];
+    const row = lookupLockedRow(skuId);
     if (!row || row.tradable === false || row.priceCent <= 0) return undefined;
     return row;
   };
+
+  const resolveUnitPriceLabel = (row: AuthoritativeSkuRecord): string => {
+    const directLabel = typeof row.unitPriceLabel === 'string' ? row.unitPriceLabel.trim() : '';
+    if (directLabel) return directLabel;
+    return typeof row.attributes?.unitPriceLabel === 'string'
+      ? row.attributes.unitPriceLabel.trim()
+      : '';
+  };
+
+  const AuthTitle = defineFunction({
+    name: 'AuthTitle',
+    description: 'Return authoritative product title from locked catalog (empty if unknown)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.string(),
+    fn: ({ skuId }) => {
+      const row = lookupLockedRow(skuId);
+      return row ? String(row.title || '').trim() : '';
+    },
+  });
+
+  const AuthStore = defineFunction({
+    name: 'AuthStore',
+    description:
+      'Return authoritative store or merchant name from locked catalog (empty if unknown)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.string(),
+    fn: ({ skuId }) => {
+      const row = lookupLockedRow(skuId);
+      return row ? String(row.storeName || row.merchantName || '').trim() : '';
+    },
+  });
+
+  const AuthSpec = defineFunction({
+    name: 'AuthSpec',
+    description: 'Return authoritative SKU specification from locked catalog (empty if unknown)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.string(),
+    fn: ({ skuId }) => {
+      const row = lookupLockedRow(skuId);
+      return row ? String(row.specKey || '').trim() : '';
+    },
+  });
+
+  const AuthImage = defineFunction({
+    name: 'AuthImage',
+    description:
+      'Return authoritative safe image URL from locked catalog (empty if unknown/unsafe)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.string(),
+    fn: ({ skuId }) => {
+      const row = lookupLockedRow(skuId);
+      if (!row) return '';
+      const url = String(row.imageUrl || '').trim();
+      return isSafeImageUrl(url) ? url : '';
+    },
+  });
 
   const AuthPrice = defineFunction({
     name: 'AuthPrice',
@@ -462,8 +640,11 @@ function buildAuthoritativeHostFunctions(
       const q = !row || avail <= 0 ? 0 : Math.min(avail, Math.max(0, Math.trunc(toNum(qty, 0))));
       if (guardRef?.current && cleanSku) {
         const evalMap = guardRef.current.evaluatedQtyBySku || {};
-        evalMap[cleanSku] = q;
-        guardRef.current.evaluatedQtyBySku = evalMap;
+        if (evalMap[cleanSku] !== q) {
+          evalMap[cleanSku] = q;
+          guardRef.current.evaluatedQtyBySku = evalMap;
+          guardRef.current.version = (guardRef.current.version ?? 0) + 1;
+        }
       }
       if (!row || q <= 0) return 0;
       const priceCent = Math.max(0, Math.trunc(toNum(row.priceCent, 0)));
@@ -471,9 +652,89 @@ function buildAuthoritativeHostFunctions(
     },
   });
 
+  const CartTotal = defineFunction({
+    name: 'CartTotal',
+    description:
+      'Sum authoritative priceCent * clampedQty / 100 across even-length (skuId, qty, ...) pairs (ignores unknown/sold-out SKUs)',
+    params: CartTotalParamsSchema,
+    returns: z.number(),
+    fn: (args) => {
+      const pairs: Array<[string, number]> = [];
+      const firstArg = (args as Record<string, unknown>).s1;
+      if (Array.isArray(firstArg)) {
+        for (let i = 0; i < firstArg.length; i += 1) {
+          const item = firstArg[i];
+          if (item && typeof item === 'object' && !Array.isArray(item)) {
+            const rec = item as Record<string, unknown>;
+            pairs.push([String(rec.skuId || ''), toNum(rec.qty ?? rec.quantity, 0)]);
+          } else if (i + 1 < firstArg.length) {
+            pairs.push([String(firstArg[i] || ''), toNum(firstArg[i + 1], 0)]);
+            i += 1;
+          }
+        }
+      } else {
+        const rec = args as Record<string, unknown>;
+        for (let idx = 1; idx <= CART_TOTAL_MAX_PAIRS; idx += 1) {
+          const rawSku = rec[`s${idx}`];
+          const rawQty = rec[`q${idx}`];
+          if (typeof rawSku === 'string' && rawQty !== undefined && rawQty !== null) {
+            pairs.push([rawSku, toNum(rawQty, 0)]);
+          }
+        }
+      }
+
+      let sumCent = 0;
+      let guardMutated = false;
+      for (const [rawSku, rawQty] of pairs) {
+        const cleanSku = String(rawSku || '').trim();
+        if (!cleanSku) continue;
+        const row = lookupTradableRow(cleanSku);
+        const avail = row ? Math.max(0, Math.trunc(toNum(row.available, 0))) : 0;
+        const clampedQty =
+          !row || avail <= 0 ? 0 : Math.min(avail, Math.max(0, Math.trunc(toNum(rawQty, 0))));
+        if (guardRef?.current) {
+          const evalMap = guardRef.current.evaluatedQtyBySku || {};
+          if (evalMap[cleanSku] !== clampedQty) {
+            evalMap[cleanSku] = clampedQty;
+            guardRef.current.evaluatedQtyBySku = evalMap;
+            guardMutated = true;
+          }
+        }
+        if (!row || clampedQty <= 0) continue;
+        const priceCent = Math.max(0, Math.trunc(toNum(row.priceCent, 0)));
+        sumCent += priceCent * clampedQty;
+      }
+
+      if (guardRef?.current) {
+        const sums = guardRef.current.evaluatedSumsCent ?? new Set<number>();
+        if (!sums.has(sumCent)) {
+          sums.add(sumCent);
+          guardRef.current.evaluatedSumsCent = sums;
+          guardMutated = true;
+        }
+        if (guardMutated) {
+          guardRef.current.version = (guardRef.current.version ?? 0) + 1;
+        }
+      }
+      return sumCent / 100;
+    },
+  });
+
   const AuthStock = defineFunction({
     name: 'AuthStock',
     description: 'Return authoritative available stock count from locked catalog (0 if unlocked)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.number(),
+    fn: ({ skuId }) => {
+      const row = lookupTradableRow(skuId);
+      if (!row) return 0;
+      return Math.max(0, Math.trunc(toNum(row.available, 0)));
+    },
+  });
+
+  const AuthAvailable = defineFunction({
+    name: 'AuthAvailable',
+    description: 'Return integer tradable stock count from locked catalog (0 if sold out/unknown)',
     params: z.object({ skuId: z.string() }),
     returns: z.number(),
     fn: ({ skuId }) => {
@@ -498,6 +759,19 @@ function buildAuthoritativeHostFunctions(
     },
   });
 
+  const AuthUnitLabel = defineFunction({
+    name: 'AuthUnitLabel',
+    description:
+      'Return authoritative unit price display label (e.g. ¥0.80/100ml) from locked catalog (empty if absent or unknown)',
+    params: z.object({ skuId: z.string() }),
+    returns: z.string(),
+    fn: ({ skuId }) => {
+      const row = lookupTradableRow(skuId);
+      if (!row) return '';
+      return resolveUnitPriceLabel(row);
+    },
+  });
+
   const AuthUnitPriceLabel = defineFunction({
     name: 'AuthUnitPriceLabel',
     description:
@@ -507,18 +781,26 @@ function buildAuthoritativeHostFunctions(
     fn: ({ skuId }) => {
       const row = lookupTradableRow(skuId);
       if (!row) return '';
-      const directLabel = typeof row.unitPriceLabel === 'string' ? row.unitPriceLabel.trim() : '';
-      if (directLabel) return directLabel;
-      const attrLabel =
-        typeof row.attributes?.unitPriceLabel === 'string'
-          ? row.attributes.unitPriceLabel.trim()
-          : '';
-      if (attrLabel) return attrLabel;
+      const label = resolveUnitPriceLabel(row);
+      if (label) return label;
       return `¥${(Math.max(0, Math.trunc(toNum(row.priceCent, 0))) / 100).toFixed(2)}`;
     },
   });
 
-  return [AuthPrice, LineTotal, AuthStock, AuthUnitPrice, AuthUnitPriceLabel] as const;
+  return [
+    AuthTitle,
+    AuthStore,
+    AuthSpec,
+    AuthImage,
+    AuthPrice,
+    LineTotal,
+    CartTotal,
+    AuthStock,
+    AuthAvailable,
+    AuthUnitPrice,
+    AuthUnitLabel,
+    AuthUnitPriceLabel,
+  ] as const;
 }
 
 const CHART_METRIC_KEY_LABELS: Record<string, string> = {
@@ -573,10 +855,17 @@ export function humanizeChartPropsForDisplay(
   };
 }
 
+interface AllowedNumbersCache {
+  authority: OpenUiAuthoritySnapshot | null;
+  version: number;
+  allowed: AllowedAuthorityNumbers;
+}
+
 function wrapDisplayComponent(
   orig: DefinedComponent<any>,
   authorityRef: { current: OpenUiAuthoritySnapshot | null },
-  guardRef?: { current: AuthorityGuardRuntimeState },
+  guardRef: { current: AuthorityGuardRuntimeState },
+  allowedCache: { current: AllowedNumbersCache | null },
 ): DefinedComponent<any> {
   const OriginalComponent = orig.component;
   return defineComponent({
@@ -584,14 +873,23 @@ function wrapDisplayComponent(
     description: orig.description,
     props: orig.props,
     component: (renderProps) => {
-      // Subscribe to AuthorityContext & CartBridgeContext so live authority or quantity/budget
-      // updates pierce @openuidev/react-lang RenderNode React.memo cleanly.
+      // Subscribe ONLY to AuthorityContext (not CartBridgeContext) so dragging sliders or
+      // mutating cart quantities never forces unrelated sibling display components to re-render.
       const ctxAuthority = useContext(AuthorityContext);
-      useContext(CartBridgeContext);
-      const allowed = computeAllowedAuthorityNumbers(
-        ctxAuthority ?? authorityRef.current,
-        guardRef?.current,
-      );
+      const effectiveAuthority = ctxAuthority ?? resolveAuthoritySnapshot(authorityRef);
+      const guardVersion = guardRef.current.version ?? 0;
+      let allowed: AllowedAuthorityNumbers;
+      const cached = allowedCache.current;
+      if (cached && cached.authority === effectiveAuthority && cached.version === guardVersion) {
+        allowed = cached.allowed;
+      } else {
+        allowed = computeAllowedAuthorityNumbers(effectiveAuthority, guardRef.current);
+        allowedCache.current = {
+          authority: effectiveAuthority,
+          version: guardVersion,
+          allowed,
+        };
+      }
       const sanitizedProps = allowed.hasAuthority
         ? sanitizeComponentProps(
             orig.name,
@@ -616,30 +914,33 @@ export function createCampusOpenUiLibrary(
   guardRef?: { current: AuthorityGuardRuntimeState },
 ) {
   const effectiveGuardRef =
-    guardRef ?? ({ current: { evaluatedQtyBySku: {} } } as { current: AuthorityGuardRuntimeState });
+    guardRef ??
+    ({ current: { evaluatedQtyBySku: {}, evaluatedSumsCent: new Set<number>(), version: 0 } } as {
+      current: AuthorityGuardRuntimeState;
+    });
+  const allowedCache: { current: AllowedNumbersCache | null } = { current: null };
   const baseComponents = Object.values(baseIntelligentLibrary.components)
     .filter((comp) => !REMOVED_OPENUI_COMPONENTS.has(comp.name))
-    .map((comp) => wrapDisplayComponent(comp, authorityRef, effectiveGuardRef));
+    .map((comp) => wrapDisplayComponent(comp, authorityRef, effectiveGuardRef, allowedCache));
 
   const baseFunctions = Object.values(baseIntelligentLibrary.functions || {});
   const baseActions = Object.values(baseIntelligentLibrary.actions || {});
-  const [AuthPrice, LineTotal, AuthStock, AuthUnitPrice, AuthUnitPriceLabel] =
-    buildAuthoritativeHostFunctions(authorityRef, effectiveGuardRef);
+  const authoritativeFunctions = buildAuthoritativeHostFunctions(authorityRef, effectiveGuardRef);
+  const safeComponentGroups = Array.isArray(baseIntelligentLibrary.componentGroups)
+    ? baseIntelligentLibrary.componentGroups.map((group) => ({
+        ...group,
+        components: Array.isArray(group.components)
+          ? group.components.filter((name) => !REMOVED_OPENUI_COMPONENTS.has(name))
+          : group.components,
+      }))
+    : baseIntelligentLibrary.componentGroups;
 
   return createLibrary({
     root: baseIntelligentLibrary.root,
     components: [...baseComponents, ...campusMicroToolComponents],
-    functions: [
-      ...baseFunctions,
-      ...CAMPUS_PURE_FUNCTIONS,
-      AuthPrice,
-      LineTotal,
-      AuthStock,
-      AuthUnitPrice,
-      AuthUnitPriceLabel,
-    ],
+    functions: [...baseFunctions, ...CAMPUS_PURE_FUNCTIONS, ...authoritativeFunctions],
     ...(baseActions.length > 0 ? { actions: baseActions } : {}),
-    componentGroups: baseIntelligentLibrary.componentGroups,
+    componentGroups: safeComponentGroups,
   });
 }
 
@@ -683,18 +984,28 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
   const activeBudgetCentRef = useRef<number | null>(null);
   const activePeopleRef = useRef<number | null>(null);
   const evaluatedQtyMapRef = useRef<Record<string, number>>({});
+  const evaluatedSumsRef = useRef<Set<number>>(new Set());
+  const overBudgetRef = useRef<boolean>(false);
+  const budgetDraggingRef = useRef<boolean>(false);
+  const cartVersionRef = useRef<number>(0);
+  const cartSubscribersRef = useRef<Set<() => void>>(new Set());
   const lastDraftIdRef = useRef<string>(String(p.draftId ?? p.authority?.proposalId ?? ''));
   const lastCodeEmptyRef = useRef<boolean>(!String(p.code || '').trim());
   const readyResetNonceRef = useRef<number>(0);
   const authorityRef = useRef<OpenUiAuthoritySnapshot | null>(p.authority ?? null);
+  const bridgePropRef = useRef<ReactOpenUiBridge>(p.bridge);
+  const onAssistantActionRef = useRef(p.onAssistantAction);
+  const streamingRef = useRef<boolean>(p.streaming);
+  const codeRef = useRef<string>(p.code);
+  const guardVersionRef = useRef<number>(0);
   const guardRef = useRef<AuthorityGuardRuntimeState>({
     activeItems: [],
     activeBudgetCent: null,
     activePeople: null,
     evaluatedQtyBySku: evaluatedQtyMapRef.current,
+    evaluatedSumsCent: evaluatedSumsRef.current,
+    version: 0,
   });
-  const [overBudget, setOverBudget] = useState(false);
-  const [, setCartTick] = useState(0);
 
   const resolvedAuthority = p.authority ?? null;
   const resolvedDraftId = String(p.draftId ?? resolvedAuthority?.proposalId ?? '');
@@ -705,47 +1016,58 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
   if (draftChanged || codeCleared) {
     lastDraftIdRef.current = resolvedDraftId;
     evaluatedQtyMapRef.current = {};
+    evaluatedSumsRef.current = new Set();
     activeItemsRef.current.clear();
     reportedAuthoritativeSkusRef.current.clear();
     activeBudgetCentRef.current = null;
     activePeopleRef.current = null;
     latestVariablesRef.current = {};
+    overBudgetRef.current = false;
+    budgetDraggingRef.current = false;
+    guardVersionRef.current += 1;
     readyResetNonceRef.current += 1;
   } else if (codeRestored) {
     readyResetNonceRef.current += 1;
   }
   lastCodeEmptyRef.current = isCodeEmpty;
-  useEffect(() => {
-    setOverBudget(false);
-  }, [resolvedDraftId, isCodeEmpty]);
+
   const authorityItemsBySku = useMemo(
     () => normalizeAuthorityItemsBySku(resolvedAuthority),
     [resolvedAuthority],
   );
   const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
+  const authorityItemsBySkuRef = useRef(authorityItemsBySku);
+  const hasAuthorityRef = useRef(hasAuthority);
 
-  const declaredCodeBudgetCent = readDeclaredBudgetCentFromCode(p.code);
-  const effectiveActiveBudgetCent = activeBudgetCentRef.current ?? declaredCodeBudgetCent;
-  const declaredCodePeople = readDeclaredPeopleFromCode(p.code);
+  // Keep refs synchronously current during render so stable runtimeBridge & callbacks read fresh state.
+  authorityRef.current = resolvedAuthority;
+  authorityItemsBySkuRef.current = authorityItemsBySku;
+  hasAuthorityRef.current = hasAuthority;
+  bridgePropRef.current = p.bridge;
+  onAssistantActionRef.current = p.onAssistantAction;
+  streamingRef.current = p.streaming;
+  codeRef.current = p.code;
+
+  const declaredCodeBudgetCent = useMemo(() => readDeclaredBudgetCentFromCode(p.code), [p.code]);
+  const declaredCodePeople = useMemo(() => readDeclaredPeopleFromCode(p.code), [p.code]);
   const authorityHeadcount =
     typeof resolvedAuthority?.headcount === 'number' &&
     Number.isFinite(resolvedAuthority.headcount) &&
     resolvedAuthority.headcount > 0
       ? Math.trunc(resolvedAuthority.headcount)
       : null;
-  const effectiveActivePeople = activePeopleRef.current ?? declaredCodePeople ?? authorityHeadcount;
 
-  // Keep per-island refs synchronously current during render for @Auth* functions & display guards.
-  authorityRef.current = resolvedAuthority;
   guardRef.current = {
     activeItems: Array.from(activeItemsRef.current.values()),
-    activeBudgetCent: effectiveActiveBudgetCent,
-    activePeople: effectiveActivePeople,
+    activeBudgetCent: activeBudgetCentRef.current ?? declaredCodeBudgetCent,
+    activePeople: activePeopleRef.current ?? declaredCodePeople ?? authorityHeadcount,
     evaluatedQtyBySku: evaluatedQtyMapRef.current,
+    evaluatedSumsCent: evaluatedSumsRef.current,
+    version: guardVersionRef.current,
   };
 
-  // Rebuild library ONLY when authoritative SKU price/stock/tradable truth changes, so streaming
-  // openuiDelta chunks stay O(1) while live catalog price/sold-out updates re-evaluate @Auth*.
+  // Rebuild library ONLY when authoritative SKU truth changes, so streaming chunks stay O(1)
+  // while live catalog price/sold-out updates re-evaluate @Auth* functions.
   const authorityTruthSig = useMemo(
     () => computeAuthorityTruthSignature(resolvedAuthority),
     [resolvedAuthority],
@@ -755,190 +1077,284 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
     [authorityTruthSig],
   );
 
-  const syncGuardState = () => {
+  // Memoize OpenUI code preprocessing so slider drags and cart updates never re-parse source strings.
+  const processedCode = useMemo(
+    () => enforceReactiveLineTotalInCode(p.code, resolvedAuthority),
+    [p.code, resolvedAuthority],
+  );
+
+  const notifyCartSubscribers = useCallback(() => {
+    cartVersionRef.current += 1;
+    for (const listener of cartSubscribersRef.current) {
+      listener();
+    }
+  }, []);
+
+  const syncGuardState = useCallback(() => {
     const authHeadcount =
       typeof authorityRef.current?.headcount === 'number' &&
       Number.isFinite(authorityRef.current.headcount) &&
       authorityRef.current.headcount > 0
         ? Math.trunc(authorityRef.current.headcount)
         : null;
+    guardVersionRef.current += 1;
     guardRef.current = {
       activeItems: Array.from(activeItemsRef.current.values()),
-      activeBudgetCent: activeBudgetCentRef.current ?? readDeclaredBudgetCentFromCode(p.code),
-      activePeople: activePeopleRef.current ?? readDeclaredPeopleFromCode(p.code) ?? authHeadcount,
+      activeBudgetCent:
+        activeBudgetCentRef.current ?? readDeclaredBudgetCentFromCode(codeRef.current),
+      activePeople:
+        activePeopleRef.current ?? readDeclaredPeopleFromCode(codeRef.current) ?? authHeadcount,
       evaluatedQtyBySku: evaluatedQtyMapRef.current,
+      evaluatedSumsCent: evaluatedSumsRef.current,
+      version: guardVersionRef.current,
     };
-  };
+  }, []);
 
-  const updateActiveBudgetCent = (nextBudgetCent: number | null) => {
-    if (
-      nextBudgetCent !== null &&
-      nextBudgetCent > 0 &&
-      activeBudgetCentRef.current !== nextBudgetCent
-    ) {
-      activeBudgetCentRef.current = nextBudgetCent;
-      syncGuardState();
-      setCartTick((t) => t + 1);
-    }
-  };
+  const updateActiveBudgetCent = useCallback(
+    (nextBudgetCent: number | null) => {
+      if (
+        nextBudgetCent !== null &&
+        nextBudgetCent > 0 &&
+        activeBudgetCentRef.current !== nextBudgetCent
+      ) {
+        activeBudgetCentRef.current = nextBudgetCent;
+        syncGuardState();
+        notifyCartSubscribers();
+      }
+    },
+    [notifyCartSubscribers, syncGuardState],
+  );
 
-  const updateActivePeople = (nextPeople: number | null) => {
-    if (nextPeople !== null && nextPeople > 0 && activePeopleRef.current !== nextPeople) {
-      activePeopleRef.current = nextPeople;
-      syncGuardState();
-      setCartTick((t) => t + 1);
-    }
-  };
+  const updateActivePeople = useCallback(
+    (nextPeople: number | null) => {
+      if (nextPeople !== null && nextPeople > 0 && activePeopleRef.current !== nextPeople) {
+        activePeopleRef.current = nextPeople;
+        syncGuardState();
+        notifyCartSubscribers();
+      }
+    },
+    [notifyCartSubscribers, syncGuardState],
+  );
 
-  const dispatchAssistantAction = (prompt: string, extraVars?: Record<string, unknown>) => {
-    const cleanPrompt = String(prompt || '').trim();
-    if (!cleanPrompt) return;
-    const variables: Record<string, unknown> = {
-      ...latestVariablesRef.current,
-      ...(extraVars || {}),
-    };
-    if (typeof p.onAssistantAction === 'function') {
-      p.onAssistantAction({ prompt: cleanPrompt, variables });
-    } else {
-      p.bridge.triggerAssistantAction?.(cleanPrompt, variables);
-    }
-  };
+  const dispatchAssistantAction = useCallback(
+    (prompt: string, extraVars?: Record<string, unknown>) => {
+      const cleanPrompt = String(prompt || '').trim();
+      if (!cleanPrompt) return;
+      const variables: Record<string, unknown> = {
+        ...latestVariablesRef.current,
+        ...(extraVars || {}),
+      };
+      if (typeof onAssistantActionRef.current === 'function') {
+        onAssistantActionRef.current({ prompt: cleanPrompt, variables });
+      } else {
+        bridgePropRef.current.triggerAssistantAction?.(cleanPrompt, variables);
+      }
+    },
+    [],
+  );
 
-  const runtimeBridge: ReactOpenUiBridge = {
-    reportSkuQty(skuId, qty, meta) {
-      const cleanSkuId = String(skuId || '').trim();
-      if (!cleanSkuId) return;
-      if (hasAuthority) {
-        const authSku = authorityItemsBySku[cleanSkuId];
-        if (!authSku) {
-          // Never register or forward unlocked/hallucinated SKUs into the cart bridge.
+  // Build runtimeBridge ONCE for the entire island lifetime so CartBridgeContext NEVER invalidates
+  // or busts React.memo on sibling wrapped components / Charts during slider drags or stepper clicks.
+  const runtimeBridge = useMemo<ReactOpenUiBridge>(
+    () => ({
+      reportSkuQty(skuId, qty, meta) {
+        const cleanSkuId = String(skuId || '').trim();
+        if (!cleanSkuId) return;
+        if (hasAuthorityRef.current) {
+          const authSku = authorityItemsBySkuRef.current[cleanSkuId];
+          if (!authSku) {
+            // Never register or forward unlocked/hallucinated SKUs into the cart bridge.
+            return;
+          }
+          const authPriceYuan = Math.max(0, Math.trunc(toNum(authSku.priceCent, 0))) / 100;
+          const authStock = Math.max(0, Math.trunc(toNum(authSku.available, 0)));
+          const clampedQty =
+            authStock <= 0 || authSku.tradable === false
+              ? 0
+              : Math.max(0, Math.min(authStock, qty));
+          const authTitle = String(authSku.title || meta?.title || cleanSkuId).trim();
+          const prev = activeItemsRef.current.get(cleanSkuId);
+          const hadReported = reportedAuthoritativeSkusRef.current.has(cleanSkuId);
+          reportedAuthoritativeSkusRef.current.add(cleanSkuId);
+          let changed = !hadReported;
+          if (clampedQty > 0) {
+            if (
+              !prev ||
+              prev.qty !== clampedQty ||
+              prev.unitPrice !== authPriceYuan ||
+              prev.title !== authTitle
+            ) {
+              activeItemsRef.current.set(cleanSkuId, {
+                skuId: cleanSkuId,
+                title: authTitle,
+                qty: clampedQty,
+                unitPrice: authPriceYuan,
+              });
+              changed = true;
+            }
+          } else if (prev) {
+            activeItemsRef.current.delete(cleanSkuId);
+            changed = true;
+          }
+          if (changed) {
+            syncGuardState();
+            notifyCartSubscribers();
+          }
+          bridgePropRef.current.reportSkuQty(cleanSkuId, clampedQty, {
+            title: authTitle,
+            unitPrice: authPriceYuan,
+          });
           return;
         }
-        const authPriceYuan = Math.max(0, Math.trunc(toNum(authSku.priceCent, 0))) / 100;
-        const authStock = Math.max(0, Math.trunc(toNum(authSku.available, 0)));
-        const clampedQty =
-          authStock <= 0 || authSku.tradable === false ? 0 : Math.max(0, Math.min(authStock, qty));
-        const authTitle = String(authSku.title || meta?.title || cleanSkuId).trim();
-        const prev = activeItemsRef.current.get(cleanSkuId);
-        const hadReported = reportedAuthoritativeSkusRef.current.has(cleanSkuId);
-        reportedAuthoritativeSkusRef.current.add(cleanSkuId);
-        let changed = !hadReported;
-        if (clampedQty > 0) {
+        let changed = false;
+        if (qty > 0) {
+          const prev = activeItemsRef.current.get(cleanSkuId);
+          const nextTitle = meta?.title || prev?.title || cleanSkuId;
+          const nextPrice = meta?.unitPrice ?? prev?.unitPrice ?? 0;
           if (
             !prev ||
-            prev.qty !== clampedQty ||
-            prev.unitPrice !== authPriceYuan ||
-            prev.title !== authTitle
+            prev.qty !== qty ||
+            prev.unitPrice !== nextPrice ||
+            prev.title !== nextTitle
           ) {
             activeItemsRef.current.set(cleanSkuId, {
               skuId: cleanSkuId,
-              title: authTitle,
-              qty: clampedQty,
-              unitPrice: authPriceYuan,
+              title: nextTitle,
+              qty,
+              unitPrice: nextPrice,
             });
             changed = true;
           }
-        } else if (prev) {
+        } else if (activeItemsRef.current.has(cleanSkuId)) {
           activeItemsRef.current.delete(cleanSkuId);
           changed = true;
         }
-        syncGuardState();
         if (changed) {
-          setCartTick((t) => t + 1);
+          syncGuardState();
+          notifyCartSubscribers();
         }
-        p.bridge.reportSkuQty(cleanSkuId, clampedQty, {
-          title: authTitle,
-          unitPrice: authPriceYuan,
-        });
-        return;
-      }
-      if (qty > 0) {
-        const prev = activeItemsRef.current.get(cleanSkuId);
-        activeItemsRef.current.set(cleanSkuId, {
-          skuId: cleanSkuId,
-          title: meta?.title || prev?.title || cleanSkuId,
-          qty,
-          unitPrice: meta?.unitPrice ?? prev?.unitPrice ?? 0,
-        });
-      } else {
-        activeItemsRef.current.delete(cleanSkuId);
-      }
-      syncGuardState();
-      p.bridge.reportSkuQty(cleanSkuId, qty, meta);
-    },
-    reportBudgetYuan(yuan) {
-      if (Number.isFinite(yuan) && yuan > 0) {
-        updateActiveBudgetCent(Math.round(yuan * 100));
-      }
-      p.bridge.reportBudgetYuan(yuan);
-    },
-    reportVariables(vars) {
-      if (vars && typeof vars === 'object') {
-        const unwrapped = unwrapOpenUiStateMap(vars);
-        Object.assign(latestVariablesRef.current, unwrapped);
-        updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
-        updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
-        p.bridge.reportVariables?.({ ...latestVariablesRef.current });
-      }
-    },
-    reportOverBudget(nextOver) {
-      setOverBudget((prev) => (prev === nextOver ? prev : nextOver));
-      p.bridge.reportOverBudget?.(nextOver);
-    },
-    isOverBudget() {
-      return overBudget;
-    },
-    getActiveItems() {
-      return Array.from(activeItemsRef.current.values());
-    },
-    hasReportedAuthoritativeRows() {
-      return reportedAuthoritativeSkusRef.current.size > 0;
-    },
-    triggerAssistantAction(prompt, extraVars) {
-      dispatchAssistantAction(prompt, extraVars);
-    },
-  };
+        bridgePropRef.current.reportSkuQty(cleanSkuId, qty, meta);
+      },
+      reportBudgetYuan(yuan) {
+        if (Number.isFinite(yuan) && yuan > 0) {
+          updateActiveBudgetCent(Math.round(yuan * 100));
+        }
+        bridgePropRef.current.reportBudgetYuan(yuan);
+      },
+      inspectSku(skuId, label) {
+        const cleanSkuId = String(skuId || '').trim();
+        if (!cleanSkuId) return;
+        const authSku = authorityItemsBySkuRef.current[cleanSkuId];
+        if (hasAuthorityRef.current && !authSku) return;
+        const resolvedLabel = String(label || authSku?.title || cleanSkuId).trim();
+        bridgePropRef.current.inspectSku?.(cleanSkuId, resolvedLabel);
+      },
+      reportVariables(vars) {
+        if (vars && typeof vars === 'object') {
+          const unwrapped = unwrapOpenUiStateMap(vars);
+          Object.assign(latestVariablesRef.current, unwrapped);
+          updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
+          updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
+          bridgePropRef.current.reportVariables?.({ ...latestVariablesRef.current });
+        }
+      },
+      reportOverBudget(nextOver) {
+        if (overBudgetRef.current !== nextOver) {
+          overBudgetRef.current = nextOver;
+          notifyCartSubscribers();
+        }
+        bridgePropRef.current.reportOverBudget?.(nextOver);
+      },
+      isOverBudget() {
+        return overBudgetRef.current;
+      },
+      reportBudgetDragging(dragging) {
+        const next = Boolean(dragging);
+        if (budgetDraggingRef.current !== next) {
+          budgetDraggingRef.current = next;
+          notifyCartSubscribers();
+        }
+      },
+      isBudgetDragging() {
+        return budgetDraggingRef.current;
+      },
+      subscribeCart(listener) {
+        cartSubscribersRef.current.add(listener);
+        return () => {
+          cartSubscribersRef.current.delete(listener);
+        };
+      },
+      getCartVersion() {
+        return cartVersionRef.current;
+      },
+      getActiveItems() {
+        return Array.from(activeItemsRef.current.values());
+      },
+      hasReportedAuthoritativeRows() {
+        return reportedAuthoritativeSkusRef.current.size > 0;
+      },
+      triggerAssistantAction(prompt, extraVars) {
+        dispatchAssistantAction(prompt, extraVars);
+      },
+    }),
+    [
+      dispatchAssistantAction,
+      notifyCartSubscribers,
+      syncGuardState,
+      updateActiveBudgetCent,
+      updateActivePeople,
+    ],
+  );
 
-  const onError = (errors: OpenUIError[]) => {
-    if (errors.length > 0 && !p.streaming) {
+  const onError = useCallback((errors: OpenUIError[]) => {
+    if (errors.length > 0 && !streamingRef.current) {
       console.warn('[OpenUI IntelligentUI]', errors);
     }
-  };
+  }, []);
 
-  const handleParseResult = (res: ParseResult | null) => {
-    const decls = res?.stateDeclarations;
-    if (!decls || typeof decls !== 'object') return;
-    let changed = false;
-    for (const [k, v] of Object.entries(decls)) {
-      if (!(k in latestVariablesRef.current)) {
-        latestVariablesRef.current[k] = v;
-        changed = true;
+  const handleParseResult = useCallback(
+    (res: ParseResult | null) => {
+      const decls = res?.stateDeclarations;
+      if (!decls || typeof decls !== 'object') return;
+      let changed = false;
+      for (const [k, v] of Object.entries(decls)) {
+        if (!(k in latestVariablesRef.current)) {
+          latestVariablesRef.current[k] = v;
+          changed = true;
+        }
       }
-    }
-    updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
-    updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
-    if (changed) {
-      p.bridge.reportVariables?.({ ...latestVariablesRef.current });
-    }
-  };
+      updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
+      updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
+      if (changed) {
+        bridgePropRef.current.reportVariables?.({ ...latestVariablesRef.current });
+      }
+    },
+    [updateActiveBudgetCent, updateActivePeople],
+  );
 
-  const handleStateUpdate = (state: Record<string, unknown>) => {
-    const unwrapped = unwrapOpenUiStateMap(state);
-    Object.assign(latestVariablesRef.current, unwrapped);
-    updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
-    updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
-    p.bridge.reportVariables?.({ ...latestVariablesRef.current });
-  };
+  const handleStateUpdate = useCallback(
+    (state: Record<string, unknown>) => {
+      const unwrapped = unwrapOpenUiStateMap(state);
+      Object.assign(latestVariablesRef.current, unwrapped);
+      updateActiveBudgetCent(readBudgetCentFromVars(latestVariablesRef.current));
+      updateActivePeople(readPeopleFromVars(latestVariablesRef.current));
+      bridgePropRef.current.reportVariables?.({ ...latestVariablesRef.current });
+    },
+    [updateActiveBudgetCent, updateActivePeople],
+  );
 
-  const handleAction = (event: ActionEvent) => {
-    if (event?.formState && typeof event.formState === 'object') {
-      Object.assign(latestVariablesRef.current, unwrapOpenUiStateMap(event.formState));
-    }
-    const prompt = extractOpenUiActionPrompt(event);
-    if (prompt) {
-      dispatchAssistantAction(prompt);
-    }
-  };
+  const handleAction = useCallback(
+    (event: ActionEvent) => {
+      if (event?.formState && typeof event.formState === 'object') {
+        Object.assign(latestVariablesRef.current, unwrapOpenUiStateMap(event.formState));
+      }
+      const prompt = extractOpenUiActionPrompt(event);
+      if (prompt) {
+        dispatchAssistantAction(prompt);
+      }
+    },
+    [dispatchAssistantAction],
+  );
 
   const readyResetKey = isCodeEmpty ? '' : `${resolvedDraftId}:${readyResetNonceRef.current}`;
 
@@ -965,7 +1381,7 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
           { value: runtimeBridge },
           React.createElement(Renderer, {
             key: readyResetNonceRef.current,
-            response: enforceReactiveLineTotalInCode(p.code, resolvedAuthority),
+            response: processedCode,
             library: effectiveLibrary,
             isStreaming: p.streaming,
             onParseResult: handleParseResult,

@@ -1,11 +1,13 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { z } from 'zod/v4';
 import {
@@ -31,6 +33,40 @@ export const AuthorityContext = createContext<OpenUiAuthoritySnapshot | null>(nu
 
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' && typeof document !== 'undefined' ? useLayoutEffect : useEffect;
+
+const NOOP_UNSUBSCRIBE = () => {};
+const SERVER_CART_SNAPSHOT = () => 0;
+
+function useCartBridgeTick(bridge: ReactOpenUiBridge | null): number {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => bridge?.subscribeCart?.(onStoreChange) ?? NOOP_UNSUBSCRIBE,
+    [bridge],
+  );
+  const getSnapshot = useCallback(() => bridge?.getCartVersion?.() ?? 0, [bridge]);
+  return useSyncExternalStore(subscribe, getSnapshot, SERVER_CART_SNAPSHOT);
+}
+
+function extractSanitizedSellingPoint(
+  rawSubtitle: unknown,
+  storeLabel: string,
+  specKey: string,
+  title: string,
+): string {
+  const raw = typeof rawSubtitle === 'string' ? rawSubtitle.trim() : '';
+  if (!raw) return '';
+  const cleaned = sanitizeUnlockedDisplayText(raw);
+  const parts = cleaned
+    .split(/[·|｜/]+/)
+    .map((part) => part.trim())
+    .filter((part) => {
+      if (!part || part.length < 2) return false;
+      if (part.includes('实时锁定价') || part.includes('实时库存')) return false;
+      if (part === storeLabel || part === specKey || part === title) return false;
+      if (/^(?:假店|假库存|黑店|库存|余量)\b/.test(part)) return false;
+      return true;
+    });
+  return parts.join(' · ');
+}
 
 export function extractOpenUiActionPrompt(event: ActionEvent | null | undefined): string {
   if (!event) return '';
@@ -158,6 +194,19 @@ export async function copyTextWithFallback(text: string): Promise<boolean> {
   return ok;
 }
 
+const QtyStepperSchema = z.object({
+  skuId: z.string().describe('Authoritative SKU ID from locked catalog'),
+  qty: reactive(z.number().describe('Reactive $variable bound to item quantity')),
+});
+
+const ProductThumbSchema = z.object({
+  skuId: z.string().describe('Authoritative SKU ID from locked catalog'),
+  aspectRatio: z
+    .number()
+    .optional()
+    .describe('Optional width/height ratio for the thumbnail frame (default 1)'),
+});
+
 const CampusProductRowSchema = z.object({
   skuId: z.string().describe('Authoritative SKU ID from locked catalog'),
   title: z.string().describe('Product title'),
@@ -217,11 +266,156 @@ const LegacyStackSchema = z.object({
   justify: z.string().optional(),
 });
 
+export function QtyStepperView({ props }: ComponentRenderProps<z.infer<typeof QtyStepperSchema>>) {
+  const bridge = useContext(CartBridgeContext);
+  const authority = useContext(AuthorityContext);
+  const field = useStateField(props.skuId || 'qty', props.qty);
+
+  const skuId = String(props.skuId || '').trim();
+  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+  const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
+  const authSku = hasAuthority && skuId ? authorityItemsBySku[skuId] : undefined;
+  const isUnknown = hasAuthority && !authSku;
+
+  const rawStock = authSku
+    ? Math.max(0, Math.trunc(toNum(authSku.available, 0)))
+    : isUnknown
+      ? 0
+      : 20;
+  const isSoldOut = isUnknown || (authSku ? rawStock <= 0 || authSku.tradable === false : false);
+  const maxCap = isSoldOut ? 0 : Math.min(20, rawStock);
+  const rawQty = Math.max(0, Math.trunc(toNum(field.value, 0)));
+  const qty = isSoldOut ? 0 : Math.min(rawQty, maxCap);
+  const unitPrice = authSku ? Math.max(0, Math.trunc(toNum(authSku.priceCent, 0))) / 100 : 0;
+  const resolvedTitle = authSku ? String(authSku.title || skuId).trim() : skuId || '商品';
+  const lastReportedRef = useRef<string>('');
+
+  useIsomorphicLayoutEffect(() => {
+    if (isUnknown || !bridge || !skuId) return;
+    const sig = `${skuId}|${qty}|${resolvedTitle}|${unitPrice}`;
+    if (lastReportedRef.current === sig) return;
+    lastReportedRef.current = sig;
+    bridge.reportSkuQty(skuId, qty, {
+      title: resolvedTitle,
+      unitPrice,
+    });
+  }, [bridge, isUnknown, skuId, resolvedTitle, unitPrice, qty]);
+
+  const setQty = (next: number) => {
+    if (isSoldOut || isUnknown) return;
+    const clamped = Math.max(0, Math.min(maxCap, Math.trunc(next)));
+    if (clamped !== qty) {
+      field.setValue(clamped);
+    }
+  };
+
+  return React.createElement(
+    'span',
+    {
+      className: `iui-atomic-stepper${isSoldOut ? ' is-disabled' : ''}`,
+      'data-sku-id': skuId,
+      ...(isUnknown ? { 'data-unverified-sku': skuId } : {}),
+      ...(isSoldOut && !isUnknown ? { 'data-sold-out': 'true' } : {}),
+    },
+    React.createElement(
+      'button',
+      {
+        type: 'button',
+        className: 'iui-stepper-btn',
+        'aria-label': `减少 ${resolvedTitle} 数量`,
+        disabled: isSoldOut || qty <= 0,
+        onClick: () => setQty(qty - 1),
+      },
+      '−',
+    ),
+    React.createElement(
+      'span',
+      { className: 'iui-stepper-value iui-tabular', 'aria-live': 'polite' },
+      String(qty),
+    ),
+    React.createElement(
+      'button',
+      {
+        type: 'button',
+        className: 'iui-stepper-btn',
+        'aria-label': `增加 ${resolvedTitle} 数量`,
+        disabled: isSoldOut || qty >= maxCap,
+        onClick: () => setQty(qty + 1),
+      },
+      '+',
+    ),
+    isSoldOut
+      ? React.createElement(
+          'span',
+          { className: 'iui-atomic-stepper__note' },
+          isUnknown ? '未核验' : '已售罄',
+        )
+      : null,
+  );
+}
+
+export function ProductThumbView({
+  props,
+}: ComponentRenderProps<z.infer<typeof ProductThumbSchema>>) {
+  const bridge = useContext(CartBridgeContext);
+  const authority = useContext(AuthorityContext);
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const skuId = String(props.skuId || '').trim();
+  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+  const authSku = skuId ? authorityItemsBySku[skuId] : undefined;
+  const rawImageUrl = authSku ? String(authSku.imageUrl || '').trim() : '';
+  const showImage = Boolean(authSku) && isSafeImageUrl(rawImageUrl) && !imgFailed;
+  const resolvedTitle = authSku ? String(authSku.title || skuId).trim() : skuId || '商品';
+  const ratio =
+    props.aspectRatio !== undefined &&
+    Number.isFinite(Number(props.aspectRatio)) &&
+    Number(props.aspectRatio) > 0
+      ? Math.max(0.5, Math.min(2.5, Number(props.aspectRatio)))
+      : 1;
+  const fallbackChar = resolvedTitle.replace(/[\s【】[\]()（）]/g, '').slice(0, 1) || '品';
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [rawImageUrl]);
+
+  return React.createElement(
+    'button',
+    {
+      type: 'button',
+      className: `iui-product-thumb${showImage ? ' has-image' : ' is-fallback'}`,
+      'data-sku-id': skuId,
+      'aria-label': `查看 ${resolvedTitle} 详情`,
+      disabled: !authSku,
+      style: { aspectRatio: String(ratio) },
+      onClick: () => {
+        if (authSku) {
+          bridge?.inspectSku?.(skuId, resolvedTitle);
+        }
+      },
+    },
+    showImage
+      ? React.createElement('img', {
+          className: 'iui-product-thumb__img',
+          src: rawImageUrl,
+          alt: resolvedTitle,
+          loading: 'lazy',
+          onError: () => setImgFailed(true),
+        })
+      : React.createElement(
+          'span',
+          { className: 'iui-product-thumb__fallback', 'aria-hidden': 'true' },
+          fallbackChar,
+        ),
+  );
+}
+
 export function CampusProductRowView({
   props,
 }: ComponentRenderProps<z.infer<typeof CampusProductRowSchema>>) {
   const bridge = useContext(CartBridgeContext);
   const authority = useContext(AuthorityContext);
+  useCartBridgeTick(bridge);
   const field = useStateField(props.skuId || 'qty', props.qty);
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -250,16 +444,28 @@ export function CampusProductRowView({
   const resolvedStoreLabel = authSku
     ? String(authSku.storeName || authSku.merchantName || '').trim()
     : '';
-  const resolvedSubtitle = authSku
+  const resolvedSpecKey = authSku ? String(authSku.specKey || '').trim() : '';
+  const lockedMetaSubtitle = authSku
     ? [
         resolvedStoreLabel,
-        String(authSku.specKey || '').trim(),
+        resolvedSpecKey,
         `¥${unitPrice.toFixed(2)}`,
         isSoldOut ? '已售罄' : `库存 ${rawStock}`,
       ]
         .filter(Boolean)
         .join(' · ')
     : String(props.subtitle || '');
+  const sanitizedSellingPoint = authSku
+    ? extractSanitizedSellingPoint(
+        props.subtitle,
+        resolvedStoreLabel,
+        resolvedSpecKey,
+        resolvedTitle,
+      )
+    : '';
+  const resolvedSubtitle = sanitizedSellingPoint
+    ? `${lockedMetaSubtitle} · ${sanitizedSellingPoint}`
+    : lockedMetaSubtitle;
   const resolvedImageUrl = authSku
     ? String(authSku.imageUrl || '').trim()
     : hasAuthority
@@ -278,14 +484,16 @@ export function CampusProductRowView({
     setImgFailed(false);
   }, [resolvedImageUrl]);
 
+  const lastReportedRef = useRef<string>('');
   useIsomorphicLayoutEffect(() => {
-    if (isUnverifiedBlocked) return;
-    if (bridge && skuId) {
-      bridge.reportSkuQty(skuId, qty, {
-        title: resolvedTitle || skuId,
-        unitPrice,
-      });
-    }
+    if (isUnverifiedBlocked || !bridge || !skuId) return;
+    const sig = `${skuId}|${qty}|${resolvedTitle}|${unitPrice}`;
+    if (lastReportedRef.current === sig) return;
+    lastReportedRef.current = sig;
+    bridge.reportSkuQty(skuId, qty, {
+      title: resolvedTitle || skuId,
+      unitPrice,
+    });
   }, [bridge, isUnverifiedBlocked, skuId, resolvedTitle, unitPrice, qty]);
 
   if (isUnverifiedBlocked) {
@@ -315,6 +523,12 @@ export function CampusProductRowView({
     }
   };
 
+  const handleInspect = () => {
+    if (skuId) {
+      bridge?.inspectSku?.(skuId, resolvedTitle || skuId);
+    }
+  };
+
   const showImage = isSafeImageUrl(resolvedImageUrl) && !imgFailed;
 
   return React.createElement(
@@ -337,21 +551,38 @@ export function CampusProductRowView({
         style: { flex: '1', minWidth: '0', gap: '12px' },
       },
       showImage
-        ? React.createElement('img', {
-            src: resolvedImageUrl,
-            alt: resolvedTitle || '商品图',
-            loading: 'lazy',
-            onError: () => setImgFailed(true),
-            style: {
-              width: '48px',
-              height: '48px',
-              borderRadius: '11px',
-              objectFit: 'cover',
-              flexShrink: 0,
-              border: '1px solid var(--openui-border-default, rgba(0, 0, 0, 0.08))',
-              background: 'var(--openui-sunk, #f7f7f7)',
+        ? React.createElement(
+            'button',
+            {
+              type: 'button',
+              className: 'iui-campus-row__thumb-btn',
+              'aria-label': `查看 ${resolvedTitle} 详情`,
+              onClick: handleInspect,
+              style: {
+                padding: 0,
+                border: 0,
+                background: 'transparent',
+                cursor: 'pointer',
+                flexShrink: 0,
+                lineHeight: 0,
+              },
             },
-          })
+            React.createElement('img', {
+              src: resolvedImageUrl,
+              alt: resolvedTitle || '商品图',
+              loading: 'lazy',
+              onError: () => setImgFailed(true),
+              style: {
+                width: '48px',
+                height: '48px',
+                borderRadius: '11px',
+                objectFit: 'cover',
+                display: 'block',
+                border: '1px solid var(--openui-border-default, rgba(0, 0, 0, 0.08))',
+                background: 'var(--openui-sunk, #f7f7f7)',
+              },
+            }),
+          )
         : null,
       React.createElement(
         'div',
@@ -360,9 +591,20 @@ export function CampusProductRowView({
           style: { flex: '1', minWidth: '0', gap: '4px' },
         },
         React.createElement(
-          'span',
+          'button',
           {
-            className: `iui-text iui-text-sm iui-clamp-1 ${isSelected ? 'iui-weight-semibold iui-tone-primary' : 'iui-weight-medium iui-tone-secondary'}`,
+            type: 'button',
+            className: `iui-campus-row__title-btn iui-text iui-text-sm iui-clamp-1 ${isSelected ? 'iui-weight-semibold iui-tone-primary' : 'iui-weight-medium iui-tone-secondary'}`,
+            onClick: handleInspect,
+            style: {
+              padding: 0,
+              border: 0,
+              background: 'transparent',
+              textAlign: 'left',
+              cursor: 'pointer',
+              font: 'inherit',
+              color: 'inherit',
+            },
           },
           resolvedTitle,
         ),
@@ -535,9 +777,13 @@ function computeAuthoritativeCartTotals(
 /**
  * Frame-rate-independent exponential spring interpolator for 60/120fps visual fluidity.
  * Initializes synchronously to `target` so SSR (`renderToStaticMarkup`) and first paint are exact,
- * and settles strictly to exact `target` within ~160ms.
+ * snaps instantaneously when `immediate` is true (active pointer drag), and springs smoothly on discrete jumps.
  */
-function useSpringNumber(target: number, speed = 24): { value: number; moving: boolean } {
+function useSpringNumber(
+  target: number,
+  speed = 24,
+  immediate = false,
+): { value: number; moving: boolean } {
   const safeTarget = Number.isFinite(target) ? target : 0;
   const [state, setState] = useState<{ value: number; moving: boolean }>({
     value: safeTarget,
@@ -552,12 +798,20 @@ function useSpringNumber(target: number, speed = 24): { value: number; moving: b
 
   useEffect(() => {
     if (
+      immediate ||
       typeof window === 'undefined' ||
       typeof window.requestAnimationFrame !== 'function' ||
       window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
     ) {
+      if (rafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+        lastTsRef.current = null;
+      }
       currentRef.current = safeTarget;
-      setState({ value: safeTarget, moving: false });
+      setState((prev) =>
+        prev.value === safeTarget && !prev.moving ? prev : { value: safeTarget, moving: false },
+      );
       return;
     }
     if (Math.abs(safeTarget - currentRef.current) < 0.004) {
@@ -593,7 +847,7 @@ function useSpringNumber(target: number, speed = 24): { value: number; moving: b
     };
 
     rafRef.current = window.requestAnimationFrame(step);
-  }, [safeTarget, speed]);
+  }, [safeTarget, speed, immediate]);
 
   useEffect(
     () => () => {
@@ -605,7 +859,7 @@ function useSpringNumber(target: number, speed = 24): { value: number; moving: b
     [],
   );
 
-  return state;
+  return immediate ? { value: safeTarget, moving: false } : state;
 }
 
 export function CampusBudgetSliderView({
@@ -613,6 +867,7 @@ export function CampusBudgetSliderView({
 }: ComponentRenderProps<z.infer<typeof CampusBudgetSliderSchema>>) {
   const bridge = useContext(CartBridgeContext);
   const authority = useContext(AuthorityContext);
+  useCartBridgeTick(bridge);
   const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
   const field = useStateField(props.label || 'budget', props.value);
   const minVal = toNum(props.min, 0);
@@ -657,9 +912,6 @@ export function CampusBudgetSliderView({
 
   const [isDragging, setIsDragging] = useState(false);
   const [isSnapped, setIsSnapped] = useState(false);
-  const [thumbScale, setThumbScale] = useState<{ sx: number; sy: number }>({ sx: 1, sy: 1 });
-  const lastDragRef = useRef<{ val: number; ts: number }>({ val: curVal, ts: 0 });
-  const squishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isOver = isBudgetSlider && totalYuan > 0 && curVal < totalYuan;
@@ -685,11 +937,27 @@ export function CampusBudgetSliderView({
 
   useEffect(
     () => () => {
-      if (squishTimerRef.current !== null) clearTimeout(squishTimerRef.current);
       if (snapTimerRef.current !== null) clearTimeout(snapTimerRef.current);
+      if (isBudgetSlider) {
+        bridge?.reportBudgetDragging?.(false);
+      }
     },
-    [],
+    [bridge, isBudgetSlider],
   );
+
+  const handleDragStart = () => {
+    setIsDragging(true);
+    if (isBudgetSlider) {
+      bridge?.reportBudgetDragging?.(true);
+    }
+  };
+
+  const handleDragEnd = () => {
+    setIsDragging(false);
+    if (isBudgetSlider) {
+      bridge?.reportBudgetDragging?.(false);
+    }
+  };
 
   const handleSliderChange = (ev: React.ChangeEvent<HTMLInputElement>) => {
     let next = Number(ev.target.value);
@@ -713,24 +981,6 @@ export function CampusBudgetSliderView({
       }, 320);
     }
 
-    // Velocity-sensitive liquid droplet thumb stretch & spring settle
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const dt = Math.max(8, now - (lastDragRef.current.ts || now - 16));
-    const velocity = Math.abs(next - lastDragRef.current.val) / span / (dt / 1000);
-    lastDragRef.current = { val: next, ts: now };
-    const stretch = Math.min(0.14, velocity * 0.045);
-    if (stretch > 0.015) {
-      setThumbScale({
-        sx: Number((1 + stretch).toFixed(3)),
-        sy: Number((1 - stretch * 0.65).toFixed(3)),
-      });
-      if (squishTimerRef.current !== null) clearTimeout(squishTimerRef.current);
-      squishTimerRef.current = setTimeout(() => {
-        setThumbScale({ sx: 1, sy: 1 });
-        squishTimerRef.current = null;
-      }, 120);
-    }
-
     field.setValue(next);
   };
 
@@ -752,15 +1002,29 @@ export function CampusBudgetSliderView({
     },
     React.createElement(
       'div',
-      { className: 'iui-slider-head' },
+      { className: 'iui-slider-head', style: { gap: '8px', flexWrap: 'nowrap' } },
       React.createElement(
         'div',
-        { className: 'iui-slider-title-group' },
-        React.createElement('span', { className: 'iui-control-label' }, cleanLabel),
+        {
+          className: 'iui-slider-title-group',
+          style: { minWidth: 0, flexWrap: 'nowrap', overflow: 'hidden' },
+        },
+        React.createElement(
+          'span',
+          { className: 'iui-control-label', style: { whiteSpace: 'nowrap', flexShrink: 0 } },
+          cleanLabel,
+        ),
         costPct !== null
           ? React.createElement(
               'span',
-              { className: `iui-slider-anchor-hint ${toneClass}` },
+              {
+                className: `iui-slider-anchor-hint ${toneClass}`,
+                style: {
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  fontVariantNumeric: 'tabular-nums',
+                },
+              },
               isOver
                 ? `距花费线差 ¥${(totalYuan - curVal).toFixed(2)}`
                 : Math.abs(curVal - (breakevenVal ?? 0)) < 0.01
@@ -769,16 +1033,19 @@ export function CampusBudgetSliderView({
             )
           : null,
       ),
-      React.createElement('span', { className: `iui-slider-value ${toneClass}` }, displayValueText),
+      React.createElement(
+        'span',
+        {
+          className: `iui-slider-value ${toneClass}`,
+          style: { whiteSpace: 'nowrap', flexShrink: 0, fontVariantNumeric: 'tabular-nums' },
+        },
+        displayValueText,
+      ),
     ),
     React.createElement(
       'div',
       {
         className: `iui-slider-track-wrap${hasCostPin ? ' has-cost-pin' : ''}`,
-        style: {
-          ['--iui-thumb-sx' as any]: String(thumbScale.sx),
-          ['--iui-thumb-sy' as any]: String(thumbScale.sy),
-        },
       },
       React.createElement(
         'div',
@@ -812,7 +1079,7 @@ export function CampusBudgetSliderView({
             {
               className: `iui-slider-cost-pin ${toneClass}`,
               style: {
-                left: `calc(${costPct.toFixed(2)}% + ${((50 - costPct) * 0.18).toFixed(2)}px)`,
+                left: `calc(${costPct.toFixed(2)}% + ${((50 - costPct) * 0.2).toFixed(2)}px)`,
               },
               'aria-hidden': 'true',
             },
@@ -837,7 +1104,7 @@ export function CampusBudgetSliderView({
         {
           className: `iui-slider-thumb-visual ${toneClass}${isDragging ? ' is-dragging' : ''}${isSnapped ? ' is-snapped' : ''}`,
           style: {
-            left: `calc(${pct.toFixed(2)}% + ${((50 - pct) * 0.18).toFixed(2)}px)`,
+            left: `calc(${pct.toFixed(2)}% + ${((50 - pct) * 0.2).toFixed(2)}px)`,
           },
           'aria-hidden': 'true',
         },
@@ -851,19 +1118,10 @@ export function CampusBudgetSliderView({
         step: stepVal,
         value: curVal,
         'aria-label': cleanLabel || '滑杆调节',
-        onPointerDown: () => setIsDragging(true),
-        onPointerUp: () => {
-          setIsDragging(false);
-          setThumbScale({ sx: 1, sy: 1 });
-        },
-        onPointerCancel: () => {
-          setIsDragging(false);
-          setThumbScale({ sx: 1, sy: 1 });
-        },
-        onBlur: () => {
-          setIsDragging(false);
-          setThumbScale({ sx: 1, sy: 1 });
-        },
+        onPointerDown: handleDragStart,
+        onPointerUp: handleDragEnd,
+        onPointerCancel: handleDragEnd,
+        onBlur: handleDragEnd,
         onChange: handleSliderChange,
       }),
     ),
@@ -875,7 +1133,8 @@ export function CampusBudgetSummaryView({
 }: ComponentRenderProps<z.infer<typeof CampusBudgetSummarySchema>>) {
   const bridge = useContext(CartBridgeContext);
   const authority = useContext(AuthorityContext);
-  const [aaCopied, setAaCopied] = useState(false);
+  useCartBridgeTick(bridge);
+  const [aaCopyState, setAaCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [overBump, setOverBump] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -902,9 +1161,10 @@ export function CampusBudgetSummaryView({
   const remain = Number((budget - total).toFixed(2));
   const over = hasBudget && total > budget;
 
-  // Smooth spring-damped visual numbers & continuous sub-pixel liquid meniscus
-  const budgetSpring = useSpringNumber(budget, 26);
-  const totalSpring = useSpringNumber(total, 26);
+  // Instant 1:1 tracking while dragging slider; smooth spring settle on discrete jumps
+  const isBudgetDragging = Boolean(bridge?.isBudgetDragging?.());
+  const budgetSpring = useSpringNumber(budget, 26, isBudgetDragging);
+  const totalSpring = useSpringNumber(total, 26, false);
   const animBudget = hasBudget ? Math.max(0.01, budgetSpring.value) : 0;
   const animTotal = Math.max(0, totalSpring.value);
   const animRemain = animBudget - animTotal;
@@ -961,17 +1221,25 @@ export function CampusBudgetSummaryView({
     if (people <= 1 || total <= 0) return;
     const billText = buildDormAaBillText(total, people, bridge?.getActiveItems?.() || []);
     const copied = await copyTextWithFallback(billText);
-    if (copied || typeof document !== 'undefined') {
-      setAaCopied(true);
-      if (copyTimerRef.current !== null) {
-        clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = setTimeout(() => {
-        setAaCopied(false);
-        copyTimerRef.current = null;
-      }, 2000);
+    setAaCopyState(copied ? 'copied' : 'failed');
+    if (copyTimerRef.current !== null) {
+      clearTimeout(copyTimerRef.current);
     }
+    copyTimerRef.current = setTimeout(() => {
+      setAaCopyState('idle');
+      copyTimerRef.current = null;
+    }, 2000);
   };
+
+  const aaCopyBtnClass = `iui-micro-action-pill${
+    aaCopyState === 'copied' ? ' is-copied' : aaCopyState === 'failed' ? ' is-danger' : ''
+  }`;
+  const aaCopyBtnText =
+    aaCopyState === 'copied'
+      ? '已复制 ✓'
+      : aaCopyState === 'failed'
+        ? '复制失败，请手动复制'
+        : '复制群 AA 账单';
 
   if (!hasBudget) {
     return React.createElement(
@@ -1020,10 +1288,10 @@ export function CampusBudgetSummaryView({
               'button',
               {
                 type: 'button',
-                className: `iui-micro-action-pill${aaCopied ? ' is-copied' : ''}`,
+                className: aaCopyBtnClass,
                 onClick: handleCopyAaBill,
               },
-              aaCopied ? '已复制 ✓' : '复制群 AA 账单',
+              aaCopyBtnText,
             ),
           )
         : null,
@@ -1158,10 +1426,10 @@ export function CampusBudgetSummaryView({
             'button',
             {
               type: 'button',
-              className: `iui-micro-action-pill${aaCopied ? ' is-copied' : ''}`,
+              className: aaCopyBtnClass,
               onClick: handleCopyAaBill,
             },
-            aaCopied ? '已复制 ✓' : '复制群 AA 账单',
+            aaCopyBtnText,
           ),
         )
       : null,
@@ -1175,7 +1443,7 @@ export function CampusCaffeineSandboxView({
   const field = useStateField('sleepHour', props.sleepHour);
   const rawSleep = toNum(field.value, 24);
   const sleepHour = Math.max(21, Math.min(27, rawSleep));
-  const sliderVal = Math.max(22, Math.min(27, sleepHour));
+  const sliderVal = sleepHour;
   const startHour =
     props.intakeHour !== undefined && Number.isFinite(Number(props.intakeHour))
       ? Math.max(8, Math.min(23, toNum(props.intakeHour, 20)))
@@ -1203,7 +1471,8 @@ export function CampusCaffeineSandboxView({
     statusClass = 'is-warn';
   }
 
-  const windowSpan = Math.max(9, Math.min(14, Math.max(9, sleepHour - startHour + 1.5)));
+  // Keep X-axis window fixed (independent of sleepHour) so dragging only moves the vertical marker line
+  const windowSpan = Math.max(9, Math.min(14, 28 - startHour));
   const yMax = Math.max(120, Math.ceil(Math.max(totalMg, 65) / 20) * 20);
   const padL = 12;
   const padR = 12;
@@ -1229,7 +1498,7 @@ export function CampusCaffeineSandboxView({
   const bedX = Number(mapX(sleepHour).toFixed(1));
   const bedY = Number(mapY(residualMg).toFixed(1));
   const bedLabelAnchor = bedX > 290 ? 'end' : bedX < 70 ? 'start' : 'middle';
-  const sliderPct = Math.max(0, Math.min(100, ((sliderVal - 22) / (27 - 22)) * 100));
+  const sliderPct = Math.max(0, Math.min(100, ((sliderVal - 21) / (27 - 21)) * 100));
 
   return React.createElement(
     'div',
@@ -1345,13 +1614,24 @@ export function CampusCaffeineSandboxView({
           { className: 'iui-slider-rail', 'aria-hidden': 'true' },
           React.createElement('div', {
             className: 'iui-slider-fill',
-            style: { width: `${sliderPct}%` },
+            style: { width: `${sliderPct.toFixed(2)}%` },
           }),
+        ),
+        React.createElement(
+          'div',
+          {
+            className: 'iui-slider-thumb-visual is-neutral',
+            style: {
+              left: `calc(${sliderPct.toFixed(2)}% + ${((50 - sliderPct) * 0.2).toFixed(2)}px)`,
+            },
+            'aria-hidden': 'true',
+          },
+          React.createElement('span', { className: 'iui-slider-thumb-visual__core' }),
         ),
         React.createElement('input', {
           type: 'range',
-          className: 'iui-slider-native',
-          min: 22,
+          className: 'iui-slider-native is-custom-thumb',
+          min: 21,
           max: 27,
           step: 0.5,
           value: sliderVal,
@@ -1373,11 +1653,13 @@ export function CampusPickupRouteBarView({
 }: ComponentRenderProps<z.infer<typeof CampusPickupRouteBarSchema>>) {
   const bridge = useContext(CartBridgeContext);
   const authority = useContext(AuthorityContext);
+  const cartTick = useCartBridgeTick(bridge);
   const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
   const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
   const rawPropStores = Array.isArray(props.stores) ? props.stores : [];
 
   const activeStores = useMemo(() => {
+    void cartTick;
     if (!hasAuthority) {
       return rawPropStores.filter((s) => s && toNum(s.itemCount, 0) > 0);
     }
@@ -1442,7 +1724,7 @@ export function CampusPickupRouteBarView({
       return Array.from(grouped.values());
     }
     return rawPropStores.filter((s) => s && toNum(s.itemCount, 0) > 0);
-  }, [hasAuthority, authorityItemsBySku, authority, bridge, rawPropStores]);
+  }, [hasAuthority, authorityItemsBySku, authority, bridge, rawPropStores, cartTick]);
 
   if (activeStores.length === 0) return null;
 
@@ -1505,6 +1787,22 @@ export function CampusPickupRouteBarView({
   );
 }
 
+const QtyStepper = defineComponent({
+  name: 'QtyStepper',
+  description:
+    'Ultra-thin borderless 36x36 quantity stepper bound to $qty and synchronized with authoritative cart totals.',
+  props: QtyStepperSchema,
+  component: QtyStepperView,
+});
+
+const ProductThumb = defineComponent({
+  name: 'ProductThumb',
+  description:
+    'Authoritative product thumbnail reading imageUrl strictly from locked snapshot; clicks open SKU detail.',
+  props: ProductThumbSchema,
+  component: ProductThumbView,
+});
+
 const CampusBudgetSummary = defineComponent({
   name: 'CampusBudgetSummary',
   description:
@@ -1566,6 +1864,8 @@ const LegacyStackCompat = defineComponent({
 });
 
 export const campusMicroToolComponents = [
+  QtyStepper,
+  ProductThumb,
   CampusBudgetSummary,
   CampusProductRow,
   CampusBudgetSlider,
