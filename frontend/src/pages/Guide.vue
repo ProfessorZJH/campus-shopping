@@ -88,12 +88,13 @@ export function preloadOpenUiHost() {
   if (openUiPreloadScheduled || typeof window === 'undefined') return false;
   openUiPreloadScheduled = true;
   const trigger = () => {
+    void import('../genui/iui/IntelligentUiBlock.vue').catch(() => {});
     void import('../genui/openui/OpenUiHost.vue').catch(() => {});
   };
   if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(trigger, { timeout: 600 });
+    window.requestIdleCallback(trigger, { timeout: 300 });
   } else {
-    const timer = setTimeout(trigger, 150);
+    const timer = setTimeout(trigger, 60);
     if (timer && typeof timer === 'object' && typeof timer.unref === 'function') {
       timer.unref();
     }
@@ -1835,6 +1836,7 @@ export default {
               ) {
                 liveIuiLeadSplitLen = streamingText.value.length;
               }
+              const isFirstIuiMount = !liveIuiBlock;
               const prevProps = liveIuiBlock?.props || {};
               const nextOpenui = resolveNextOpenUiSource(prevProps.openui, payload);
               const { openuiDelta: _openuiDelta, ...persistedPayload } = payload;
@@ -1857,6 +1859,26 @@ export default {
                   streaming: true,
                 },
               };
+              const displayedBeforeIui = livePacer.getDisplayed();
+              if (isFirstIuiMount && displayedBeforeIui.trim()) {
+                const alreadyVisibleLead =
+                  liveIuiLeadSplitLen !== null
+                    ? displayedBeforeIui.slice(0, liveIuiLeadSplitLen)
+                    : displayedBeforeIui;
+                if (alreadyVisibleLead.trim()) {
+                  liveBlockPacer.seedDisplayed([
+                    {
+                      id: 'blk-md-lead',
+                      index: 0,
+                      kind: 'markdown',
+                      component: null,
+                      status: 'streaming',
+                      text: alreadyVisibleLead,
+                      props: null,
+                    },
+                  ]);
+                }
+              }
               pushLiveInterleavedIuiBlocks();
             }
           },

@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-import math, re, sys, threading, time, unicodedata
+import math, re, threading, time, unicodedata
 from typing import Any
 
 import httpx
@@ -13,7 +13,13 @@ from .config import Settings
 from .egress import audit, minimized
 from .http_limits import bounded_json
 from .observability import failure, observed
-from .provider_http import build_outbound_headers, sanitized_http_error, validate_outbound_url
+from .provider_http import (
+    DeadlineExceededError,
+    build_outbound_headers,
+    request_deadline_mono,
+    sanitized_http_error,
+    validate_outbound_url,
+)
 from .ranking import reciprocal_rank_contribution, reciprocal_rank_fusion, stable_top_k
 from .retrieval import INTERNAL_SNIPPET, INTERNAL_TITLE, KnowledgeStore, bm25, current_knowledge_vector_meta
 from .vector_backend import VectorFilterSpec, matches_structured_attributes, parse_attribute_tokens
@@ -211,16 +217,36 @@ class CrossEncoderReranker:
         with self._cb_lock:
             if time.monotonic() < self._circuit_open_until:
                 raise RerankerCircuitOpenError('远端重排服务软熔断开启')
+        now = time.monotonic()
+        outer_dl = request_deadline_mono.get()
+        if outer_dl is not None:
+            rem = outer_dl - now
+            if rem <= 0.0:
+                raise DeadlineExceededError('轮次截止时间已耗尽')
+            eff_timeout = min(10.0, max(0.05, rem))
+        else:
+            eff_timeout = 10.0
+        eff_deadline = now + eff_timeout
         s = self.settings
         adapter = 'DASHSCOPE' if ('dashscope.aliyuncs.com' in s.reranker_url.lower() and not s.reranker_url.rstrip('/').endswith('/rerank')) else 'OPENAI_COMPAT'
         url = resolve_rerank_url(s.reranker_url, adapter=adapter, trusted_http_hosts=s.trusted_http_hosts, label='Reranker')
         payload = build_rerank_payload(s.reranker_model, minimized(query, 'question'), docs, top_n=len(docs), adapter=adapter)
         audit(url, 'rerank', len(docs), payload)
-        shim_bj = getattr(sys.modules.get('app.reranker'), 'bounded_json', _DEFAULT_BOUNDED_JSON)
-        eff_bj = shim_bj if shim_bj is not _DEFAULT_BOUNDED_JSON else bounded_json
         try:
             with self._client() as client:
-                data = eff_bj(client, 'POST', url, limit=2_097_152, headers=build_outbound_headers(s.reranker_key), json=payload)
+                if bounded_json is _DEFAULT_BOUNDED_JSON:
+                    data = bounded_json(
+                        client,
+                        'POST',
+                        url,
+                        limit=2_097_152,
+                        headers=build_outbound_headers(s.reranker_key),
+                        deadline=eff_deadline,
+                        timeout=eff_timeout,
+                        json=payload,
+                    )
+                else:
+                    data = bounded_json(client, 'POST', url, limit=2_097_152, headers=build_outbound_headers(s.reranker_key), json=payload)
         except httpx.HTTPError as err:
             self._record_failure(); raise sanitized_http_error(err, 'reranker') from None
         except (ValueError, OSError):

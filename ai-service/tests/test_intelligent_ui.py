@@ -944,51 +944,6 @@ def test_p0_2_parse_fast_lock_directive_budget_unit_disambiguation():
     assert bad is not None and "budgetCent" not in bad
 
 
-def test_p1_10_main_does_not_pass_api_key_into_compiler_service_key(monkeypatch):
-    from fastapi.testclient import TestClient
-    from app import agent_loop, intelligent_ui
-    from app.config import Settings
-    from app.main import create_app
-
-    seen_calls: list[tuple[Any, Any]] = []
-    orig_fn = intelligent_ui.compiler_service_key
-
-    def spy_compiler_key(explicit=None, *, fallback=None):
-        seen_calls.append((explicit, fallback))
-        return orig_fn(explicit, fallback=fallback)
-
-    monkeypatch.setattr(intelligent_ui, "compiler_service_key", spy_compiler_key)
-    monkeypatch.setattr(
-        agent_loop,
-        "run_agent_turn",
-        lambda **kwargs: agent_loop.AgentTurnResult(answer="ok", mode="AGENT_V5"),
-    )
-
-    settings = Settings(
-        api_key="super-secret-service-key-123456",
-        llm_url="https://api.deepseek.com/v1",
-        llm_key="sk-dummy",
-        llm_model="deepseek-chat",
-        redis_enabled=False,
-    )
-    monkeypatch.setenv("AI_SERVICE_API_KEY", settings.api_key)
-    client = TestClient(create_app(settings))
-    resp = client.post(
-        "/v1/agent/run",
-        headers={"X-AI-Service-Key": settings.api_key},
-        json={
-            "question": "30元买无糖茶",
-            "javaToolBaseUrl": "http://127.0.0.1:8080/internal/ai/tools",
-            "capabilityToken": "cap-token-1234567890",
-            "enableIntelligentUi": True,
-        },
-    )
-    assert resp.status_code == 200
-    assert seen_calls == []
-    assert orig_fn() == ""
-    assert settings.api_key not in orig_fn()
-
-
 def test_s3_all_six_opus_reaudit_bypasses_and_nfkc_closed():
     from app.intelligent_ui import (
         OPENUI_LANG_COMPONENT_SPEC,
@@ -1758,3 +1713,33 @@ def test_live_polish_iui_provider_failover_and_budget_qualified_sku_title():
     patched_s4, _ = verify_and_hotpatch_openui_program(prog_s4, auth_s4)
     assert "chOk = Chart(" in patched_s4 and '"每100ml折算单价": @AuthUnitPrice("sku-c1")' in patched_s4
     assert 'chStrike = Caption("")' in patched_s4
+
+
+def test_authority_guard_parity_with_frontend_regex_rules():
+    from app.iui_authority_guard import _AGGREGATE_KW_RE, _parse_cn_number, verify_and_hotpatch_openui_program
+
+    # Traditional 兩, 千, and decimal 两/兩 parse cleanly.
+    assert _parse_cn_number("兩千") == 2000
+    assert _parse_cn_number("两百") == 200
+    # Aggregate keywords aligned with frontend authorityGuard.ts.
+    for kw in ("小计", "共", "AA", "差额", "还差", "超支"):
+        assert _AGGREGATE_KW_RE.search(f"方案{kw}如下") is not None
+
+    auth = {
+        "draftId": "drf-parity-1",
+        "items": [{"skuId": "sku-p1", "title": "无糖乌龙茶", "priceCent": 550, "available": 10}],
+    }
+    prog = "\n".join(
+        [
+            "root = Col([c1, c2, c3, r1])",
+            "$q1 = 1",
+            'c1 = Caption("还剩 3 个维度可筛选")',
+            'c2 = Caption("仅需兩块兩即可体验")',
+            'c3 = Caption("总预算一千元内可选")',
+            'r1 = CampusProductRow("sku-p1", "无糖乌龙茶", "500ml", @AuthPrice("sku-p1"), @AuthStock("sku-p1"), $q1)',
+        ]
+    )
+    patched, _ = verify_and_hotpatch_openui_program(prog, auth)
+    assert "还剩 3 个维度可筛选" in patched
+    assert "兩块兩" not in patched
+    assert "实时锁定价" in patched

@@ -618,3 +618,21 @@ test('non-contract upload results are recorded as failures and block saving', as
     assert.equal(vm.busy.value, false);
   }
 });
+
+test('shared media URL guard rejects non-string and whitespace-padded values', async () => {
+  const { uploadedImageUrl } = await import('../src/services/media-url.js');
+  const ok = '/media/qiniu/3f2504e0-4f89-41d3-9a0c-0305e82c3301.png';
+  assert.equal(uploadedImageUrl(ok), ok);
+  assert.equal(
+    uploadedImageUrl('/media/550e8400-e29b-41d4-a716-446655440000.png'),
+    '/media/550e8400-e29b-41d4-a716-446655440000.png',
+  );
+  for (const value of [null, undefined, 42, {}, [], { url: ok }, true]) {
+    assert.equal(uploadedImageUrl(value), '', '非字符串必须拒绝：' + String(value));
+  }
+  for (const value of [ok + '\n', ok + '\r', '\t' + ok, ' ' + ok + ' ', ok + '\u00a0']) {
+    assert.equal(uploadedImageUrl(value), '', '前后空白/换行必须拒绝且不归一化');
+  }
+  // 不接受把非法值“修好”：返回值只能是原样合法值或空串。
+  assert.equal(uploadedImageUrl('  /media/550e8400-e29b-41d4-a716-446655440000.png'), '');
+});

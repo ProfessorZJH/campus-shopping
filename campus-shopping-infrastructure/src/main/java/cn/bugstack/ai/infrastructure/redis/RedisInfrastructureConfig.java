@@ -4,7 +4,6 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Set;
-import lombok.extern.slf4j.Slf4j;
 import org.redisson.Redisson;
 import org.redisson.api.RedissonClient;
 import org.redisson.config.Config;
@@ -14,7 +13,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /** 显式单 Redis 连接配置（ADR-026），不借助 Starter 自动创建额外的连接工厂。 */
-@Slf4j
 @Configuration
 @ConditionalOnProperty(name = "campus.redis.enabled", havingValue = "true", matchIfMissing = true)
 public class RedisInfrastructureConfig {
@@ -26,39 +24,13 @@ public class RedisInfrastructureConfig {
         @Value("${campus.redis.address:}") String address,
         @Value("${campus.redis.username:}") String username,
         @Value("${campus.redis.password:}") String password,
-        @Value("${campus.redis.security-address:}") String legacySecurityAddress,
-        @Value("${campus.redis.security-username:}") String legacySecurityUsername,
-        @Value("${campus.redis.security-password:}") String legacySecurityPassword,
         @Value("${campus.redis.namespace:cs:dev}") String namespace
     ) {
         if (namespace == null || !namespace.matches("[a-zA-Z0-9:_-]{3,80}")) {
             throw new IllegalArgumentException("Redis namespace 无效");
         }
-        String resolvedAddress = resolveAddress(address, legacySecurityAddress);
-        String resolvedUsername = firstNonBlank(username, legacySecurityUsername);
-        String resolvedPassword = firstNonBlank(password, legacySecurityPassword);
-        return new RedisClients(client(resolvedAddress, resolvedUsername, resolvedPassword), namespace);
-    }
-
-    static String resolveAddress(String address, String legacySecurityAddress) {
-        if (address != null && !address.isBlank()) {
-            return address.trim();
-        }
-        if (legacySecurityAddress != null && !legacySecurityAddress.isBlank()) {
-            log.warn("redis_legacy_security_address_fallback message=请尽快迁移至单一 REDIS_ADDRESS / campus.redis.address 配置");
-            return legacySecurityAddress.trim();
-        }
-        return DEFAULT_LOCAL_REDIS_ADDRESS;
-    }
-
-    private static String firstNonBlank(String primary, String legacyFallback) {
-        if (primary != null && !primary.isBlank()) {
-            return primary;
-        }
-        if (legacyFallback != null && !legacyFallback.isBlank()) {
-            return legacyFallback;
-        }
-        return "";
+        String resolvedAddress = address != null && !address.isBlank() ? address.trim() : DEFAULT_LOCAL_REDIS_ADDRESS;
+        return new RedisClients(client(resolvedAddress, username, password), namespace);
     }
 
     public static RedissonClient client(String address, String username, String password) {

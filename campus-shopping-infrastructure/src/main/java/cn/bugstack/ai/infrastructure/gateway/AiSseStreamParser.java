@@ -774,12 +774,45 @@ final class AiSseStreamParser {
         SseParseState state,
         java.util.function.BiConsumer<String, java.util.Map<String, Object>> eventConsumer
     ) {
-        if (!state.hasData) return null;
-        String eventName = state.event == null ? "message" : state.event.trim();
+        String eventName = state.event == null || state.event.isBlank() ? "message" : state.event.trim();
+        if ("failed".equals(eventName) || "error".equals(eventName)) {
+            if (state.hasData) {
+                String raw = state.data.toString();
+                if (!raw.isBlank()) {
+                    try {
+                        JsonNode node = mapper.readTree(raw);
+                        if (node != null && node.isObject()) {
+                            String code = node.path("errorCode").asText("");
+                            if ("CANCELLED".equalsIgnoreCase(code)) {
+                                throw new CancellationException("AI agent turn cancelled");
+                            }
+                        }
+                    } catch (JsonProcessingException ignored) {
+                        // 下游失败帧载荷非 JSON 时直接按不可用中止，绝不记录或透出原始错误正文。
+                    }
+                }
+            }
+            throw new AppException(ResponseCode.AI_UNAVAILABLE);
+        }
+        if (!state.hasData) {
+            if ("done".equals(eventName)) {
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
+            return null;
+        }
         String raw = state.data.toString();
+        if (raw.isBlank()) {
+            if ("done".equals(eventName)) {
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
+            return null;
+        }
         try {
             JsonNode node = mapper.readTree(raw);
             if (node == null || !node.isObject()) {
+                if ("done".equals(eventName)) {
+                    throw new AppException(ResponseCode.AI_UNAVAILABLE);
+                }
                 recordMalformedFrame(state, eventName, null);
                 return null;
             }
@@ -787,18 +820,15 @@ final class AiSseStreamParser {
             if ("done".equals(eventName)) {
                 return payload;
             }
-            if ("failed".equals(eventName) || "error".equals(eventName)) {
-                String code = String.valueOf(payload.getOrDefault("errorCode", "AI_UNAVAILABLE"));
-                if ("CANCELLED".equalsIgnoreCase(code)) {
-                    throw new CancellationException("AI agent turn cancelled");
-                }
-                throw new AppException(ResponseCode.AI_UNAVAILABLE);
-            }
             if (eventConsumer != null) {
                 eventConsumer.accept(eventName, payload);
             }
             return null;
         } catch (JsonProcessingException ex) {
+            if ("done".equals(eventName)) {
+                log.debug("ai_agent_stream_done_malformed diagnostic={}", FailureDiagnostics.describe(ex));
+                throw new AppException(ResponseCode.AI_UNAVAILABLE);
+            }
             recordMalformedFrame(state, eventName, ex);
             return null;
         }

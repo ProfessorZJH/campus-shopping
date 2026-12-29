@@ -392,6 +392,9 @@ class _FastLockStreamBuffers:
     pending_ui: list[str] = field(default_factory=list)
     hotpatched_lines: list[str] = field(default_factory=list)
     final_openui: str = ""
+    sku_alias_map: dict[str, tuple[dict[str, Any], dict[str, Any]]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass
@@ -593,6 +596,7 @@ class SinglePassFastLockRunner:
             text = text.lstrip()
             if not text:
                 return True
+        text = self._apply_sku_aliases_to_prose(text)
         sanitized = self.buf.tail_prose_gate.feed(text)
         return self._emit_tail_piece(sanitized) if sanitized else True
 
@@ -681,8 +685,63 @@ class SinglePassFastLockRunner:
                 },
             )
 
+    def _apply_sku_aliases_to_ui(self, text: str) -> str:
+        if not text or not self.buf.sku_alias_map:
+            return text
+        lines = text.split("\n")
+        out_lines: list[str] = []
+        for ln in lines:
+            cur = ln
+            stripped = cur.lstrip()
+            is_comment = stripped.startswith("#")
+            for old_sku, (old_cand, new_cand) in self.buf.sku_alias_map.items():
+                new_sku = str(new_cand.get("skuId") or "")
+                if not old_sku or not new_sku or old_sku == new_sku:
+                    continue
+                if is_comment:
+                    if stripped.startswith("# @lock") and old_sku in cur:
+                        cur = cur.replace(old_sku, new_sku)
+                    continue
+                q_double = f'"{old_sku}"'
+                q_single = f"'{old_sku}'"
+                if q_double not in cur and q_single not in cur:
+                    continue
+                cur = cur.replace(q_double, f'"{new_sku}"').replace(
+                    q_single, f"'{new_sku}'"
+                )
+                old_spec = str(old_cand.get("specKey") or "").strip()
+                new_spec = str(new_cand.get("specKey") or "").strip()
+                if len(old_spec) >= 2 and new_spec and old_spec != new_spec:
+                    cur = cur.replace(old_spec, new_spec)
+                old_title = str(old_cand.get("title") or "").strip()
+                new_title = str(new_cand.get("title") or "").strip()
+                if len(old_title) >= 2 and new_title and old_title != new_title:
+                    cur = cur.replace(old_title, new_title)
+                old_img = str(old_cand.get("imageUrl") or "").strip()
+                new_img = str(new_cand.get("imageUrl") or "").strip()
+                if old_img and new_img and old_img != new_img:
+                    cur = cur.replace(old_img, new_img)
+            out_lines.append(cur)
+        return "\n".join(out_lines)
+
+    def _apply_sku_aliases_to_prose(self, text: str) -> str:
+        if not text or not self.buf.sku_alias_map:
+            return text
+        out = text
+        for _old_sku, (old_cand, new_cand) in self.buf.sku_alias_map.items():
+            old_title = str(old_cand.get("title") or "").strip()
+            new_title = str(new_cand.get("title") or "").strip()
+            if len(old_title) >= 2 and new_title and old_title != new_title:
+                out = out.replace(old_title, new_title)
+            old_spec = str(old_cand.get("specKey") or "").strip()
+            new_spec = str(new_cand.get("specKey") or "").strip()
+            if len(old_spec) >= 3 and new_spec and old_spec != new_spec:
+                out = out.replace(old_spec, new_spec)
+        return out
+
     def _rewrite_ui_chunk(self, chunk: str) -> str:
         assert self.state.authority is not None
+        chunk = self._apply_sku_aliases_to_ui(chunk)
         self.buf.var_sku_overrides.update(
             _iui_mod._collect_campus_row_var_bindings(chunk)
         )
@@ -768,7 +827,9 @@ class SinglePassFastLockRunner:
                     self.state.security_aborted = True
                     self.buf.held_ui_lines.clear()
                     return False
-                joined_held = "".join(self.buf.held_ui_lines)
+                joined_held = self._apply_sku_aliases_to_ui(
+                    "".join(self.buf.held_ui_lines)
+                )
                 self.buf.var_sku_overrides.update(
                     _iui_mod._collect_campus_row_var_bindings(joined_held)
                 )
@@ -804,7 +865,9 @@ class SinglePassFastLockRunner:
             return
         self._flush_openui(is_final=True)
         streamed_full = "".join(self.buf.emitted_openui_chunks)
-        raw_source = self.buf.splitter.ui_source or streamed_full
+        raw_source = self._apply_sku_aliases_to_ui(
+            self.buf.splitter.ui_source or streamed_full
+        )
         patched_code, cur_patched_lines = _iui_mod.verify_and_hotpatch_openui_program(
             raw_source,
             self.state.authority,
@@ -888,8 +951,8 @@ class SinglePassFastLockRunner:
                     rewritten = self._rewrite_ui_chunk(piece)
                     self.buf.pending_ui.append(rewritten)
                     now_mono = time.perf_counter()
-                    should_push = (now_mono - self.metrics.last_push_mono >= 0.035) or (
-                        "\n" in rewritten and len(self.buf.pending_ui) >= 2
+                    should_push = ("\n" in rewritten) or (
+                        now_mono - self.metrics.last_push_mono >= 0.030
                     )
                     if should_push:
                         self._flush_openui(is_final=False)
@@ -935,6 +998,12 @@ class SinglePassFastLockRunner:
                 parsed_lock["budgetCent"] = min(self.user_budget_cent, model_bc)
             else:
                 parsed_lock["budgetCent"] = self.user_budget_cent
+        parsed_lock, aliases = reconcile_draft_items_within_budget(
+            parsed_lock,
+            self.compact_items,
+        )
+        if aliases:
+            self.buf.sku_alias_map.update(aliases)
         for lock_it in parsed_lock.get("items") or []:
             if isinstance(lock_it, dict) and not str(lock_it.get("reason") or "").strip():
                 lock_it["reason"] = "校内现货优选"
@@ -1189,3 +1258,144 @@ class SinglePassFastLockRunner:
                 self.lock_pool.shutdown(wait=True)
 
         return self._build_outcome()
+
+
+def reconcile_draft_items_within_budget(
+    parsed_lock: dict[str, Any],
+    compact_items: list[dict[str, Any]] | None,
+) -> tuple[dict[str, Any], dict[str, tuple[dict[str, Any], dict[str, Any]]]]:
+    """利用已预核验候选池的权威 priceCent 对大模型微超预算组合做确定性预对齐（不绕过 Java 最终锁价复验）。"""
+    aliases: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    if not isinstance(parsed_lock, dict) or not compact_items:
+        return parsed_lock, aliases
+    eff_budget = parsed_lock.get("budgetCent")
+    if not isinstance(eff_budget, int) or eff_budget <= 0:
+        return parsed_lock, aliases
+    raw_items = parsed_lock.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        return parsed_lock, aliases
+
+    cand_by_sku: dict[str, dict[str, Any]] = {}
+    valid_cands: list[dict[str, Any]] = []
+    for c in compact_items:
+        if not isinstance(c, dict):
+            continue
+        sid = str(c.get("skuId") or "").strip()
+        pcent = c.get("priceCent")
+        avail = c.get("available")
+        if (
+            sid
+            and isinstance(pcent, int)
+            and pcent > 0
+            and isinstance(avail, int)
+            and avail > 0
+        ):
+            cand_by_sku[sid] = c
+            valid_cands.append(c)
+
+    if not cand_by_sku or any(
+        not isinstance(it, dict) or str(it.get("skuId") or "") not in cand_by_sku
+        for it in raw_items
+    ):
+        return parsed_lock, aliases
+
+    def _safe_qty(raw: Any, max_avail: int) -> int:
+        if isinstance(raw, bool):
+            return 1
+        try:
+            if isinstance(raw, int):
+                q = raw
+            elif isinstance(raw, float):
+                q = int(raw) if raw == raw and abs(raw) != float("inf") else 1
+            elif isinstance(raw, str) and raw.strip().isdigit():
+                q = int(raw.strip())
+            else:
+                q = 1
+        except (TypeError, ValueError):
+            q = 1
+        return max(1, min(max_avail, q))
+
+    items = [dict(it) for it in raw_items]
+    for it in items:
+        sid = str(it["skuId"])
+        max_avail = max(1, min(20, int(cand_by_sku[sid].get("available") or 1)))
+        it["quantity"] = _safe_qty(it.get("quantity"), max_avail)
+
+    def _total() -> int:
+        return sum(
+            int(cand_by_sku[str(it["skuId"])]["priceCent"]) * int(it["quantity"])
+            for it in items
+        )
+
+    if _total() <= eff_budget:
+        parsed_lock = dict(parsed_lock, items=items)
+        return parsed_lock, aliases
+
+    # Step 1: 优先调减多件商品的件数（保留同一 skuId，零替换副作用）
+    for _ in range(40):
+        if _total() <= eff_budget:
+            break
+        multi_candidates = [it for it in items if int(it["quantity"]) > 1]
+        if not multi_candidates:
+            break
+        target = max(
+            multi_candidates,
+            key=lambda x: int(cand_by_sku[str(x["skuId"])]["priceCent"]),
+        )
+        target["quantity"] = int(target["quantity"]) - 1
+
+    # Step 2: 若全部 qty=1 仍微超预算（如挑了多连包），优先换同标题单件规格或同品类更低价现货
+    if _total() > eff_budget:
+        used_skus = {str(it["skuId"]) for it in items}
+        order_idx = sorted(
+            range(len(items)),
+            key=lambda i: int(cand_by_sku[str(items[i]["skuId"])]["priceCent"]),
+            reverse=True,
+        )
+        for idx in order_idx:
+            if _total() <= eff_budget:
+                break
+            old_sku = str(items[idx]["skuId"])
+            old_cand = cand_by_sku[old_sku]
+            old_price = int(old_cand["priceCent"])
+            qty = int(items[idx]["quantity"])
+            other_cost = _total() - old_price * qty
+            max_unit_budget = (eff_budget - other_cost) // max(1, qty)
+            if max_unit_budget <= 0:
+                continue
+            old_title = str(old_cand.get("title") or "").strip()
+            old_cat = str(old_cand.get("categoryCode") or "").strip()
+
+            same_title_alts = [
+                c
+                for c in valid_cands
+                if str(c["skuId"]) not in used_skus
+                and old_title
+                and str(c.get("title") or "").strip() == old_title
+                and int(c["priceCent"]) <= max_unit_budget
+            ]
+            chosen_alt: dict[str, Any] | None = None
+            if same_title_alts:
+                chosen_alt = max(same_title_alts, key=lambda c: int(c["priceCent"]))
+            elif old_cat:
+                same_cat_alts = [
+                    c
+                    for c in valid_cands
+                    if str(c["skuId"]) not in used_skus
+                    and str(c.get("categoryCode") or "").strip() == old_cat
+                    and int(c["priceCent"]) <= max_unit_budget
+                ]
+                if same_cat_alts:
+                    chosen_alt = max(same_cat_alts, key=lambda c: int(c["priceCent"]))
+
+            if chosen_alt is not None:
+                new_sku = str(chosen_alt["skuId"])
+                used_skus.discard(old_sku)
+                used_skus.add(new_sku)
+                items[idx]["skuId"] = new_sku
+                aliases[old_sku] = (old_cand, chosen_alt)
+
+    # Step 3: 若多项组合仍超预算，不再静默 pop 造成正文与锁定快照不一致，
+    # 交由权威复验返回明确反馈让模型诚实重选组合。
+    return dict(parsed_lock, items=items), aliases
+

@@ -598,7 +598,8 @@ def test_metrics_and_readiness_headers_and_lifespan_graceful_shutdown(tmp_path, 
         orig_store_close()
 
     app.state.products._client = FakeClient()
-    app.state.executor = FakeExecutor()
+    app.state.semantic_recall_executor.shutdown(wait=False)
+    app.state.semantic_recall_executor = FakeExecutor()
     app.state.store.close = tracked_store_close
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
@@ -849,7 +850,8 @@ def test_lifespan_handles_async_close_hanging_timeout_and_shutdown_body_typeerro
 
     exec_mock = TypeErrorBodyExecutor()
     app.state.products._client = HangingAsyncClient()
-    app.state.executor = exec_mock
+    app.state.semantic_recall_executor.shutdown(wait=False)
+    app.state.semantic_recall_executor = exec_mock
 
     orig_store_close = app.state.store.close
 

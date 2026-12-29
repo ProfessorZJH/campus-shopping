@@ -34,6 +34,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -46,6 +47,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -75,6 +77,7 @@ public class AgentToolGateway {
     private static final int FULL_CATALOG_LEXICAL_LIMIT = 200;
     private static final int MAX_SEARCH_LIMIT = 20;
     private static final int MAX_SKU_DETAILS_BATCH = 10;
+    private static final int MAX_CART_PLAN_SKUS = 20;
     private static final int MAX_POLICY_LIMIT = 6;
     private static final int MAX_DRAFT_CACHE_ENTRIES = 512;
     private static final String INTERNAL_REDACTED_NOTICE = "该资料为校内内部文档，原文禁止外发远端模型；请仅提示用户查看下方授权引用卡或联系校内管理员。";
@@ -462,14 +465,24 @@ public class AgentToolGateway {
     /** Tool 5: 确定性凑单/预算/同店/库存试算工具（只读实时快照，绝不心算）。 */
     public SimulateCartPlanResponse simulateCartPlan(TurnCapabilityTokenService.Claims claims, SimulateCartPlanRequest request) {
         require(claims != null && request != null && request.items() != null && !request.items().isEmpty(), ResponseCode.ILLEGAL_PARAMETER);
-        List<String> skuIds = request
-            .items()
-            .stream()
-            .map(CartPlanItemInput::skuId)
-            .filter(s -> s != null && !s.isBlank())
-            .distinct()
-            .limit(10)
-            .toList();
+        // 严格校验每项参数并合并重复 SKU 数量，防止空元素、非法数量、重复 SKU 绕过库存核验或静默截断第 11+ 个有效 SKU
+        Map<String, Integer> mergedQtyBySku = new LinkedHashMap<>();
+        for (CartPlanItemInput item : request.items()) {
+            require(
+                item != null &&
+                    item.skuId() != null &&
+                    !item.skuId().isBlank() &&
+                    item.quantity() >= RecommendationPolicy.MIN_SKU_QUANTITY &&
+                    item.quantity() <= RecommendationPolicy.MAX_SKU_QUANTITY,
+                ResponseCode.ILLEGAL_PARAMETER
+            );
+            String cleanSkuId = item.skuId().trim();
+            int mergedQty = Math.addExact(mergedQtyBySku.getOrDefault(cleanSkuId, 0), item.quantity());
+            require(mergedQty <= RecommendationPolicy.MAX_SKU_QUANTITY, ResponseCode.ILLEGAL_PARAMETER);
+            mergedQtyBySku.put(cleanSkuId, mergedQty);
+            require(mergedQtyBySku.size() <= MAX_CART_PLAN_SKUS, ResponseCode.ILLEGAL_PARAMETER);
+        }
+        List<String> skuIds = List.copyOf(mergedQtyBySku.keySet());
         Map<String, SkuOfferVO> bySku = Optional.ofNullable(catalog.availableOffers(skuIds))
             .orElse(List.of())
             .stream()
@@ -478,21 +491,23 @@ public class AgentToolGateway {
         Map<String, Long> available = bySku.isEmpty() ? Map.of() : loadAvailableStock(List.copyOf(bySku.keySet()));
         Map<String, String> merchantNames = resolveMerchantNames(bySku.values().stream().map(SkuOfferVO::merchantId).distinct().toList());
 
-        List<CartPlanLineEvaluation> lines = new ArrayList<>();
+        List<CartPlanLineEvaluation> lines = new ArrayList<>(mergedQtyBySku.size());
         List<String> issues = new ArrayList<>();
         Set<String> merchantSet = new LinkedHashSet<>();
         long totalCent = 0L;
         boolean allLinesOk = true;
-        for (CartPlanItemInput item : request.items()) {
-            SkuOfferVO offer = bySku.get(item.skuId());
+        for (Map.Entry<String, Integer> entry : mergedQtyBySku.entrySet()) {
+            String skuId = entry.getKey();
+            int requestedQty = entry.getValue();
+            SkuOfferVO offer = bySku.get(skuId);
             if (offer == null) {
                 allLinesOk = false;
-                issues.add(item.skuId() + ": 已下架或门店未营业");
-                lines.add(new CartPlanLineEvaluation(item.skuId(), "", "", "", 0L, item.quantity(), 0L, 0L, false, "UNAVAILABLE"));
+                issues.add(skuId + ": 已下架或门店未营业");
+                lines.add(new CartPlanLineEvaluation(skuId, "", "", "", 0L, requestedQty, 0L, 0L, false, "UNAVAILABLE"));
                 continue;
             }
             long avail = available.getOrDefault(offer.skuId(), 0L);
-            long lineTotal = Math.multiplyExact(offer.priceCent(), (long) item.quantity());
+            long lineTotal = Math.multiplyExact(offer.priceCent(), (long) requestedQty);
             totalCent = Math.addExact(totalCent, lineTotal);
             merchantSet.add(offer.merchantId());
             String mName = merchantNames.getOrDefault(offer.merchantId(), "校内门店");
@@ -506,14 +521,14 @@ public class AgentToolGateway {
                         offer.merchantId(),
                         mName,
                         offer.priceCent(),
-                        item.quantity(),
+                        requestedQty,
                         0L,
                         lineTotal,
                         false,
                         "OUT_OF_STOCK"
                     )
                 );
-            } else if (avail < item.quantity()) {
+            } else if (avail < requestedQty) {
                 allLinesOk = false;
                 issues.add(offer.title() + ": 库存不足(仅剩" + avail + ")");
                 lines.add(
@@ -523,7 +538,7 @@ public class AgentToolGateway {
                         offer.merchantId(),
                         mName,
                         offer.priceCent(),
-                        item.quantity(),
+                        requestedQty,
                         avail,
                         lineTotal,
                         false,
@@ -538,7 +553,7 @@ public class AgentToolGateway {
                         offer.merchantId(),
                         mName,
                         offer.priceCent(),
-                        item.quantity(),
+                        requestedQty,
                         avail,
                         lineTotal,
                         true,
@@ -577,8 +592,10 @@ public class AgentToolGateway {
         List<DraftItemInput> rawItems = request.items() == null ? List.of() : request.items();
         List<String> skuIds = rawItems
             .stream()
+            .filter(Objects::nonNull)
             .map(DraftItemInput::skuId)
             .filter(s -> s != null && !s.isBlank())
+            .map(String::trim)
             .distinct()
             .toList();
         List<SkuOfferVO> offers = skuIds.isEmpty() ? List.of() : Optional.ofNullable(catalog.availableOffers(skuIds)).orElse(List.of());
@@ -606,7 +623,7 @@ public class AgentToolGateway {
         Map<String, Long> available = offerBySku.isEmpty() ? Map.of() : loadAvailableStock(List.copyOf(offerBySku.keySet()));
         List<ArtifactDraftAssembler.RequestedDraftItem> reqItems = rawItems
             .stream()
-            .map(i -> new ArtifactDraftAssembler.RequestedDraftItem(i.skuId(), i.quantity(), i.badge(), i.reason()))
+            .map(i -> i == null ? null : new ArtifactDraftAssembler.RequestedDraftItem(i.skuId(), i.quantity(), i.badge(), i.reason()))
             .toList();
 
         ArtifactDraftAssembler.VerificationOutcome outcome = ArtifactDraftAssembler.verifyAndLock(reqItems, liveQuotes, available, request.budgetCent());
@@ -1168,12 +1185,16 @@ public class AgentToolGateway {
     private static boolean matchesRequiredAttributes(Map<String, String> flat, Map<String, List<String>> required) {
         if (required == null || required.isEmpty()) return true;
         for (Map.Entry<String, List<String>> e : required.entrySet()) {
-            if (e.getValue() == null || e.getValue().isEmpty()) continue;
-            Set<String> actualTokens = splitAttrTokens(flat.get(e.getKey()));
-            boolean anyHit = e
+            if (e.getKey() == null || e.getValue() == null || e.getValue().isEmpty()) continue;
+            List<String> nonBlankValues = e
                 .getValue()
                 .stream()
-                .anyMatch(v -> actualTokens.contains(v.trim().toLowerCase(Locale.ROOT)));
+                .filter(v -> v != null && !v.isBlank())
+                .map(v -> v.trim().toLowerCase(Locale.ROOT))
+                .toList();
+            if (nonBlankValues.isEmpty()) continue;
+            Set<String> actualTokens = splitAttrTokens(flat.get(e.getKey()));
+            boolean anyHit = nonBlankValues.stream().anyMatch(actualTokens::contains);
             if (!anyHit) return false;
         }
         return true;
@@ -1182,12 +1203,13 @@ public class AgentToolGateway {
     private static boolean matchesExcludedAttributes(Map<String, String> flat, Map<String, List<String>> excluded) {
         if (excluded == null || excluded.isEmpty()) return false;
         for (Map.Entry<String, List<String>> e : excluded.entrySet()) {
-            if (e.getValue() == null || e.getValue().isEmpty()) continue;
+            if (e.getKey() == null || e.getValue() == null || e.getValue().isEmpty()) continue;
             Set<String> actualTokens = splitAttrTokens(flat.get(e.getKey()));
             if (
                 e
                     .getValue()
                     .stream()
+                    .filter(v -> v != null && !v.isBlank())
                     .anyMatch(v -> actualTokens.contains(v.trim().toLowerCase(Locale.ROOT)))
             ) {
                 return true;
@@ -1375,8 +1397,8 @@ public class AgentToolGateway {
         return score;
     }
 
-    private static String extractChunk(String content, int ordinal) {
-        String normalized = content.replace("\u0000", "").trim();
+    static String extractChunk(String content, int ordinal) {
+        String normalized = nullSafe(content).replace("\u0000", "").trim();
         int startPoint = Math.max(0, ordinal) * 620;
         int pointCount = normalized.codePointCount(0, normalized.length());
         if (startPoint >= pointCount) return "";
@@ -1384,7 +1406,7 @@ public class AgentToolGateway {
         return normalized.substring(normalized.offsetByCodePoints(0, startPoint), normalized.offsetByCodePoints(0, endPoint));
     }
 
-    private static String chunkId(String documentId, int ordinal) {
+    static String chunkId(String documentId, int ordinal) {
         try {
             UUID ns = UUID.fromString("6ba7b811-9dad-11d1-80b4-00c04fd430c8");
             byte[] nsBytes = ByteBuffer.allocate(16).putLong(ns.getMostSignificantBits()).putLong(ns.getLeastSignificantBits()).array();
@@ -1402,7 +1424,7 @@ public class AgentToolGateway {
         }
     }
 
-    private static String sha256Hex(String value) {
+    static String sha256Hex(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             StringBuilder hex = new StringBuilder(digest.length * 2);
@@ -1414,12 +1436,18 @@ public class AgentToolGateway {
     }
 
     private static byte[] deriveKey(String capSecret, String serviceKey) {
-        String src = capSecret != null && !capSecret.isBlank() ? capSecret.trim() : serviceKey != null ? serviceKey.trim() : "ephemeral-" + UUID.randomUUID();
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(("campus-draft-sig-v5:" + src).getBytes(StandardCharsets.UTF_8));
-        } catch (GeneralSecurityException ex) {
-            throw new IllegalStateException(ex);
+        String candidate = capSecret != null && !capSecret.isBlank() ? capSecret.trim() : serviceKey != null && !serviceKey.isBlank() ? serviceKey.trim() : "";
+        if (!candidate.isEmpty()) {
+            try {
+                return MessageDigest.getInstance("SHA-256").digest(("campus-draft-sig-v5:" + candidate).getBytes(StandardCharsets.UTF_8));
+            } catch (GeneralSecurityException ex) {
+                throw new IllegalStateException(ex);
+            }
         }
+        // 未配置任何签名密钥时使用密码学安全随机 32 字节临时密钥，杜绝空串派生固定公开 HMAC 密钥
+        byte[] ephemeral = new byte[32];
+        new SecureRandom().nextBytes(ephemeral);
+        return ephemeral;
     }
 
     private static String nullSafe(String s) {

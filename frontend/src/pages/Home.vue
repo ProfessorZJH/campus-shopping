@@ -6,13 +6,13 @@ import HomeDiscoveryBanner, {
   resolveStorePhoto,
 } from '../components/HomeDiscoveryBanner.vue';
 import HomeImageSearchModal from '../components/HomeImageSearchModal.vue';
-import HomePickupBag from '../components/HomePickupBag.vue';
+import HomePickupBag, { buildBagQtyBySkuMap } from '../components/HomePickupBag.vue';
 import {
   formatCardPriceParts,
   formatShortStoreLabel,
   resolveCategoryPriceAdvantage,
   splitPriceParts,
-} from '../components/HomeProductQuickModal.vue';
+} from '../services/product-format.js';
 import UiPagination from '../components/UiPagination.vue';
 import StatusPanel from '../components/StatusPanel.vue';
 import { requestScope } from '../services/request-scope.js';
@@ -22,7 +22,7 @@ import ProductImage from '../components/ProductImage.vue';
 import { api, query } from '../services/api.js';
 import { formatErrorWithTrace, isUnauthenticatedError } from '../services/api-error.js';
 import { designTheme } from '../services/design-theme.js';
-import { countGuestBagQty, upsertGuestBagItem } from '../services/guest-bag';
+import { countGuestBagQty, readGuestBag, upsertGuestBagItem } from '../services/guest-bag';
 import { AUTH_PROMPTS, openAuthModal } from '../services/auth-prompt';
 import {
   store,
@@ -99,6 +99,7 @@ export default {
     const initialScope = requestScope();
     const discoveryScope = requestScope();
     const userSummaryScope = requestScope();
+    const cartSummaryScope = requestScope();
     const openLogin = (options) => openAuthModal(options);
     const discovery = ref(null);
     const unpaidCount = ref(null);
@@ -403,6 +404,58 @@ export default {
         } catch {
           // 订单统计拉取失败时优雅降级为清爽快捷入口，不阻塞商品主链路。
         }
+      },
+      { immediate: true },
+    );
+
+    function applyCartItemsSummary(list) {
+      const safeList = Array.isArray(list) ? list : [];
+      bagQtyBySku.value = buildBagQtyBySkuMap(safeList);
+      store.cartCount = safeList.reduce(
+        (sum, item) => sum + Math.max(0, Number(item?.quantity || 0)),
+        0,
+      );
+    }
+
+    async function loadCartSummary() {
+      if (preview) return;
+      if (consumerMode.value === 'taobao') {
+        cartSummaryScope.begin();
+        return;
+      }
+      const req = cartSummaryScope.begin();
+      const userId = store.user?.userId;
+      if (!userId) {
+        const localItems = readGuestBag();
+        bagQtyBySku.value = buildBagQtyBySkuMap(localItems);
+        store.cartCount = countGuestBagQty(localItems);
+        return;
+      }
+      try {
+        const res = await api('/cart', { signal: req.signal });
+        if (!req.current() || store.user?.userId !== userId || consumerMode.value === 'taobao') {
+          return;
+        }
+        applyCartItemsSummary(res);
+      } catch (err) {
+        if (!req.current()) return;
+        if (isUnauthenticatedError(err)) {
+          const localItems = readGuestBag();
+          bagQtyBySku.value = buildBagQtyBySkuMap(localItems);
+          store.cartCount = countGuestBagQty(localItems);
+        }
+      }
+    }
+
+    watch(
+      [
+        () => store.user?.userId,
+        () => store.identityVersion,
+        () => consumerMode.value,
+        () => bagRefreshKey.value,
+      ],
+      () => {
+        loadCartSummary();
       },
       { immediate: true },
     );
@@ -826,6 +879,7 @@ export default {
           },
           delta,
         );
+        bagQtyBySku.value = buildBagQtyBySkuMap(res.items);
         store.cartCount = countGuestBagQty(res.items);
         bagRefreshKey.value += 1;
         if (delta > 0 && currentQty === 0) {
@@ -848,6 +902,7 @@ export default {
           if (!valid()) return;
           await api('/cart', { method: 'POST', body: { skuId: real.skuId, quantity: 1 } });
           if (!valid()) return;
+          bagQtyBySku.value = { ...bagQtyBySku.value, [real.skuId]: 1 };
           store.cartCount = Number(store.cartCount || 0) + 1;
           bagRefreshKey.value += 1;
           notify('已加入购物车');
@@ -857,10 +912,16 @@ export default {
             body: { skuId: targetSku.skuId, quantity: nextQty },
           });
           if (!valid()) return;
+          bagQtyBySku.value = { ...bagQtyBySku.value, [targetSku.skuId]: nextQty };
+          store.cartCount = Math.max(0, Number(store.cartCount || 0) + (nextQty - currentQty));
           bagRefreshKey.value += 1;
         } else {
           await api('/cart/' + pathId(targetSku.skuId), { method: 'DELETE' });
           if (!valid()) return;
+          const nextMap = { ...bagQtyBySku.value };
+          delete nextMap[targetSku.skuId];
+          bagQtyBySku.value = nextMap;
+          store.cartCount = Math.max(0, Number(store.cartCount || 0) - currentQty);
           bagRefreshKey.value += 1;
         }
       } catch (err) {

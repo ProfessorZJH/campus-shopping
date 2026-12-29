@@ -4,7 +4,7 @@
  * and runtime React ThemeProvider context (charts, mode, portals).
  */
 export const CJK_SANS =
-  "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Segoe UI', system-ui, sans-serif";
+  "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', 'Segoe UI', system-ui, sans-serif";
 export const CODE_MONO = "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace";
 
 export const CAMPUS_LIGHT_CHARTS = [
@@ -61,8 +61,8 @@ export function buildCampusLightThemeTokens({ black, white, swatch, withAlpha })
     dangerBackground: withAlpha(swatch('red', 600), 0.1),
 
     textNeutralPrimary: swatch('neutral', 1000),
-    textNeutralSecondary: withAlpha(swatch('neutral', 1000), 0.62),
-    textNeutralTertiary: withAlpha(swatch('neutral', 1000), 0.42),
+    textNeutralSecondary: withAlpha(swatch('neutral', 1000), 0.66),
+    textNeutralTertiary: withAlpha(swatch('neutral', 1000), 0.5),
     textNeutralLink: swatch('emerald', 700),
     textBrand: swatch('emerald', 600),
     textAccentPrimary: white,
@@ -125,16 +125,16 @@ export function buildCampusLightThemeTokens({ black, white, swatch, withAlpha })
     fontWeightMedium: '560',
     fontWeightBold: '600',
     fontWeightHeavy: '700',
-    textBodySm: `400 13.5px/1.55 ${CJK_SANS}`,
-    textBodyDefault: `400 14px/1.55 ${CJK_SANS}`,
-    textBodyDefaultHeavy: `600 14px/1.5 ${CJK_SANS}`,
-    textHeadingXs: `600 15px/1.3 ${CJK_SANS}`,
-    textHeadingSm: `650 17px/1.25 ${CJK_SANS}`,
-    textHeadingMd: `700 22px/1.2 ${CJK_SANS}`,
-    textNumbersLgHeavy: `650 18px/1.25 ${CJK_SANS}`,
-    textNumbersHeadingMd: `700 24px/1.15 ${CJK_SANS}`,
-    textLabelSm: `500 13px/1.25 ${CJK_SANS}`,
-    textLabelSmHeavy: `600 13px/1.25 ${CJK_SANS}`,
+    textBodySm: `400 14px/1.55 ${CJK_SANS}`,
+    textBodyDefault: `400 15px/1.58 ${CJK_SANS}`,
+    textBodyDefaultHeavy: `600 15px/1.52 ${CJK_SANS}`,
+    textHeadingXs: `600 16.5px/1.35 ${CJK_SANS}`,
+    textHeadingSm: `600 19px/1.32 ${CJK_SANS}`,
+    textHeadingMd: `650 23px/1.24 ${CJK_SANS}`,
+    textNumbersLgHeavy: `650 19px/1.25 ${CJK_SANS}`,
+    textNumbersHeadingMd: `650 25px/1.18 ${CJK_SANS}`,
+    textLabelSm: `500 13.5px/1.3 ${CJK_SANS}`,
+    textLabelSmHeavy: `600 13.5px/1.3 ${CJK_SANS}`,
 
     shadow0: 'none',
     shadowS: '0 1px 2px oklch(0 0 0 / 0.04)',
@@ -171,8 +171,8 @@ export function buildCampusDarkThemeTokens({ white, swatch, withAlpha }) {
     dangerBackground: withAlpha(swatch('red', 400), 0.15),
 
     textNeutralPrimary: swatch('neutral', 50),
-    textNeutralSecondary: withAlpha(swatch('neutral', 50), 0.68),
-    textNeutralTertiary: withAlpha(swatch('neutral', 50), 0.45),
+    textNeutralSecondary: withAlpha(swatch('neutral', 50), 0.72),
+    textNeutralTertiary: withAlpha(swatch('neutral', 50), 0.52),
     textNeutralLink: swatch('emerald', 300),
     textBrand: swatch('emerald', 400),
     textAccentPrimary: swatch('neutral', 950),
@@ -208,6 +208,20 @@ export function buildCampusDarkThemeTokens({ white, swatch, withAlpha }) {
     fontLabel: CJK_SANS,
     fontNumbers: CJK_SANS,
     fontCode: CODE_MONO,
+    fontWeightRegular: '400',
+    fontWeightMedium: '560',
+    fontWeightBold: '600',
+    fontWeightHeavy: '700',
+    textBodySm: `400 14px/1.55 ${CJK_SANS}`,
+    textBodyDefault: `400 15px/1.58 ${CJK_SANS}`,
+    textBodyDefaultHeavy: `600 15px/1.52 ${CJK_SANS}`,
+    textHeadingXs: `600 16.5px/1.35 ${CJK_SANS}`,
+    textHeadingSm: `600 19px/1.32 ${CJK_SANS}`,
+    textHeadingMd: `650 23px/1.24 ${CJK_SANS}`,
+    textNumbersLgHeavy: `650 19px/1.25 ${CJK_SANS}`,
+    textNumbersHeadingMd: `650 25px/1.18 ${CJK_SANS}`,
+    textLabelSm: `500 13.5px/1.3 ${CJK_SANS}`,
+    textLabelSmHeavy: `600 13.5px/1.3 ${CJK_SANS}`,
 
     shadow0: 'none',
     shadowS: 'none',

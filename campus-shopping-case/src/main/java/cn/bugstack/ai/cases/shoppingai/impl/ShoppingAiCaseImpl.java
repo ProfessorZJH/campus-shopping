@@ -8,14 +8,10 @@ import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
 import cn.bugstack.ai.cases.shoppingai.model.KnowledgeDebugResult;
 import cn.bugstack.ai.cases.shoppingai.model.ProposalView;
 import cn.bugstack.ai.cases.trading.IOrderQueryCase;
-import cn.bugstack.ai.domain.catalog.model.valobj.CategoryVO;
 import cn.bugstack.ai.domain.catalog.service.ICatalogService;
 import cn.bugstack.ai.domain.identity.service.IUserAccountService;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
-import cn.bugstack.ai.domain.merchant.model.valobj.MerchantVO;
-import cn.bugstack.ai.domain.merchant.service.IMerchantService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
-import cn.bugstack.ai.domain.shoppingai.adapter.port.IVectorTelemetryPort;
 import cn.bugstack.ai.domain.shoppingai.model.entity.AiQueryEntity;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAnswerVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiRecallVO;
@@ -33,7 +29,6 @@ import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import java.time.Clock;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -67,9 +62,6 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
     private cn.bugstack.ai.cases.catalog.ICatalogQueryCase catalogQuery;
 
     @Autowired(required = false)
-    private IMerchantService merchants;
-
-    @Autowired(required = false)
     private cn.bugstack.ai.domain.shoppingai.service.IUserPreferenceMemoryService memoryService;
 
     @Autowired(required = false)
@@ -77,12 +69,6 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
 
     @Value("${campus.proposal.minutes:10}")
     private long proposalMinutes = 10;
-
-    @Value("${campus.ai.vector.backend:exact}")
-    private String configuredVectorBackend = "exact";
-
-    @Autowired(required = false)
-    private IVectorTelemetryPort vectorTelemetry;
 
     public ShoppingAiCaseImpl(
         IConversationService conversations,
@@ -137,43 +123,6 @@ public class ShoppingAiCaseImpl implements IShoppingAiCase, SmartLifecycle, Disp
             evidenceAssembler,
             () -> this.proposalMinutes
         );
-    }
-
-    private Map<String, String> resolveMerchantNames(List<String> merchantIds) {
-        if (merchants == null || merchantIds == null || merchantIds.isEmpty()) return Map.of();
-        Map<String, String> result = new LinkedHashMap<>();
-        for (int start = 0; start < merchantIds.size(); start += 100) {
-            List<String> batch = merchantIds.subList(start, Math.min(start + 100, merchantIds.size()));
-            List<MerchantVO> loaded = merchants.findAll(batch);
-            if (loaded == null) continue;
-            for (MerchantVO merchant : loaded) {
-                if (merchant == null || merchant.id() == null || merchant.id().isBlank()) continue;
-                String displayName =
-                    merchant.name() != null && !merchant.name().isBlank()
-                        ? merchant.name().strip()
-                        : merchant.storeName() != null
-                          ? merchant.storeName().strip()
-                          : "";
-                if (!displayName.isEmpty()) {
-                    result.putIfAbsent(merchant.id(), displayName);
-                }
-            }
-        }
-        return result;
-    }
-
-    private Map<String, String> resolveCategoryNames() {
-        if (catalog == null) return Map.of();
-        List<CategoryVO> loaded = catalog.categories();
-        if (loaded == null || loaded.isEmpty()) return Map.of();
-        Map<String, String> result = new LinkedHashMap<>();
-        for (CategoryVO category : loaded) {
-            if (category == null || category.code() == null || category.code().isBlank()) continue;
-            if (category.name() != null && !category.name().isBlank()) {
-                result.putIfAbsent(category.code().strip(), category.name().strip());
-            }
-        }
-        return result;
     }
 
     @Override

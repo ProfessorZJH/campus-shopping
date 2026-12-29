@@ -410,6 +410,12 @@ class KnowledgeStore:
                 Counter[str], int, Counter[str], int, Counter[str], int, tuple[frozenset[str], ...],
             ],
         ] = OrderedDict()
+        self._exact_invalidation_cb = self._on_exact_delta_invalidated
+        self.runtime.exact.add_invalidation_callback(self._exact_invalidation_cb)
+
+    def _on_exact_delta_invalidated(self, _products_changed: bool, chunks_changed: bool) -> None:
+        if chunks_changed:
+            self._retrieval_cache.invalidate()
 
     @property
     def vector_source(self) -> MemoryVectorSource | MySqlReadOnlyVectorSource:
@@ -470,6 +476,7 @@ class KnowledgeStore:
         return self.runtime.source.ping()
 
     def close(self) -> None:
+        self.runtime.exact.remove_invalidation_callback(self._exact_invalidation_cb)
         self._retrieval_cache.clear()
         with self._chunk_cache_lock:
             self._chunk_cache.clear()

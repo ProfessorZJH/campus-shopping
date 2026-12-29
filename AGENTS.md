@@ -7,7 +7,7 @@
   - **Wave 2（ADR-026）**：落地 `VECTOR_BACKEND=exact|milvus` 双运行模式向量检索、MySQL 权威向量/切片表与 `campus_ai_ro` 只读投影、轻量版本状态机补偿器（`VectorSyncCompensator`）及单 Redis 安全收敛；移除 Python 进程内 SQLite、`async_outbox_task`、`ai_sync_checkpoint` 与 `ProductVectorSyncJob`；
   - **Wave 3（ADR-025）**：落地商品/SKU 两级受控结构化属性（`ProductAttributesVO` / `SkuSpecAttributesVO`）、Python 神经符号 v2 导购与首页双冷启动混合推荐对照实验；
   - **Wave 4（ADR-027）**：正式废止原 ADR-025“七模块合一”及引入 Flyway / `springdoc-openapi` / `vue-router` + `pinia` 条款，严守小傅哥 DDD 七模块架构与既有技术栈不变；收口标准 HTTP 2xx/4xx/5xx、唯一 `@RestControllerAdvice`（`GlobalApiExceptionHandler`）、统一业务错误码（含全链路 `traceId`）与 SSE 两阶段异常隔离（施工蓝图见 [WAVE4-HTTP-ERROR-CONTRACT-PLAN.md](docs/architecture/WAVE4-HTTP-ERROR-CONTRACT-PLAN.md)）；
-  - **Agent v5（ADR-028，`b83fc779`，OpenSpec 已归档至 `openspec/changes/archive/2026-12-24-campus-buyer-agent-v5`）**：落地原生 6-Tool Agent 循环（`agent_loop.py` + `AgentInternalToolEndpoint`）、真相先锁（Draft-First, Narrate-Second）、引文级多轮与白名单跨会话偏好记忆（`/api/v1/ai/memory`）、SSE v3 透明思考流（6 事件协议）及 Intelligent UI（QuickJS-NG WASM）锁定快照绑定；移除旧 `genui-v2`、`genui-omega-v1` 及正则拦截管道。
+  - **Agent v5（ADR-028，`b83fc779`，OpenSpec 已归档至 `openspec/changes/archive/2026-12-24-campus-buyer-agent-v5`）**：落地原生 6-Tool Agent 循环（`agent_loop.py` + `AgentInternalToolEndpoint`）、真相先锁（Draft-First, Narrate-Second）、引文级多轮与白名单跨会话偏好记忆（`/api/v1/ai/memory`）、SSE v3 透明思考流（6 事件协议）及 Intelligent UI（OpenUI Lang / `@openuidev/react-lang` React Island，已替代原 QuickJS-NG WASM）锁定快照绑定；移除旧 `genui-v2`、`genui-omega-v1` 及正则拦截管道。
 - **严禁破坏的核心不变量**：
   - 严守小傅哥 DDD 七模块结构、依赖倒置与既有技术栈边界（`types` / `api` 保持零 Spring 依赖、17 个 `I*Api` 契约与架构门禁不变）；
   - 交易强一致与确定性锁序（幂等下单、15 分钟超时关单、自提核销防重）；

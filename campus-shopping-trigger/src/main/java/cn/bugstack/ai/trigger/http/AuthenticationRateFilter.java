@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import java.io.IOException;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -39,16 +40,20 @@ public final class AuthenticationRateFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest r) {
-        if (!enabled || !"POST".equals(r.getMethod())) {
+        if (!enabled || !"POST".equalsIgnoreCase(r.getMethod())) {
             return true;
         }
-        String path = RequestPath.applicationPath(r);
-        return !(path.equals("/api/v1/auth/login") || path.equals("/api/v1/auth/register"));
+        String path = RequestPath.applicationPath(r).toLowerCase(Locale.ROOT);
+        if ("/api/v1/auth/login".equals(path) || "/api/v1/auth/register".equals(path)) {
+            return false;
+        }
+        return !(RequestPath.hasMalformedEncoding(r) && (path.startsWith("/api/v1/auth/login") || path.startsWith("/api/v1/auth/register")));
     }
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
-        boolean register = RequestPath.applicationPath(request).endsWith("register");
+        String path = RequestPath.applicationPath(request).toLowerCase(Locale.ROOT);
+        boolean register = "/api/v1/auth/register".equals(path) || path.startsWith("/api/v1/auth/register");
         String ip = PublicAntiCrawlerFilter.safeClientIp(request);
         String policy = register ? "register-source" : "login-source";
         int permits = register ? 30 : 300;
@@ -67,6 +72,11 @@ public final class AuthenticationRateFilter extends OncePerRequestFilter {
         }
         if (retry > 0) {
             PublicAntiCrawlerFilter.writeRateLimited(mapper, response, retry);
+            return;
+        }
+        if (RequestPath.hasMalformedEncoding(request)) {
+            response.setHeader("Cache-Control", "no-store");
+            ApiErrorWriter.write(mapper, response, ResponseCode.ILLEGAL_PARAMETER);
             return;
         }
         chain.doFilter(request, response);

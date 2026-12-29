@@ -676,7 +676,7 @@ img.is-placeholder {
   margin: 16px auto 24px;
 }
 
-/* ---------- 公共商品图片上传控件 (ProductImageField & ProductImageListField) ---------- */
+/* ---------- 公共商品图片上传控件 (ProductImageListField) ---------- */
 .product-image-field {
   display: flex;
   align-items: center;

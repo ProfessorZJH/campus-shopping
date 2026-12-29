@@ -64,6 +64,8 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 public class GlobalApiExceptionHandler {
 
     private static final String OBSERVABILITY_METRICS_SUFFIX = "/admin/observability/metrics";
+    private static final String CONSTRAINT_VIOLATION_CLASS_NAME = "jakarta.validation.ConstraintViolationException";
+    private static final Class<?> CONSTRAINT_VIOLATION_EXCEPTION_TYPE = resolveOptionalClass(CONSTRAINT_VIOLATION_CLASS_NAME);
     private static final int MAX_FIELD_ERRORS = 20;
     private static final int MAX_FIELD_NAME_LEN = 64;
     private static final int MAX_REASON_LEN = 120;
@@ -541,8 +543,27 @@ public class GlobalApiExceptionHandler {
         return false;
     }
 
+    private static Class<?> resolveOptionalClass(String className) {
+        try {
+            return Class.forName(className, false, GlobalApiExceptionHandler.class.getClassLoader());
+        } catch (ClassNotFoundException | LinkageError ignored) {
+            return null;
+        }
+    }
+
     private static boolean isConstraintViolationException(Throwable ex) {
-        return ex != null && "jakarta.validation.ConstraintViolationException".equals(ex.getClass().getName());
+        if (ex == null) {
+            return false;
+        }
+        if (CONSTRAINT_VIOLATION_EXCEPTION_TYPE != null && CONSTRAINT_VIOLATION_EXCEPTION_TYPE.isInstance(ex)) {
+            return true;
+        }
+        for (Class<?> type = ex.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            if (CONSTRAINT_VIOLATION_CLASS_NAME.equals(type.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<Map<String, String>> extractValidationFields(Exception ex) {
@@ -586,7 +607,9 @@ public class GlobalApiExceptionHandler {
                     }
                 }
             }
-        } catch (ReflectiveOperationException ignored) {}
+        } catch (ReflectiveOperationException error) {
+            log.warn("constraint_violation_extract_failed diagnostic={}", FailureDiagnostics.describe(error));
+        }
         return fields.isEmpty() ? List.of() : List.copyOf(fields);
     }
 

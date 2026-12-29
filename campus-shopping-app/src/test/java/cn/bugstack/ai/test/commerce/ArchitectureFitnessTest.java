@@ -139,12 +139,23 @@ class ArchitectureFitnessTest {
         "\\b(?:MerchantPermissions|merchantPermissions|requiredPermission|hasPermission|requirePermission|allowedPermissions|eventPermissions|permissionsByMerchant)\\b|\\.permissions\\(\\)"
     );
     private static final List<String> AI_STREAMING_REQUIRED_EVENTS = List.of("reset", "proposal_preview", "delta", "completed");
+    private static final List<String> AI_SSE_V3_REQUIRED_EVENTS = List.of(
+        "thought_delta",
+        "tool_call",
+        "tool_result",
+        "artifact_locked",
+        "answer_delta",
+        "done"
+    );
     private static final String AI_STREAMING_DOC_PATH = "docs/api/streaming.md";
     private static final String AI_SSE_PARSER_PATH =
         "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/gateway/AiSseStreamParser.java";
     private static final String AI_STREAM_ENDPOINT_PATH = "campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java";
+    private static final String AI_AGENT_STREAM_EVENT_VO_PATH =
+        "campus-shopping-domain/src/main/java/cn/bugstack/ai/domain/shoppingai/model/valobj/AiAgentStreamEventVO.java";
     private static final String FRONTEND_GUIDE_CONVERSATION_PATH = "frontend/src/services/guide-conversation.js";
     private static final String AI_SERVICE_MAIN_PATH = "ai-service/app/main.py";
+    private static final String AI_SERVICE_AGENT_LOOP_PATH = "ai-service/app/agent_loop.py";
     private static final Set<String> FORBIDDEN_DOMAIN_PREFIXES = Set.of(
         "jakarta.servlet.",
         "org.springframework.web.",
@@ -1076,6 +1087,45 @@ class ArchitectureFitnessTest {
             violations.add(AI_SSE_PARSER_PATH + " 缺少下游 failed 事件快速中止与脱敏边界");
         }
 
+        // Agent v5 SSE v3 六事件协议跨三端对齐门禁：thought_delta / tool_call / tool_result / artifact_locked / answer_delta / done
+        Path agentLoopPath = repoRoot.resolve(AI_SERVICE_AGENT_LOOP_PATH);
+        Path agentEventVoPath = repoRoot.resolve(AI_AGENT_STREAM_EVENT_VO_PATH);
+        assertTrue(Files.isRegularFile(agentLoopPath), "缺少 Agent v5 Python 循环文件: " + AI_SERVICE_AGENT_LOOP_PATH);
+        assertTrue(Files.isRegularFile(agentEventVoPath), "缺少 Agent v5 SSE 事件值对象: " + AI_AGENT_STREAM_EVENT_VO_PATH);
+
+        String pythonMainSource = Files.readString(repoRoot.resolve(AI_SERVICE_MAIN_PATH), StandardCharsets.UTF_8);
+        String pythonLoopSource = Files.readString(agentLoopPath, StandardCharsets.UTF_8);
+        List<String> missingPythonV3 = findMissingQuotedEvents(pythonLoopSource + "\n" + pythonMainSource, AI_SSE_V3_REQUIRED_EVENTS, true);
+        if (!missingPythonV3.isEmpty()) {
+            violations.add(AI_SERVICE_AGENT_LOOP_PATH + " + " + AI_SERVICE_MAIN_PATH + " 缺少 SSE v3 协议事件: " + missingPythonV3);
+        }
+        if (!pythonMainSource.contains("\"failed\"")) {
+            violations.add(AI_SERVICE_MAIN_PATH + " 缺少 /v1/agent/stream 下游 failed 错误收敛事件");
+        }
+
+        String javaEventVoSource = Files.readString(agentEventVoPath, StandardCharsets.UTF_8);
+        List<String> missingJavaVoV3 = findMissingQuotedEvents(javaEventVoSource, AI_SSE_V3_REQUIRED_EVENTS, false);
+        if (!missingJavaVoV3.isEmpty()) {
+            violations.add(AI_AGENT_STREAM_EVENT_VO_PATH + " 缺少 SSE v3 协议事件常量: " + missingJavaVoV3);
+        }
+        if (!parserSource.contains("readAgentSse(") || !parserSource.contains("\"done\"") || !parserSource.contains("eventConsumer.accept(")) {
+            violations.add(AI_SSE_PARSER_PATH + " 缺少 readAgentSse 对 SSE v3 事件消费与 done 终结处理");
+        }
+        if (
+            !endpointSource.contains("supportsAgentV5") ||
+            !endpointSource.contains("chatAgentStream") ||
+            !endpointSource.contains("\"AGENT_V5\"") ||
+            !endpointSource.contains("\"done\"")
+        ) {
+            violations.add(AI_STREAM_ENDPOINT_PATH + " 缺少 Agent v5 SSE v3 透传与 done 终结帧");
+        }
+
+        String frontendGuideSource = Files.readString(repoRoot.resolve(FRONTEND_GUIDE_CONVERSATION_PATH), StandardCharsets.UTF_8);
+        List<String> missingFrontendV3 = findMissingQuotedEvents(frontendGuideSource, AI_SSE_V3_REQUIRED_EVENTS, true);
+        if (!missingFrontendV3.isEmpty()) {
+            violations.add(FRONTEND_GUIDE_CONVERSATION_PATH + " 缺少 SSE v3 协议事件监听: " + missingFrontendV3);
+        }
+
         assertTrue(violations.isEmpty(), () -> "跨三端 AI SSE 协议一致性与脱敏契约门禁失败:\n" + String.join("\n", violations));
 
         // 反向与抗误报自检：方法名 resetEvent() 不能冒充 "reset" 协议字面量；支持引号事件与 JS 载荷属性
@@ -1094,6 +1144,16 @@ class ArchitectureFitnessTest {
         String jsAlignedWithField =
             "if (event === 'proposal_preview') {} else if (event === 'delta') { if (safeData?.reset) {} } else if (event === 'completed') {}";
         assertTrue(findMissingStreamingProtocolTokens(FRONTEND_GUIDE_CONVERSATION_PATH, jsAlignedWithField).isEmpty(), "前端包含完整事件与 reset 处理应放行");
+        assertEquals(
+            List.of("tool_call", "tool_result", "artifact_locked", "answer_delta", "done"),
+            findMissingQuotedEvents("emit('thought_delta', {})", AI_SSE_V3_REQUIRED_EVENTS, true),
+            "Python/前端 SSE v3 缺失事件必须被精确检出"
+        );
+        assertEquals(
+            List.of("done"),
+            findMissingQuotedEvents("\"thought_delta\" \"tool_call\" \"tool_result\" \"artifact_locked\" \"answer_delta\"", AI_SSE_V3_REQUIRED_EVENTS, false),
+            "Java SSE v3 常量缺失 done 必须被检出"
+        );
     }
 
     private static List<Path> listPythonAppFiles() throws IOException {
@@ -1334,6 +1394,18 @@ class ArchitectureFitnessTest {
             } else {
                 pattern = Pattern.compile("(?:\"|')" + quoted + "(?:\"|')");
             }
+            if (!pattern.matcher(content).find()) {
+                missing.add(event);
+            }
+        }
+        return missing;
+    }
+
+    private static List<String> findMissingQuotedEvents(String content, List<String> requiredEvents, boolean allowSingleQuotes) {
+        List<String> missing = new ArrayList<>();
+        for (String event : requiredEvents) {
+            String quoted = Pattern.quote(event);
+            Pattern pattern = allowSingleQuotes ? Pattern.compile("(?:\"|')" + quoted + "(?:\"|')") : Pattern.compile("\"" + quoted + "\"");
             if (!pattern.matcher(content).find()) {
                 missing.add(event);
             }

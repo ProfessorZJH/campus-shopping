@@ -26,8 +26,14 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeScopeVO;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
 import cn.bugstack.ai.domain.trading.model.entity.OrderItemEntity;
+import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -595,6 +601,166 @@ class AgentToolGatewayAndTruthLockTest {
             assertTrue(terms.contains("drink") || terms.contains("美式") || terms.contains("乌龙"), "须包含饮品/咖啡召回词: " + terms);
             assertTrue(terms.contains("food") || terms.contains("零食") || terms.contains("泡面"), "须包含夜宵/零食召回词: " + terms);
         }
+    }
+
+    @Test
+    void emptySecretDerivesIndependentEphemeralSigningKeys() {
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        IProposalService proposals = mock(IProposalService.class);
+
+        SkuOfferVO tea = offer("sku-ephem", "m-east", "无糖茶", 450L, "sugar_free", "original", 500);
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(tea));
+        when(inventory.stocks(anyList())).thenReturn(List.of(new StockVO("m-east", "store-m-east", "sku-ephem", 10, 0, 1L)));
+
+        AgentToolGateway gwEmpty = new AgentToolGateway(catalog, inventory, knowledge, new KnowledgeEgressPolicy("", ""), proposals, null, null, "", "");
+        AgentToolGateway gwBlank = new AgentToolGateway(catalog, inventory, knowledge, new KnowledgeEgressPolicy("", ""), proposals, null, null, null, "   ");
+        TurnCapabilityTokenService.Claims claims = new TurnCapabilityTokenService.Claims("u-1", "c-1", "t-1", "fp-1", Instant.now().plusSeconds(300));
+
+        CommitDraftResponse locked = gwEmpty.commitRecommendationDraft(
+            claims,
+            new CommitDraftRequest("测试临时密钥", List.of(new DraftItemInput("sku-ephem", 1, null, "现货")), 1000L, List.of(), List.of(), "native")
+        );
+        assertEquals("LOCKED", locked.status());
+        assertNotNull(locked.draft());
+        assertTrue(gwEmpty.verifySignedDraftPayload(claims, locked.draft()));
+        assertFalse(gwBlank.verifySignedDraftPayload(claims, locked.draft()), "空串/空白密钥必须派生独立随机临时密钥，不得退化为固定公开 HMAC 密钥");
+    }
+
+    @Test
+    void simulateCartPlanValidatesInputsMergesDuplicatesAndEnforcesExplicitSkuCap() {
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        IProposalService proposals = mock(IProposalService.class);
+
+        List<SkuOfferVO> offers = new ArrayList<>();
+        List<StockVO> stocks = new ArrayList<>();
+        for (int i = 1; i <= 21; i++) {
+            String id = "sku-" + i;
+            offers.add(offer(id, "m-east", "商品" + i, 300L, "sugar_free", "original", 500));
+            stocks.add(new StockVO("m-east", "store-m-east", id, i == 1 ? 5 : 10, 0, 1L));
+        }
+        when(catalog.availableOffers(anyList())).thenAnswer(inv -> {
+            List<String> ids = inv.getArgument(0);
+            return offers
+                .stream()
+                .filter(o -> ids.contains(o.skuId()))
+                .toList();
+        });
+        when(inventory.stocks(anyList())).thenAnswer(inv -> {
+            List<String> ids = inv.getArgument(0);
+            return stocks
+                .stream()
+                .filter(s -> ids.contains(s.skuId()))
+                .toList();
+        });
+
+        AgentToolGateway gw = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-sec",
+            "svc-sec"
+        );
+        TurnCapabilityTokenService.Claims claims = new TurnCapabilityTokenService.Claims("u-1", "c-1", "t-1", "fp-1", Instant.now().plusSeconds(300));
+
+        // 1. 拒绝 null 元素与非法数量（<=0 / >99）
+        AppException nullElemEx = assertThrows(AppException.class, () ->
+            gw.simulateCartPlan(claims, new SimulateCartPlanRequest(Arrays.asList(new CartPlanItemInput("sku-1", 1), null), 2000L, false, "none"))
+        );
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), nullElemEx.getCode());
+
+        AppException negQtyEx = assertThrows(AppException.class, () ->
+            gw.simulateCartPlan(claims, new SimulateCartPlanRequest(List.of(new CartPlanItemInput("sku-1", -1)), 2000L, false, "none"))
+        );
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), negQtyEx.getCode());
+
+        AppException overQtyEx = assertThrows(AppException.class, () ->
+            gw.simulateCartPlan(claims, new SimulateCartPlanRequest(List.of(new CartPlanItemInput("sku-1", 100)), 2000L, false, "none"))
+        );
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), overQtyEx.getCode());
+
+        // 2. 重复 SKU 合并数量校验库存（sku-1 库存 5，重复 3+3=6 必须判 INSUFFICIENT_STOCK 且不重复计行）
+        SimulateCartPlanResponse dupRes = gw.simulateCartPlan(
+            claims,
+            new SimulateCartPlanRequest(List.of(new CartPlanItemInput("sku-1", 3), new CartPlanItemInput("sku-1", 3)), 5000L, false, "none")
+        );
+        assertFalse(dupRes.valid());
+        assertEquals(1, dupRes.lines().size());
+        assertEquals(6, dupRes.lines().get(0).requestedQty());
+        assertEquals(1800L, dupRes.totalCent());
+        assertEquals("INSUFFICIENT_STOCK", dupRes.lines().get(0).issueCode());
+
+        // 3. 12 款不同有效 SKU（>10 且 <=20）必须全部正常试算，禁止静默截断为 UNAVAILABLE
+        List<CartPlanItemInput> twelveItems = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            twelveItems.add(new CartPlanItemInput("sku-" + i, 1));
+        }
+        SimulateCartPlanResponse twelveRes = gw.simulateCartPlan(claims, new SimulateCartPlanRequest(twelveItems, 5000L, true, "none"));
+        assertTrue(twelveRes.valid());
+        assertEquals(12, twelveRes.lines().size());
+        assertTrue(twelveRes.lines().stream().allMatch(CartPlanLineEvaluation::ok));
+        assertEquals(3600L, twelveRes.totalCent());
+
+        // 4. 超过上限 20 款不同 SKU 必须显式返回 ILLEGAL_PARAMETER
+        List<CartPlanItemInput> twentyOneItems = new ArrayList<>();
+        for (int i = 1; i <= 21; i++) {
+            twentyOneItems.add(new CartPlanItemInput("sku-" + i, 1));
+        }
+        AppException overCapEx = assertThrows(AppException.class, () ->
+            gw.simulateCartPlan(claims, new SimulateCartPlanRequest(twentyOneItems, 10000L, false, "none"))
+        );
+        assertEquals(ResponseCode.ILLEGAL_PARAMETER.getCode(), overCapEx.getCode());
+    }
+
+    @Test
+    void searchCatalogHandlesNullValuesInRequiredAndExcludedAttributesWithoutNpe() {
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        IProposalService proposals = mock(IProposalService.class);
+
+        SkuOfferVO tea = offer("sku-tea", "m-east", "无糖乌龙茶", 450L, "sugar_free", "original", 500);
+        SkuOfferVO spicy = offer("sku-spicy", "m-east", "香辣面", 600L, "sugar_free", "spicy", 500);
+        when(catalog.candidateRecall(anyList(), eq(200))).thenReturn(
+            List.of(new ProductCandidateSnapshot("prod-sku-tea", List.of("sku-tea")), new ProductCandidateSnapshot("prod-sku-spicy", List.of("sku-spicy")))
+        );
+        when(catalog.availableOffers(anyList())).thenReturn(List.of(tea, spicy));
+        when(inventory.stocks(anyList())).thenReturn(
+            List.of(new StockVO("m-east", "store-m-east", "sku-tea", 10, 0, 1L), new StockVO("m-east", "store-m-east", "sku-spicy", 10, 0, 1L))
+        );
+
+        AgentToolGateway gw = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-sec",
+            "svc-sec"
+        );
+        TurnCapabilityTokenService.Claims claims = new TurnCapabilityTokenService.Claims("u-1", "c-1", "t-1", "fp-1", Instant.now().plusSeconds(300));
+
+        Map<String, List<String>> required = new LinkedHashMap<>();
+        required.put("sugarLevel", Arrays.asList(null, "sugar_free"));
+        required.put("brand", Collections.singletonList(null));
+        Map<String, List<String>> excluded = new LinkedHashMap<>();
+        excluded.put("flavor", Arrays.asList(null, "spicy"));
+
+        SearchCatalogResponse res = gw.searchCatalog(
+            claims,
+            new SearchCatalogRequest("无糖", null, null, null, required, excluded, List.of(), List.of(), "relevance", 10)
+        );
+        assertEquals(1, res.items().size());
+        assertEquals("sku-tea", res.items().get(0).skuId());
     }
 
     private static SkuOfferVO specOnlyOffer(String skuId, String title, String specKey, long priceCent) {

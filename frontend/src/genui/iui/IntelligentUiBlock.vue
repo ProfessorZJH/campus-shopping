@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onErrorCaptured, ref, watch } from 'vue';
 import type { GenUiBlock } from '../../components/genui/types';
 import type { AuthoritativeSkuRecord } from '../openui/authorityGuard.ts';
 import './intelligent-ui.css';
@@ -29,7 +29,14 @@ export interface AuthoritySnapshot {
   sameStoreUnavailable: boolean;
 }
 
-const OpenUiHost = defineAsyncComponent(() => import('../openui/OpenUiHost.vue'));
+const OPENUI_HOST_LOAD_TIMEOUT_MS = 15_000;
+const OpenUiHost = defineAsyncComponent({
+  loader: () => import('../openui/OpenUiHost.vue'),
+  timeout: OPENUI_HOST_LOAD_TIMEOUT_MS,
+  onError(_error, _retry, fail) {
+    fail();
+  },
+});
 
 const props = withDefaults(
   defineProps<{
@@ -95,6 +102,30 @@ const expandedAfterConfirm = ref(false);
 const manualHistoryExpanded = ref(false);
 
 let isUnmounted = false;
+let openUiLoadTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearOpenUiLoadTimer() {
+  if (openUiLoadTimer !== null) {
+    clearTimeout(openUiLoadTimer);
+    openUiLoadTimer = null;
+  }
+}
+
+function markOpenUiLoadFailed(message: string) {
+  clearOpenUiLoadTimer();
+  islandReady.value = false;
+  if (!runtimeError.value) {
+    runtimeError.value = message;
+  }
+}
+
+onErrorCaptured(() => {
+  if (openuiCode.value && !runtimeError.value) {
+    markOpenUiLoadFailed('交互组件加载失败，已自动切换为实时核验视图');
+    return false;
+  }
+  return true;
+});
 
 // Build immutable authoritative catalog snapshot by merging Java hydration + LIVE price/inventory updates
 const effectiveAuthority = computed<AuthoritySnapshot>(() => {
@@ -348,12 +379,34 @@ const openuiCode = computed(() => {
   return typeof bp.openui === 'string' && bp.openui.trim() ? bp.openui : '';
 });
 
-const isOpenUiMode = computed(() => Boolean(openuiCode.value));
+const isOpenUiMode = computed(() => Boolean(openuiCode.value) && !runtimeError.value);
+
+watch(openuiCode, (next, prev) => {
+  if (next !== prev) {
+    clearOpenUiLoadTimer();
+    runtimeError.value = null;
+  }
+});
 
 const isStreamingProgram = computed(() => {
   const bp = (props.block.props || {}) as Record<string, any>;
   return Boolean(props.streaming || bp.streaming || bp.skeleton);
 });
+
+watch(
+  [isOpenUiMode, islandReady, isStreamingProgram, runtimeError],
+  ([openUi, ready, streaming, err]) => {
+    clearOpenUiLoadTimer();
+    if (openUi && !ready && !streaming && !err) {
+      openUiLoadTimer = setTimeout(() => {
+        if (!isUnmounted && isOpenUiMode.value && !islandReady.value && !runtimeError.value) {
+          markOpenUiLoadFailed('交互组件加载超时，已自动切换为实时核验视图');
+        }
+      }, OPENUI_HOST_LOAD_TIMEOUT_MS);
+    }
+  },
+  { immediate: true },
+);
 
 const isConfirmedStatus = computed(
   () => String(effectiveAuthority.value.proposalStatus || '').toUpperCase() === 'CONFIRMED',
@@ -586,12 +639,17 @@ function handleConfirmClick() {
 
 onBeforeUnmount(() => {
   isUnmounted = true;
+  clearOpenUiLoadTimer();
   overBudgetArmed.value = false;
 });
 </script>
 
 <template>
-  <div class="iui-root" data-testid="intelligent-ui-block">
+  <div
+    class="iui-root"
+    :class="{ 'is-streaming': isStreamingProgram }"
+    data-testid="intelligent-ui-block"
+  >
     <div
       v-if="isConfirmedPassCollapsed"
       class="iui-confirmed-pass"

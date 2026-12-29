@@ -1,3 +1,6 @@
+> [!WARNING]
+> **历史选型归档（已被 ADR-028 替代并移除）**：本文记录的 `genui-omega-v1`（Route C）方案已由 [ADR-028（2026-12-24）](../../architecture/decisions.md#adr-028campus-buyer-agent-v5-控制流反转真相先锁双轨记忆与-intelligent-ui-权威绑定2026-12-24accepted) 正式废止并从主线代码移除，现行主线采用 **Agent v5 + Intelligent UI（OpenUI / `@openuidev/react-lang` 绑定 `LockedDraftSnapshot`）**。以下内容仅作历史对比基准保留。
+
 # 13 · 最终架构选型决议与 Phase 01 准入条件（Phase 00.5.1 复验定稿）
 
 - **最终唯一首选方案**：**Route C — `@openuidev/lang-core@1.3.1`（MIT）+ 自有薄 Vue 3 权威水合适配层 + `ScopedMessageStore`（`slotId` 稳定状态模型）**

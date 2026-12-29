@@ -44,7 +44,13 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
         this.proposals = proposals;
     }
 
+    @Override
+    public boolean supportsTurnLifecycle() {
+        return true;
+    }
+
     /** 申请 600 秒轮次租约；远程模型调用期间不持有数据库事务或行锁。 */
+    @Override
     public ConversationTurnVO beginTurn(String actor, String conversationId, String question) {
         String cleanActor = cleanId(actor, "用户编号");
         String cleanConversationId = cleanOptionalId(conversationId, "会话编号");
@@ -82,6 +88,7 @@ public class ConversationTurnCaseImpl implements IConversationTurnCase {
     }
 
     /** 校验调用者与租约归属一致后再按 turn_token 条件释放租约，防止越权清理他人或新轮次租约。 */
+    @Override
     public void releaseTurn(String actor, ConversationTurnVO turn) {
         String cleanActor = cleanId(actor, "用户编号");
         ConversationTurnVO canonicalTurn = cleanTurn(turn);

@@ -127,9 +127,15 @@ public class ProductionSecurityGuard {
             }
         }
 
+        if (boolProperty(environment, "campus.ai.agent.allow-empty-service-key", "AI_AGENT_ALLOW_EMPTY_SERVICE_KEY", false)) {
+            throw new IllegalStateException("生产环境严禁启用 AI_AGENT_ALLOW_EMPTY_SERVICE_KEY 空密钥放行");
+        }
+
         String rawAiEnvUrl = environment.getProperty("AI_SERVICE_URL");
         String aiUrl = firstDefined(environment, "campus.ai.url", "AI_SERVICE_URL").trim();
         String aiKey = firstDefined(environment, "campus.ai.service-key", "AI_SERVICE_KEY");
+        String capabilitySecret = firstDefined(environment, "campus.ai.agent.capability-secret", "AI_AGENT_CAPABILITY_SECRET");
+        String javaToolBaseUrl = firstDefined(environment, "campus.ai.agent.java-tool-base-url", "AI_JAVA_TOOL_BASE_URL").trim();
         boolean requireTlsAi = boolProperty(environment, "campus.security.require-tls-ai", "CAMPUS_SECURITY_REQUIRE_TLS_AI", false);
         boolean aiFeaturesEnabled =
             boolProperty(environment, "campus.ai.vector.sync-enabled", "VECTOR_SYNC_ENABLED", false) ||
@@ -141,11 +147,18 @@ public class ProductionSecurityGuard {
         if (!aiUrl.isEmpty()) {
             validateAiServiceUrl(aiUrl, requireTlsAi);
         }
+        if (!capabilitySecret.isEmpty() && !isStrongAiServiceKey(capabilitySecret)) {
+            throw new IllegalStateException("生产环境配置 AI_AGENT_CAPABILITY_SECRET 时必须提供至少 24 位非占位的高强度密钥");
+        }
 
         boolean explicitAiUrl = (rawAiEnvUrl != null && !rawAiEnvUrl.isBlank()) || (!aiUrl.isEmpty() && !DEFAULT_LOCAL_AI_URL.equalsIgnoreCase(aiUrl));
         boolean aiConfigured = !aiKey.isEmpty() || explicitAiUrl || requireTlsAi || aiFeaturesEnabled;
         if (aiConfigured && !isStrongAiServiceKey(aiKey)) {
             throw new IllegalStateException("生产环境配置 AI 服务时必须提供至少 24 位非占位的高强度 AI_SERVICE_KEY");
+        }
+        boolean agentRuntimePresent = aiConfigured || !aiUrl.isEmpty() || !javaToolBaseUrl.isEmpty();
+        if (agentRuntimePresent && !isStrongAiServiceKey(capabilitySecret) && !isStrongAiServiceKey(aiKey)) {
+            throw new IllegalStateException("生产环境启用 Agent 工具网关时必须配置至少 24 位高强度 AI_AGENT_CAPABILITY_SECRET 或 AI_SERVICE_KEY");
         }
     }
 

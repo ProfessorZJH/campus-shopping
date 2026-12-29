@@ -75,7 +75,7 @@ class RedisCacheConcurrencyTest {
 
     @Test
     void corruptJsonRepairsWithTtlAndLateRepairPreservesConcurrentValue() throws Exception {
-        var bucket = clients.cache().<String>getBucket(clients.namespace() + ":display:v1:broken", StringCodec.INSTANCE);
+        var bucket = clients.client().<String>getBucket(clients.namespace() + ":display:v1:broken", StringCodec.INSTANCE);
         var type = new TypeReference<String>() {};
         bucket.set("{broken", Duration.ofSeconds(30));
         assertEquals("repaired", cache.read("broken", 10, type, () -> "repaired"));
@@ -139,7 +139,7 @@ class RedisCacheConcurrencyTest {
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("clients", clients);
         var repairing = new DisplayCache(beans.getBeanProvider(RedisClients.class), mapper);
-        var bucket = clients.cache().<String>getBucket(clients.namespace() + ":display:v1:race", StringCodec.INSTANCE);
+        var bucket = clients.client().<String>getBucket(clients.namespace() + ":display:v1:race", StringCodec.INSTANCE);
         bucket.set("{broken", Duration.ofSeconds(30));
         var executor = Executors.newSingleThreadExecutor();
         try {

@@ -9,7 +9,7 @@ import GenUiProposalCardsBlock from './GenUiProposalCardsBlock.vue';
 import GenUiSkeletonBlock from './GenUiSkeletonBlock.vue';
 import type { GenUiBlock, GenUiComponentType } from './types';
 
-/** 按需懒加载新一代 Intelligent UI 引擎（QuickJS-NG WASM Worker + 原子原语渲染器），首页/购物车/详情页零 WASM 包体增加。 */
+/** 按需懒加载 Intelligent UI 引擎（@openuidev/react-lang React Island 运行时），首页/购物车/详情页零额外包体增加。 */
 const IntelligentUiBlock = defineAsyncComponent(
   () => import('../../genui/iui/IntelligentUiBlock.vue'),
 );
@@ -48,7 +48,7 @@ export function resolveGenUiComponent(block: GenUiBlock | null | undefined): Com
 
 export function blockComponentKey(block: GenUiBlock): string {
   if (block.kind === 'markdown') return `${block.id}:md`;
-  // intelligent_ui 必须跨 streaming -> hydrated -> done 复用同一个组件实例与 QuickJS Isolate，绝不因状态切换卸载重置用户交互。
+  // intelligent_ui 必须跨 streaming -> hydrated -> done 复用同一个组件实例与 @openuidev/react-lang 运行时实例，绝不因状态切换卸载重置用户交互。
   if (block.component === 'intelligent_ui') return `${block.id}:intelligent_ui`;
   return `${block.id}:${block.component || 'ui'}:${block.status === 'skeleton' ? 'skeleton' : 'ready'}`;
 }

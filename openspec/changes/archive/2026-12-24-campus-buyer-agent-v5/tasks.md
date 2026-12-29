@@ -31,6 +31,7 @@
 ## 6. Phase 3 · 全量切流与旧管道代码核爆清理
 
 - [x] 6.1 将默认引擎切换至 Agent v5 并移除过渡开关 `campus.ai.agent.version`，删除 Python 旧管道文件与死代码：`ai-service/app/intent_parser.py`、`intent_llm.py`、`slot_tracker.py`、`constraint_solver.py`、`genui_stream.py`、`genui_omega.py`、旧 `engine.py` 单轮逻辑与 `provider_stream.py` 中的 `IncrementalAnswerExtractor`；清理并更新对应 Python 测试集，确认 `ai-service/` 全量 `python -m pytest -q` 通过。
+  > 事实补充（per ADR-028 §6）：纯无副作用的确定性 `ai-service/app/intent_parser.py` 与 `ai-service/app/symbolic_verifier.py` 实际保留，专供 `/v1/query*` 无密钥兼容兜底、检索调试与 V1/V2 离线基准回归使用；其余 `intent_llm.py`、`slot_tracker.py`、`constraint_solver.py`、`genui_stream.py`、`genui_omega.py` 已删除。
 - [x] 6.2 删除 Java 旧正则与冗余协议代码：移除 `CandidateResolver.java`、`GenUiBlockHydrator.java` 中 `genui-v2`/`Omega` 水合分支、`ShoppingAnswerPolicy.java` 中正则意图拦截方法、`ShoppingAiTurnCoordinator.java` 中旧正则/`stageRank`/`reset` 逻辑，精简并统一至 `AgentTurnOrchestrator` 与 `ArtifactDraftAssembler`；同步清理前端 `Omega` 冗余文件（`GenUiOmegaBlock.vue`、`OmegaNodeRenderer.vue`、`Omega*.vue`、`genui/protocol/**`、`omegaMessageStore.ts`）同时完整保留 `frontend/src/genui/iui/**`；重新生成并校验 API/TS 契约与 `python scripts/build-ui-bundle.py --check`。
 
 ## 7. 跨层系统验收、红队安全回归与发布门禁

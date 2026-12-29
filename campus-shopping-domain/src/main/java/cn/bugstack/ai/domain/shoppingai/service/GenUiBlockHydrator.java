@@ -5,6 +5,9 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.AiCitationVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageBlockVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -43,6 +46,10 @@ public final class GenUiBlockHydrator {
     public static final int MAX_UI_BLOCKS_PER_MESSAGE = 6;
     public static final int MAX_ITEMS_PER_UI_BLOCK = RecommendationPolicy.MAX_PROPOSAL_SKUS;
     public static final int MAX_IUI_PROGRAM_BYTES = 131_072;
+    /** 与商品规格包数上限（SkuSpecAttributesVO.MAX_PACK_COUNT=10_000）对齐，避免跨域依赖 catalog 领域包。 */
+    private static final int MAX_SPEC_PACK_COUNT = 10_000;
+    private static final double MAX_PRECOMPUTED_MEASURE = 1_000_000_000.0;
+    private static final Pattern SHA256_HEX_PATTERN = Pattern.compile("^[0-9a-fA-F]{64}$");
     private static final int MAX_TITLE_CHARS = 60;
     private static final int MAX_REASON_CHARS = 120;
     private static final int MAX_DIM_CHARS = 24;
@@ -564,6 +571,10 @@ public final class GenUiBlockHydrator {
                 updated.add(MessageBlockVO.ui(block.id(), block.component(), nextProps));
                 changed = true;
             } else if (block != null && block.isUi() && COMP_INTELLIGENT_UI.equals(block.component())) {
+                if (!isValidIntelligentUiPayload(block.props())) {
+                    changed = true;
+                    continue;
+                }
                 Map<String, Object> nextProps = new LinkedHashMap<>(block.props());
                 Map<String, Object> nextAuth = copyOmegaAuthorityMap(block.props().get("authority"));
                 nextAuth.put("proposalId", proposal.id());
@@ -1073,6 +1084,9 @@ public final class GenUiBlockHydrator {
         }
         String codeHash = asString(rawProgMap.get("codeHash"));
         if (codeHash.isEmpty()) return Optional.empty();
+        if (SHA256_HEX_PATTERN.matcher(codeHash).matches() && !sha256Hex(code).equalsIgnoreCase(codeHash)) {
+            return Optional.empty();
+        }
 
         AuthorityMetadata safeMeta = metadata == null ? AuthorityMetadata.EMPTY : metadata;
         List<ProposalItemVO> authoritativeDefaults = defaultVerifiedItems != null ? defaultVerifiedItems : List.of();
@@ -1176,7 +1190,71 @@ public final class GenUiBlockHydrator {
     );
 
     /**
-     * 在 Java 权威层预计算单升/百克折算价、糖度档位、咖啡因档位与辣味标识，
+     * 校验 intelligent_ui 载荷大小与结构边界（兼容 QuickJS program.code 与 OpenUI Lang openui 双协议）：
+     * 1) program.code 与 openui / openuiDelta UTF-8 字节数均不得超过 MAX_IUI_PROGRAM_BYTES；
+     * 2) 若 program 中显式携带 codeHash，须非空且若为 64 位 SHA-256 十六进制串须与 code 摘要一致；
+     * 3) 至少包含一份合法非空的 program.code 或 openui 源码。
+     */
+    public static boolean isValidIntelligentUiPayload(Map<String, Object> props) {
+        if (props == null || props.isEmpty()) {
+            return false;
+        }
+        boolean hasValidSource = false;
+        if (props.containsKey("program") && props.get("program") != null) {
+            if (!(props.get("program") instanceof Map<?, ?> progMap)) {
+                return false;
+            }
+            String code = asString(progMap.get("code"));
+            if (code.isEmpty() || code.getBytes(StandardCharsets.UTF_8).length > MAX_IUI_PROGRAM_BYTES) {
+                return false;
+            }
+            if (progMap.containsKey("codeHash")) {
+                String codeHash = asString(progMap.get("codeHash"));
+                if (codeHash.isEmpty()) {
+                    return false;
+                }
+                if (SHA256_HEX_PATTERN.matcher(codeHash).matches() && !sha256Hex(code).equalsIgnoreCase(codeHash)) {
+                    return false;
+                }
+            }
+            hasValidSource = true;
+        }
+        if (props.containsKey("openui") && props.get("openui") != null) {
+            if (!(props.get("openui") instanceof String openui)) {
+                return false;
+            }
+            String trimmed = openui.trim();
+            if (trimmed.isEmpty() || trimmed.getBytes(StandardCharsets.UTF_8).length > MAX_IUI_PROGRAM_BYTES) {
+                return false;
+            }
+            hasValidSource = true;
+        }
+        if (props.containsKey("openuiDelta") && props.get("openuiDelta") != null) {
+            if (!(props.get("openuiDelta") instanceof String delta)) {
+                return false;
+            }
+            if (delta.getBytes(StandardCharsets.UTF_8).length > MAX_IUI_PROGRAM_BYTES) {
+                return false;
+            }
+        }
+        return hasValidSource;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format(Locale.ROOT, "%02x", b));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /**
+     * 在 Java 权威层预计算百毫升/百克折算价、糖度档位、咖啡因档位与辣味标识，
      * 让模型专注排版与交互编排，禁止在前端 JSX 内手写脆弱正则估算单价。
      */
     private static void putPrecomputedCommerceFacts(Map<String, Object> entry, String title, String specKey, long priceCent, Map<String, String> attrs) {
@@ -1186,41 +1264,48 @@ public final class GenUiBlockHydrator {
 
         double totalLiters = 0.0;
         double totalGrams = 0.0;
-        java.util.regex.Matcher m1 = SPEC_UNIT_PATTERN.matcher(safeSpec);
-        if (m1.find()) {
-            double qty = Double.parseDouble(m1.group(1));
-            String unit = m1.group(2).toLowerCase(java.util.Locale.ROOT);
-            int count = m1.group(3) != null ? Math.max(1, Integer.parseInt(m1.group(3))) : 1;
+        // 先匹配更具体的“N瓶*500ml”前置倍率模式，避免被通用“500ml”模式提前吞掉倍率
+        java.util.regex.Matcher m2 = SPEC_MULT_BEFORE_UNIT.matcher(safeSpec);
+        if (m2.find()) {
+            int count = parseBoundedPackCount(m2.group(1));
+            double qty = parsePositiveFiniteDouble(m2.group(2));
+            String unit = m2.group(3).toLowerCase(java.util.Locale.ROOT);
             double total = qty * count;
-            if ("ml".equals(unit)) totalLiters = total / 1000.0;
-            else if ("l".equals(unit)) totalLiters = total;
-            else if ("g".equals(unit)) totalGrams = total;
-            else if ("kg".equals(unit)) totalGrams = total * 1000.0;
-        } else {
-            java.util.regex.Matcher m2 = SPEC_MULT_BEFORE_UNIT.matcher(safeSpec);
-            if (m2.find()) {
-                int count = Math.max(1, Integer.parseInt(m2.group(1)));
-                double qty = Double.parseDouble(m2.group(2));
-                String unit = m2.group(3).toLowerCase(java.util.Locale.ROOT);
-                double total = qty * count;
+            if (Double.isFinite(total) && total > 0.0 && total <= MAX_PRECOMPUTED_MEASURE) {
                 if ("ml".equals(unit)) totalLiters = total / 1000.0;
                 else if ("l".equals(unit)) totalLiters = total;
                 else if ("g".equals(unit)) totalGrams = total;
                 else if ("kg".equals(unit)) totalGrams = total * 1000.0;
             }
+        } else {
+            java.util.regex.Matcher m1 = SPEC_UNIT_PATTERN.matcher(safeSpec);
+            if (m1.find()) {
+                double qty = parsePositiveFiniteDouble(m1.group(1));
+                String unit = m1.group(2).toLowerCase(java.util.Locale.ROOT);
+                int count = m1.group(3) != null ? parseBoundedPackCount(m1.group(3)) : 1;
+                double total = qty * count;
+                if (Double.isFinite(total) && total > 0.0 && total <= MAX_PRECOMPUTED_MEASURE) {
+                    if ("ml".equals(unit)) totalLiters = total / 1000.0;
+                    else if ("l".equals(unit)) totalLiters = total;
+                    else if ("g".equals(unit)) totalGrams = total;
+                    else if ("kg".equals(unit)) totalGrams = total * 1000.0;
+                }
+            }
         }
         String unitPriceLabel = "";
         double unitMetricValue = 0.0;
-        if (totalLiters > 0.05 && priceCent > 0L) {
-            unitMetricValue = priceCent / 100.0 / totalLiters;
-            unitPriceLabel = String.format(java.util.Locale.ROOT, "¥%.2f/L", unitMetricValue);
-        } else if (totalGrams >= 10.0 && priceCent > 0L) {
+        double totalMl = totalLiters * 1000.0;
+        if (totalMl > 50.0 && totalMl <= MAX_PRECOMPUTED_MEASURE && priceCent > 0L) {
+            // 与 AgentToolGateway.formatUnitPrice 统一为 ¥%.2f/100ml 口径
+            unitMetricValue = priceCent / 100.0 / (totalMl / 100.0);
+            unitPriceLabel = String.format(java.util.Locale.ROOT, "¥%.2f/100ml", unitMetricValue);
+        } else if (totalGrams >= 10.0 && totalGrams <= MAX_PRECOMPUTED_MEASURE && priceCent > 0L) {
             unitMetricValue = priceCent / 100.0 / (totalGrams / 100.0);
             unitPriceLabel = String.format(java.util.Locale.ROOT, "¥%.2f/100g", unitMetricValue);
         }
         entry.put("unitPriceLabel", unitPriceLabel);
         entry.put("unitMetricValue", Math.round(unitMetricValue * 100.0) / 100.0);
-        entry.put("totalVolumeMl", Math.round(totalLiters * 1000.0));
+        entry.put("totalVolumeMl", Math.round(totalMl));
         entry.put("totalWeightG", Math.round(totalGrams));
 
         String rawSugar = attrs != null ? asString(attrs.get("sugarLevel")).toLowerCase(java.util.Locale.ROOT) : "";
@@ -1258,6 +1343,27 @@ public final class GenUiBlockHydrator {
         String rawFlavor = attrs != null ? asString(attrs.get("flavor")).toLowerCase(java.util.Locale.ROOT) : "";
         boolean isSpicy = "spicy".equals(rawFlavor) || corpus.matches(".*(?:麻辣|香辣|辣味|变态辣|酸辣|火鸡面|辣条).*");
         entry.put("nonSpicy", !isSpicy);
+    }
+
+    private static int parseBoundedPackCount(String raw) {
+        if (raw == null || raw.isBlank()) return 1;
+        try {
+            long parsed = Long.parseLong(raw);
+            if (parsed < 1L) return 1;
+            return (int) Math.min(parsed, MAX_SPEC_PACK_COUNT);
+        } catch (NumberFormatException ignored) {
+            return MAX_SPEC_PACK_COUNT;
+        }
+    }
+
+    private static double parsePositiveFiniteDouble(String raw) {
+        if (raw == null || raw.isBlank()) return 0.0;
+        try {
+            double v = Double.parseDouble(raw);
+            return Double.isFinite(v) && v > 0.0 ? v : 0.0;
+        } catch (NumberFormatException ignored) {
+            return 0.0;
+        }
     }
 
     private static Map<String, Integer> buildProposalQuantitiesMap(List<ProposalItemVO> items) {

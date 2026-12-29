@@ -23,6 +23,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorRuntimeVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.VectorSyncModels;
 import cn.bugstack.ai.infrastructure.gateway.AiGatewayService;
 import cn.bugstack.ai.infrastructure.gateway.dto.AiGatewayDTO;
+import cn.bugstack.ai.types.common.FailureDiagnostics;
 import cn.bugstack.ai.types.enums.ResponseCode;
 import cn.bugstack.ai.types.exception.AppException;
 import jakarta.annotation.Resource;
@@ -1066,8 +1067,8 @@ public class AiEnginePort implements IAiEnginePort {
         List<java.util.Map<String, Object>> artifacts = raw.get("artifacts") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
         List<java.util.Map<String, Object>> citations = raw.get("citations") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
         List<java.util.Map<String, Object>> toolTrace = raw.get("toolTrace") instanceof List<?> l ? (List<java.util.Map<String, Object>>) l : List.of();
-        String turnSummaryJson = safeToJson(raw.get("turnSummary"));
-        String thoughtSummaryJson = safeToJson(raw.get("thoughtSummary"));
+        String turnSummaryJson = safeToJson("turnSummary", raw.get("turnSummary"));
+        String thoughtSummaryJson = safeToJson("thoughtSummary", raw.get("thoughtSummary"));
         long latencyMs = raw.get("latencyMs") instanceof Number n ? n.longValue() : 0L;
         return new cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentTurnModels.AgentTurnResponse(
             answer,
@@ -1083,11 +1084,12 @@ public class AiEnginePort implements IAiEnginePort {
         );
     }
 
-    private static String safeToJson(Object obj) {
+    private static String safeToJson(String field, Object obj) {
         if (obj == null) return null;
         try {
             return AGENT_JSON.writeValueAsString(obj);
         } catch (Exception ex) {
+            log.warn("ai_agent_summary_serialize_failed field={} diagnostic={}", field, FailureDiagnostics.describe(ex));
             return null;
         }
     }

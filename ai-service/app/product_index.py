@@ -166,6 +166,12 @@ class ProductIndex:
             else max(0.0, float(search_cache_ttl))
         )
         self._search_cache_max = 256
+        self._exact_invalidation_cb = self._on_exact_delta_invalidated
+        self.runtime.exact.add_invalidation_callback(self._exact_invalidation_cb)
+
+    def _on_exact_delta_invalidated(self, products_changed: bool, _chunks_changed: bool) -> None:
+        if products_changed:
+            self._clear_search_cache()
 
     @property
     def settings(self) -> Settings:
@@ -197,6 +203,7 @@ class ProductIndex:
         return bool(self.settings.milvus_uri or self._client is not None)
 
     def close(self) -> None:
+        self.runtime.exact.remove_invalidation_callback(self._exact_invalidation_cb)
         self._clear_search_cache()
         if self._owns_runtime:
             self.runtime.close()

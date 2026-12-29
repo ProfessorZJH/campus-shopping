@@ -312,6 +312,7 @@ function enforceReactiveLineTotalInCode(
             }
           }
           if (!isValid) {
+            // OpenUI Lang 无 NaN 字面量：Div 分母 < 1 返回 NaN，使 @Yuan(NaN) 渲染“实时锁定价”而非虚假 ¥0.00
             out.push(code.slice(lastEmit, i), '@Div(0, 0.5)');
             i = closeIdx + 1;
             lastEmit = i;
@@ -660,14 +661,18 @@ export interface OpenUiIslandHandle {
   unmount: () => void;
 }
 
-function ReadyNotifier({ onReady }: { onReady?: () => void }) {
-  const notifiedRef = useRef(false);
+function ReadyNotifier({ onReady, resetKey }: { onReady?: () => void; resetKey: string }) {
+  const notifiedKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!notifiedRef.current && typeof onReady === 'function') {
-      notifiedRef.current = true;
+    if (!resetKey) {
+      notifiedKeyRef.current = '';
+      return;
+    }
+    if (notifiedKeyRef.current !== resetKey && typeof onReady === 'function') {
+      notifiedKeyRef.current = resetKey;
       onReady();
     }
-  }, [onReady]);
+  }, [onReady, resetKey]);
   return null;
 }
 
@@ -678,7 +683,9 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
   const activeBudgetCentRef = useRef<number | null>(null);
   const activePeopleRef = useRef<number | null>(null);
   const evaluatedQtyMapRef = useRef<Record<string, number>>({});
-  const lastDraftIdRef = useRef<string>('');
+  const lastDraftIdRef = useRef<string>(String(p.draftId ?? p.authority?.proposalId ?? ''));
+  const lastCodeEmptyRef = useRef<boolean>(!String(p.code || '').trim());
+  const readyResetNonceRef = useRef<number>(0);
   const authorityRef = useRef<OpenUiAuthoritySnapshot | null>(p.authority ?? null);
   const guardRef = useRef<AuthorityGuardRuntimeState>({
     activeItems: [],
@@ -691,10 +698,26 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
 
   const resolvedAuthority = p.authority ?? null;
   const resolvedDraftId = String(p.draftId ?? resolvedAuthority?.proposalId ?? '');
-  if (lastDraftIdRef.current !== resolvedDraftId) {
+  const isCodeEmpty = !String(p.code || '').trim();
+  const draftChanged = lastDraftIdRef.current !== resolvedDraftId;
+  const codeCleared = isCodeEmpty && !lastCodeEmptyRef.current;
+  const codeRestored = !isCodeEmpty && lastCodeEmptyRef.current;
+  if (draftChanged || codeCleared) {
     lastDraftIdRef.current = resolvedDraftId;
     evaluatedQtyMapRef.current = {};
+    activeItemsRef.current.clear();
+    reportedAuthoritativeSkusRef.current.clear();
+    activeBudgetCentRef.current = null;
+    activePeopleRef.current = null;
+    latestVariablesRef.current = {};
+    readyResetNonceRef.current += 1;
+  } else if (codeRestored) {
+    readyResetNonceRef.current += 1;
   }
+  lastCodeEmptyRef.current = isCodeEmpty;
+  useEffect(() => {
+    setOverBudget(false);
+  }, [resolvedDraftId, isCodeEmpty]);
   const authorityItemsBySku = useMemo(
     () => normalizeAuthorityItemsBySku(resolvedAuthority),
     [resolvedAuthority],
@@ -917,10 +940,12 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
     }
   };
 
+  const readyResetKey = isCodeEmpty ? '' : `${resolvedDraftId}:${readyResetNonceRef.current}`;
+
   return React.createElement(
     AuthorityContext.Provider,
     { value: resolvedAuthority },
-    React.createElement(ReadyNotifier, { onReady: p.onReady }),
+    React.createElement(ReadyNotifier, { onReady: p.onReady, resetKey: readyResetKey }),
     React.createElement(
       CampusOpenUiErrorBoundary,
       {
@@ -939,6 +964,7 @@ export function OpenUiIslandRuntime({ p }: { p: OpenUiIslandRenderProps }) {
           CartBridgeContext.Provider,
           { value: runtimeBridge },
           React.createElement(Renderer, {
+            key: readyResetNonceRef.current,
             response: enforceReactiveLineTotalInCode(p.code, resolvedAuthority),
             library: effectiveLibrary,
             isStreaming: p.streaming,

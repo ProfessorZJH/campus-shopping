@@ -100,7 +100,7 @@ sequenceDiagram
     C-->>V: event: result (最终可确认提案)
 ```
 
-- **实现锚点**：Java 流式入口 [AiStreamEndpoint.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java) 实现 `SmartLifecycle` 停机排空；编排层 [ShoppingAiCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ShoppingAiCaseImpl.java) 的 `verifyProposalPreview` 对预览卡与最终提案执行同等报价/库存复核；前端由 [GuideComposer.vue](../../frontend/src/components/GuideComposer.vue) 与 [GuidePreviewStrip.vue](../../frontend/src/components/GuidePreviewStrip.vue) 渲染阶段状态与即时预览卡。
+- **实现锚点**：Java 流式入口 [AiStreamEndpoint.java](../../campus-shopping-trigger/src/main/java/cn/bugstack/ai/trigger/http/AiStreamEndpoint.java) 实现 `SmartLifecycle` 停机排空；编排层 [ShoppingAiCaseImpl.java](../../campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/impl/ShoppingAiCaseImpl.java) 的 `verifyProposalPreview` 对预览卡与最终提案执行同等报价/库存复核；前端由 [GuideComposer.vue](../../frontend/src/components/GuideComposer.vue) 与 `GuidePreviewStrip.vue`（历史组件，已于 2026-12-29 清理）渲染阶段状态与即时预览卡。
 
 ### 2.2 并发扇出召回、加权 RRF、交叉重排与多轮槽位追踪
 

@@ -493,7 +493,7 @@ const showProactiveSkeleton = computed(() => {
   ) {
     return false;
   }
-  if (hasLiveInterleavedBlocks.value || Boolean(props.streamingText)) return false;
+  if (hasLiveInterleavedBlocks.value) return false;
   if (props.isPreviewStage && (props.previewItems?.length || 0) > 0) return false;
   return shouldShowProactiveProductSkeleton(lastUserQuestion.value);
 });

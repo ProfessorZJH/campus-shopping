@@ -1195,8 +1195,8 @@ class MySqlReadOnlyVectorSource:
                             backlog[("knowledge", st)] = cnt
             with self._backlog_lock:
                 self._cached_backlog = (now, dict(backlog))
-        except Exception:
-            pass
+        except Exception as error:
+            failure("mysql.sync_backlog", error)
         return backlog
 
 
