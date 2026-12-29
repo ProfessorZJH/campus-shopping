@@ -93,7 +93,7 @@ class ProductionCommerceAndRedisTest {
                     assertEquals(
                         3.0,
                         clients
-                            .cache()
+                            .client()
                             .getScoredSortedSet(clients.namespace() + ":rank:sales:cat:drink", StringCodec.INSTANCE)
                             .getScore("p-tea")
                     );

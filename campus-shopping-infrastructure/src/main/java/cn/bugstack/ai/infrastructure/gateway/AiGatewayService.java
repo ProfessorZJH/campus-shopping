@@ -47,8 +47,8 @@ public class AiGatewayService {
     @Value("${campus.ai.service-key:}")
     private String key;
 
-    @Value("${campus.ai.timeout-seconds:90}")
-    private int timeoutSeconds = 90;
+    @Value("${campus.ai.timeout-seconds:115}")
+    private int timeoutSeconds = 115;
 
     @Value("${campus.ai.stream.max-line-chars:65536}")
     private int maxSseLineChars = AiSseStreamParser.DEFAULT_MAX_SSE_LINE_CHARS;
@@ -71,8 +71,8 @@ public class AiGatewayService {
     @Value("${campus.ai.circuit-breaker.open-duration-seconds:15}")
     private int circuitBreakerOpenDurationSeconds = 15;
 
-    @Value("${campus.ai.circuit-breaker.slow-call-threshold-ms:75000}")
-    private long circuitBreakerSlowCallThresholdMs = 75_000L;
+    @Value("${campus.ai.circuit-breaker.slow-call-threshold-ms:110000}")
+    private long circuitBreakerSlowCallThresholdMs = 110_000L;
 
     @Resource
     private ObjectMapper mapper;

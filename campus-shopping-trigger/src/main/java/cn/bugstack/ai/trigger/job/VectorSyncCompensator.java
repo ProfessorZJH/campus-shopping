@@ -100,6 +100,7 @@ public class VectorSyncCompensator {
     private volatile ExecutorService wakeupExecutor;
 
     private final Object runMonitor = new Object();
+    private final Object wakeupLock = new Object();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean stopping = new AtomicBoolean(false);
     private final AtomicBoolean wakeupPending = new AtomicBoolean(false);
@@ -178,9 +179,13 @@ public class VectorSyncCompensator {
 
     @PreDestroy
     public void stop() {
-        stopping.set(true);
-        wakeupPending.set(false);
-        ExecutorService exec = wakeupExecutor;
+        ExecutorService exec;
+        synchronized (wakeupLock) {
+            stopping.set(true);
+            wakeupPending.set(false);
+            exec = wakeupExecutor;
+            wakeupExecutor = null;
+        }
         if (exec != null) {
             exec.shutdownNow();
         }
@@ -499,13 +504,30 @@ public class VectorSyncCompensator {
         for (Map.Entry<ModelDimKey, List<ProductVectorStateVO>> entry : byModel.entrySet()) {
             ModelDimKey key = entry.getKey();
             List<ProductVectorStateVO> group = entry.getValue();
-            List<VectorSyncModels.ProductUpsertItem> upsertItems = group
-                .stream()
-                .map(row -> toUpsertItem(row, VectorSyncModels.encodeBase64(row.vectorBlob()), row.vectorNorm()))
-                .toList();
+            List<ProductVectorStateVO> validRows = new ArrayList<>(group.size());
+            List<VectorSyncModels.ProductUpsertItem> upsertItems = new ArrayList<>(group.size());
+            for (ProductVectorStateVO row : group) {
+                VectorSyncModels.ProductUpsertItem item = toUpsertItem(row, VectorSyncModels.encodeBase64(row.vectorBlob()), row.vectorNorm());
+                if (item == null) {
+                    anyFailed = true;
+                    vectorSync.failProductVectorCas(
+                        row.productId(),
+                        row.sourceVersion(),
+                        leaseToken,
+                        computeBackoffSeconds(row.retryCount()),
+                        "FALLBACK_PRECHECK_FAILED"
+                    );
+                } else {
+                    validRows.add(row);
+                    upsertItems.add(item);
+                }
+            }
+            if (upsertItems.isEmpty()) {
+                continue;
+            }
             try {
                 engine.upsertProductVectors(key.model(), key.dim(), upsertItems);
-                for (ProductVectorStateVO row : group) {
+                for (ProductVectorStateVO row : validRows) {
                     boolean updated = vectorSync.completeProductVectorCas(
                         row.productId(),
                         row.sourceVersion(),
@@ -527,11 +549,11 @@ public class VectorSyncCompensator {
                 String code = extractErrorCode(error, "MILVUS_UNAVAILABLE");
                 log.warn(
                     "vector_product_milvus_upsert_failed stage=reuse_embedded count={} error_code={} diagnostic={}",
-                    group.size(),
+                    validRows.size(),
                     code,
                     FailureDiagnostics.describe(error)
                 );
-                for (ProductVectorStateVO row : group) {
+                for (ProductVectorStateVO row : validRows) {
                     vectorSync.failProductVectorCas(row.productId(), row.sourceVersion(), leaseToken, computeBackoffSeconds(row.retryCount()), code);
                 }
             }
@@ -557,7 +579,13 @@ public class VectorSyncCompensator {
             return true;
         }
 
-        if (embedResult == null || embedResult.embeddingModel() == null || embedResult.embeddingModel().isBlank() || embedResult.embeddingDim() <= 0) {
+        if (
+            embedResult == null ||
+            embedResult.vectors() == null ||
+            embedResult.embeddingModel() == null ||
+            embedResult.embeddingModel().isBlank() ||
+            embedResult.embeddingDim() <= 0
+        ) {
             for (ProductVectorStateVO row : needEmbed) {
                 vectorSync.failProductVectorCas(
                     row.productId(),
@@ -651,22 +679,33 @@ public class VectorSyncCompensator {
             return anyFailed;
         }
 
-        List<VectorSyncModels.ProductUpsertItem> upsertItems = persisted
-            .stream()
-            .map(p ->
-                toUpsertItem(
-                    p.row(),
-                    p.ev().vectorBase64() != null && !p.ev().vectorBase64().isBlank()
-                        ? p.ev().vectorBase64()
-                        : VectorSyncModels.encodeBase64(p.ev().vectorBlob()),
-                    p.ev().vectorNorm()
-                )
-            )
-            .toList();
+        List<PersistedEmbeddedProduct> validPersisted = new ArrayList<>(persisted.size());
+        List<VectorSyncModels.ProductUpsertItem> upsertItems = new ArrayList<>(persisted.size());
+        for (PersistedEmbeddedProduct p : persisted) {
+            String vecBase64 =
+                p.ev().vectorBase64() != null && !p.ev().vectorBase64().isBlank() ? p.ev().vectorBase64() : VectorSyncModels.encodeBase64(p.ev().vectorBlob());
+            VectorSyncModels.ProductUpsertItem item = toUpsertItem(p.row(), vecBase64, p.ev().vectorNorm());
+            if (item == null) {
+                anyFailed = true;
+                vectorSync.failProductVectorCas(
+                    p.row().productId(),
+                    p.row().sourceVersion(),
+                    leaseToken,
+                    computeBackoffSeconds(p.row().retryCount()),
+                    "FALLBACK_PRECHECK_FAILED"
+                );
+            } else {
+                validPersisted.add(p);
+                upsertItems.add(item);
+            }
+        }
+        if (upsertItems.isEmpty()) {
+            return anyFailed;
+        }
 
         try {
             engine.upsertProductVectors(model, dim, upsertItems);
-            for (PersistedEmbeddedProduct p : persisted) {
+            for (PersistedEmbeddedProduct p : validPersisted) {
                 boolean updated = vectorSync.completeProductVectorCas(
                     p.row().productId(),
                     p.row().sourceVersion(),
@@ -688,11 +727,11 @@ public class VectorSyncCompensator {
             String code = extractErrorCode(error, "MILVUS_UNAVAILABLE");
             log.warn(
                 "vector_product_milvus_upsert_failed stage=post_embed count={} error_code={} diagnostic={}",
-                persisted.size(),
+                validPersisted.size(),
                 code,
                 FailureDiagnostics.describe(error)
             );
-            for (PersistedEmbeddedProduct p : persisted) {
+            for (PersistedEmbeddedProduct p : validPersisted) {
                 vectorSync.failProductVectorCas(p.row().productId(), p.row().sourceVersion(), leaseToken, computeBackoffSeconds(p.row().retryCount()), code);
             }
         }
@@ -810,6 +849,28 @@ public class VectorSyncCompensator {
         }
 
         if (
+            embedResult == null ||
+            embedResult.chunks() == null ||
+            embedResult.chunks().isEmpty() ||
+            embedResult.embeddingModel() == null ||
+            embedResult.embeddingModel().isBlank() ||
+            embedResult.embeddingDim() <= 0
+        ) {
+            log.warn("vector_knowledge_chunk_embed_invalid document_id={} version={}", target.documentId(), target.version());
+            if (attempt != null && knowledgeState != null) {
+                knowledgeState.completeIndex(attempt, false, "索引构建失败，可检查服务配置后重试");
+            }
+            vectorSync.markKnowledgeSyncFailed(
+                target.documentId(),
+                target.version(),
+                false,
+                computeBackoffSeconds(target.retryCount()),
+                "EMBEDDING_UPSTREAM_ERROR"
+            );
+            return true;
+        }
+
+        if (
             external && (rtCtx.activeModel().isBlank() || rtCtx.activeDim() <= 0) && !VectorSyncModels.LOCAL_INTERNAL_MODEL.equals(embedResult.embeddingModel())
         ) {
             vectorSync.initializeIndexMetaIfBlank(VectorIndexMetaVO.SCOPE_KNOWLEDGE, embedResult.embeddingModel(), embedResult.embeddingDim(), "");
@@ -882,6 +943,18 @@ public class VectorSyncCompensator {
             markReadyImmediately
         );
         if (!saved) {
+            if (attempt != null && knowledgeState != null) {
+                boolean released = knowledgeState.completeIndex(attempt, false, "索引版本已变更，等待重新同步");
+                if (released) {
+                    vectorSync.markKnowledgeSyncFailed(
+                        target.documentId(),
+                        target.version(),
+                        false,
+                        computeBackoffSeconds(target.retryCount()),
+                        "FALLBACK_PRECHECK_FAILED"
+                    );
+                }
+            }
             return false;
         }
 
@@ -943,8 +1016,12 @@ public class VectorSyncCompensator {
         return (int) Math.max(1L, Math.min(MAX_BACKOFF_SECONDS, jittered));
     }
 
+    @Nullable
     private VectorSyncModels.ProductUpsertItem toUpsertItem(ProductVectorStateVO row, String vectorBase64, double vectorNorm) {
-        ParsedFilterMeta meta = parseFilterMeta(row.filterMetaJson());
+        ParsedFilterMeta meta = parseFilterMeta(row.productId(), row.sourceVersion(), row.filterMetaJson());
+        if (meta == null) {
+            return null;
+        }
         return new VectorSyncModels.ProductUpsertItem(
             row.productId(),
             row.merchantId(),
@@ -960,7 +1037,8 @@ public class VectorSyncCompensator {
         );
     }
 
-    private ParsedFilterMeta parseFilterMeta(@Nullable String rawJson) {
+    @Nullable
+    private ParsedFilterMeta parseFilterMeta(String productId, long sourceVersion, @Nullable String rawJson) {
         if (rawJson == null || rawJson.isBlank()) {
             return new ParsedFilterMeta(0L, Map.of());
         }
@@ -968,7 +1046,8 @@ public class VectorSyncCompensator {
         try {
             JsonNode root = effectiveMapper.readTree(rawJson);
             if (root == null || !root.isObject()) {
-                return new ParsedFilterMeta(0L, Map.of());
+                log.warn("vector_product_filter_meta_corrupted product_id={} source_version={} reason=non_object_json", productId, sourceVersion);
+                return null;
             }
             long minPrice = Math.max(0L, root.path("minPriceCent").asLong(0L));
             Map<String, String> attrs = new LinkedHashMap<>();
@@ -999,8 +1078,14 @@ public class VectorSyncCompensator {
                 }
             }
             return new ParsedFilterMeta(minPrice, Map.copyOf(attrs));
-        } catch (Exception ignored) {
-            return new ParsedFilterMeta(0L, Map.of());
+        } catch (Exception error) {
+            log.warn(
+                "vector_product_filter_meta_corrupted product_id={} source_version={} diagnostic={}",
+                productId,
+                sourceVersion,
+                FailureDiagnostics.describe(error)
+            );
+            return null;
         }
     }
 
@@ -1020,18 +1105,20 @@ public class VectorSyncCompensator {
         }
     }
 
-    private synchronized ExecutorService ensureWakeupExecutor() {
-        if (stopping.get()) {
-            return null;
+    private ExecutorService ensureWakeupExecutor() {
+        synchronized (wakeupLock) {
+            if (stopping.get()) {
+                return null;
+            }
+            if (wakeupExecutor == null) {
+                wakeupExecutor = Executors.newSingleThreadExecutor(r -> {
+                    Thread t = new Thread(r, "vector-sync-wakeup");
+                    t.setDaemon(true);
+                    return t;
+                });
+            }
+            return wakeupExecutor;
         }
-        if (wakeupExecutor == null) {
-            wakeupExecutor = Executors.newSingleThreadExecutor(r -> {
-                Thread t = new Thread(r, "vector-sync-wakeup");
-                t.setDaemon(true);
-                return t;
-            });
-        }
-        return wakeupExecutor;
     }
 
     private void recordFailure() {

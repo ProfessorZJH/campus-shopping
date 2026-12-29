@@ -9,10 +9,12 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -128,23 +130,6 @@ final class AiGatewayHttpTransport {
         Class<T> type
     ) {
         return sendJson("POST", baseUrl, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, type);
-    }
-
-    /** 执行有界 JSON PUT 请求（用于控制面配置快照原子同步，不透出凭据或下游正文）。 */
-    <T> T putJson(
-        String baseUrl,
-        String key,
-        int timeoutSeconds,
-        ObjectMapper mapper,
-        IAiResourceRepository resources,
-        GatewayCircuitBreaker breaker,
-        GatewayCircuitBreaker.Permit breakerPermit,
-        String requestId,
-        String path,
-        Object payload,
-        Class<T> type
-    ) {
-        return sendJson("PUT", baseUrl, key, timeoutSeconds, mapper, resources, breaker, breakerPermit, requestId, path, payload, type);
     }
 
     /** 执行有界 JSON GET 请求（用于控制面拉取 Python 数据面健康遥测）。 */
@@ -277,16 +262,34 @@ final class AiGatewayHttpTransport {
             releaseBreakerNeutral(breaker, breakerPermit);
             throw unavailable(e);
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause() instanceof Exception ex ? ex : e;
+            Throwable rawCause = e.getCause();
+            if (rawCause instanceof Error err) {
+                failureType = err.getClass().getSimpleName();
+                releaseBreakerNeutral(breaker, breakerPermit);
+                throw err;
+            }
+            Exception cause = rawCause instanceof Exception ex ? ex : e;
             failureType = cause.getClass().getSimpleName();
             recordBreakerFailure(breaker, breakerPermit);
-            throw unavailable(cause instanceof Exception ex ? ex : e);
+            if ((cause instanceof HttpTimeoutException || cause instanceof TimeoutException) && isVectorErrorCodePath(path)) {
+                String timeoutCode = path != null && path.contains("embed") ? "EMBEDDING_TIMEOUT" : "MILVUS_TIMEOUT";
+                throw new VectorSyncModels.VectorUnavailableException(timeoutCode, true, cause);
+            }
+            if ((cause instanceof ConnectException || cause instanceof IOException) && isVectorErrorCodePath(path)) {
+                String ioCode = path != null && path.contains("embed") ? "EMBEDDING_UNAVAILABLE" : "MILVUS_UNAVAILABLE";
+                throw new VectorSyncModels.VectorUnavailableException(ioCode, true, cause);
+            }
+            throw unavailable(cause);
         } catch (IOException | TimeoutException e) {
             failureType = e.getClass().getSimpleName();
             recordBreakerFailure(breaker, breakerPermit);
-            if (e instanceof TimeoutException && isVectorErrorCodePath(path)) {
+            if ((e instanceof TimeoutException || e instanceof HttpTimeoutException) && isVectorErrorCodePath(path)) {
                 String timeoutCode = path != null && path.contains("embed") ? "EMBEDDING_TIMEOUT" : "MILVUS_TIMEOUT";
-                throw new VectorSyncModels.VectorUnavailableException(timeoutCode, true);
+                throw new VectorSyncModels.VectorUnavailableException(timeoutCode, true, e);
+            }
+            if (e instanceof IOException && isVectorErrorCodePath(path)) {
+                String ioCode = path != null && path.contains("embed") ? "EMBEDDING_UNAVAILABLE" : "MILVUS_UNAVAILABLE";
+                throw new VectorSyncModels.VectorUnavailableException(ioCode, true, e);
             }
             throw unavailable(e);
         } catch (IllegalArgumentException e) {
@@ -469,8 +472,12 @@ final class AiGatewayHttpTransport {
             } catch (RuntimeException e) {
                 if (e instanceof AiGatewayService.RemoteStatusException) {
                     failureType = "RemoteStatus";
-                } else {
+                } else if (e instanceof CancellationException || isCancelled(cancelled)) {
                     clientCancelled = true;
+                    releaseBreakerNeutral(breaker, breakerPermit);
+                } else {
+                    failureType = e.getClass().getSimpleName();
+                    recordBreakerFailure(breaker, breakerPermit);
                 }
                 throw e;
             }

@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-ALL_SHARDS = ("frontend", "python", "java", "browser", "delivery_images")
+ALL_SHARDS = ("frontend", "python", "java", "java_integration", "browser", "delivery_images")
 
 # 始终触发全量验收的高影响路径前缀/精确路径
 FULL_TRIGGER_PREFIXES = (
@@ -62,11 +62,7 @@ DELIVERY_IMAGE_EXACT = frozenset({
 def _full_scope(reason: str) -> dict[str, object]:
     return {
         "full": True,
-        "frontend": True,
-        "python": True,
-        "java": True,
-        "browser": True,
-        "delivery_images": True,
+        **{shard: True for shard in ALL_SHARDS},
         "reason": reason,
     }
 
@@ -114,12 +110,15 @@ def compute_scope(event_name: str, changed_files: list[str] | None) -> dict[str,
             matched = True
         elif path.startswith("ai-service/"):
             selected["python"] = True
+            selected["java_integration"] = True
             matched = True
         elif path.startswith(("campus-shopping-", ".mvn/", "docs/api/", "docs/database/", "docs/dev-ops/mysql/")) or path in ("pom.xml", "mvnw", "mvnw.cmd"):
             selected["java"] = True
+            selected["java_integration"] = True
             matched = True
         elif path == ".env.example":
             selected["java"] = True
+            selected["java_integration"] = True
             selected["python"] = True
             selected["delivery_images"] = True
             matched = True

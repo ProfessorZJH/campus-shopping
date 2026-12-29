@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
+import java.util.Locale;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -30,6 +31,7 @@ public class AgentInternalToolAuthFilter extends OncePerRequestFilter {
     public static final String HEADER_TURN_CAPABILITY = "X-Turn-Capability-Token";
     public static final String ATTR_TURN_CLAIMS = "campus.ai.agent.turnClaims";
     public static final String PATH_PREFIX = "/internal/v1/ai/tools/";
+    private static final String BASE_PATH = "/internal/v1/ai/tools";
 
     private final String expectedServiceKey;
     private final TurnCapabilityTokenService tokenService;
@@ -62,8 +64,12 @@ public class AgentInternalToolAuthFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String uri = request.getRequestURI();
-        return uri == null || !uri.startsWith(PATH_PREFIX);
+        if (RequestPath.hasMalformedEncoding(request)) {
+            // 畸形百分号编码、非法 UTF-8 或控制字符路径一律 Fail-Closed 进入内部鉴权过滤器阻断。
+            return false;
+        }
+        String path = RequestPath.applicationPath(request).toLowerCase(Locale.ROOT);
+        return !(BASE_PATH.equals(path) || path.startsWith(PATH_PREFIX));
     }
 
     @Override
@@ -84,6 +90,10 @@ public class AgentInternalToolAuthFilter extends OncePerRequestFilter {
         } catch (AppException ex) {
             ResponseCode code = ResponseCode.AUTH_FORBIDDEN.getCode().equals(ex.getCode()) ? ResponseCode.AUTH_FORBIDDEN : ResponseCode.AUTH_UNAUTHENTICATED;
             ApiErrorWriter.write(mapper, response, code);
+            return;
+        }
+        if (RequestPath.hasMalformedEncoding(request)) {
+            ApiErrorWriter.write(mapper, response, ResponseCode.ILLEGAL_PARAMETER);
             return;
         }
         request.setAttribute(ATTR_TURN_CLAIMS, claims);

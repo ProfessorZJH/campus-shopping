@@ -6,8 +6,6 @@ import cn.bugstack.ai.cases.shoppingai.AiTurnCancelledException;
 import cn.bugstack.ai.cases.shoppingai.IConversationTurnCase;
 import cn.bugstack.ai.cases.shoppingai.IKnowledgeCase;
 import cn.bugstack.ai.cases.shoppingai.agent.AgentToolContracts.*;
-import cn.bugstack.ai.cases.shoppingai.impl.ConversationTurnCaseImpl;
-import cn.bugstack.ai.cases.shoppingai.impl.EvidenceAssembler;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.AiAgentStreamEventVO;
@@ -24,6 +22,7 @@ import cn.bugstack.ai.domain.shoppingai.model.valobj.MessageVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalItemVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.ProposalVO;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.UserPreferenceMemoryVO;
+import cn.bugstack.ai.domain.shoppingai.service.GenUiBlockHydrator;
 import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IUserPreferenceMemoryService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
@@ -82,7 +81,17 @@ public class AgentTurnOrchestrator {
             "|泡面|方便面|拌面|拉面|汤面|牛肉面|火鸡面|面条|零食|薯片|饼干|面包|巧克力|坚果|水果|苹果|香蕉|橙子" +
             "|中性笔|钢笔|签字笔|圆珠笔|铅笔|荧光笔|记号笔|文具|本子|笔记本|便签" +
             "|台灯|耳机|充电宝|数据线|充电器|鼠标|键盘|u盘|抽纸|卷纸|卫生纸|纸巾|湿巾|草稿纸|打印纸" +
-            "|洗发水|沐浴露|牙膏|牙刷|洗衣液|垃圾袋|毛巾|雨伞|宿舍|日用|数码|食品|无糖|低糖|冰镇|常温|解馋|提神|熬夜)"
+            "|洗发水|沐浴露|牙膏|牙刷|洗衣液|垃圾袋|毛巾|雨伞|宿舍|日用|数码|食品|无糖|低糖|低卡|冰镇|常温|解馋|提神|熬夜)"
+    );
+    private static final Pattern CONCRETE_PRODUCT_NOUN_RE = Pattern.compile(
+        "(咖啡|拿铁|美式|乌龙茶|绿茶|红茶|奶茶|花茶|茶|牛奶|酸奶|纯奶|豆浆|奶|饮料|饮品|汽水|可乐|果汁|矿泉水|气泡水" +
+            "|泡面|方便面|拌面|拉面|汤面|牛肉面|火鸡面|面条|零食|薯片|饼干|面包|巧克力|坚果|水果|苹果|香蕉|橙子" +
+            "|中性笔|钢笔|签字笔|圆珠笔|铅笔|荧光笔|记号笔|文具|本子|笔记本|便签" +
+            "|台灯|耳机|充电宝|数据线|充电器|鼠标|键盘|u盘|抽纸|卷纸|卫生纸|纸巾|湿巾|草稿纸|打印纸" +
+            "|洗发水|沐浴露|牙膏|牙刷|洗衣液|垃圾袋|毛巾|雨伞)"
+    );
+    private static final Pattern FOLLOWUP_ADJUSTMENT_RE = Pattern.compile(
+        "(当前搭配|当前方案|当前组合|这套|上面那|刚才那|把当前|换成|调整为|改成|合并成|同一家|同店|少跑一趟)"
     );
     private static final Set<String> GREETINGS = Set.of(
         "你好",
@@ -101,6 +110,39 @@ public class AgentTurnOrchestrator {
         "好的"
     );
     private static final String REDACTED_INTERNAL_HISTORY = "[已按权限边界脱敏的历史内部资料回复]";
+    private static final int MAX_ARTIFACT_SCRUB_DEPTH = 12;
+    private static final Pattern SHA256_HEX_RE = Pattern.compile("^[0-9a-fA-F]{64}$");
+    private static final Set<String> IMMUTABLE_ARTIFACT_KEYS = Set.of(
+        "skuId",
+        "productId",
+        "merchantId",
+        "draftId",
+        "draftHash",
+        "signedPayload",
+        "proposalId",
+        "proposalRevision",
+        "proposalStatus",
+        "expiresAt",
+        "documentId",
+        "chunkId",
+        "contentHash",
+        "imageUrl",
+        "protocolVersion",
+        "codeHash",
+        "verificationStage",
+        "renderMode",
+        "categoryCode",
+        "artifactType",
+        "format",
+        "messageId",
+        "conversationId",
+        "priceYuan",
+        "priceLabel",
+        "unitPriceLabel",
+        "selectableSkuIds",
+        "defaultSkuIds",
+        "skuIds"
+    );
 
     private final IConversationService conversations;
     private final IConversationTurnCase turns;
@@ -110,7 +152,6 @@ public class AgentTurnOrchestrator {
     private final TurnCapabilityTokenService tokenService;
     private final AgentToolGateway toolGateway;
     private final IUserPreferenceMemoryService memoryService;
-    private final EvidenceAssembler evidenceAssembler;
     private final Clock clock;
 
     @Value("${campus.ai.agent.java-tool-base-url:http://127.0.0.1:${server.port:8091}}")
@@ -139,7 +180,6 @@ public class AgentTurnOrchestrator {
         this.tokenService = tokenService;
         this.toolGateway = toolGateway;
         this.memoryService = memoryService;
-        this.evidenceAssembler = new EvidenceAssembler(knowledge);
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
@@ -205,8 +245,21 @@ public class AgentTurnOrchestrator {
 
             LocalStreamTitleScrubber streamScrubber =
                 streamEventListener != null && !localNonPublicTitles.isEmpty() ? new LocalStreamTitleScrubber(localNonPublicTitles, streamEventListener) : null;
-            Consumer<AiAgentStreamEventVO> guardedStreamListener =
-                streamEventListener == null ? null : streamScrubber != null ? streamScrubber::accept : streamEventListener;
+            Consumer<AiAgentStreamEventVO> guardedStreamListener = null;
+            if (streamEventListener != null) {
+                Consumer<AiAgentStreamEventVO> baseListener = streamScrubber != null ? streamScrubber::accept : streamEventListener;
+                guardedStreamListener = ev -> {
+                    if (
+                        ev != null &&
+                        ("artifact_delta".equals(ev.type()) || "artifact_locked".equals(ev.type())) &&
+                        ev.payload() != null &&
+                        "order".equals(String.valueOf(ev.payload().getOrDefault("artifactType", "")))
+                    ) {
+                        return;
+                    }
+                    baseListener.accept(ev);
+                };
+            }
 
             AiAgentTurnModels.AgentTurnResponse resp;
             try {
@@ -279,8 +332,8 @@ public class AgentTurnOrchestrator {
     }
 
     private ConversationTurnVO beginOwnedTurn(String actor, String conversationId, String question) {
-        if (turns instanceof ConversationTurnCaseImpl impl) {
-            return impl.beginTurn(actor, conversationId, question);
+        if (turns != null && turns.supportsTurnLifecycle()) {
+            return turns.beginTurn(actor, conversationId, question);
         }
         return conversations.beginTurn(actor, conversationId, question);
     }
@@ -305,12 +358,15 @@ public class AgentTurnOrchestrator {
         }
         try {
             String topicSource = question;
-            boolean hasCurrentTopic = SHOPPING_TOPIC_RE.matcher(question.toLowerCase(Locale.ROOT)).find();
-            if (!hasCurrentTopic && historyMsgs != null && !historyMsgs.isEmpty()) {
+            String lowerQuestion = question.toLowerCase(Locale.ROOT);
+            boolean hasConcreteProduct = CONCRETE_PRODUCT_NOUN_RE.matcher(lowerQuestion).find();
+            boolean isFollowupAdjustment = FOLLOWUP_ADJUSTMENT_RE.matcher(lowerQuestion).find();
+            if ((!hasConcreteProduct || isFollowupAdjustment) && historyMsgs != null && !historyMsgs.isEmpty()) {
                 for (int i = historyMsgs.size() - 1; i >= 0; i--) {
                     AiAgentTurnModels.HistoryMessage prev = historyMsgs.get(i);
                     if (prev != null && "user".equals(prev.role()) && prev.content() != null && !prev.content().isBlank()) {
-                        if (SHOPPING_TOPIC_RE.matcher(prev.content().toLowerCase(Locale.ROOT)).find()) {
+                        String prevLower = prev.content().toLowerCase(Locale.ROOT);
+                        if (CONCRETE_PRODUCT_NOUN_RE.matcher(prevLower).find() || SHOPPING_TOPIC_RE.matcher(prevLower).find()) {
                             topicSource = prev.content() + " " + question;
                             break;
                         }
@@ -512,23 +568,9 @@ public class AgentTurnOrchestrator {
                 return;
             }
             flushAll();
-            if (
-                ("artifact_delta".equals(ev.type()) || "artifact_locked".equals(ev.type())) &&
-                ev.payload() != null &&
-                !titles.isEmpty() &&
-                ev.payload().get("payload") instanceof Map<?, ?> innerRaw &&
-                (innerRaw.get("leadMarkdown") instanceof String || innerRaw.get("tailMarkdown") instanceof String)
-            ) {
-                Map<String, Object> innerPatched = new LinkedHashMap<>((Map<String, Object>) innerRaw);
-                if (innerPatched.get("leadMarkdown") instanceof String lead) {
-                    innerPatched.put("leadMarkdown", scrubTextLocally(lead, titles));
-                }
-                if (innerPatched.get("tailMarkdown") instanceof String tail) {
-                    innerPatched.put("tailMarkdown", scrubTextLocally(tail, titles));
-                }
-                Map<String, Object> outerPatched = new LinkedHashMap<>(ev.payload());
-                outerPatched.put("payload", Collections.unmodifiableMap(innerPatched));
-                downstream.accept(new AiAgentStreamEventVO(ev.type(), Collections.unmodifiableMap(outerPatched)));
+            if (("artifact_delta".equals(ev.type()) || "artifact_locked".equals(ev.type())) && ev.payload() != null && !titles.isEmpty()) {
+                Map<String, Object> scrubbedPayload = scrubArtifactMap(ev.payload(), titles, 0);
+                downstream.accept(new AiAgentStreamEventVO(ev.type(), scrubbedPayload));
                 return;
             }
             downstream.accept(ev);
@@ -628,7 +670,8 @@ public class AgentTurnOrchestrator {
                 if (!safeDocIds.isEmpty()) safe.put("citationDocumentIds", safeDocIds);
             }
             return safe.isEmpty() ? null : safe;
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
+            log.debug("Ignored malformed turn summary json: errorType={}", ex.getClass().getSimpleName());
             return null;
         }
     }
@@ -780,13 +823,18 @@ public class AgentTurnOrchestrator {
     private void releaseTurnSafely(String actor, ConversationTurnVO turn) {
         boolean interrupted = Thread.interrupted();
         try {
-            if (turns instanceof ConversationTurnCaseImpl impl) {
-                impl.releaseTurn(actor, turn);
+            if (turns != null && turns.supportsTurnLifecycle()) {
+                turns.releaseTurn(actor, turn);
             } else {
                 conversations.releaseTurn(turn);
             }
-        } catch (RuntimeException ignored) {
-            // 释放异常不覆盖原始业务异常
+        } catch (RuntimeException ex) {
+            // 释放异常不覆盖原始业务异常，但记录脱敏告警防止静默吞错
+            log.warn(
+                "Agent turn lease release failed: conversationId={} errorType={}",
+                turn == null ? "unknown" : turn.conversationId(),
+                ex.getClass().getSimpleName()
+            );
         } finally {
             if (interrupted) Thread.currentThread().interrupt();
         }
@@ -810,10 +858,6 @@ public class AgentTurnOrchestrator {
         return out;
     }
 
-    private static List<MessageBlockVO> buildArtifactBlocks(String answer, List<Map<String, Object>> artifacts) {
-        return buildArtifactBlocks(answer, artifacts, List.of());
-    }
-
     @SuppressWarnings("unchecked")
     private static List<MessageBlockVO> buildArtifactBlocks(String answer, List<Map<String, Object>> artifacts, List<String> localNonPublicTitles) {
         List<MessageBlockVO> out = new ArrayList<>();
@@ -823,11 +867,11 @@ public class AgentTurnOrchestrator {
             for (Map<String, Object> art : artifacts) {
                 if (art == null) continue;
                 String type = String.valueOf(art.getOrDefault("artifactType", ""));
-                Map<String, Object> payload = art.get("payload") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+                Map<String, Object> rawPayload = art.get("payload") instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
+                // order_status 仅允许 Java 订单直查路径生成，严禁 LLM/Agent 通过 artifact 伪造订单状态块
                 String component = switch (type) {
                     case "recommendation" -> "proposal_cards";
                     case "compare" -> "compare_matrix";
-                    case "order" -> "order_status";
                     case "citation" -> "citation_cards";
                     case "intelligent_ui" -> "intelligent_ui";
                     default -> "";
@@ -835,11 +879,18 @@ public class AgentTurnOrchestrator {
                 if (component.isEmpty()) {
                     continue;
                 }
+                if ("intelligent_ui".equals(type) && !GenUiBlockHydrator.isValidIntelligentUiPayload(rawPayload)) {
+                    continue;
+                }
+                Map<String, Object> payload = scrubArtifactMap(rawPayload, localNonPublicTitles, 0);
                 if ("intelligent_ui".equals(type)) {
+                    if (!GenUiBlockHydrator.isValidIntelligentUiPayload(payload)) {
+                        continue;
+                    }
                     String rawLead = payload.get("leadMarkdown") instanceof String s ? s : null;
                     String rawTail = payload.get("tailMarkdown") instanceof String s ? s : null;
-                    String safeLead = rawLead == null ? "" : scrubTextLocally(rawLead, localNonPublicTitles).trim();
-                    String safeTail = rawTail == null ? "" : scrubTextLocally(rawTail, localNonPublicTitles).trim();
+                    String safeLead = rawLead == null ? "" : rawLead.trim();
+                    String safeTail = rawTail == null ? "" : rawTail.trim();
                     if (!safeLead.isBlank() || !safeTail.isBlank()) {
                         Map<String, Object> cleanedPayload = new LinkedHashMap<>(payload);
                         if (rawLead != null) {
@@ -868,15 +919,77 @@ public class AgentTurnOrchestrator {
         return List.copyOf(out);
     }
 
+    /** 递归清洗 artifact 载荷中的非公开内部文档标题，同时严格保护不可变标识/金额/签名字段不被改写。 */
+    private static Map<String, Object> scrubArtifactMap(Map<?, ?> raw, List<String> nonPublicTitles, int depth) {
+        if (raw == null || raw.isEmpty()) {
+            return Map.of();
+        }
+        if (nonPublicTitles == null || nonPublicTitles.isEmpty() || depth >= MAX_ARTIFACT_SCRUB_DEPTH) {
+            Map<String, Object> copy = new LinkedHashMap<>();
+            for (Map.Entry<?, ?> entry : raw.entrySet()) {
+                if (entry.getKey() != null) {
+                    copy.put(String.valueOf(entry.getKey()), entry.getValue());
+                }
+            }
+            return Collections.unmodifiableMap(copy);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        boolean codeChanged = false;
+        String scrubbedCode = null;
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            if (entry.getKey() == null) continue;
+            String key = String.valueOf(entry.getKey());
+            Object value = entry.getValue();
+            if (IMMUTABLE_ARTIFACT_KEYS.contains(key)) {
+                out.put(key, value);
+                continue;
+            }
+            Object scrubbed = scrubArtifactValue(value, nonPublicTitles, depth + 1);
+            if ("code".equals(key) && value instanceof String origCode && scrubbed instanceof String nextCode && !origCode.equals(nextCode)) {
+                codeChanged = true;
+                scrubbedCode = nextCode;
+            }
+            out.put(key, scrubbed);
+        }
+        if (codeChanged && scrubbedCode != null && out.get("codeHash") instanceof String oldHash && SHA256_HEX_RE.matcher(oldHash).matches()) {
+            out.put("codeHash", AgentToolGateway.sha256Hex(scrubbedCode));
+        }
+        return Collections.unmodifiableMap(out);
+    }
+
+    private static Object scrubArtifactValue(Object value, List<String> nonPublicTitles, int depth) {
+        if (value == null || depth > MAX_ARTIFACT_SCRUB_DEPTH) {
+            return value;
+        }
+        if (value instanceof String s) {
+            return scrubTextLocally(s, nonPublicTitles);
+        }
+        if (value instanceof Map<?, ?> m) {
+            return scrubArtifactMap(m, nonPublicTitles, depth);
+        }
+        if (value instanceof List<?> list) {
+            List<Object> out = new ArrayList<>(list.size());
+            for (Object item : list) {
+                out.add(scrubArtifactValue(item, nonPublicTitles, depth + 1));
+            }
+            return Collections.unmodifiableList(out);
+        }
+        return value;
+    }
+
     private List<AiCitationVO> verifyReturnedCitations(String actor, List<Map<String, Object>> rawCitations, List<KnowledgeScopeVO> latestScope) {
         java.util.Set<String> allowedIds = latestScope.stream().map(KnowledgeScopeVO::id).collect(java.util.stream.Collectors.toSet());
-        List<String> docIds = rawCitations
-            .stream()
-            .filter(m -> m != null && m.get("documentId") instanceof String id && !id.isBlank())
-            .map(m -> ((String) m.get("documentId")).trim())
-            .distinct()
-            .limit(6)
-            .toList();
+        Map<String, Integer> ordinalByDocId = new LinkedHashMap<>();
+        for (Map<String, Object> m : rawCitations) {
+            if (m != null && m.get("documentId") instanceof String id && !id.isBlank()) {
+                String cleanId = id.trim();
+                if (!ordinalByDocId.containsKey(cleanId) && ordinalByDocId.size() < 6) {
+                    int ordinal = m.get("ordinal") instanceof Number n ? Math.max(0, n.intValue()) : 0;
+                    ordinalByDocId.put(cleanId, ordinal);
+                }
+            }
+        }
+        List<String> docIds = List.copyOf(ordinalByDocId.keySet());
         if (docIds.isEmpty()) return List.of();
         require(allowedIds.containsAll(docIds), ResponseCode.KNOWLEDGE_NOT_READY);
         List<cn.bugstack.ai.domain.shoppingai.model.valobj.KnowledgeDocumentVO> docs = Optional.ofNullable(knowledge.citationDocuments(actor, docIds)).orElse(
@@ -884,11 +997,15 @@ public class AgentTurnOrchestrator {
         );
         List<AiCitationVO> out = new ArrayList<>(docs.size());
         for (var doc : docs) {
+            if (doc == null) continue;
             boolean pub = "PUBLIC".equals(doc.visibility()) && egress.allows(doc.visibility(), doc.baseId(), doc.merchantId());
-            String content = doc.content() == null ? "" : doc.content().replace("\u0000", "").trim();
+            int ordinal = ordinalByDocId.getOrDefault(doc.id(), 0);
+            String body = AgentToolGateway.extractChunk(doc.content() == null ? "" : doc.content(), ordinal);
+            String cId = AgentToolGateway.chunkId(doc.id(), ordinal);
+            String hash = AgentToolGateway.sha256Hex(body);
             String safeTitle = pub ? doc.title() : "校内内部资料";
-            String snippet = !pub ? "内部资料来源，原文片段不公开展示" : content.length() <= 300 ? content : content.substring(0, 300);
-            out.add(new AiCitationVO(doc.id(), doc.id() + ":0", safeTitle, snippet, 1.0, doc.rootId(), doc.version(), 0, ""));
+            String snippet = !pub ? "内部资料来源，原文片段不公开展示" : body.length() <= 300 ? body : body.substring(0, 300);
+            out.add(new AiCitationVO(doc.id(), cId, safeTitle, snippet, 1.0, doc.rootId(), doc.version(), ordinal, hash));
         }
         return List.copyOf(out);
     }

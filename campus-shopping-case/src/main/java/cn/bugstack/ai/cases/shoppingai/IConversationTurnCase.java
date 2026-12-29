@@ -20,6 +20,21 @@ public interface IConversationTurnCase {
         String fingerprint
     );
 
+    /** 是否原生支持带归属校验的轮次租约管理（beginTurn / releaseTurn）；默认 false 以向后兼容仅 mock complete() 的历史测试。 */
+    default boolean supportsTurnLifecycle() {
+        return false;
+    }
+
+    /** 申请 600 秒轮次租约并校验会话归属；由 supportsTurnLifecycle() 门控启用。 */
+    default ConversationTurnVO beginTurn(String actor, String conversationId, String question) {
+        throw new UnsupportedOperationException("beginTurn is not implemented");
+    }
+
+    /** 校验调用者与租约归属一致后释放轮次租约；由 supportsTurnLifecycle() 门控启用。 */
+    default void releaseTurn(String actor, ConversationTurnVO turn) {
+        throw new UnsupportedOperationException("releaseTurn is not implemented");
+    }
+
     /** 是否原生支持结构化 blocks[] 持久化；默认 false 以向后兼容仅 mock 7 参重载的历史测试。 */
     default boolean supportsMessageBlocks() {
         return false;

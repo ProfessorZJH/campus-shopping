@@ -41,14 +41,14 @@ class RedisInfrastructureIntegrationTest {
                 assertNotNull(permit);
             }
             clients
-                .security()
+                .client()
                 .getPermitExpirableSemaphore(clients.namespace() + ":ai:admission:v1")
                 .delete();
             try (var recovered = resources.acquire()) {
                 assertNotNull(recovered);
                 assertThrows(cn.bugstack.ai.types.exception.AppException.class, resources::acquire);
             }
-            var expired = clients.security().getPermitExpirableSemaphore(clients.namespace() + ":expires");
+            var expired = clients.client().getPermitExpirableSemaphore(clients.namespace() + ":expires");
             expired.trySetPermits(1);
             assertNotNull(expired.tryAcquire(0, 100, TimeUnit.MILLISECONDS));
             Thread.sleep(150);

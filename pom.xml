@@ -25,6 +25,8 @@
         <!-- 门禁插件版本集中声明：默认构建不激活，由 static-analysis profile 或模块显式启用。 -->
         <jacoco.version>0.8.12</jacoco.version>
         <enforcer.version>3.5.0</enforcer.version>
+        <!-- 供 @{argLine} 占位符在未启用 JaCoCo 时展开为空串。 -->
+        <argLine></argLine>
     </properties>
     <modules>
         <module>campus-shopping-types</module>
@@ -121,6 +123,8 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.2</version>
                 <configuration>
+                    <!-- 限制单测子进程最大堆并允许 ByteBuddy/Mockito 动态加载 Agent，防止大内存宿主机虚拟地址保留过大导致 JVM 崩溃。 -->
+                    <argLine>@{argLine} -Xmx1536m -XX:+EnableDynamicAgentLoading</argLine>
                     <failIfNoTests>false</failIfNoTests>
                 </configuration>
             </plugin>

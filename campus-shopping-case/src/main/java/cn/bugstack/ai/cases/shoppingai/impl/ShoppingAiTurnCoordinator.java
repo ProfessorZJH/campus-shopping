@@ -792,17 +792,6 @@ final class ShoppingAiTurnCoordinator {
             .toList();
     }
 
-    private static boolean isLiveSellableQuote(ProposalItemVO quote) {
-        return (
-            quote != null &&
-            quote.priceCent() > 0 &&
-            quote.quoteVersion() >= 0 &&
-            quote.merchantId() != null &&
-            !quote.merchantId().isBlank() &&
-            !hasAnyControlChar(quote.merchantId())
-        );
-    }
-
     static String sanitizeRewrittenQuery(String rawRewrittenQuery) {
         if (rawRewrittenQuery == null) return "";
         String trimmed = rawRewrittenQuery.trim();

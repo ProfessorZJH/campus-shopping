@@ -9,28 +9,26 @@ import org.junit.jupiter.api.Test;
 import org.redisson.api.RedissonClient;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-/** ADR-026 单 Redis 配置契约、公网明文拒绝、旧配置只读回退与单次 close 校验。 */
+/** ADR-026 单 Redis 配置契约、公网明文拒绝、默认回环地址与单次 close 校验。 */
 class RedisConfigurationTest {
 
     @Test
-    void singleRedisContextCreatesUnifiedClientAndSupportsTransitionalFallback() {
+    void singleRedisContextCreatesUnifiedClientAndValidatesNamespace() {
         ApplicationContextRunner runner = new ApplicationContextRunner().withUserConfiguration(RedisInfrastructureConfig.class);
 
         runner.withPropertyValues("campus.redis.address=redis://127.0.0.1:6379", "campus.redis.namespace=cs:test:w2").run(context -> {
             assertNull(context.getStartupFailure());
             RedisClients clients = context.getBean(RedisClients.class);
             assertNotNull(clients.client());
-            assertSame(clients.client(), clients.security());
-            assertSame(clients.client(), clients.cache());
             assertEquals("cs:test:w2", clients.namespace());
         });
 
-        runner
-            .withPropertyValues("campus.redis.address=", "campus.redis.security-address=redis://127.0.0.1:6379", "campus.redis.namespace=cs:legacy")
-            .run(context -> {
-                assertNull(context.getStartupFailure());
-                assertEquals("cs:legacy", context.getBean(RedisClients.class).namespace());
-            });
+        runner.withPropertyValues("campus.redis.address=", "campus.redis.namespace=cs:default").run(context -> {
+            assertNull(context.getStartupFailure());
+            RedisClients clients = context.getBean(RedisClients.class);
+            assertNotNull(clients.client());
+            assertEquals("cs:default", clients.namespace());
+        });
 
         runner
             .withPropertyValues("campus.redis.address=redis://127.0.0.1:6379", "campus.redis.namespace=bad namespace!")

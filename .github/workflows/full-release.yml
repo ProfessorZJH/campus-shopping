@@ -35,6 +35,7 @@ jobs:
       frontend: ${{ steps.scope.outputs.frontend }}
       python: ${{ steps.scope.outputs.python }}
       java: ${{ steps.scope.outputs.java }}
+      java_integration: ${{ steps.scope.outputs.java_integration }}
       browser: ${{ steps.scope.outputs.browser }}
       delivery_images: ${{ steps.scope.outputs.delivery_images }}
     steps:
@@ -183,6 +184,11 @@ jobs:
             RealtimePermissionIsolationTest
             PickupPinUniquenessTest
             InsightsRetryAndFavoriteConsistencyTest
+            AgentV5OrchestratorAndSseV3Test
+            AgentToolGatewayAndTruthLockTest
+            AgentV5EndToEndAndRedTeamTest
+            AsyncOutboxAndKnowledgeLifecycleTest
+            ProductVectorSyncJobTest
           )
           TEST_SPEC=$(IFS=,; echo "${QUICK_TESTS[*]}")
           bash ./mvnw -B -ntp "${MVN_RETRY_ARGS[@]}" -pl campus-shopping-app test -Dtest="${TEST_SPEC}" -DfailIfNoTests=true -Dsurefire.failIfNoSpecifiedTests=true
@@ -222,6 +228,7 @@ jobs:
       NEED_PYTHON: ${{ needs.detect-scope.outputs.python }}
       RES_PYTHON: ${{ needs.python-ci.result }}
       NEED_JAVA: ${{ needs.detect-scope.outputs.java }}
+      NEED_JAVA_IT: ${{ needs.detect-scope.outputs.java_integration }}
       RES_JAVA: ${{ needs.java-unit-and-contract.result }}
       RES_JAVA_IT: ${{ needs.java-mysql-redis-integration.result }}
       NEED_BROWSER: ${{ needs.detect-scope.outputs.browser }}
@@ -254,13 +261,13 @@ jobs:
           check_shard "frontend-ci" "$NEED_FRONTEND" "$RES_FRONTEND" "false"
           check_shard "python-ci" "$NEED_PYTHON" "$RES_PYTHON" "false"
           check_shard "java-unit-and-contract" "$NEED_JAVA" "$RES_JAVA" "false"
-          check_shard "java-mysql-redis-integration" "$NEED_JAVA" "$RES_JAVA_IT" "true"
+          check_shard "java-mysql-redis-integration" "$NEED_JAVA_IT" "$RES_JAVA_IT" "true"
           check_shard "browser-contract" "$NEED_BROWSER" "$RES_BROWSER" "true"
           check_shard "delivery-images" "$NEED_IMAGES" "$RES_IMAGES" "true"
 
   java-mysql-redis-integration:
     needs: [detect-scope]
-    if: needs.detect-scope.outputs.java == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
+    if: (needs.detect-scope.outputs.java == 'true' || needs.detect-scope.outputs.java_integration == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
     name: Java MySQL & Single Redis Integration
     runs-on: ubuntu-24.04
     timeout-minutes: 60

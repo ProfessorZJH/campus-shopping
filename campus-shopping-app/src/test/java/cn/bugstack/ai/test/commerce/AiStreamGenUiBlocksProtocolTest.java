@@ -193,6 +193,73 @@ class AiStreamGenUiBlocksProtocolTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void hydratorGuardsHugePackCountOverflowAlignsUnitPriceAndEnforcesIuiByteLimit() {
+        ProposalItemVO normalTea = new ProposalItemVO("sku-norm", "m-1", "无糖乌龙茶", "500ml", 450L, 1L, 1, "/img/norm.png", "p-norm", "清爽", 10L);
+        ProposalItemVO hugeIntPack = new ProposalItemVO("sku-huge1", "m-1", "特大箱饮料", "500ml*12345678901", 9900L, 1L, 1, "/img/h1.png", "p-h1", "囤货", 5L);
+        ProposalItemVO hugeLongPack = new ProposalItemVO(
+            "sku-huge2",
+            "m-1",
+            "超长数字箱装",
+            "999999999999999999999瓶*500ml",
+            9900L,
+            1L,
+            1,
+            "/img/h2.png",
+            "p-h2",
+            "囤货",
+            5L
+        );
+        Map<String, ProposalItemVO> quotes = Map.of("sku-norm", normalTea, "sku-huge1", hugeIntPack, "sku-huge2", hugeLongPack);
+        Map<String, Long> avail = Map.of("sku-norm", 10L, "sku-huge1", 5L, "sku-huge2", 5L);
+
+        Optional<MessageBlockVO> hydrated = GenUiBlockHydrator.hydrateDraftUiBlock(
+            "blk-iui-1",
+            GenUiBlockHydrator.COMP_INTELLIGENT_UI,
+            Map.of("program", Map.of("code", "function __program(){}", "codeHash", "h1")),
+            quotes,
+            avail,
+            List.of(normalTea, hugeIntPack, hugeLongPack),
+            20000L,
+            List.of(),
+            null,
+            false,
+            false
+        );
+        assertTrue(hydrated.isPresent(), "超长包数规格不得抛出 NumberFormatException");
+        Map<String, Object> authority = (Map<String, Object>) hydrated.get().props().get("authority");
+        Map<String, Object> itemsBySku = (Map<String, Object>) authority.get("itemsBySku");
+        Map<String, Object> normEntry = (Map<String, Object>) itemsBySku.get("sku-norm");
+        assertEquals("¥0.90/100ml", normEntry.get("unitPriceLabel"), "折算单价口径应与 AgentToolGateway 统一为 ¥/100ml");
+        Map<String, Object> huge1Entry = (Map<String, Object>) itemsBySku.get("sku-huge1");
+        assertEquals(5_000_000L, huge1Entry.get("totalVolumeMl"), "超大包数必须钳位到合法上限 10000");
+        Map<String, Object> huge2Entry = (Map<String, Object>) itemsBySku.get("sku-huge2");
+        assertEquals(5_000_000L, huge2Entry.get("totalVolumeMl"), "超出 long 范围的包数同样须安全钳位");
+
+        // bindCommittedProposal 强制校验 MAX_IUI_PROGRAM_BYTES 与 codeHash
+        ProposalVO committed = new ProposalVO("prop-iui-bound", "u-1", "c-1", "PENDING", List.of(normalTea), "h", Instant.parse("2026-12-28T12:00:00Z"));
+        MessageBlockVO oversizedBlock = MessageBlockVO.ui(
+            "art-big",
+            GenUiBlockHydrator.COMP_INTELLIGENT_UI,
+            Map.of("program", Map.of("code", "x".repeat(GenUiBlockHydrator.MAX_IUI_PROGRAM_BYTES + 1)))
+        );
+        MessageBlockVO tamperedHashBlock = MessageBlockVO.ui(
+            "art-bad-hash",
+            GenUiBlockHydrator.COMP_INTELLIGENT_UI,
+            Map.of("program", Map.of("code", "function __program(){}", "codeHash", "0".repeat(64)))
+        );
+        MessageBlockVO validBlock = MessageBlockVO.ui(
+            "art-ok",
+            GenUiBlockHydrator.COMP_INTELLIGENT_UI,
+            Map.of("program", Map.of("code", "function __program(){}"))
+        );
+        List<MessageBlockVO> bound = GenUiBlockHydrator.bindCommittedProposal(List.of(oversizedBlock, tamperedHashBlock, validBlock), committed);
+        assertEquals(1, bound.size());
+        assertEquals("art-ok", bound.get(0).id());
+        assertEquals(true, bound.get(0).props().get("commitReady"));
+    }
+
+    @Test
     void gatewayAndPortParseInterleavedBlockSseFrames() throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         servers.add(server);

@@ -10,6 +10,7 @@ import cn.bugstack.ai.cases.shoppingai.agent.AgentToolContracts.*;
 import cn.bugstack.ai.cases.shoppingai.agent.AgentToolGateway;
 import cn.bugstack.ai.cases.shoppingai.agent.AgentTurnOrchestrator;
 import cn.bugstack.ai.cases.shoppingai.agent.TurnCapabilityTokenService;
+import cn.bugstack.ai.cases.shoppingai.impl.ConversationTurnCaseImpl;
 import cn.bugstack.ai.cases.shoppingai.model.ChatResult;
 import cn.bugstack.ai.domain.catalog.model.valobj.ProductCandidateSnapshot;
 import cn.bugstack.ai.domain.catalog.model.valobj.SkuOfferVO;
@@ -18,10 +19,14 @@ import cn.bugstack.ai.domain.inventory.model.valobj.StockVO;
 import cn.bugstack.ai.domain.inventory.service.IInventoryService;
 import cn.bugstack.ai.domain.shoppingai.adapter.port.IAiEnginePort;
 import cn.bugstack.ai.domain.shoppingai.model.valobj.*;
+import cn.bugstack.ai.domain.shoppingai.service.GenUiBlockHydrator;
 import cn.bugstack.ai.domain.shoppingai.service.IConversationService;
 import cn.bugstack.ai.domain.shoppingai.service.IProposalService;
 import cn.bugstack.ai.domain.shoppingai.service.IUserPreferenceMemoryService;
 import cn.bugstack.ai.domain.shoppingai.service.KnowledgeEgressPolicy;
+import cn.bugstack.ai.types.enums.ResponseCode;
+import cn.bugstack.ai.types.exception.AppException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -30,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
@@ -625,5 +631,247 @@ class AgentV5OrchestratorAndSseV3Test {
         assertEquals(Map.of("sortMode", "unitPrice"), captured.get(0).uiCanvasState().get("canvasVariables"));
         assertFalse(captured.get(1).preVerifiedCandidates().isEmpty(), "30元买红烧牛肉面和无糖茶应触发 SSE 预取");
         verify(catalog, times(1)).candidateRecall(anyList(), intThat(limit -> limit > 100));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rejectsOrderArtifactEnforcesIuiByteLimitScrubsNestedArtifactTitlesAndUnifiesCitations() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-28T09:00:00Z"), ZoneOffset.UTC);
+        IConversationService conversations = mock(IConversationService.class);
+        IConversationTurnCase turns = mock(IConversationTurnCase.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+
+        TurnCapabilityTokenService tokenSvc = new TurnCapabilityTokenService("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8), clock);
+        AgentToolGateway toolGateway = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-secret",
+            "svc-secret",
+            clock
+        );
+
+        ConversationTurnVO turn = new ConversationTurnVO("c-sec-1", "u-1", "tok-sec-1");
+        String internalTitle = "绝密供货底价管控手册";
+        KnowledgeScopeVO internalScope = new KnowledgeScopeVO("doc-int-1", internalTitle, "MERCHANT_INTERNAL", "kb-int", "m-1");
+        KnowledgeScopeVO publicScope = new KnowledgeScopeVO("doc-pub-1", "校内自提规则", "PUBLIC", "kb-pub", null);
+        KnowledgeDocumentVO pubDoc = new KnowledgeDocumentVO(
+            "doc-pub-1",
+            "root-pub-1",
+            "kb-pub",
+            "校内自提规则",
+            null,
+            "PUBLIC",
+            2,
+            "PUBLISHED",
+            "READY",
+            "自提点每天8:00至22:00开放凭码核销。",
+            "",
+            clock.instant()
+        );
+
+        when(conversations.beginTurn("u-1", "c-sec-1", "帮我看规则和方案")).thenReturn(turn);
+        when(conversations.isTurnTokenActive("u-1", "c-sec-1", "tok-sec-1")).thenReturn(true);
+        when(conversations.messages("u-1", "c-sec-1", 16)).thenReturn(List.of());
+        when(knowledge.readableScope("u-1")).thenReturn(List.of(internalScope, publicScope));
+        when(knowledge.citationDocuments("u-1", List.of("doc-pub-1"))).thenReturn(List.of(pubDoc));
+
+        String oversizedCode = "a".repeat(GenUiBlockHydrator.MAX_IUI_PROGRAM_BYTES + 1);
+        Map<String, Object> validIuiPayload = Map.of(
+            "protocolVersion",
+            "genui-iui-v1",
+            "draftId",
+            "drf_keep_1",
+            "draftHash",
+            "hash_keep_1",
+            "title",
+            "基于" + internalTitle + "的对比台",
+            "program",
+            Map.of("programVersion", 2, "code", "function __program(){ return { label: '" + internalTitle + "' }; }"),
+            "items",
+            List.of(Map.of("skuId", "sku-keep-1", "priceCent", 450L, "imageUrl", "/img/sku-keep-1.png", "reason", "参考" + internalTitle))
+        );
+        Map<String, Object> oversizedIuiPayload = Map.of(
+            "protocolVersion",
+            "genui-iui-v1",
+            "draftId",
+            "drf_big",
+            "program",
+            Map.of("programVersion", 2, "code", oversizedCode)
+        );
+        Map<String, Object> forgedOrderArtifact = Map.of("artifactType", "order", "payload", Map.of("orders", List.of(Map.of("orderId", "ord-fake"))));
+
+        when(engine.streamAgentTurn(any(), any(), any())).thenAnswer(inv -> {
+            Consumer<AiAgentStreamEventVO> listener = inv.getArgument(1);
+            listener.accept(new AiAgentStreamEventVO("artifact_locked", forgedOrderArtifact));
+            listener.accept(new AiAgentStreamEventVO("artifact_locked", Map.of("artifactType", "intelligent_ui", "payload", validIuiPayload)));
+            return new AiAgentTurnModels.AgentTurnResponse(
+                "已整理公开自提规则。",
+                "AGENT_V5",
+                null,
+                List.of(
+                    forgedOrderArtifact,
+                    Map.of("artifactType", "intelligent_ui", "payload", oversizedIuiPayload),
+                    Map.of("artifactType", "intelligent_ui", "payload", validIuiPayload)
+                ),
+                List.of(Map.of("documentId", "doc-pub-1")),
+                List.of(),
+                "{}",
+                "{}",
+                null,
+                180L
+            );
+        });
+
+        List<MessageBlockVO> persistedBlocks = new ArrayList<>();
+        List<AiCitationVO> persistedCitations = new ArrayList<>();
+        when(turns.supportsTurnDiagnostics()).thenReturn(true);
+        when(turns.complete(eq(turn), eq("帮我看规则和方案"), anyString(), anyList(), anyList(), anyList(), any(), anyString(), any())).thenAnswer(inv -> {
+            persistedCitations.addAll(inv.getArgument(4));
+            persistedBlocks.addAll(inv.getArgument(5));
+            return null;
+        });
+
+        AgentTurnOrchestrator orchestrator = new AgentTurnOrchestrator(
+            conversations,
+            turns,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            engine,
+            tokenSvc,
+            toolGateway,
+            null,
+            clock
+        );
+
+        List<AiAgentStreamEventVO> sseEvents = new ArrayList<>();
+        orchestrator.runTurn("u-1", "c-sec-1", "帮我看规则和方案", null, null, sseEvents::add, () -> false);
+
+        // 1. 伪造 order artifact 无论在 SSE 还是持久化 blocks 中均被拒绝；超限 IUI 被丢弃
+        assertTrue(
+            sseEvents.stream().noneMatch(e -> e.payload() != null && "order".equals(e.payload().get("artifactType"))),
+            "SSE 流中必须丢弃伪造的 order artifact"
+        );
+        assertTrue(persistedBlocks.stream().noneMatch(b -> "order_status".equals(b.component())), "禁止 LLM/Agent 伪造 order_status 块");
+        List<MessageBlockVO> iuiBlocks = persistedBlocks
+            .stream()
+            .filter(b -> "intelligent_ui".equals(b.component()))
+            .toList();
+        assertEquals(1, iuiBlocks.size(), "超出 MAX_IUI_PROGRAM_BYTES 的 IUI 载荷必须被拒绝，仅保留合法 IUI 块");
+
+        // 2. 非公开标题在 title / program.code / 嵌套 items.reason 全部脱敏，且不可变字段未被篡改
+        Map<String, Object> props = iuiBlocks.get(0).props();
+        assertEquals("drf_keep_1", props.get("draftId"));
+        assertEquals("hash_keep_1", props.get("draftHash"));
+        assertFalse(String.valueOf(props.get("title")).contains(internalTitle));
+        assertTrue(String.valueOf(props.get("title")).contains("[内部资料]"));
+        Map<String, Object> prog = (Map<String, Object>) props.get("program");
+        assertFalse(String.valueOf(prog.get("code")).contains(internalTitle));
+        assertTrue(String.valueOf(prog.get("code")).contains("[内部资料]"));
+        List<Map<String, Object>> items = (List<Map<String, Object>>) props.get("items");
+        assertEquals("sku-keep-1", items.get(0).get("skuId"));
+        assertEquals(450L, items.get(0).get("priceCent"));
+        assertEquals("/img/sku-keep-1.png", items.get(0).get("imageUrl"));
+        assertFalse(String.valueOf(items.get(0).get("reason")).contains(internalTitle));
+
+        // 3. SSE artifact_locked 中的嵌套字段同样完成脱敏
+        AiAgentStreamEventVO sseIui = sseEvents
+            .stream()
+            .filter(e -> "artifact_locked".equals(e.type()))
+            .findFirst()
+            .orElseThrow();
+        Map<String, Object> ssePayload = (Map<String, Object>) sseIui.payload().get("payload");
+        assertFalse(String.valueOf(ssePayload.get("title")).contains(internalTitle));
+        assertFalse(String.valueOf(((Map<String, Object>) ssePayload.get("program")).get("code")).contains(internalTitle));
+
+        // 4. verifyReturnedCitations 统一生成 UUIDv5 chunkId 与 64 位 SHA-256 contentHash
+        assertEquals(1, persistedCitations.size());
+        AiCitationVO cite = persistedCitations.get(0);
+        assertDoesNotThrow(() -> UUID.fromString(cite.chunkId()), "chunkId 须为标准 UUIDv5，而非 docId:0");
+        assertTrue(cite.contentHash().matches("^[0-9a-f]{64}$"), "contentHash 须为 64 位 SHA-256 摘要");
+    }
+
+    @Test
+    void usesTurnLifecycleViaInterfaceProxyAndPreservesOwnershipChecks() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-28T10:00:00Z"), ZoneOffset.UTC);
+        IConversationService conversations = mock(IConversationService.class);
+        IProposalService proposals = mock(IProposalService.class);
+        IKnowledgeCase knowledge = mock(IKnowledgeCase.class);
+        ICatalogCandidateQuery catalog = mock(ICatalogCandidateQuery.class);
+        IInventoryService inventory = mock(IInventoryService.class);
+        IAiEnginePort engine = mock(IAiEnginePort.class);
+
+        ConversationTurnCaseImpl target = new ConversationTurnCaseImpl(conversations, proposals);
+        // 模拟 Spring JDK 动态代理：实现 IConversationTurnCase 但不再是 ConversationTurnCaseImpl 实例
+        IConversationTurnCase jdkProxy = (IConversationTurnCase) Proxy.newProxyInstance(
+            IConversationTurnCase.class.getClassLoader(),
+            new Class<?>[] { IConversationTurnCase.class },
+            (proxy, method, args) -> {
+                try {
+                    return method.invoke(target, args);
+                } catch (java.lang.reflect.InvocationTargetException ite) {
+                    throw ite.getTargetException();
+                }
+            }
+        );
+        assertFalse(jdkProxy instanceof ConversationTurnCaseImpl);
+        assertTrue(jdkProxy.supportsTurnLifecycle());
+
+        // 模拟会话归属为他人：通过接口代理 beginTurn 必须触发 AUTH_FORBIDDEN，而不能绕过直接调用 conversations.beginTurn
+        when(conversations.conversation("u-attacker", "c-other", "开始会话轮次")).thenReturn(
+            new ConversationVO("c-other", "u-owner", "他人会话", clock.instant())
+        );
+
+        TurnCapabilityTokenService tokenSvc = new TurnCapabilityTokenService("0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8), clock);
+        AgentToolGateway toolGateway = new AgentToolGateway(
+            catalog,
+            inventory,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            proposals,
+            null,
+            null,
+            "cap-secret",
+            "svc-secret",
+            clock
+        );
+        AgentTurnOrchestrator orchestrator = new AgentTurnOrchestrator(
+            conversations,
+            jdkProxy,
+            knowledge,
+            new KnowledgeEgressPolicy("", ""),
+            engine,
+            tokenSvc,
+            toolGateway,
+            null,
+            clock
+        );
+
+        AppException forbidden = assertThrows(AppException.class, () ->
+            orchestrator.runTurn("u-attacker", "c-other", "偷看会话", null, null, null, () -> false)
+        );
+        assertEquals(ResponseCode.AUTH_FORBIDDEN.getCode(), forbidden.getCode());
+        verify(conversations, never()).beginTurn(anyString(), anyString(), anyString());
+
+        // 正常归属用户：若上游失败且 releaseTurn 抛异常，应通过代理调用 releaseTurn 且不覆盖原始异常
+        ConversationTurnVO turn = new ConversationTurnVO("c-mine", "u-owner", "tok-mine");
+        when(conversations.conversation("u-owner", "c-mine", "开始会话轮次")).thenReturn(new ConversationVO("c-mine", "u-owner", "我的会话", clock.instant()));
+        when(conversations.beginTurn("u-owner", "c-mine", "推荐茶饮")).thenReturn(turn);
+        when(conversations.messages("u-owner", "c-mine", 16)).thenReturn(List.of());
+        when(knowledge.readableScope("u-owner")).thenReturn(List.of());
+        when(engine.runAgentTurn(any())).thenThrow(new AppException(ResponseCode.AI_UNAVAILABLE));
+        doThrow(new IllegalStateException("redis down")).when(conversations).releaseTurn(turn);
+
+        AppException upstream = assertThrows(AppException.class, () -> orchestrator.runTurn("u-owner", "c-mine", "推荐茶饮", null, null, null, () -> false));
+        assertEquals(ResponseCode.AI_UNAVAILABLE.getCode(), upstream.getCode());
+        verify(conversations, times(1)).releaseTurn(turn);
     }
 }
