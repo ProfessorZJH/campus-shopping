@@ -50,7 +50,9 @@ _PACK_UNITS = frozenset(
 )
 _CURRENCY_PREFIXES = frozenset({"¥", "￥", "RMB", "CNY", "rmb", "cny"})
 
-_AGGREGATE_KW_RE = re.compile(r"合计|总计|总价|小计|人均|分摊|预算")
+_AGGREGATE_KW_RE = re.compile(
+    r"合计|总计|总价|小计|共|人均|分摊|AA|预算|差额|还差|超支", re.IGNORECASE
+)
 _AA_KW_RE = re.compile(r"人均|AA|平摊|分摊|/[ \t]*\d+[ \t]*人", re.IGNORECASE)
 _DISCOUNT_KW_RE = re.compile(r"立减|折扣|秒杀|特价|特惠|仅需|只要|惊爆|平替|折后|券后")
 _BUDGET_SUFFIXES = frozenset({"以内", "以下", "预算", "上限", "内"})
@@ -161,7 +163,7 @@ _NON_STOCK_GE_NOUNS = (
     r"|套餐|口味|规格|档口|门店|店铺|窗口"
 )
 _NON_STOCK_NEXT_PAT = (
-    r"\d|[一二两三四五六七八九十百]|\s*(?:分钟|小时|秒|天|米|公里|人|元|块|折|%"
+    r"\d|[一二两兩三四五六七八九十百千]|\s*(?:分钟|小时|秒|天|米|公里|人|元|块|折|%"
     r"|次|款|种|家|店|门|位|名|步|轮|项|条|页|张\s*(?:优惠)?券"
     rf"|个\s*(?:{_NON_STOCK_GE_NOUNS}))"
 )
@@ -170,9 +172,9 @@ _STOCK_UNIT_PAT = (
 )
 _NFKC_TOKEN_RE = re.compile(
     r"(?:库存量?|存货|仅剩|还剩|剩余|只剩|余量)\s*:?\s*"
-    r"(?P<stock_val>\d+|[一二两三四五六七八九十百]+)"
+    r"(?P<stock_val>\d+|[一二两兩三四五六七八九十百千]+)"
     rf"(?:{_STOCK_UNIT_PAT}|(?!{_NON_STOCK_NEXT_PAT}))"
-    r"|(?:还有|现货)\s*(?P<stock_alt>\d+|[一二两三四五六七八九十百]+)"
+    r"|(?:还有|现货)\s*(?P<stock_alt>\d+|[一二两兩三四五六七八九十百千]+)"
     rf"{_STOCK_UNIT_PAT}"
     r"|(?:(?P<usd_pre>(?:[Uu][Ss])?\$)(?=\s*\d)|¥)\s*"
     r"(?P<cnum>\d+(?:[,、]\d{3})*(?:\.\d+)?)(?:\s*[元块]钱?)?"
@@ -189,8 +191,9 @@ _NFKC_TOKEN_RE = re.compile(
     rf"(?:元|块(?!\s*\d+\s*(?:{_NON_COLLOQ_MEASURES})))钱?"
     rf"(?:(?P<yunit>{_UNIT_SUFFIX_PAT})"
     r"|(?P<ysuf>以内|以下|左右|预算|上限|内))?"
-    r"|(?P<cn_yuan>[一二两三四五六七八九十百]+[块元]"
-    r"(?:(?:[一二三四五六七八九毛角]|分(?!钟))+|[零〇](?:[一二三四五六七八九]|分(?!钟))+)?钱?)"
+    r"|(?P<cn_yuan>[一二两兩三四五六七八九十百千]+[块元]"
+    r"(?:(?:[一二两兩三四五六七八九毛角]|分(?!钟))+"
+    r"|[零〇](?:[一二两兩三四五六七八九]|分(?!钟))+)?钱?)"
     r"(?!/|[A-Za-z])"
 )
 # Sentence boundary separator guaranteed disjoint from _NFKC_TOKEN_RE and _scrub_text context.
@@ -216,6 +219,7 @@ _CN_DIGIT_MAP: dict[str, int] = {
     "一": 1,
     "二": 2,
     "两": 2,
+    "兩": 2,
     "三": 3,
     "四": 4,
     "五": 5,
@@ -224,7 +228,7 @@ _CN_DIGIT_MAP: dict[str, int] = {
     "八": 8,
     "九": 9,
 }
-_CN_UNIT_MAP: dict[str, int] = {"十": 10, "百": 100}
+_CN_UNIT_MAP: dict[str, int] = {"十": 10, "百": 100, "千": 1000}
 
 
 def _nfkc_with_index_map(text: str) -> tuple[str, list[int]]:

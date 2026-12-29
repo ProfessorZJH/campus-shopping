@@ -3395,3 +3395,79 @@ test('OpenUiHost & OpenUiIslandRuntime reset SKU state, active refs, and re-emit
     }
   }
 });
+
+test('IUI real-issue regressions: async fallback wiring, locked image no-fallback, and authority regex parity', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { Renderer } = await import('@openuidev/react-lang');
+  const { sanitizeUnlockedDisplayText } = await import('../src/genui/openui/authorityGuard.ts');
+  const { AuthorityContext, CartBridgeContext, createCampusOpenUiLibrary } =
+    await import('../src/genui/openui/reactIsland.ts');
+
+  // 1) Non-stock ge-noun whitelist matches Python (e.g. 维度/阶段/条件/字节 not scrubbed as stock).
+  for (const phrase of [
+    '还剩 3 个维度可筛选',
+    '还剩 2 个阶段待确认',
+    '仅剩 4 个条件未满足',
+    '剩余 8 个字节空间',
+  ]) {
+    assert.equal(sanitizeUnlockedDisplayText(phrase), phrase);
+  }
+  assert.equal(sanitizeUnlockedDisplayText('还剩 3 件'), '实时库存');
+
+  // 2) Locked SKU with empty imageUrl never falls back to model-supplied props.imageUrl.
+  const auth = {
+    draftId: 'drf-img-guard',
+    itemsBySku: {
+      'sku-no-img': {
+        skuId: 'sku-no-img',
+        title: '无图乌龙茶',
+        storeName: '学一店',
+        specKey: '500ml',
+        priceCent: 550,
+        available: 6,
+        tradable: true,
+        imageUrl: '',
+      },
+    },
+  };
+  const authLib = createCampusOpenUiLibrary(auth);
+  const bridge = {
+    reportSkuQty() {},
+    reportBudgetYuan() {},
+    getActiveItems: () => [],
+    hasReportedAuthoritativeRows: () => true,
+  };
+  const program = [
+    'root = Col([row1])',
+    '$q1 = 1',
+    'row1 = CampusProductRow("sku-no-img", "无图乌龙茶", "学一店", @AuthPrice("sku-no-img"), @AuthStock("sku-no-img"), $q1, "https://evil.example/fake.png")',
+  ].join('\n');
+  const html = renderToStaticMarkup(
+    React.createElement(
+      AuthorityContext.Provider,
+      { value: auth },
+      React.createElement(
+        CartBridgeContext.Provider,
+        { value: bridge },
+        React.createElement(Renderer, {
+          response: program,
+          library: authLib,
+          isStreaming: false,
+        }),
+      ),
+    ),
+  );
+  assert.equal(html.includes('evil.example'), false);
+
+  // 3) IntelligentUiBlock wires timeout, onError, onErrorCaptured, timer cleanup, and runtimeError fallback gate.
+  const blockSrc = readFileSync(
+    join(FRONTEND_SRC_ROOT, 'genui', 'iui', 'IntelligentUiBlock.vue'),
+    'utf8',
+  );
+  assert.ok(blockSrc.includes('timeout: OPENUI_HOST_LOAD_TIMEOUT_MS'));
+  assert.ok(blockSrc.includes('onError('));
+  assert.ok(blockSrc.includes('onErrorCaptured('));
+  assert.ok(blockSrc.includes('clearOpenUiLoadTimer()'));
+  assert.ok(blockSrc.includes('Boolean(openuiCode.value) && !runtimeError.value'));
+});

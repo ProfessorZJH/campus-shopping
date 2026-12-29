@@ -312,6 +312,7 @@ function enforceReactiveLineTotalInCode(
             }
           }
           if (!isValid) {
+            // OpenUI Lang 无 NaN 字面量：Div 分母 < 1 返回 NaN，使 @Yuan(NaN) 渲染“实时锁定价”而非虚假 ¥0.00
             out.push(code.slice(lastEmit, i), '@Div(0, 0.5)');
             i = closeIdx + 1;
             lastEmit = i;

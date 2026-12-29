@@ -260,7 +260,11 @@ export function CampusProductRowView({
         .filter(Boolean)
         .join(' · ')
     : String(props.subtitle || '');
-  const resolvedImageUrl = authSku?.imageUrl || props.imageUrl;
+  const resolvedImageUrl = authSku
+    ? String(authSku.imageUrl || '').trim()
+    : hasAuthority
+      ? ''
+      : String(props.imageUrl || '');
   const rawSwapHintLabel = typeof props.swapHint === 'string' ? props.swapHint.trim() : '';
   const swapHintLabel =
     hasAuthority && rawSwapHintLabel

@@ -358,7 +358,7 @@ v4 导购采用“Java 正则盲盒预召回（最多 300 SKU）+ Python 11 个�
    - 提供正交 6 工具：`search_catalog`、`get_sku_details`、`search_policy`、`get_user_context`、`simulate_cart_plan`、`commit_recommendation_draft`。
 3. **真相先锁协议（Draft-First, Narrate-Second）与 Intelligent UI 权威绑定**：
    - 推荐类回复在开讲正文前必须调用 `commit_recommendation_draft`，由 `ArtifactDraftAssembler` + `RecommendationPolicy.select` 实时核验价格、库存、营业状态、单提案限额与预算并签发带 1-based 槽位（`#1..#N`）与 HMAC 签名的不可变 `LockedDraftSnapshot`；并发售罄/超预算时即时反馈模型自主重搜自愈；
-   - 彻底废除 `genui-v2` 围栏流与 `genui-omega-v1`；保留当前分支已迁移的 **Intelligent UI（QuickJS-NG WASM）** 作为开放式交互画布，其 `__CATALOG__` 与预检强制绑定 `LockedDraftSnapshot`，编译/预检失败时零闪烁回退原生锁定 Artifact。
+   - 彻底废除 `genui-v2` 围栏流与 `genui-omega-v1`；保留当前分支已迁移的 **Intelligent UI** 作为开放式交互画布（初始落地 QuickJS-NG WASM，后续主线 `#161`–`#169` 已收敛为单轨 OpenUI Lang / `@openuidev/react-lang` React Island），其 `__CATALOG__` 与预检强制绑定 `LockedDraftSnapshot`，编译/预检失败时零闪烁回退原生锁定 Artifact。
 4. **安全双轨记忆（真实多轮脉络 + 白名单跨会话偏好）**：
    - 新增不可变迁移 `V20261224_01__agent_v5_memory_and_turn_ledger.sql`（`ai_message.turn_summary_json`/`thought_summary_json`、`ai_conversation.rolling_summary_json`、`ai_user_preference_memory`）；
    - 恢复原生交替 `user`/`assistant` 历史与折叠核验账本，升级 `EvidenceAssembler.sanitizeHistory` 为按引用文档粒度权限纪元校验；

@@ -1713,3 +1713,33 @@ def test_live_polish_iui_provider_failover_and_budget_qualified_sku_title():
     patched_s4, _ = verify_and_hotpatch_openui_program(prog_s4, auth_s4)
     assert "chOk = Chart(" in patched_s4 and '"每100ml折算单价": @AuthUnitPrice("sku-c1")' in patched_s4
     assert 'chStrike = Caption("")' in patched_s4
+
+
+def test_authority_guard_parity_with_frontend_regex_rules():
+    from app.iui_authority_guard import _AGGREGATE_KW_RE, _parse_cn_number, verify_and_hotpatch_openui_program
+
+    # Traditional 兩, 千, and decimal 两/兩 parse cleanly.
+    assert _parse_cn_number("兩千") == 2000
+    assert _parse_cn_number("两百") == 200
+    # Aggregate keywords aligned with frontend authorityGuard.ts.
+    for kw in ("小计", "共", "AA", "差额", "还差", "超支"):
+        assert _AGGREGATE_KW_RE.search(f"方案{kw}如下") is not None
+
+    auth = {
+        "draftId": "drf-parity-1",
+        "items": [{"skuId": "sku-p1", "title": "无糖乌龙茶", "priceCent": 550, "available": 10}],
+    }
+    prog = "\n".join(
+        [
+            "root = Col([c1, c2, c3, r1])",
+            "$q1 = 1",
+            'c1 = Caption("还剩 3 个维度可筛选")',
+            'c2 = Caption("仅需兩块兩即可体验")',
+            'c3 = Caption("总预算一千元内可选")',
+            'r1 = CampusProductRow("sku-p1", "无糖乌龙茶", "500ml", @AuthPrice("sku-p1"), @AuthStock("sku-p1"), $q1)',
+        ]
+    )
+    patched, _ = verify_and_hotpatch_openui_program(prog, auth)
+    assert "还剩 3 个维度可筛选" in patched
+    assert "兩块兩" not in patched
+    assert "实时锁定价" in patched
