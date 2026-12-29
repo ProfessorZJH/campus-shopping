@@ -5,6 +5,7 @@ import {
   stream,
   idempotency,
   resetCsrf,
+  warmCsrf,
   onUnauthorized,
   setIdentityGuard,
 } from '../src/services/api.js';
@@ -201,5 +202,81 @@ test('stream distinguishes 403 A0003 vs A0006 and surfaces HTTP 200 JSON rejecti
     });
   } finally {
     onUnauthorized(() => {});
+  }
+});
+
+test('hasValidCsrf requires strict csrfActor match so anonymous CSRF is not reused after another tab logs in', async () => {
+  resetCsrf();
+  let currentActor = '';
+  let liveActor = 'user-a';
+  let csrfFetchCount = 0;
+  let meFetchCount = 0;
+  const usedWriteTokens = [];
+  let mismatchUser = null;
+
+  setIdentityGuard({
+    currentActor: () => currentActor,
+    onMismatch: (user) => {
+      mismatchUser = user;
+    },
+  });
+
+  try {
+    globalThis.fetch = async (url, options) => {
+      if (url.endsWith('/auth/csrf')) {
+        csrfFetchCount += 1;
+        const token = csrfFetchCount === 1 ? 'anon-token' : `auth-token-${csrfFetchCount}`;
+        return response({ headerName: 'X-CSRF-TOKEN', token });
+      }
+      if (url.endsWith('/auth/me')) {
+        meFetchCount += 1;
+        return response({ userId: liveActor, username: liveActor });
+      }
+      usedWriteTokens.push({ url, token: options.headers['X-CSRF-TOKEN'] });
+      return response({ ok: true });
+    };
+
+    // 1. Anonymous prefetch caches anon-token with csrfActor === ''
+    warmCsrf();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(csrfFetchCount, 1);
+
+    // 2. Anonymous login still cleanly reuses anonymous CSRF token ('' === '')
+    await api('/auth/login', { method: 'POST', body: { username: 'u', password: 'p' } });
+    assert.equal(csrfFetchCount, 1);
+    assert.equal(usedWriteTokens[0].token, 'anon-token');
+
+    // 3. Another tab logs in (actor transitions '' -> 'user-a' without resetCsrf):
+    //    must NOT reuse anon-token; must verify /auth/me and fetch a fresh CSRF token bound to user-a
+    currentActor = 'user-a';
+    await api('/orders', { method: 'POST', body: { merchantId: 'm1' } });
+    assert.equal(meFetchCount, 1);
+    assert.equal(csrfFetchCount, 2);
+    assert.equal(usedWriteTokens[1].token, 'auth-token-2');
+
+    // 4. Subsequent write under the same user-a reuses auth-token-2 cleanly
+    await api('/cart', { method: 'PUT', body: { skuId: 's1', quantity: 2 } });
+    assert.equal(csrfFetchCount, 2);
+    assert.equal(usedWriteTokens[2].token, 'auth-token-2');
+
+    // 5. If anon CSRF is cached and another tab actually holds user-b while this tab thinks user-a,
+    //    mismatch is detected before any write leaves
+    resetCsrf();
+    currentActor = '';
+    csrfFetchCount = 0;
+    meFetchCount = 0;
+    usedWriteTokens.length = 0;
+    liveActor = 'user-b';
+    warmCsrf();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(csrfFetchCount, 1);
+    currentActor = 'user-a';
+    await assert.rejects(api('/orders', { method: 'POST', body: { merchantId: 'm1' } }), {
+      code: 'IDENTITY_CHANGED',
+    });
+    assert.equal(usedWriteTokens.length, 0);
+    assert.equal(mismatchUser?.userId, 'user-b');
+  } finally {
+    setIdentityGuard();
   }
 });

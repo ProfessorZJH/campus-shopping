@@ -35,8 +35,7 @@ const {
   resolveStorePhoto,
 } = await import('../src/components/HomeDiscoveryBanner.vue');
 
-const { clampSkuQuantity, resolveDefaultSkuId, splitPriceParts } =
-  await import('../src/components/HomeProductQuickModal.vue');
+const { splitPriceParts } = await import('../src/services/product-format.js');
 
 test('normalizes PlatformGovernanceOverviewResponseDTO with non-negative bounds and relational invariants', () => {
   const dto = normalizeGovernanceOverview(
@@ -308,25 +307,8 @@ test('resolves campus dayparts, discovery floors, and safe minimum price fallbac
   assert.equal(resolveStorePhoto(null, -5).startsWith('./images/store-'), true);
 });
 
-test('splits prices, picks default sellable SKU, and clamps modal quantities', () => {
+test('splits prices cleanly into integer and decimal parts', () => {
   assert.deepEqual(splitPriceParts(1200), { int: '12', dec: '' });
   assert.deepEqual(splitPriceParts(987), { int: '9', dec: '.87' });
   assert.deepEqual(splitPriceParts(50), { int: '0', dec: '.50' });
-
-  assert.equal(
-    resolveDefaultSkuId({
-      skus: [
-        { skuId: 'inactive-1', specKey: '旧款', priceCent: 500, status: 'INACTIVE', available: 10 },
-        { skuId: 'empty-1', specKey: '缺货款', priceCent: 600, status: 'ACTIVE', available: 0 },
-        { skuId: 'ok-1', specKey: '现货款', priceCent: 800, status: 'ACTIVE', available: 4 },
-      ],
-    }),
-    'ok-1',
-  );
-  assert.equal(resolveDefaultSkuId({ skus: [] }), '');
-
-  assert.equal(clampSkuQuantity(5, 3), 3);
-  assert.equal(clampSkuQuantity(120, 500), 99);
-  assert.equal(clampSkuQuantity(0, 10), 1);
-  assert.equal(clampSkuQuantity(3, 0), 1);
 });

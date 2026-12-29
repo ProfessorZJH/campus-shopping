@@ -933,6 +933,10 @@ export function createGuideConversationTransport({
               onArtifactLocked?.(artEvent);
             }
           } else if (event === 'answer_delta') {
+            if (incomingRevision !== null && incomingRevision < activeRevision) return;
+            if (incomingRevision !== null && incomingRevision > activeRevision) {
+              activeRevision = incomingRevision;
+            }
             const chunk = String(safeData?.text ?? safePayload.text ?? '');
             if (chunk && isCurrent() && !signal?.aborted) {
               seenLegacyDelta = true;

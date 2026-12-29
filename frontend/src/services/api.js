@@ -116,7 +116,7 @@ function extractResponseMeta(response, payload) {
   return { traceId, retryAfter, details };
 }
 function hasValidCsrf(stamp, actor) {
-  return Boolean(csrf && csrfStamp === stamp && (csrfActor === actor || (!csrfActor && actor)));
+  return Boolean(csrf && csrfStamp === stamp && csrfActor === actor);
 }
 async function getCsrf(stamp = generation, expectedActor = resolveCurrentActor()) {
   requireIdentity(stamp, expectedActor);

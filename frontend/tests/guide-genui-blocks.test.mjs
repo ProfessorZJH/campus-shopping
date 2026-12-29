@@ -768,53 +768,6 @@ test('AiStreamClient and guide-conversation forward bidirectional uiState and pa
   );
 });
 
-test('GuideCanvasPane state helpers resolve tabs, clamp quantities, and compute live basket totals cleanly', async () => {
-  const { resolveDefaultCanvasTab, computeCanvasProposalTotal, clampCanvasQuantity } =
-    await import('../src/components/GuideCanvasPane.vue');
-
-  assert.equal(
-    resolveDefaultCanvasTab({
-      hasProposal: true,
-      hasCompare: true,
-      hasInspectItem: true,
-      preferredTab: 'detail',
-    }),
-    'detail',
-  );
-  assert.equal(
-    resolveDefaultCanvasTab({
-      hasProposal: false,
-      hasCompare: true,
-      hasInspectItem: false,
-      preferredTab: 'proposal',
-    }),
-    'compare',
-  );
-  assert.equal(
-    resolveDefaultCanvasTab({
-      hasProposal: false,
-      hasCompare: false,
-      hasInspectItem: false,
-      preferredTab: null,
-    }),
-    'bag',
-  );
-
-  assert.equal(clampCanvasQuantity(5, 3), 3);
-  assert.equal(clampCanvasQuantity(0, 3), 1);
-
-  const items = [
-    { skuId: 'sku-a', priceCent: 550, quantity: 1, available: 10 },
-    { skuId: 'sku-b', priceCent: 800, quantity: 1, available: 2 },
-    { skuId: 'sku-c', priceCent: 1200, quantity: 1, available: 5 },
-  ];
-  // 仅计入已勾选 SKU，并按可用库存钳位画布内增减件数
-  assert.equal(
-    computeCanvasProposalTotal(items, ['sku-a', 'sku-b'], { 'sku-a': 2, 'sku-b': 5, 'sku-c': 3 }),
-    550 * 2 + 800 * 2,
-  );
-});
-
 test('GenUiProposalCardsBlock preserves badges and metadata from block items/badgeBySku even when interactive displayItems omit them', async () => {
   const { resolveProposalBlockItems, resolveProposalBlockState } =
     await import('../src/components/genui/GenUiProposalCardsBlock.vue');

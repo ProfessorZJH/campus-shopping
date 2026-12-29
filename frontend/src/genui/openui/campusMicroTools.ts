@@ -294,7 +294,7 @@ export function CampusProductRowView({
         style: {
           padding: '8px 12px',
           borderRadius: '8px',
-          fontSize: '12px',
+          fontSize: '13px',
           color: 'var(--openui-text-neutral-tertiary, #6b7280)',
           background: 'var(--openui-sunk, rgba(0, 0, 0, 0.035))',
           border: '1px dashed var(--openui-border-default, rgba(0, 0, 0, 0.12))',
@@ -318,9 +318,9 @@ export function CampusProductRowView({
     {
       className: `iui-row iui-items-center iui-justify-between iui-border-bottom iui-campus-row${isSelected ? ' is-selected' : ' is-zero'}`,
       style: {
-        paddingTop: '8px',
-        paddingBottom: '8px',
-        gap: '10px',
+        paddingTop: '10px',
+        paddingBottom: '10px',
+        gap: '12px',
         width: '100%',
         opacity: isSelected ? 1 : 0.56,
         transition: 'opacity 0.16s ease',
@@ -330,7 +330,7 @@ export function CampusProductRowView({
       'div',
       {
         className: 'iui-row iui-items-center',
-        style: { flex: '1', minWidth: '0', gap: '10px' },
+        style: { flex: '1', minWidth: '0', gap: '12px' },
       },
       showImage
         ? React.createElement('img', {
@@ -339,9 +339,9 @@ export function CampusProductRowView({
             loading: 'lazy',
             onError: () => setImgFailed(true),
             style: {
-              width: '44px',
-              height: '44px',
-              borderRadius: '10px',
+              width: '48px',
+              height: '48px',
+              borderRadius: '11px',
               objectFit: 'cover',
               flexShrink: 0,
               border: '1px solid var(--openui-border-default, rgba(0, 0, 0, 0.08))',
@@ -353,7 +353,7 @@ export function CampusProductRowView({
         'div',
         {
           className: 'iui-box iui-display-flex iui-dir-column',
-          style: { flex: '1', minWidth: '0', gap: '3px' },
+          style: { flex: '1', minWidth: '0', gap: '4px' },
         },
         React.createElement(
           'span',
@@ -459,97 +459,34 @@ export function CampusProductRowView({
   );
 }
 
-export function CampusBudgetSliderView({
-  props,
-}: ComponentRenderProps<z.infer<typeof CampusBudgetSliderSchema>>) {
-  const bridge = useContext(CartBridgeContext);
-  const field = useStateField(props.label || 'budget', props.value);
-  const minVal = toNum(props.min, 0);
-  const maxVal = Math.max(minVal + 1, toNum(props.max, 100));
-  const stepVal = Math.max(1, toNum(props.step, 1));
-  const curVal = toNum(field.value, minVal);
-  const pct = Math.max(0, Math.min(100, ((curVal - minVal) / (maxVal - minVal)) * 100));
-  const rawLabel = String(props.label || '').trim();
-  const cleanLabel =
-    rawLabel
-      .replace(/\s*[（(][^）)]*(?:24\s*点|表示|凌晨|可选|范围|示例)[^）)]*[）)]\s*/g, '')
-      .trim() || rawLabel;
-  const unitStr = String(props.unit || '').trim();
-  const isSleepSlider =
-    /入睡|睡觉|作息|就寝/.test(cleanLabel) ||
-    (/^(?:点|时|小时|h)$/i.test(unitStr) && minVal >= 18 && maxVal >= 24 && maxVal <= 30);
-  const displayValueText = isSleepSlider ? formatCampusSleepHour(curVal) : `${curVal}${unitStr}`;
-
-  useEffect(() => {
-    const label = String(props.label || '');
-    const unit = String(props.unit || '');
-    if (bridge && Number.isFinite(curVal) && (/预算/.test(label) || unit === '元')) {
-      bridge.reportBudgetYuan(curVal);
-    }
-  }, [bridge, props.label, props.unit, curVal]);
-
-  return React.createElement(
-    'div',
-    { className: 'iui-slider', style: { width: '100%' } },
-    React.createElement(
-      'div',
-      { className: 'iui-slider-head' },
-      React.createElement('span', { className: 'iui-control-label' }, cleanLabel),
-      React.createElement('span', { className: 'iui-slider-value' }, displayValueText),
-    ),
-    React.createElement(
-      'div',
-      { className: 'iui-slider-track-wrap' },
-      React.createElement(
-        'div',
-        { className: 'iui-slider-rail', 'aria-hidden': 'true' },
-        React.createElement('div', {
-          className: 'iui-slider-fill',
-          style: { width: `${pct}%` },
-        }),
-      ),
-      React.createElement('input', {
-        type: 'range',
-        className: 'iui-slider-native',
-        min: minVal,
-        max: maxVal,
-        step: stepVal,
-        value: curVal,
-        'aria-label': cleanLabel || '滑杆调节',
-        onChange: (ev: React.ChangeEvent<HTMLInputElement>) => {
-          const next = Number(ev.target.value);
-          if (Number.isFinite(next)) {
-            field.setValue(next);
-          }
-        },
-      }),
-    ),
-  );
-}
-
-export function CampusBudgetSummaryView({
-  props,
-}: ComponentRenderProps<z.infer<typeof CampusBudgetSummarySchema>>) {
-  const bridge = useContext(CartBridgeContext);
-  const authority = useContext(AuthorityContext);
-  const [aaCopied, setAaCopied] = useState(false);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+function computeAuthoritativeCartTotals(
+  authority: OpenUiAuthoritySnapshot | null,
+  authorityItemsBySku: Record<string, any>,
+  bridge: ReactOpenUiBridge | null,
+  fallbackPropTotal = 0,
+): { totalYuan: number; selectedQtyCount: number } {
   const hasAuthority = Object.keys(authorityItemsBySku).length > 0;
   const activeItems = bridge?.getActiveItems?.() || [];
   const hasAuthoritativeDraftRows =
     hasAuthority && (Boolean(bridge?.hasReportedAuthoritativeRows?.()) || activeItems.length > 0);
-  const authFallbackBudgetYuan =
-    typeof authority?.budgetMaxCent === 'number' &&
-    Number.isFinite(authority.budgetMaxCent) &&
-    authority.budgetMaxCent > 0
-      ? Math.trunc(authority.budgetMaxCent) / 100
-      : 0;
-  const budget =
-    props.budgetYuan === undefined || props.budgetYuan === null
-      ? authFallbackBudgetYuan
-      : Math.max(0, toNum(props.budgetYuan, 0));
-  const computeAuthorityFallbackTotalYuan = (): number => {
+
+  if (hasAuthoritativeDraftRows) {
+    let sumCent = 0;
+    let qtySum = 0;
+    for (const item of activeItems) {
+      const authSku = authorityItemsBySku[item.skuId];
+      if (!authSku || authSku.available <= 0 || authSku.tradable === false) {
+        continue;
+      }
+      const priceCent = Math.max(0, Math.trunc(toNum(authSku.priceCent, 0)));
+      const q = Math.max(0, Math.trunc(toNum(item.qty, 0)));
+      sumCent += priceCent * q;
+      qtySum += q;
+    }
+    return { totalYuan: sumCent / 100, selectedQtyCount: qtySum };
+  }
+
+  if (hasAuthority) {
     const qtyMap =
       authority?.proposalQuantities && typeof authority.proposalQuantities === 'object'
         ? authority.proposalQuantities
@@ -571,52 +508,421 @@ export function CampusBudgetSummaryView({
           : 1;
       sumCent += Math.max(0, Math.trunc(toNum(authSku.priceCent, 0))) * q;
     }
-    if (sumCent > 0) return sumCent / 100;
+    const fallbackQty = Object.values(qtyMap).reduce(
+      (sum, q) => sum + Math.max(0, Math.trunc(toNum(q, 0))),
+      0,
+    );
+    if (sumCent > 0) {
+      return { totalYuan: sumCent / 100, selectedQtyCount: fallbackQty };
+    }
     if (
       typeof authority?.totalCent === 'number' &&
       Number.isFinite(authority.totalCent) &&
       authority.totalCent >= 0
     ) {
-      return Math.trunc(authority.totalCent) / 100;
+      return { totalYuan: Math.trunc(authority.totalCent) / 100, selectedQtyCount: fallbackQty };
     }
-    return 0;
+    return { totalYuan: 0, selectedQtyCount: fallbackQty };
+  }
+
+  return { totalYuan: Math.max(0, toNum(fallbackPropTotal, 0)), selectedQtyCount: 0 };
+}
+
+/**
+ * Frame-rate-independent exponential spring interpolator for 60/120fps visual fluidity.
+ * Initializes synchronously to `target` so SSR (`renderToStaticMarkup`) and first paint are exact,
+ * and settles strictly to exact `target` within ~160ms.
+ */
+function useSpringNumber(target: number, speed = 24): { value: number; moving: boolean } {
+  const safeTarget = Number.isFinite(target) ? target : 0;
+  const [state, setState] = useState<{ value: number; moving: boolean }>({
+    value: safeTarget,
+    moving: false,
+  });
+  const currentRef = useRef(safeTarget);
+  const targetRef = useRef(safeTarget);
+  const rafRef = useRef<number | null>(null);
+  const lastTsRef = useRef<number | null>(null);
+
+  targetRef.current = safeTarget;
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.requestAnimationFrame !== 'function' ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+    ) {
+      currentRef.current = safeTarget;
+      setState({ value: safeTarget, moving: false });
+      return;
+    }
+    if (Math.abs(safeTarget - currentRef.current) < 0.004) {
+      if (currentRef.current !== safeTarget || state.moving) {
+        currentRef.current = safeTarget;
+        setState({ value: safeTarget, moving: false });
+      }
+      return;
+    }
+
+    if (rafRef.current !== null) {
+      return;
+    }
+
+    lastTsRef.current = null;
+    const step = (ts: number) => {
+      const prevTs = lastTsRef.current ?? ts - 16.67;
+      lastTsRef.current = ts;
+      const dtSec = Math.min(0.064, Math.max(0.001, (ts - prevTs) / 1000));
+      const dest = targetRef.current;
+      const diff = dest - currentRef.current;
+      if (Math.abs(diff) < 0.008) {
+        currentRef.current = dest;
+        rafRef.current = null;
+        lastTsRef.current = null;
+        setState({ value: dest, moving: false });
+        return;
+      }
+      const alpha = 1 - Math.exp(-speed * dtSec);
+      currentRef.current += diff * alpha;
+      setState({ value: currentRef.current, moving: true });
+      rafRef.current = window.requestAnimationFrame(step);
+    };
+
+    rafRef.current = window.requestAnimationFrame(step);
+  }, [safeTarget, speed]);
+
+  useEffect(
+    () => () => {
+      if (rafRef.current !== null && typeof window !== 'undefined') {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    },
+    [],
+  );
+
+  return state;
+}
+
+export function CampusBudgetSliderView({
+  props,
+}: ComponentRenderProps<z.infer<typeof CampusBudgetSliderSchema>>) {
+  const bridge = useContext(CartBridgeContext);
+  const authority = useContext(AuthorityContext);
+  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+  const field = useStateField(props.label || 'budget', props.value);
+  const minVal = toNum(props.min, 0);
+  const maxVal = Math.max(minVal + 1, toNum(props.max, 100));
+  const rawStepVal = Math.max(0.5, toNum(props.step, 1));
+  const rawLabel = String(props.label || '').trim();
+  const cleanLabel =
+    rawLabel
+      .replace(/\s*[（(][^）)]*(?:24\s*点|表示|凌晨|可选|范围|示例)[^）)]*[）)]\s*/g, '')
+      .trim() || rawLabel;
+  const unitStr = String(props.unit || '').trim();
+  const isSleepSlider =
+    /入睡|睡觉|作息|就寝/.test(cleanLabel) ||
+    (/^(?:点|时|小时|h)$/i.test(unitStr) && minVal >= 18 && maxVal >= 24 && maxVal <= 30);
+  const isBudgetSlider = !isSleepSlider && (/预算/.test(cleanLabel) || unitStr === '元');
+  // Smooth 1-yuan fine-grain drag resolution on budget sliders instead of jerky 5-yuan staircase jumps
+  const stepVal = isBudgetSlider ? Math.min(rawStepVal, 1) : rawStepVal;
+  const authFallbackBudget =
+    isBudgetSlider &&
+    typeof authority?.budgetMaxCent === 'number' &&
+    Number.isFinite(authority.budgetMaxCent) &&
+    authority.budgetMaxCent > 0
+      ? Math.trunc(authority.budgetMaxCent) / 100
+      : minVal;
+  const propFallbackVal =
+    props.value !== undefined && props.value !== null
+      ? toNum(props.value, authFallbackBudget)
+      : authFallbackBudget;
+  const curVal =
+    field.value !== undefined && field.value !== null
+      ? toNum(field.value, propFallbackVal)
+      : propFallbackVal;
+  const span = Math.max(0.0001, maxVal - minVal);
+  const pct = Math.max(0, Math.min(100, ((curVal - minVal) / span) * 100));
+
+  const { totalYuan } = computeAuthoritativeCartTotals(authority, authorityItemsBySku, bridge, 0);
+  const hasCostPin = isBudgetSlider && totalYuan > 0 && totalYuan > minVal && totalYuan < maxVal;
+  const costPct = hasCostPin
+    ? Math.max(2, Math.min(98, ((totalYuan - minVal) / span) * 100))
+    : null;
+  const breakevenVal = isBudgetSlider && totalYuan > 0 ? Math.ceil(totalYuan) : null;
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [isSnapped, setIsSnapped] = useState(false);
+  const [thumbScale, setThumbScale] = useState<{ sx: number; sy: number }>({ sx: 1, sy: 1 });
+  const lastDragRef = useRef<{ val: number; ts: number }>({ val: curVal, ts: 0 });
+  const squishTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isOver = isBudgetSlider && totalYuan > 0 && curVal < totalYuan;
+  const headroomRatio =
+    isBudgetSlider && curVal > 0 && totalYuan > 0 ? (curVal - totalYuan) / curVal : 1;
+  const toneClass = !isBudgetSlider
+    ? 'is-neutral'
+    : isOver
+      ? 'is-danger'
+      : headroomRatio < 0.22
+        ? 'is-tight'
+        : 'is-abundant';
+
+  const displayValueText = isSleepSlider
+    ? formatCampusSleepHour(curVal)
+    : `${Number.isInteger(curVal) ? curVal : curVal.toFixed(1)}${unitStr}`;
+
+  useEffect(() => {
+    if (bridge && Number.isFinite(curVal) && isBudgetSlider) {
+      bridge.reportBudgetYuan(curVal);
+    }
+  }, [bridge, isBudgetSlider, curVal]);
+
+  useEffect(
+    () => () => {
+      if (squishTimerRef.current !== null) clearTimeout(squishTimerRef.current);
+      if (snapTimerRef.current !== null) clearTimeout(snapTimerRef.current);
+    },
+    [],
+  );
+
+  const handleSliderChange = (ev: React.ChangeEvent<HTMLInputElement>) => {
+    let next = Number(ev.target.value);
+    if (!Number.isFinite(next)) return;
+
+    // Pseudo-haptic magnetic detent right at the breakeven integer ceiling
+    if (
+      isBudgetSlider &&
+      breakevenVal !== null &&
+      breakevenVal >= minVal &&
+      breakevenVal <= maxVal &&
+      Math.abs(next - breakevenVal) <= 0.55 &&
+      curVal !== breakevenVal
+    ) {
+      next = breakevenVal;
+      setIsSnapped(true);
+      if (snapTimerRef.current !== null) clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = setTimeout(() => {
+        setIsSnapped(false);
+        snapTimerRef.current = null;
+      }, 320);
+    }
+
+    // Velocity-sensitive liquid droplet thumb stretch & spring settle
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const dt = Math.max(8, now - (lastDragRef.current.ts || now - 16));
+    const velocity = Math.abs(next - lastDragRef.current.val) / span / (dt / 1000);
+    lastDragRef.current = { val: next, ts: now };
+    const stretch = Math.min(0.14, velocity * 0.045);
+    if (stretch > 0.015) {
+      setThumbScale({
+        sx: Number((1 + stretch).toFixed(3)),
+        sy: Number((1 - stretch * 0.65).toFixed(3)),
+      });
+      if (squishTimerRef.current !== null) clearTimeout(squishTimerRef.current);
+      squishTimerRef.current = setTimeout(() => {
+        setThumbScale({ sx: 1, sy: 1 });
+        squishTimerRef.current = null;
+      }, 120);
+    }
+
+    field.setValue(next);
   };
-  const total = hasAuthoritativeDraftRows
-    ? activeItems.reduce((sumCent, item) => {
-        const authSku = authorityItemsBySku[item.skuId];
-        if (!authSku || authSku.available <= 0 || authSku.tradable === false) {
-          return sumCent;
-        }
-        const priceCent = Math.max(0, Math.trunc(toNum(authSku.priceCent, 0)));
-        const q = Math.max(0, Math.trunc(toNum(item.qty, 0)));
-        return sumCent + priceCent * q;
-      }, 0) / 100
-    : hasAuthority
-      ? computeAuthorityFallbackTotalYuan()
-      : Math.max(0, toNum(props.totalYuan, 0));
+
+  const baseFillPct = costPct !== null ? Math.min(pct, costPct) : pct;
+  const cushionLeftPct = costPct !== null && pct > costPct ? costPct : 0;
+  const cushionWidthPct = costPct !== null && pct > costPct ? pct - costPct : 0;
+  const deficitLeftPct = costPct !== null && pct < costPct ? pct : 0;
+  const deficitWidthPct = costPct !== null && pct < costPct ? costPct - pct : 0;
+  const costPinLabel =
+    totalYuan > 0
+      ? `花费 ¥${Number.isInteger(totalYuan) ? totalYuan : totalYuan.toFixed(2).replace(/0$/, '')}`
+      : '';
+
+  return React.createElement(
+    'div',
+    {
+      className: `iui-slider ${toneClass}${isDragging ? ' is-dragging' : ''}${isSnapped ? ' is-snapped' : ''}`,
+      style: { width: '100%' },
+    },
+    React.createElement(
+      'div',
+      { className: 'iui-slider-head' },
+      React.createElement(
+        'div',
+        { className: 'iui-slider-title-group' },
+        React.createElement('span', { className: 'iui-control-label' }, cleanLabel),
+        costPct !== null
+          ? React.createElement(
+              'span',
+              { className: `iui-slider-anchor-hint ${toneClass}` },
+              isOver
+                ? `距花费线差 ¥${(totalYuan - curVal).toFixed(2)}`
+                : Math.abs(curVal - (breakevenVal ?? 0)) < 0.01
+                  ? '已磁吸对齐花费临界线'
+                  : `花费基准 ¥${totalYuan.toFixed(2)}`,
+            )
+          : null,
+      ),
+      React.createElement('span', { className: `iui-slider-value ${toneClass}` }, displayValueText),
+    ),
+    React.createElement(
+      'div',
+      {
+        className: `iui-slider-track-wrap${hasCostPin ? ' has-cost-pin' : ''}`,
+        style: {
+          ['--iui-thumb-sx' as any]: String(thumbScale.sx),
+          ['--iui-thumb-sy' as any]: String(thumbScale.sy),
+        },
+      },
+      React.createElement(
+        'div',
+        { className: 'iui-slider-rail', 'aria-hidden': 'true' },
+        React.createElement('div', {
+          className: `iui-slider-fill${costPct !== null ? ' is-coupled-base' : ''}`,
+          style: { width: `${baseFillPct.toFixed(2)}%` },
+        }),
+        cushionWidthPct > 0.05
+          ? React.createElement('div', {
+              className: `iui-slider-cushion ${toneClass}`,
+              style: {
+                left: `${cushionLeftPct.toFixed(2)}%`,
+                width: `${cushionWidthPct.toFixed(2)}%`,
+              },
+            })
+          : null,
+        deficitWidthPct > 0.05
+          ? React.createElement('div', {
+              className: 'iui-slider-deficit',
+              style: {
+                left: `${deficitLeftPct.toFixed(2)}%`,
+                width: `${deficitWidthPct.toFixed(2)}%`,
+              },
+            })
+          : null,
+      ),
+      costPct !== null
+        ? React.createElement(
+            'div',
+            {
+              className: `iui-slider-cost-pin ${toneClass}`,
+              style: {
+                left: `calc(${costPct.toFixed(2)}% + ${((50 - costPct) * 0.18).toFixed(2)}px)`,
+              },
+              'aria-hidden': 'true',
+            },
+            React.createElement('span', { className: 'iui-slider-cost-pin__tick' }),
+            React.createElement(
+              'span',
+              {
+                className: 'iui-slider-cost-pin__tag',
+                style:
+                  costPct < 10
+                    ? { left: '0', transform: 'none' }
+                    : costPct > 90
+                      ? { right: '0', left: 'auto', transform: 'none' }
+                      : undefined,
+              },
+              costPinLabel,
+            ),
+          )
+        : null,
+      React.createElement(
+        'div',
+        {
+          className: `iui-slider-thumb-visual ${toneClass}${isDragging ? ' is-dragging' : ''}${isSnapped ? ' is-snapped' : ''}`,
+          style: {
+            left: `calc(${pct.toFixed(2)}% + ${((50 - pct) * 0.18).toFixed(2)}px)`,
+          },
+          'aria-hidden': 'true',
+        },
+        React.createElement('span', { className: 'iui-slider-thumb-visual__core' }),
+      ),
+      React.createElement('input', {
+        type: 'range',
+        className: 'iui-slider-native is-custom-thumb',
+        min: minVal,
+        max: maxVal,
+        step: stepVal,
+        value: curVal,
+        'aria-label': cleanLabel || '滑杆调节',
+        onPointerDown: () => setIsDragging(true),
+        onPointerUp: () => {
+          setIsDragging(false);
+          setThumbScale({ sx: 1, sy: 1 });
+        },
+        onPointerCancel: () => {
+          setIsDragging(false);
+          setThumbScale({ sx: 1, sy: 1 });
+        },
+        onBlur: () => {
+          setIsDragging(false);
+          setThumbScale({ sx: 1, sy: 1 });
+        },
+        onChange: handleSliderChange,
+      }),
+    ),
+  );
+}
+
+export function CampusBudgetSummaryView({
+  props,
+}: ComponentRenderProps<z.infer<typeof CampusBudgetSummarySchema>>) {
+  const bridge = useContext(CartBridgeContext);
+  const authority = useContext(AuthorityContext);
+  const [aaCopied, setAaCopied] = useState(false);
+  const [overBump, setOverBump] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bumpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevOverRef = useRef(false);
+  const authorityItemsBySku = useMemo(() => normalizeAuthorityItemsBySku(authority), [authority]);
+  const authFallbackBudgetYuan =
+    typeof authority?.budgetMaxCent === 'number' &&
+    Number.isFinite(authority.budgetMaxCent) &&
+    authority.budgetMaxCent > 0
+      ? Math.trunc(authority.budgetMaxCent) / 100
+      : 0;
+  const budget =
+    props.budgetYuan === undefined || props.budgetYuan === null
+      ? authFallbackBudgetYuan
+      : Math.max(0, toNum(props.budgetYuan, 0));
+  const { totalYuan: total, selectedQtyCount } = computeAuthoritativeCartTotals(
+    authority,
+    authorityItemsBySku,
+    bridge,
+    toNum(props.totalYuan, 0),
+  );
   const people = Math.max(0, Math.trunc(toNum(props.people, 0)));
   const hasBudget = budget > 0;
   const remain = Number((budget - total).toFixed(2));
   const over = hasBudget && total > budget;
+
+  // Smooth spring-damped visual numbers & continuous sub-pixel liquid meniscus
+  const budgetSpring = useSpringNumber(budget, 26);
+  const totalSpring = useSpringNumber(total, 26);
+  const animBudget = hasBudget ? Math.max(0.01, budgetSpring.value) : 0;
+  const animTotal = Math.max(0, totalSpring.value);
+  const animRemain = animBudget - animTotal;
+  const isLiquidMoving = budgetSpring.moving || totalSpring.moving;
+
   const rawPct = hasBudget ? Math.round((total / budget) * 100) : 0;
   const remainPct = hasBudget ? Math.max(0, 100 - rawPct) : 0;
   const overPct = over ? Math.max(1, rawPct - 100) : 0;
-  const fillPct = Math.max(0, Math.min(100, rawPct));
+
+  // Continuous sub-pixel ratios for the dual-chamber liquid energy tank
+  const animOver = hasBudget && animTotal > animBudget + 0.005;
+  const spendSharePct = !hasBudget
+    ? 0
+    : animOver
+      ? Math.max(6, Math.min(96, (animBudget / Math.max(0.01, animTotal)) * 100))
+      : Math.max(0, Math.min(100, (animTotal / animBudget) * 100));
+  const headroomSharePct = !hasBudget || animOver ? 0 : Math.max(0, 100 - spendSharePct);
+  const spillSharePct = animOver ? Math.max(4, 100 - spendSharePct) : 0;
+  const headroomTone = over ? 'is-danger' : remainPct < 22 ? 'is-tight' : 'is-abundant';
+
   const perPerson = people > 1 ? total / people : 0;
   const budgetLabel = Number.isInteger(budget) ? String(budget) : budget.toFixed(2);
-  const selectedQtyCount = hasAuthoritativeDraftRows
-    ? activeItems.reduce((sum, item) => {
-        const authSku = authorityItemsBySku[item.skuId];
-        if (!authSku || authSku.available <= 0 || authSku.tradable === false) {
-          return sum;
-        }
-        return sum + Math.max(0, Math.trunc(toNum(item.qty, 0)));
-      }, 0)
-    : Object.values(
-        authority?.proposalQuantities && typeof authority.proposalQuantities === 'object'
-          ? authority.proposalQuantities
-          : {},
-      ).reduce((sum, q) => sum + Math.max(0, Math.trunc(toNum(q, 0))), 0);
 
   const totalCent = Math.round(total * 100);
   const baseCent = people > 1 ? Math.floor(totalCent / people) : 0;
@@ -624,12 +930,24 @@ export function CampusBudgetSummaryView({
 
   useEffect(() => {
     bridge?.reportOverBudget?.(over);
+    if (over && !prevOverRef.current) {
+      setOverBump(true);
+      if (bumpTimerRef.current !== null) clearTimeout(bumpTimerRef.current);
+      bumpTimerRef.current = setTimeout(() => {
+        setOverBump(false);
+        bumpTimerRef.current = null;
+      }, 360);
+    }
+    prevOverRef.current = over;
   }, [bridge, over]);
 
   useEffect(
     () => () => {
       if (copyTimerRef.current !== null) {
         clearTimeout(copyTimerRef.current);
+      }
+      if (bumpTimerRef.current !== null) {
+        clearTimeout(bumpTimerRef.current);
       }
     },
     [],
@@ -665,7 +983,7 @@ export function CampusBudgetSummaryView({
           React.createElement(
             'span',
             { className: 'iui-dil-summary__val' },
-            `¥${total.toFixed(2)}`,
+            `¥${animTotal.toFixed(2)}`,
           ),
         ),
         React.createElement(
@@ -710,7 +1028,9 @@ export function CampusBudgetSummaryView({
 
   return React.createElement(
     'div',
-    { className: 'iui-dil-summary' },
+    {
+      className: `iui-dil-summary ${headroomTone}${isLiquidMoving ? ' is-flowing' : ''}${overBump ? ' is-bumping' : ''}`,
+    },
     React.createElement(
       'div',
       { className: 'iui-dil-summary__grid' },
@@ -718,7 +1038,11 @@ export function CampusBudgetSummaryView({
         'div',
         { className: 'iui-dil-summary__cell' },
         React.createElement('span', { className: 'iui-dil-summary__label' }, '当前预算'),
-        React.createElement('span', { className: 'iui-dil-summary__val' }, `¥${budget.toFixed(2)}`),
+        React.createElement(
+          'span',
+          { className: 'iui-dil-summary__val' },
+          `¥${animBudget.toFixed(2)}`,
+        ),
       ),
       React.createElement(
         'div',
@@ -731,12 +1055,12 @@ export function CampusBudgetSummaryView({
         React.createElement(
           'span',
           { className: `iui-dil-summary__val${over ? ' is-danger' : ''}` },
-          `¥${total.toFixed(2)}`,
+          `¥${animTotal.toFixed(2)}`,
         ),
       ),
       React.createElement(
         'div',
-        { className: 'iui-dil-summary__cell' },
+        { className: 'iui-dil-summary__cell is-right-aligned' },
         React.createElement(
           'span',
           { className: 'iui-dil-summary__label' },
@@ -744,18 +1068,55 @@ export function CampusBudgetSummaryView({
         ),
         React.createElement(
           'span',
-          { className: `iui-dil-summary__val ${over ? 'is-danger' : 'is-success'}` },
-          over ? `-¥${Math.abs(remain).toFixed(2)}` : `¥${remain.toFixed(2)}`,
+          {
+            className: `iui-dil-summary__val ${
+              over ? 'is-danger' : remainPct < 22 ? 'is-tight' : 'is-success'
+            }`,
+          },
+          over
+            ? `-¥${Math.abs(isLiquidMoving ? animRemain : remain).toFixed(2)}`
+            : `¥${Math.max(0, isLiquidMoving ? animRemain : remain).toFixed(2)}`,
         ),
       ),
     ),
     React.createElement(
       'div',
-      { className: 'iui-dil-summary__track', 'aria-hidden': 'true' },
+      {
+        className: `iui-dil-summary__track ${headroomTone}${isLiquidMoving ? ' is-flowing' : ''}`,
+        'aria-hidden': 'true',
+      },
       React.createElement('div', {
-        className: `iui-dil-summary__fill${over ? ' is-danger' : ''}`,
-        style: { width: `${fillPct}%` },
+        className: 'iui-energy-spend',
+        style: { width: `${spendSharePct.toFixed(2)}%` },
       }),
+      !animOver && headroomSharePct > 0.2
+        ? React.createElement(
+            'div',
+            {
+              className: `iui-energy-headroom ${headroomTone}`,
+              style: {
+                left: `${spendSharePct.toFixed(2)}%`,
+                width: `${headroomSharePct.toFixed(2)}%`,
+              },
+            },
+            React.createElement('span', { className: 'iui-energy-sheen' }),
+          )
+        : null,
+      animOver && spillSharePct > 0.2
+        ? React.createElement('div', {
+            className: 'iui-energy-spill',
+            style: {
+              left: `${spendSharePct.toFixed(2)}%`,
+              width: `${spillSharePct.toFixed(2)}%`,
+            },
+          })
+        : null,
+      spendSharePct > 1.5 && spendSharePct < 98.5
+        ? React.createElement('span', {
+            className: `iui-energy-meniscus${animOver ? ' is-ceiling-gate' : ''}`,
+            style: { left: `${spendSharePct.toFixed(2)}%` },
+          })
+        : null,
     ),
     over
       ? React.createElement(

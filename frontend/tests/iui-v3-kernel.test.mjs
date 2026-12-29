@@ -2756,3 +2756,642 @@ test('Live browser polish closure: remaining budget %, zero-budget summary, slee
   );
   assert.equal(sanitizeChartRows([{ name: '无糖原叶乌龙茶', 原价: 12.0 }], allowedS4).length, 0);
 });
+
+test('Co-axis dual-chamber liquid energy gauge & coupled spend-pin slider render abundant, tight, and spillover states accurately', async () => {
+  const React = (await import('react')).default;
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { OpenUiIslandRuntime } = await import('../src/genui/openui/reactIsland.ts');
+
+  const authority = {
+    draftId: 'd-energy-1',
+    draftHash: 'h-energy-1',
+    budgetMaxCent: 2200,
+    totalCent: 1890,
+    defaultSkuIds: ['sku-tea', 'sku-coffee'],
+    proposalQuantities: { 'sku-tea': 1, 'sku-coffee': 1 },
+    items: [
+      {
+        skuId: 'sku-tea',
+        title: '无糖原叶乌龙茶',
+        storeName: '学一校园优选店',
+        specKey: '500ml',
+        priceCent: 600,
+        available: 60,
+        tradable: true,
+      },
+      {
+        skuId: 'sku-coffee',
+        title: '12h冰萃美式黑咖啡',
+        storeName: '图书馆文具咖啡屋',
+        specKey: '330ml',
+        priceCent: 1290,
+        available: 40,
+        tradable: true,
+      },
+    ],
+  };
+
+  // 1. Tight headroom state (¥22.00 budget vs ¥18.90 total -> 14% headroom < 22% -> is-tight amber-gold + coupled slider cushion & cost pin)
+  const tightProg = [
+    'root = Col([sum1, sl1, r1, r2])',
+    '$budget = 22',
+    '$q1 = 1',
+    '$q2 = 1',
+    'sub1 = @LineTotal("sku-tea", $q1)',
+    'sub2 = @LineTotal("sku-coffee", $q2)',
+    'tot = @Sum([sub1, sub2])',
+    'sum1 = CampusBudgetSummary($budget, tot)',
+    'sl1 = CampusBudgetSlider("预算上限", 10, 50, 5, "元", $budget)',
+    'r1 = CampusProductRow("sku-tea", "无糖原叶乌龙茶", "500ml", @AuthPrice("sku-tea"), @AuthStock("sku-tea"), $q1)',
+    'r2 = CampusProductRow("sku-coffee", "12h冰萃美式黑咖啡", "330ml", @AuthPrice("sku-coffee"), @AuthStock("sku-coffee"), $q2)',
+  ].join('\n');
+
+  const tightHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: tightProg,
+        streaming: false,
+        mode: 'light',
+        bridge: { reportSkuQty() {}, reportBudgetYuan() {}, reportVariables() {} },
+        authority,
+      },
+    }),
+  );
+
+  assert.match(tightHtml, /iui-energy-spend/);
+  assert.match(tightHtml, /iui-energy-headroom is-tight/);
+  assert.match(tightHtml, /iui-energy-meniscus/);
+  assert.match(tightHtml, /iui-slider-cost-pin/);
+  assert.match(tightHtml, /花费 ¥18\.9/);
+  assert.match(tightHtml, /iui-slider-cushion is-tight/);
+  assert.match(tightHtml, /step="1"/, 'coarse step=5 budget slider must upgrade to fine step=1');
+
+  // 2. Over-budget spillover state (¥15.00 budget vs ¥18.90 total -> ceiling gate + hazard spill + deficit band on slider)
+  const overProg = tightProg
+    .replace('sum1 = CampusBudgetSummary($budget, tot)', 'sum1 = CampusBudgetSummary(15, tot)')
+    .replace(
+      'sl1 = CampusBudgetSlider("预算上限", 10, 50, 5, "元", $budget)',
+      'sl1 = CampusBudgetSlider("预算上限", 10, 50, 5, "元", 15)',
+    );
+  const overHtml = renderToStaticMarkup(
+    React.createElement(OpenUiIslandRuntime, {
+      p: {
+        code: overProg,
+        streaming: false,
+        mode: 'light',
+        bridge: { reportSkuQty() {}, reportBudgetYuan() {}, reportVariables() {} },
+        authority: { ...authority, budgetMaxCent: 1500 },
+      },
+    }),
+  );
+  assert.match(overHtml, /iui-energy-spill/);
+  assert.match(overHtml, /is-ceiling-gate/);
+  assert.match(overHtml, /iui-slider-deficit/);
+  assert.match(overHtml, /距花费线差 ¥3\.90/);
+});
+
+test('OpenUiHost & OpenUiIslandRuntime reset SKU state, active refs, and re-emit @ready on plan switch or empty code reset', async () => {
+  // Part A: OpenUiHost.vue reactive prop transitions (plan switch + empty code reset + paintObserver cleanup)
+  const mountedCalls = [];
+  const updatedCalls = [];
+  let unmountedCount = 0;
+  let currentIslandProps = null;
+
+  const observedInstances = [];
+  class FakeMutationObserver {
+    constructor(cb) {
+      this.cb = cb;
+      this.disconnected = false;
+      this.target = null;
+      observedInstances.push(this);
+    }
+    observe(target) {
+      this.target = target;
+    }
+    disconnect() {
+      this.disconnected = true;
+    }
+    trigger() {
+      if (!this.disconnected) this.cb([]);
+    }
+  }
+
+  const prevMutationObserver = globalThis.MutationObserver;
+  const prevDocument = globalThis.document;
+  globalThis.MutationObserver = FakeMutationObserver;
+  globalThis.document = {
+    documentElement: {
+      getAttribute: () => 'light',
+    },
+  };
+
+  let onMountedCb = null;
+  let onBeforeUnmountCb = null;
+  const fakeContainer = VueRuntime.markRaw({
+    textContent: '',
+    querySelector: () => null,
+  });
+
+  try {
+    const { component: openUiHostComp } = await loadSetupSfcModule('genui/openui/OpenUiHost.vue', {
+      vue: {
+        ...VueRuntime,
+        ref(initial) {
+          const r = VueRuntime.ref(initial);
+          if (initial === null && !r.__containerInjected) {
+            r.value = fakeContainer;
+            r.__containerInjected = true;
+          }
+          return r;
+        },
+        onMounted(cb) {
+          onMountedCb = cb;
+        },
+        onBeforeUnmount(cb) {
+          onBeforeUnmountCb = cb;
+        },
+      },
+      './reactIsland.ts': {
+        mountOpenUiReactIsland(_el, initial) {
+          mountedCalls.push(initial);
+          currentIslandProps = initial;
+          return {
+            update(next) {
+              updatedCalls.push(next);
+              currentIslandProps = next;
+            },
+            unmount() {
+              unmountedCount += 1;
+            },
+          };
+        },
+      },
+    });
+
+    const emittedReady = [];
+    const emittedDrafts = [];
+    const emittedActions = [];
+    const hostProps = VueRuntime.reactive({
+      code: 'root = Col([Badge("Plan A")])',
+      streaming: true,
+      authority: { proposalId: 'plan-a', itemsBySku: {} },
+      draftId: null,
+    });
+
+    openUiHostComp.setup(hostProps, {
+      emit(event, payload) {
+        if (event === 'ready') emittedReady.push(true);
+        else if (event === 'draft-change') emittedDrafts.push(payload);
+        else if (event === 'assistant-action') emittedActions.push(payload);
+      },
+      expose() {},
+    });
+
+    assert.equal(typeof onMountedCb, 'function');
+    onMountedCb();
+    assert.equal(mountedCalls.length, 1);
+
+    // Streaming with empty container attaches paintObserver and defers @ready until painted
+    currentIslandProps.onReady();
+    assert.equal(emittedReady.length, 0);
+    const paintObs1 = observedInstances.find((o) => o.target === fakeContainer);
+    assert.ok(paintObs1 && !paintObs1.disconnected);
+
+    // Report Plan A SKU qty, budget, and variables
+    currentIslandProps.bridge.reportSkuQty('sku-a', 2);
+    currentIslandProps.bridge.reportBudgetYuan(30);
+    currentIslandProps.bridge.reportVariables({ note: 'plan-a-var' });
+    assert.deepEqual(emittedDrafts.at(-1), {
+      items: [{ skuId: 'sku-a', quantity: 2 }],
+      budgetCent: 3000,
+    });
+
+    // Container paints -> @ready emits once and paintObserver disconnects
+    fakeContainer.textContent = 'Plan A rendered';
+    paintObs1.trigger();
+    assert.equal(emittedReady.length, 1);
+    assert.equal(paintObs1.disconnected, true);
+
+    // Switch to Plan B (new proposalId) while streaming: must reset qtyBySku/budget/vars/hasEmittedReady
+    fakeContainer.textContent = '';
+    hostProps.authority = { proposalId: 'plan-b', itemsBySku: {} };
+    hostProps.code = 'root = Col([Badge("Plan B")])';
+    await VueRuntime.nextTick();
+
+    // Plan B reports only sku-b -> must NOT leak sku-a or Plan A's 3000 budgetCent!
+    currentIslandProps.bridge.reportSkuQty('sku-b', 1);
+    assert.deepEqual(emittedDrafts.at(-1), {
+      items: [{ skuId: 'sku-b', quantity: 1 }],
+    });
+    currentIslandProps.bridge.triggerAssistantAction('换一套');
+    assert.deepEqual(emittedActions.at(-1), {
+      prompt: '换一套',
+      variables: {},
+    });
+
+    // Plan B finishes painting -> @ready MUST re-emit (count === 2)
+    currentIslandProps.onReady();
+    const paintObs2 = observedInstances
+      .slice()
+      .reverse()
+      .find((o) => o.target === fakeContainer);
+    assert.ok(paintObs2 && !paintObs2.disconnected);
+    fakeContainer.textContent = 'Plan B rendered';
+    paintObs2.trigger();
+    assert.equal(emittedReady.length, 2);
+    assert.equal(paintObs2.disconnected, true);
+
+    // Empty code reset clears state & suppresses ready while empty; restoring code re-emits @ready
+    hostProps.code = '';
+    hostProps.streaming = false;
+    await VueRuntime.nextTick();
+    assert.equal(emittedReady.length, 2, 'empty code reset must not emit @ready');
+
+    hostProps.code = 'root = Col([Badge("Plan B v2")])';
+    await VueRuntime.nextTick();
+    assert.equal(emittedReady.length, 3, 'restoring non-empty code must re-emit @ready');
+
+    onBeforeUnmountCb?.();
+    assert.equal(unmountedCount, 1);
+  } finally {
+    globalThis.MutationObserver = prevMutationObserver;
+    globalThis.document = prevDocument;
+  }
+
+  // Part B: OpenUiIslandRuntime real React mount resets active refs + re-fires onReady on plan switch & empty reset
+  const React = (await import('react')).default;
+  const { act } = await import('react');
+  const { OpenUiIslandRuntime } = await import('../src/genui/openui/reactIsland.ts');
+
+  const createMinimalDom = () => {
+    const createNode = (nodeType, tagName = '') => {
+      const attrs = new Map();
+      const listeners = new Map();
+      const node = {
+        nodeType,
+        tagName: tagName.toUpperCase(),
+        nodeName: nodeType === 3 ? '#text' : tagName.toUpperCase(),
+        nodeValue: '',
+        childNodes: [],
+        parentNode: null,
+        ownerDocument: null,
+        style: {
+          setProperty(k, v) {
+            this[k] = v;
+          },
+          removeProperty(k) {
+            delete this[k];
+          },
+          getPropertyValue(k) {
+            return this[k] || '';
+          },
+        },
+        classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+        className: '',
+        namespaceURI: 'http://www.w3.org/1999/xhtml',
+        get firstChild() {
+          return this.childNodes[0] ?? null;
+        },
+        get lastChild() {
+          return this.childNodes[this.childNodes.length - 1] ?? null;
+        },
+        get nextSibling() {
+          if (!this.parentNode) return null;
+          const idx = this.parentNode.childNodes.indexOf(this);
+          return idx >= 0 && idx + 1 < this.parentNode.childNodes.length
+            ? this.parentNode.childNodes[idx + 1]
+            : null;
+        },
+        get previousSibling() {
+          if (!this.parentNode) return null;
+          const idx = this.parentNode.childNodes.indexOf(this);
+          return idx > 0 ? this.parentNode.childNodes[idx - 1] : null;
+        },
+        get textContent() {
+          if (this.nodeType === 3) return this.nodeValue ?? '';
+          return this.childNodes.map((c) => c.textContent).join('');
+        },
+        set textContent(v) {
+          if (this.nodeType === 3) {
+            this.nodeValue = String(v ?? '');
+            return;
+          }
+          for (const c of this.childNodes) c.parentNode = null;
+          this.childNodes = [];
+          if (v !== '' && v != null) this.appendChild(doc.createTextNode(String(v)));
+        },
+        appendChild(child) {
+          if (child.parentNode) child.parentNode.removeChild(child);
+          child.parentNode = this;
+          child.ownerDocument = doc;
+          this.childNodes.push(child);
+          return child;
+        },
+        insertBefore(child, ref) {
+          if (!ref) return this.appendChild(child);
+          if (child.parentNode) child.parentNode.removeChild(child);
+          const idx = this.childNodes.indexOf(ref);
+          child.parentNode = this;
+          child.ownerDocument = doc;
+          if (idx === -1) this.childNodes.push(child);
+          else this.childNodes.splice(idx, 0, child);
+          return child;
+        },
+        removeChild(child) {
+          const idx = this.childNodes.indexOf(child);
+          if (idx >= 0) this.childNodes.splice(idx, 1);
+          child.parentNode = null;
+          return child;
+        },
+        setAttribute(k, v) {
+          attrs.set(String(k), String(v));
+          if (k === 'class') this.className = String(v);
+        },
+        getAttribute(k) {
+          return attrs.has(String(k)) ? attrs.get(String(k)) : null;
+        },
+        removeAttribute(k) {
+          attrs.delete(String(k));
+        },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, new Set());
+          listeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+          listeners.get(type)?.delete(fn);
+        },
+        dispatchEvent() {
+          return true;
+        },
+        focus() {},
+        blur() {},
+        remove() {
+          if (this.parentNode) this.parentNode.removeChild(this);
+        },
+        prepend(child) {
+          return this.insertBefore(child, this.firstChild);
+        },
+        contains(other) {
+          let cur = other;
+          while (cur) {
+            if (cur === this) return true;
+            cur = cur.parentNode;
+          }
+          return false;
+        },
+        querySelector() {
+          return null;
+        },
+        querySelectorAll() {
+          return [];
+        },
+        getElementsByTagName() {
+          return [];
+        },
+        getBoundingClientRect: () => ({ top: 0, left: 0, width: 100, height: 24 }),
+      };
+      return node;
+    };
+    const doc = createNode(9, '#document');
+    doc.defaultView = null;
+    doc.documentElement = createNode(1, 'html');
+    doc.head = createNode(1, 'head');
+    doc.body = createNode(1, 'body');
+    doc.documentElement.ownerDocument = doc;
+    doc.head.ownerDocument = doc;
+    doc.body.ownerDocument = doc;
+    doc.documentElement.appendChild(doc.head);
+    doc.documentElement.appendChild(doc.body);
+    doc.getElementById = () => null;
+    doc.createElement = (tag) => {
+      const el = createNode(1, tag);
+      el.ownerDocument = doc;
+      return el;
+    };
+    doc.createElementNS = (_ns, tag) => doc.createElement(tag);
+    doc.createTextNode = (text) => {
+      const tn = createNode(3);
+      tn.nodeValue = String(text ?? '');
+      tn.ownerDocument = doc;
+      return tn;
+    };
+    doc.createComment = (text) => {
+      const cn = createNode(8);
+      cn.nodeValue = String(text ?? '');
+      cn.ownerDocument = doc;
+      return cn;
+    };
+    doc.createDocumentFragment = () => {
+      const f = createNode(11, '#document-fragment');
+      f.ownerDocument = doc;
+      return f;
+    };
+    doc.activeElement = doc.body;
+    const win = {
+      document: doc,
+      HTMLElement: class MiniHTMLElement {},
+      HTMLIFrameElement: class MiniHTMLIFrameElement {},
+      Element: class MiniElement {},
+      SVGElement: class MiniSVGElement {},
+      Node: { ELEMENT_NODE: 1, TEXT_NODE: 3, COMMENT_NODE: 8, DOCUMENT_NODE: 9 },
+      Event: class Event {
+        constructor(type) {
+          this.type = type;
+        }
+        preventDefault() {}
+        stopPropagation() {}
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      getComputedStyle: () => ({ getPropertyValue: () => '' }),
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    };
+    doc.defaultView = win;
+    return { doc, win };
+  };
+
+  const prevGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement,
+    Node: globalThis.Node,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  };
+  const { doc, win } = createMinimalDom();
+  globalThis.window = win;
+  globalThis.document = doc;
+  globalThis.HTMLElement = win.HTMLElement;
+  globalThis.Node = win.Node;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+  try {
+    const { createRoot } = await import('react-dom/client');
+    const container = doc.createElement('div');
+    doc.body.appendChild(container);
+    const root = createRoot(container);
+
+    const authPlanA = {
+      proposalId: 'plan-a',
+      budgetMaxCent: 4000,
+      headcount: 4,
+      defaultSkuIds: ['sku-a'],
+      proposalQuantities: { 'sku-a': 2 },
+      itemsBySku: {
+        'sku-a': {
+          skuId: 'sku-a',
+          title: '冰美式',
+          priceCent: 1000,
+          available: 8,
+          tradable: true,
+        },
+      },
+    };
+    const authPlanB = {
+      proposalId: 'plan-b',
+      budgetMaxCent: 2000,
+      headcount: 2,
+      defaultSkuIds: ['sku-b'],
+      proposalQuantities: { 'sku-b': 1 },
+      itemsBySku: {
+        'sku-b': {
+          skuId: 'sku-b',
+          title: '无糖乌龙茶',
+          priceCent: 500,
+          available: 10,
+          tradable: true,
+        },
+      },
+    };
+
+    const progA = [
+      'root = Col([sumA, rA])',
+      '$budget = 40',
+      '$people = 4',
+      '$q1 = 2',
+      'totA = @LineTotal("sku-a", $q1)',
+      'sumA = CampusBudgetSummary($budget, totA)',
+      'rA = CampusProductRow("sku-a", "冰美式", "中杯", @AuthPrice("sku-a"), @AuthStock("sku-a"), $q1)',
+    ].join('\n');
+    const progB = [
+      'root = Col([sumB, rB])',
+      '$budget = 20',
+      '$people = 2',
+      '$q1 = 1',
+      'totB = @LineTotal("sku-b", $q1)',
+      'sumB = CampusBudgetSummary($budget, totB)',
+      'rB = CampusProductRow("sku-b", "无糖乌龙茶", "500ml", @AuthPrice("sku-b"), @AuthStock("sku-b"), $q1)',
+    ].join('\n');
+
+    let readyCalls = 0;
+    const reportedSkus = [];
+    const bridge = {
+      reportSkuQty(skuId, qty) {
+        reportedSkus.push({ skuId, qty });
+      },
+      reportBudgetYuan() {},
+      reportVariables() {},
+    };
+
+    await act(async () => {
+      root.render(
+        React.createElement(OpenUiIslandRuntime, {
+          p: {
+            code: progA,
+            streaming: false,
+            mode: 'light',
+            bridge,
+            authority: authPlanA,
+            onReady: () => {
+              readyCalls += 1;
+            },
+          },
+        }),
+      );
+    });
+    assert.equal(readyCalls, 1);
+    assert.match(container.textContent, /冰美式/);
+    assert.ok(reportedSkus.some((r) => r.skuId === 'sku-a' && r.qty === 2));
+
+    reportedSkus.length = 0;
+    await act(async () => {
+      root.render(
+        React.createElement(OpenUiIslandRuntime, {
+          p: {
+            code: progB,
+            streaming: false,
+            mode: 'light',
+            bridge,
+            authority: authPlanB,
+            onReady: () => {
+              readyCalls += 1;
+            },
+          },
+        }),
+      );
+    });
+    assert.equal(readyCalls, 2, 'switching proposalId must re-fire onReady');
+    assert.match(container.textContent, /无糖乌龙茶/);
+    assert.equal(container.textContent.includes('冰美式'), false);
+    assert.ok(reportedSkus.some((r) => r.skuId === 'sku-b' && r.qty === 1));
+    assert.equal(
+      reportedSkus.some((r) => r.skuId === 'sku-a'),
+      false,
+      'switching plan must not re-report stale SKU from Plan A',
+    );
+
+    // Clear code (reset) must not fire onReady; restoring code must re-fire onReady
+    await act(async () => {
+      root.render(
+        React.createElement(OpenUiIslandRuntime, {
+          p: {
+            code: '',
+            streaming: false,
+            mode: 'light',
+            bridge,
+            authority: authPlanB,
+            onReady: () => {
+              readyCalls += 1;
+            },
+          },
+        }),
+      );
+    });
+    assert.equal(readyCalls, 2, 'empty code must not fire onReady');
+
+    await act(async () => {
+      root.render(
+        React.createElement(OpenUiIslandRuntime, {
+          p: {
+            code: progB,
+            streaming: false,
+            mode: 'light',
+            bridge,
+            authority: authPlanB,
+            onReady: () => {
+              readyCalls += 1;
+            },
+          },
+        }),
+      );
+    });
+    assert.equal(readyCalls, 3, 'restoring non-empty code after reset must re-fire onReady');
+
+    await act(async () => {
+      root.unmount();
+    });
+  } finally {
+    if (prevGlobals.window === undefined) delete globalThis.window;
+    else globalThis.window = prevGlobals.window;
+    if (prevGlobals.document === undefined) delete globalThis.document;
+    else globalThis.document = prevGlobals.document;
+    if (prevGlobals.HTMLElement === undefined) delete globalThis.HTMLElement;
+    else globalThis.HTMLElement = prevGlobals.HTMLElement;
+    if (prevGlobals.Node === undefined) delete globalThis.Node;
+    else globalThis.Node = prevGlobals.Node;
+    if (prevGlobals.IS_REACT_ACT_ENVIRONMENT === undefined) {
+      delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+    } else {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = prevGlobals.IS_REACT_ACT_ENVIRONMENT;
+    }
+  }
+});

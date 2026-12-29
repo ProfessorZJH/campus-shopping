@@ -1,6 +1,6 @@
 /**
  * 导购工作台轻量纯函数集合：
- * - 从 GuideCanvasPane.vue / Guide.vue 抽离纯计算工具，避免 Guide.vue 静态依赖遗留画布组件并保持主页面精简；
+ * - 从 Guide.vue 抽离导购工作台纯计算工具，保持主页面精简；
  * - 复用 guide-conversation.js 单一权威 `sanitizeCanvasVariables`，提供安全 `buildUiStatePayload` 构造。
  */
 import { CANVAS_VARIABLE_KEY_RE, sanitizeCanvasVariables } from './guide-conversation.js';

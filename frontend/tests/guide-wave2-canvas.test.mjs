@@ -33,7 +33,6 @@ const {
 } = await import('../src/services/guide-helpers.ts');
 const { countSelectedClarifyOptions, normalizeClarifyGroups } =
   await import('../src/components/genui/GenUiClarifyBlock.vue');
-const { clampCanvasWidth: paneClampWidth } = await import('../src/components/GuideCanvasPane.vue');
 const { buildPaletteQueryQuickCommands } =
   await import('../src/components/GuideCommandPalette.vue');
 
@@ -358,7 +357,6 @@ test('W2-4 & W2-1 & W2-5: computeLiveBudgetBreakdown, canvas width clamping (360
   assert.equal(clampCanvasWidth(200, 1440), 360);
   assert.equal(clampCanvasWidth(900, 1440), 640);
   assert.equal(clampCanvasWidth(600, 1000), 540);
-  assert.equal(paneClampWidth(500, 1440), 500);
 
   const storage = createMemoryStorage();
   assert.equal(readStoredCanvasWidth(1440, storage), 448);
@@ -809,19 +807,6 @@ test('Wave 2 absolute invariants & structural requirements: zero v-html, zero #f
   assert.ok(guideCss.includes('height: 98px;'));
   assert.ok(guideCss.includes('radial-gradient('));
   assert.ok(guideCss.includes('padding: 36px 52px 10px 12px;'));
-
-  const canvasPaneSrc = readFileSync(
-    join(FRONTEND_SRC_ROOT, 'components', 'GuideCanvasPane.vue'),
-    'utf8',
-  );
-  assert.ok(canvasPaneSrc.includes('<Transition name="canvas-slide">'));
-  assert.ok(canvasPaneSrc.includes('class="canvas-resize-handle"'));
-  assert.ok(canvasPaneSrc.includes('role="separator"'));
-  assert.ok(canvasPaneSrc.includes('aria-label="调整画布宽度"'));
-  assert.ok(canvasPaneSrc.includes('正在寻找同价位替代款…'));
-  assert.ok(canvasPaneSrc.includes('仅看差异项'));
-  assert.ok(canvasPaneSrc.includes('选这款'));
-  assert.ok(canvasPaneSrc.includes('当前已选合计'));
 
   const clarifyCardSrc = readFileSync(
     join(FRONTEND_SRC_ROOT, 'components', 'GenUiClarifyCard.vue'),

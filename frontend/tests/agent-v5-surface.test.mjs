@@ -231,6 +231,45 @@ test('SSE v3 6-event stream dispatches thought_delta, tool_call, tool_result, ar
   );
 });
 
+test('SSE v3 answer_delta discards stale revision chunks after reset while accepting current and higher revisions', async () => {
+  const receivedChunks = [];
+  let completedMeta = null;
+  const transport = createGuideConversationTransport({
+    request: async () => ({}),
+    streamRequest: async (_path, { onEvent }) => {
+      await onEvent('started', { conversationId: 'conv-rev' });
+      await onEvent('answer_delta', { revision: 1, data: { text: '旧草稿' } });
+      await onEvent('reset', { revision: 2, data: { replacementText: '新基准' } });
+      await onEvent('answer_delta', { revision: 1, data: { text: '迟到旧碎片' } });
+      await onEvent('answer_delta', { revision: 2, data: { text: '追加正文' } });
+      await onEvent('done', {
+        conversationId: 'conv-rev',
+        revision: 2,
+        data: {
+          conversationId: 'conv-rev',
+          answer: '新基准追加正文',
+          mode: 'AGENT_V5',
+        },
+      });
+    },
+  });
+
+  const res = await transport.streamTurn({
+    question: '来瓶无糖茶',
+    onDelta: (chunk, acc) => receivedChunks.push([chunk, acc]),
+    onCompleted: (_ans, meta) => {
+      completedMeta = meta;
+    },
+  });
+
+  assert.equal(res.completed, true);
+  assert.deepEqual(receivedChunks, [
+    ['旧草稿', '旧草稿'],
+    ['追加正文', '新基准追加正文'],
+  ]);
+  assert.equal(completedMeta?.streamedText, '新基准追加正文');
+});
+
 test('User memory API transport helpers target /ai/memory endpoints cleanly', async () => {
   const calls = [];
   const transport = createGuideConversationTransport({

@@ -12,19 +12,12 @@ const { groupPickupBagByStore, resolveActiveBagStoreId, buildBagQtyBySkuMap } =
   await import('../src/components/HomePickupBag.vue');
 const { CAMPUS_SCENE_CARDS, resolveSceneMinPriceCent, resolveSceneInStockCount } =
   await import('../src/components/HomeDiscoveryBanner.vue');
-const {
-  formatCardPriceParts,
-  formatShortStoreLabel,
-  resolveCategoryPriceAdvantage,
-} = await import('../src/components/HomeProductQuickModal.vue');
+const { formatCardPriceParts, formatShortStoreLabel, resolveCategoryPriceAdvantage } =
+  await import('../src/services/product-format.js');
 const { validateImageSearchFile } = await import('../src/components/HomeImageSearchModal.vue');
 const { buildReorderSummary, executeOrderReorder } = await import('../src/services/reorder.ts');
-const {
-  upsertGuestBagItem,
-  setGuestBagItemQuantity,
-  readGuestBag,
-  mergeGuestBagIntoServerCart,
-} = await import('../src/services/guest-bag.ts');
+const { upsertGuestBagItem, setGuestBagItemQuantity, readGuestBag, mergeGuestBagIntoServerCart } =
+  await import('../src/services/guest-bag.ts');
 
 test('HomePickupBag groups real cart items by store, detects invalid stock, and resolves preferred store', () => {
   const groups = groupPickupBagByStore([
@@ -146,7 +139,6 @@ test('executeOrderReorder verifies each SKU via real POST /cart, reports partial
   assert.equal(switchedCalls.length, 1);
   assert.equal(switchedCalls[0].skuId, 'sku-1');
 });
-
 
 test('Commercial V3 card price formatting, short store labels, and real category-lowest value badge', () => {
   assert.deepEqual(formatCardPriceParts(200), { int: '2', dec: '.00' });

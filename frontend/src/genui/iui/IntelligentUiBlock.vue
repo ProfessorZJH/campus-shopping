@@ -591,7 +591,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="iui-root" data-testid="intelligent-ui-block">
+  <div
+    class="iui-root"
+    :class="{ 'is-streaming': isStreamingProgram }"
+    data-testid="intelligent-ui-block"
+  >
     <div
       v-if="isConfirmedPassCollapsed"
       class="iui-confirmed-pass"

@@ -326,6 +326,10 @@ export function createBlockStreamPacer<T extends PacedGenUiBlock>(
     );
   }
 
+  function isLiveStreamingGenerativeUi(block: T | null | undefined): boolean {
+    return Boolean(block && block.kind === 'ui' && block.component === 'intelligent_ui');
+  }
+
   function totalPendingMarkdownChars(): number {
     let total = 0;
     for (const block of targetBlocks) {
@@ -391,6 +395,15 @@ export function createBlockStreamPacer<T extends PacedGenUiBlock>(
       }
       if (block.kind === 'ui') {
         if (block.status === 'dropped') continue;
+        if (isLiveStreamingGenerativeUi(block)) {
+          // 生成式 UI 画布自身具备逐行 AST 增量流式编译能力，收到首帧立即挂载上屏，绝不等上方打字机跑完
+          revealedUiIds.add(block.id);
+          out.push({ ...block });
+          if (Boolean(block.props?.streaming || block.props?.skeleton)) {
+            blockedByEarlier = true;
+          }
+          continue;
+        }
         if (block.status === 'skeleton') {
           // 实时流式骨架立即透出，提示卡片正在构建
           out.push({ ...block });

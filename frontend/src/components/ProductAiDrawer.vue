@@ -2,7 +2,7 @@
 import { computed, inject, onUnmounted, ref, watch } from 'vue';
 import ProductImage from './ProductImage.vue';
 import { createAiStreamClient, guideStageLabel } from '../services/ai-stream-client';
-import { api } from '../services/api.js';
+import { api, turnStatus } from '../services/api.js';
 import { formatErrorWithTrace } from '../services/api-error.js';
 import { formatGuideTurnError } from '../services/guide-helpers';
 import { AUTH_PROMPTS, type AuthPromptOptions } from '../services/auth-prompt';
@@ -73,9 +73,16 @@ const modeWarning = ref('');
 const selectedAttrIds = ref<string[]>([]);
 const conversationId = ref('');
 const addingSkuId = ref('');
+const CANCEL_SETTLE_WINDOW_MS = 1500;
+const CANCEL_SETTLE_TIMEOUT_MS = 800;
+const CANCEL_SETTLE_POLL_MS = 100;
+
 const streamClient = createAiStreamClient();
 let abortController: AbortController | null = null;
 let activeRun = 0;
+let lastCancelledConversationId = '';
+let lastCancelTimestampMs = 0;
+let lastCancelSettlingPromise: Promise<boolean> | null = null;
 
 const productAttributeChips = computed(() =>
   formatProductAttributeChips(props.product?.attributes),
@@ -121,7 +128,102 @@ const quickPrompts = computed(() => {
   ];
 });
 
-function stopStream() {
+function abortableWait(ms: number, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function waitForCancelledTurnSettlement(
+  targetConversationId: string,
+  runId: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const targetId = String(targetConversationId || '').trim();
+  if (!targetId || lastCancelledConversationId !== targetId) return true;
+  if (Date.now() - lastCancelTimestampMs > CANCEL_SETTLE_WINDOW_MS) {
+    lastCancelledConversationId = '';
+    lastCancelSettlingPromise = null;
+    return true;
+  }
+  const settlingPromise = lastCancelSettlingPromise;
+  const deadline = Date.now() + CANCEL_SETTLE_TIMEOUT_MS;
+  let cancelSucceeded = true;
+  if (settlingPromise) {
+    const remainingMs = Math.max(0, deadline - Date.now());
+    if (remainingMs > 0) {
+      const outcome = await Promise.race([
+        settlingPromise.catch(() => false),
+        abortableWait(remainingMs, signal).then(() => null),
+      ]);
+      if (outcome === false) cancelSucceeded = false;
+    }
+  }
+  if (!cancelSucceeded) {
+    if (lastCancelledConversationId === targetId) {
+      lastCancelledConversationId = '';
+      lastCancelSettlingPromise = null;
+    }
+    return false;
+  }
+  let settled = false;
+  while (Date.now() < deadline) {
+    if (signal?.aborted) {
+      const abortErr = new Error('aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    if (runId !== activeRun) return false;
+    let statusResp: { status?: string } | null = null;
+    try {
+      statusResp = (await turnStatus(targetId, { signal })) as { status?: string } | null;
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || signal?.aborted) {
+        const abortErr = new Error('aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      break;
+    }
+    if (signal?.aborted) {
+      const abortErr = new Error('aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+    if (runId !== activeRun) return false;
+    const turnState = String(statusResp?.status || '')
+      .trim()
+      .toUpperCase();
+    if (!turnState || turnState === 'IDLE') {
+      settled = true;
+      break;
+    }
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    const waited = await abortableWait(Math.min(CANCEL_SETTLE_POLL_MS, remainingMs), signal);
+    if (!waited || signal?.aborted) {
+      const abortErr = new Error('aborted');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
+  }
+  if (lastCancelledConversationId === targetId) {
+    lastCancelledConversationId = '';
+    lastCancelSettlingPromise = null;
+  }
+  return settled;
+}
+
+function stopStream(clearConversation = false) {
   activeRun += 1;
   if (abortController) {
     try {
@@ -131,8 +233,21 @@ function stopStream() {
     }
     abortController = null;
   }
-  if (conversationId.value && thinking.value) {
-    streamClient.cancelTurn(conversationId.value).catch(() => {});
+  const activeCid = conversationId.value;
+  if (activeCid && thinking.value) {
+    lastCancelledConversationId = activeCid;
+    lastCancelTimestampMs = Date.now();
+    lastCancelSettlingPromise = Promise.resolve(streamClient.cancelTurn(activeCid))
+      .then(() => {
+        lastCancelTimestampMs = Date.now();
+        return true;
+      })
+      .catch(() => false);
+  }
+  if (clearConversation === true) {
+    conversationId.value = '';
+    lastCancelledConversationId = '';
+    lastCancelSettlingPromise = null;
   }
   thinking.value = false;
   stageLabel.value = '';
@@ -143,7 +258,7 @@ watch(
   () => props.open,
   (isOpen) => {
     if (!isOpen) {
-      stopStream();
+      stopStream(thinking.value);
       return;
     }
     errorMsg.value = '';
@@ -161,7 +276,7 @@ watch(
 watch(
   () => props.product?.productId,
   () => {
-    stopStream();
+    stopStream(true);
     messages.value = [];
     streamingText.value = '';
     conversationId.value = '';
@@ -231,6 +346,17 @@ async function askAi(customText?: string) {
 
   try {
     let completedRecorded = false;
+    if (conversationId.value) {
+      const settled = await waitForCancelledTurnSettlement(
+        conversationId.value,
+        runId,
+        abortController.signal,
+      );
+      if (runId !== activeRun) return;
+      if (!settled) {
+        conversationId.value = '';
+      }
+    }
     await streamClient.streamTurn({
       question: contextHint + fullQuestion,
       conversationId: conversationId.value || null,
@@ -518,7 +644,7 @@ function openLoginModal() {
           placeholder="输入预算或搭配要求，例如：再搭一款10元内零食"
           aria-label="向 AI 搭配助手提问"
         />
-        <button v-if="thinking" type="button" class="pdp-ai-stop-btn" @click="stopStream">
+        <button v-if="thinking" type="button" class="pdp-ai-stop-btn" @click="stopStream()">
           停止
         </button>
         <button v-else type="submit" class="pdp-ai-send-btn" :disabled="!draft.trim()">发送</button>

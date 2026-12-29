@@ -13,10 +13,12 @@ const props = withDefaults(
     code: string;
     streaming?: boolean;
     authority?: OpenUiAuthoritySnapshot | null;
+    draftId?: string | null;
   }>(),
   {
     streaming: false,
     authority: null,
+    draftId: null,
   },
 );
 
@@ -46,12 +48,60 @@ let lastEmittedSig = '';
 let hasEmittedReady = false;
 let islandHandle: OpenUiIslandHandle | null = null;
 let themeObserver: MutationObserver | null = null;
+let paintObserver: MutationObserver | null = null;
 let pendingRafId: number | null = null;
+let lastPlanKey = String(props.draftId ?? props.authority?.proposalId ?? '');
+let lastCodeEmpty = !String(props.code || '').trim();
+
+function resolvePlanKey(): string {
+  return String(props.draftId ?? props.authority?.proposalId ?? '');
+}
+
+function containerHasPaintedNodes(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  if ((el.textContent || '').trim().length > 0) return true;
+  return Boolean(el.querySelector('svg, canvas, img, input, button, table, [role="slider"]'));
+}
+
+function disconnectPaintObserver() {
+  if (paintObserver) {
+    paintObserver.disconnect();
+    paintObserver = null;
+  }
+}
+
+function resetHostState() {
+  for (const key of Object.keys(qtyBySku)) {
+    delete qtyBySku[key];
+  }
+  latestVars = {};
+  budgetCentVal = undefined;
+  lastEmittedSig = '';
+  hasEmittedReady = false;
+  disconnectPaintObserver();
+}
+
+function maybeEmitReady() {
+  if (hasEmittedReady) return;
+  if (!String(props.code || '').trim()) return;
+  if (!props.streaming || containerHasPaintedNodes(containerRef.value)) {
+    hasEmittedReady = true;
+    disconnectPaintObserver();
+    emit('ready');
+  }
+}
 
 function handleIslandReady() {
-  if (hasEmittedReady) return;
-  hasEmittedReady = true;
-  emit('ready');
+  maybeEmitReady();
+  if (!hasEmittedReady && containerRef.value && typeof MutationObserver !== 'undefined') {
+    disconnectPaintObserver();
+    paintObserver = new MutationObserver(() => maybeEmitReady());
+    paintObserver.observe(containerRef.value, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  }
 }
 
 function readColorMode(): 'light' | 'dark' {
@@ -121,6 +171,7 @@ function syncIslandImmediate() {
     mode: readColorMode(),
     bridge,
     authority: props.authority ?? null,
+    draftId: props.draftId ?? props.authority?.proposalId ?? null,
     onReady: handleIslandReady,
     onAssistantAction: handleAssistantAction,
   });
@@ -151,6 +202,7 @@ onMounted(() => {
     mode: readColorMode(),
     bridge,
     authority: props.authority ?? null,
+    draftId: props.draftId ?? props.authority?.proposalId ?? null,
     onReady: handleIslandReady,
     onAssistantAction: handleAssistantAction,
   });
@@ -163,8 +215,26 @@ onMounted(() => {
   }
 });
 
-watch([() => props.code, () => props.streaming, () => props.authority], () => {
-  scheduleSyncIsland();
+watch([() => props.code, () => props.streaming, () => props.authority, () => props.draftId], () => {
+  const nextPlanKey = resolvePlanKey();
+  const isCodeEmpty = !String(props.code || '').trim();
+  const planSwitched = nextPlanKey !== lastPlanKey;
+  const codeCleared = isCodeEmpty && !lastCodeEmpty;
+  lastPlanKey = nextPlanKey;
+  lastCodeEmpty = isCodeEmpty;
+  if (planSwitched || codeCleared) {
+    resetHostState();
+    if (pendingRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(pendingRafId);
+      pendingRafId = null;
+    }
+    syncIslandImmediate();
+  } else {
+    scheduleSyncIsland();
+  }
+  if (!hasEmittedReady && !isCodeEmpty && !props.streaming) {
+    maybeEmitReady();
+  }
 });
 
 onBeforeUnmount(() => {
@@ -172,6 +242,7 @@ onBeforeUnmount(() => {
     cancelAnimationFrame(pendingRafId);
     pendingRafId = null;
   }
+  disconnectPaintObserver();
   if (themeObserver) {
     themeObserver.disconnect();
     themeObserver = null;
