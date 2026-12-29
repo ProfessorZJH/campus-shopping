@@ -20,7 +20,7 @@ from app.observability import (
     render_prometheus_metrics,
 )
 from app.ranking import mmr_category_rerank, reciprocal_rank_fusion
-from app.reranker import (
+from app.hybrid_retriever import (
     CrossEncoderReranker,
     LocalCrossFeatureReranker,
     RerankCandidate,
@@ -229,8 +229,8 @@ def test_cross_encoder_reranker_egress_gate_and_circuit_breaker(monkeypatch):
         assert len(json["documents"]) == 1
         return {"results": [{"index": 0, "relevance_score": 0.98}]}
 
-    monkeypatch.setattr("app.reranker.httpx.Client", FakeClient)
-    monkeypatch.setattr("app.reranker.bounded_json", fake_bounded_json)
+    monkeypatch.setattr("app.hybrid_retriever.httpx.Client", FakeClient)
+    monkeypatch.setattr("app.hybrid_retriever.bounded_json", fake_bounded_json)
 
     cands = [
         RerankCandidate(item_id="pub-1", title="燕麦奶", spec_key="无糖 250ml", text="公开商品", external_allowed=True),
@@ -253,7 +253,7 @@ def test_cross_encoder_reranker_egress_gate_and_circuit_breaker(monkeypatch):
         call_count += 1
         raise httpx.ConnectError("upstream down")
 
-    monkeypatch.setattr("app.reranker.bounded_json", failing_bounded_json)
+    monkeypatch.setattr("app.hybrid_retriever.bounded_json", failing_bounded_json)
     for _ in range(3):
         degraded = reranker.rerank("无糖燕麦奶", [cands[0]])
         assert degraded[0].source == "LOCAL_FALLBACK"
@@ -399,8 +399,8 @@ def test_reranker_circuit_breaker_trips_on_malformed_json(monkeypatch):
         calls += 1
         raise ValueError("malformed json payload")
 
-    monkeypatch.setattr("app.reranker.httpx.Client", FakeClient)
-    monkeypatch.setattr("app.reranker.bounded_json", malformed_bounded_json)
+    monkeypatch.setattr("app.hybrid_retriever.httpx.Client", FakeClient)
+    monkeypatch.setattr("app.hybrid_retriever.bounded_json", malformed_bounded_json)
     cand = RerankCandidate(item_id="p1", title="燕麦奶", spec_key="无糖", external_allowed=True)
     for _ in range(3):
         assert reranker.rerank("燕麦奶", [cand])[0].source == "LOCAL_FALLBACK"

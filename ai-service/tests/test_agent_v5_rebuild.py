@@ -2287,5 +2287,146 @@ def test_hoisted_yuan_variables_restored_at_stream_end(monkeypatch):
     assert "@Yuan(perPerson)" in final_override_frames[-1]["payload"]["openui"]
 
 
+def test_fast_lock_pre_reconciles_over_budget_multipack_sku_and_rewrites_openui_alias():
+    from app.agent_fast_lane import SinglePassFastLockRunner, reconcile_draft_items_within_budget
+
+    candidates = [
+        {
+            "skuId": "sku-ramen",
+            "title": "日式浓汤豚骨叉烧泡面杯面",
+            "specKey": "浓汤豚骨大杯 115g",
+            "categoryCode": "food",
+            "priceCent": 1390,
+            "available": 18,
+            "imageUrl": "/media/ramen.png",
+        },
+        {
+            "skuId": "sku-tea-3pack",
+            "title": "无糖原叶乌龙茶",
+            "specKey": "500ml×3 连包",
+            "categoryCode": "drink",
+            "priceCent": 1650,
+            "available": 12,
+            "imageUrl": "/media/tea-3p.png",
+        },
+        {
+            "skuId": "sku-tea-1500",
+            "title": "无糖原叶乌龙茶",
+            "specKey": "1.5L分享瓶",
+            "categoryCode": "drink",
+            "priceCent": 1050,
+            "available": 20,
+            "imageUrl": "/media/tea-1500.png",
+        },
+    ]
+
+    parsed = {
+        "planTitle": "30元夜宵搭配",
+        "budgetCent": 3000,
+        "items": [
+            {"skuId": "sku-ramen", "quantity": 1, "reason": "热食"},
+            {"skuId": "sku-tea-3pack", "quantity": 1, "reason": "解腻"},
+        ],
+        "renderMode": "intelligent_ui",
+    }
+    reconciled, aliases = reconcile_draft_items_within_budget(parsed, candidates)
+    assert [it["skuId"] for it in reconciled["items"]] == ["sku-ramen", "sku-tea-1500"]
+    assert "sku-tea-3pack" in aliases
+
+    class MultipackOverBudgetProvider:
+        def stream_agent_messages(self, _messages, **_kwargs):
+            yield AgentStreamChunk(kind="content", text="已按预算筛选出泡面与无糖乌龙茶组合。\n")
+            yield AgentStreamChunk(
+                kind="content",
+                text=(
+                    ":::iui\n"
+                    "root = Col([mainCard])\n"
+                    "# @lock sku-ramen:1,sku-tea-3pack:1 | budget=30元 | title=30元夜宵搭配\n"
+                    'mainCard = Card([hdr, item1, item2])\n'
+                    'hdr = Col([Title("30元夜宵搭配", "md")], 1)\n'
+                    "$q1 = 1\n$q2 = 1\n"
+                    'sub1 = @LineTotal("sku-ramen", $q1)\n'
+                    'sub2 = @LineTotal("sku-tea-3pack", $q2)\n'
+                    "total = @Sum([sub1, sub2])\n"
+                    'item1 = CampusProductRow("sku-ramen", "日式浓汤豚骨叉烧泡面杯面", "浓汤豚骨大杯 115g", @AuthPrice("sku-ramen"), @AuthStock("sku-ramen"), $q1, "/media/ramen.png")\n'
+                    'item2 = CampusProductRow("sku-tea-3pack", "无糖原叶乌龙茶", "500ml×3 连包 · 无糖", @AuthPrice("sku-tea-3pack"), @AuthStock("sku-tea-3pack"), $q2, "/media/tea-3p.png")\n'
+                    ":::end\n"
+                    "乌龙茶选了 500ml×3 连包，清爽解腻。"
+                ),
+            )
+
+    locked_calls: list[dict[str, Any]] = []
+
+    def exec_tool(call: dict[str, Any]):
+        args = json.loads(call["function"]["arguments"])
+        locked_calls.append(args)
+        assert [it["skuId"] for it in args["items"]] == ["sku-ramen", "sku-tea-1500"]
+        return (
+            call,
+            {
+                "status": "LOCKED",
+                "draft": {
+                    "draftId": "drf_reconciled_1",
+                    "draftHash": "hash_reconciled_1",
+                    "planTitle": "30元夜宵搭配",
+                    "budgetCent": 3000,
+                    "totalCent": 2440,
+                    "items": [
+                        {
+                            "slot": 1,
+                            "skuId": "sku-ramen",
+                            "title": "日式浓汤豚骨叉烧泡面杯面",
+                            "specKey": "浓汤豚骨大杯 115g",
+                            "priceCent": 1390,
+                            "quantity": 1,
+                            "available": 18,
+                            "merchantName": "北苑便利仓",
+                        },
+                        {
+                            "slot": 2,
+                            "skuId": "sku-tea-1500",
+                            "title": "无糖原叶乌龙茶",
+                            "specKey": "1.5L分享瓶",
+                            "priceCent": 1050,
+                            "quantity": 1,
+                            "available": 20,
+                            "merchantName": "学一优选店",
+                        },
+                    ],
+                },
+            },
+            {"callId": "fast_lock_1", "tool": "commit_recommendation_draft", "durationMs": 6},
+        )
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    answer_parts: list[str] = []
+    outcome = SinglePassFastLockRunner(
+        provider=MultipackOverBudgetProvider(),
+        execute_tool=exec_tool,
+        emit=lambda k, p: events.append((k, p)),
+        emit_safe_thought=lambda _t: None,
+        check_cancel_and_deadline=lambda _ev: None,
+        question="预算30元以内，帮我推荐泡面和无糖乌龙茶",
+        compact_items=candidates,
+        fast_messages=[{"role": "user", "content": "预算30元以内，帮我推荐泡面和无糖乌龙茶"}],
+        user_budget_cent=3000,
+        non_public_titles=set(),
+        conversation_id="conv-reconcile-1",
+        cancel_event=None,
+        llm_meta={},
+        started=0.0,
+        answer_parts=answer_parts,
+    ).run()
+
+    assert outcome.succeeded is True
+    assert len(locked_calls) == 1
+    final_code = outcome.iui_artifact["payload"]["openui"]
+    assert "sku-tea-1500" in final_code
+    assert "sku-tea-3pack" not in final_code
+    assert "1.5L分享瓶" in final_code
+    assert "1.5L分享瓶" in "".join(answer_parts)
+
+
+
 
 

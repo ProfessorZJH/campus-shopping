@@ -1173,7 +1173,7 @@ def test_env_only_provider_baseline_and_migrated_lightweight_helpers(tmp_path, m
 
     from app.main import create_app
     from app.provider_http import extract_usage_tokens
-    from app.reranker import build_rerank_payload, extract_rerank_results, resolve_rerank_url
+    from app.hybrid_retriever import build_rerank_payload, extract_rerank_results, resolve_rerank_url
 
     assert extract_usage_tokens({"usage": {"prompt_tokens": 12, "completion_tokens": 8}}) == (12, 8, 20)
     assert extract_usage_tokens({"input_tokens": 5, "output_tokens": 7, "total_tokens": 12}) == (5, 7, 12)

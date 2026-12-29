@@ -1726,6 +1726,26 @@ def enforce_authoritative_campus_rows(
         return None
 
     stage1_lines: list[tuple[str, str, bool]] = []
+    zeroed_lt_vars: set[str] = set()
+    cur_line_zeroed_lt = False
+
+    def _pass1_rewrite_tracked(name: str, args: list[str]) -> str | None:
+        nonlocal cur_line_zeroed_lt
+        if name == "@LineTotal" and len(args) == 2:
+            sid = _unquote(args[0])
+            qv = args[1].strip()
+            if (
+                _Q_VAR_ARG_RE.fullmatch(qv)
+                and qv not in invalid_vars
+                and qv in var_to_sku
+                and sid
+                and var_to_sku[qv] != sid
+                and _valid_price_cent(ctx["by_sku"].get(var_to_sku[qv])) is not None
+            ):
+                cur_line_zeroed_lt = True
+                return "0"
+        return _pass1_rewrite(name, args)
+
     for raw_line in openui_line.splitlines(keepends=True):
         body = raw_line.rstrip("\r\n")
         newline = raw_line[len(body) :]
@@ -1767,8 +1787,21 @@ def enforce_authoritative_campus_rows(
                         continue
 
         # Run Chart / CampusBudgetSummary before inner @Auth* or @Sum stripping
+        cur_line_zeroed_lt = False
         cur = _rewrite_calls(body, _PRE_PASS_TARGETS, _pre_pass_rewrite)
-        cur = _rewrite_calls(cur, _PASS1_TARGETS, _pass1_rewrite)
+        cur = _rewrite_calls(cur, _PASS1_TARGETS, _pass1_rewrite_tracked)
+        if cur_line_zeroed_lt and any_match is not None:
+            rhs_orig = any_match.group(4).strip()
+            p_orig = _parse_single_call(rhs_orig)
+            if p_orig is not None and p_orig[0] == "@LineTotal":
+                zeroed_lt_vars.add(any_match.group(2))
+        if cur_line_zeroed_lt and canon_total != "0":
+            def _rebuild_sum_inline(name: str, args: list[str]) -> str | None:
+                if name == "@Sum" and len(args) == 1:
+                    return canon_total
+                return None
+
+            cur = _rewrite_calls(cur, frozenset({"@Sum"}), _rebuild_sum_inline)
 
         def _compile_infix(segment: str) -> str:
             if "*" not in segment:
@@ -1781,6 +1814,28 @@ def enforce_authoritative_campus_rows(
 
         cur = _outside_strings(cur, _compile_infix)
         stage1_lines.append((cur, newline, False))
+
+    if zeroed_lt_vars and canon_total != "0":
+        def _rebuild_sum_zeroed(name: str, args: list[str]) -> str | None:
+            if name == "@Sum" and len(args) == 1:
+                arr = args[0].strip()
+                if arr.startswith("[") and arr.endswith("]"):
+                    elems = [e.strip() for e in _split_args(arr[1:-1])]
+                    if any(e in zeroed_lt_vars for e in elems):
+                        return canon_total
+            return None
+
+        sum_target = frozenset({"@Sum"})
+        stage1_lines = [
+            (
+                body
+                if is_comment
+                else _rewrite_calls(body, sum_target, _rebuild_sum_zeroed),
+                newline,
+                is_comment,
+            )
+            for body, newline, is_comment in stage1_lines
+        ]
 
     stage1_text = "\n".join(body for body, _nl, _skip in stage1_lines)
     qbound_seeds = {f"__qbound__:{qv}" for qv in var_to_sku}

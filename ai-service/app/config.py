@@ -234,15 +234,12 @@ class Settings:
         redis_enabled = _parse_bool_env(os.getenv("REDIS_ENABLED"), default=True)
         redis_addr = (os.getenv("REDIS_ADDRESS") or "").strip()
         if not redis_addr:
-            legacy_redis = (
-                os.getenv("AI_REDIS_URL")
-                or os.getenv("REDIS_CACHE_ADDRESS")
-                or os.getenv("REDIS_SECURITY_ADDRESS")
-                or ""
-            ).strip()
-            if legacy_redis:
-                _logger.warning("config_deprecated env=AI_REDIS_URL replacement=REDIS_ADDRESS")
-                redis_addr = legacy_redis
+            for legacy_env in ("AI_REDIS_URL", "REDIS_CACHE_ADDRESS", "REDIS_SECURITY_ADDRESS"):
+                legacy_val = (os.getenv(legacy_env) or "").strip()
+                if legacy_val:
+                    _logger.warning("config_deprecated env=%s replacement=REDIS_ADDRESS", legacy_env)
+                    redis_addr = legacy_val
+                    break
         if not redis_enabled:
             redis_addr = ""
         redis_pwd = (
@@ -392,7 +389,7 @@ class Settings:
                     raise ValueError(f"{proxy_env} 不允许内嵌凭据")
                 if parsed_proxy.scheme == "http" and parsed_proxy.hostname.lower() not in ("127.0.0.1", "localhost", "::1"):
                     raise ValueError(f"明文 HTTP {proxy_env} 仅允许本机回环地址")
-        for prefix in ("embedding", "llm", "reranker", "vision"):
+        for prefix in ("embedding", "llm", "reranker", "vision", "iui_llm"):
             values = [getattr(self, prefix + "_" + x) for x in ("url", "key", "model")]
             if any(values) and not all(values):
                 raise ValueError(prefix + " 的地址、密钥、模型名称必须同时配置")
@@ -413,6 +410,7 @@ class Settings:
                 raise ValueError("AI_MYSQL_RO_SSL_MODE 配置无效")
         for url, label, root_only in (
             (self.llm_url, "LLM", False),
+            (self.iui_llm_url, "IUI LLM", False),
             (self.embedding_url, "Embedding", False),
             (self.reranker_url, "Reranker", False),
             (self.vision_url, "Vision", False),

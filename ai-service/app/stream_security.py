@@ -226,8 +226,10 @@ def detect_sensitive_violation(
         return 'SECRET_OR_URL_BLOCKED'
     if PII_PATTERN.search(text):
         return 'PII_BLOCKED'
+    low_text = text.lower()
     for title in non_public_titles:
-        if title and title in text:
+        clean_title = str(title or '').strip().lower()
+        if clean_title and clean_title in low_text:
             return 'INTERNAL_TITLE_BLOCKED'
     if _contains_forbidden_term(text, forbidden_terms):
         return 'FORBIDDEN_SPEC_BLOCKED'

@@ -800,7 +800,6 @@ def run_agent_turn(
     single_pass_fast_lock = False
     fast_lane_succeeded = False
     post_lock_abort_reason: str | None = None
-    disclaimer_already_appended = False
     single_stream_post_lock_ctx: dict[str, Any] | None = None
     compact_items: list[dict[str, Any]] = []
     compact_snapshot_injected = False
@@ -856,6 +855,15 @@ def run_agent_turn(
                 validated_args["budgetCent"] = min(user_budget_cent, model_bc)
             else:
                 validated_args["budgetCent"] = user_budget_cent
+        if (
+            tool_name == "commit_recommendation_draft"
+            and compact_items
+            and isinstance(validated_args.get("budgetCent"), int)
+            and int(validated_args["budgetCent"]) > 0
+        ):
+            from .agent_fast_lane import reconcile_draft_items_within_budget
+
+            validated_args, _ = reconcile_draft_items_within_budget(validated_args, compact_items)
         label = _tool_display_label(tool_name, validated_args)
         if tool_name == "search_catalog":
             ck = _prefetch_cache_key(validated_args)
@@ -903,7 +911,7 @@ def run_agent_turn(
 
     # 首轮预核验候选池复用（优先复用 Java 预查库候选省去 Round 0 HTTP 往返；无预传候选时回落既有 Python 确定性预召回）
     if pre_verified_candidates:
-        compact_items = _compact_prefetch_items(pre_verified_candidates, max_items=16)
+        compact_items = _compact_prefetch_items(pre_verified_candidates, max_items=20)
         prefetch_hit_count = len(compact_items)
         if compact_items:
             catalog_searched = True
@@ -1091,8 +1099,14 @@ def run_agent_turn(
             msg_id = ctx["msg_id"]
             native_art = ctx["native_art"]
             cur_locked_draft = ctx["locked_draft"]
+            prior_fast_lead = "".join(answer_parts).strip()
 
-            iui_prompt_text = _iui_mod.build_openui_lang_single_stream_prompt(question, cur_locked_draft, authority)
+            iui_prompt_text = _iui_mod.build_openui_lang_single_stream_prompt(
+                question,
+                cur_locked_draft,
+                authority,
+                skip_lead_prose=bool(prior_fast_lead),
+            )
             # Lean Round 1 messages: preserve multi-turn history, canvas state, preferences, & Round 0 factual digests
             # without repeating Round 0 catalog prefetch & search tool trajectories
             round1_messages = build_round1_messages(
@@ -1120,7 +1134,9 @@ def run_agent_turn(
             )
             lead_prose_gate = StreamingProseAuthorityGate(authority, user_budget_cent=user_budget_cent)
             tail_prose_gate = StreamingProseAuthorityGate(authority, user_budget_cent=user_budget_cent)
-            lead_safe_parts: list[str] = []
+            lead_safe_parts: list[str] = [prior_fast_lead] if prior_fast_lead else []
+            suppressed_dup_lead_buf: list[str] = []
+            suppressed_dup_lead_flushed = False
             tail_safe_parts: list[str] = []
             lead_flushed = False
             tail_started = False
@@ -1146,8 +1162,18 @@ def run_agent_turn(
                 return True
 
             def _feed_lead_prose(text: str) -> bool:
+                nonlocal suppressed_dup_lead_flushed
                 if not text:
                     return True
+                if prior_fast_lead and not suppressed_dup_lead_flushed:
+                    suppressed_dup_lead_buf.append(text)
+                    joined_sup = "".join(suppressed_dup_lead_buf)
+                    if not any(k in joined_sup for k in ("售罄", "无货", "缺货")):
+                        return True
+                    suppressed_dup_lead_buf.clear()
+                    suppressed_dup_lead_flushed = True
+                    sanitized_sup = lead_prose_gate.feed(joined_sup)
+                    return _emit_lead_safe(sanitized_sup) if sanitized_sup else True
                 sanitized = lead_prose_gate.feed(text)
                 return _emit_lead_safe(sanitized) if sanitized else True
 
@@ -1337,7 +1363,7 @@ def run_agent_turn(
                             )
                             pending_ui_lines.append(rewritten_piece)
                             now_mono = time.perf_counter()
-                            if (now_mono - last_push_mono >= 0.035) or ("\n" in rewritten_piece and len(pending_ui_lines) >= 2):
+                            if ("\n" in rewritten_piece) or (now_mono - last_push_mono >= 0.030):
                                 _flush_openui_delta(is_final=False)
                     elif kind == "ui_end":
                         if not _flush_lead_prose():
@@ -1425,6 +1451,11 @@ def run_agent_turn(
                 if not security_aborted:
                     if not _handle_splitter_events(splitter.finalize()):
                         security_aborted = True
+                    if not security_aborted and not ui_seen and suppressed_dup_lead_buf:
+                        fallback_rem = "".join(suppressed_dup_lead_buf)
+                        suppressed_dup_lead_buf.clear()
+                        if not _feed_tail_prose(fallback_rem):
+                            security_aborted = True
                     if not security_aborted:
                         if not _flush_lead_prose() or not _flush_tail_prose():
                             security_aborted = True
@@ -1645,16 +1676,6 @@ def run_agent_turn(
                         cite_art = {"artifactType": "citation", "payload": {"citations": pub_or_safe}}
                         artifacts = [a for a in artifacts if a.get("artifactType") != "citation"] + [cite_art]
                         emit("artifact_locked", cite_art)
-                elif tool_name == "get_user_context":
-                    orders = result.get("recentOrders")
-                    is_order_inquiry = any(
-                        k in (question or "")
-                        for k in ("订单", "取件", "取餐", "取货", "自提码", "核销", "备货", "进度", "退款", "售后", "买过")
-                    )
-                    if is_order_inquiry and isinstance(orders, list) and orders:
-                        order_art = {"artifactType": "order", "payload": {"orders": orders}}
-                        artifacts = [a for a in artifacts if a.get("artifactType") != "order"] + [order_art]
-                        emit("artifact_locked", order_art)
                 elif tool_name == "commit_recommendation_draft":
                     if result.get("status") == "LOCKED" and isinstance(result.get("draft"), dict):
                         locked_draft = result["draft"]
@@ -1773,8 +1794,7 @@ def run_agent_turn(
         final_answer = "已触发输出安全护栏，部分受限内容已拦截；请基于上方已核验卡片操作，确认后仅加入购物车，不会自动下单或付款。"
     has_iui_artifact = any(a.get("artifactType") == "intelligent_ui" for a in artifacts)
     if (
-        not disclaimer_already_appended
-        and not has_iui_artifact
+        not has_iui_artifact
         and effective_abort_reason is None
         and locked_draft is not None
         and final_answer
@@ -1892,8 +1912,8 @@ def _run_local_demo_agent_turn(
     *,
     question: str,
     history: list[dict[str, Any]] | None = None,
-    tool_executor: ToolExecutor,
-    emit: EventEmitter,
+    tool_executor: Callable[[str, dict[str, Any]], dict[str, Any]],
+    emit: Callable[[str, dict[str, Any]], None],
     emit_safe_answer: Callable[[str], None],
     flush_answer: Callable[[], None],
     answer_parts: list[str],
@@ -2059,7 +2079,12 @@ def _run_local_demo_agent_turn(
                 emit_safe_answer("\n".join(lines))
                 flush_answer()
             else:
-                fb = str(draft_res.get("feedback") or "当前候选未通过实时库存或预算核验，请调整条件后重试。")
+                fb = str(
+                    draft_res.get("feedbackMessage")
+                    or draft_res.get("feedback")
+                    or draft_res.get("error")
+                    or "当前候选未通过实时库存或预算核验，请调整条件后重试。"
+                )
                 emit_safe_answer(fb)
                 flush_answer()
         elif has_buy_intent or any(k in question for k in ("还能买", "有货", "库存", "现货", "缺货", "买到")):

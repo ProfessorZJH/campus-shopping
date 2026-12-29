@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from app.config import Settings
-from app.reranker import (
+from app.hybrid_retriever import (
     LocalCrossFeatureReranker,
     RerankCandidate,
 )

@@ -7,7 +7,7 @@
 """
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 import hashlib
 import inspect
@@ -47,7 +47,7 @@ from .mysql_vector_source import (
     encode_raw_f32_base64,
     normalize_and_encode_f32,
 )
-from .observability import format_structured_log, record_vector_fallback, record_vector_search
+from .observability import failure, format_structured_log, record_vector_fallback, record_vector_search
 
 _logger = logging.getLogger("uvicorn.error")
 
@@ -625,6 +625,8 @@ class ExactVectorBackend:
         self._knowledge_loaded = False
         self._product_watermark = 0.0
         self._knowledge_watermark = 0.0
+        self._invalidation_lock = threading.Lock()
+        self._invalidation_callbacks: list[Callable[[bool, bool], None]] = []
         self._stop_event = threading.Event()
         self._poller_thread: threading.Thread | None = None
 
@@ -636,13 +638,35 @@ class ExactVectorBackend:
             )
             self._poller_thread.start()
 
+    def add_invalidation_callback(self, callback: Callable[[bool, bool], None]) -> None:
+        """注册增量变更失效回调 `(products_changed, chunks_changed) -> None`。"""
+        with self._invalidation_lock:
+            if callback not in self._invalidation_callbacks:
+                self._invalidation_callbacks.append(callback)
+
+    def remove_invalidation_callback(self, callback: Callable[[bool, bool], None]) -> None:
+        with self._invalidation_lock:
+            if callback in self._invalidation_callbacks:
+                self._invalidation_callbacks.remove(callback)
+
+    def _notify_invalidated(self, products_changed: bool, chunks_changed: bool) -> None:
+        if not products_changed and not chunks_changed:
+            return
+        with self._invalidation_lock:
+            callbacks = list(self._invalidation_callbacks)
+        for cb in callbacks:
+            try:
+                cb(products_changed, chunks_changed)
+            except Exception as exc:
+                failure("vector.exact.invalidate_cb", exc)
+
     def _poll_loop(self) -> None:
         interval = max(1.0, float(self.settings.exact_delta_poll_seconds))
         while not self._stop_event.wait(timeout=interval):
             try:
                 self.refresh_delta()
-            except Exception:
-                pass
+            except Exception as exc:
+                failure("vector.exact.poll_delta", exc)
 
     def close(self) -> None:
         self._stop_event.set()
@@ -751,6 +775,8 @@ class ExactVectorBackend:
                         merged_chunks += 1
                     self._chunks_by_id = next_chunks
                     self._knowledge_watermark = max(self._knowledge_watermark, next_kwm)
+        if merged_products > 0 or merged_chunks > 0:
+            self._notify_invalidated(merged_products > 0, merged_chunks > 0)
         return {"products": merged_products, "knowledgeChunks": merged_chunks}
 
     def upsert_products_hot(self, rows: Sequence[ProductVectorRow]) -> tuple[int, int]:
@@ -1475,8 +1501,8 @@ class DualModeVectorRuntime:
             meta = self.source.get_index_meta("PRODUCT")
             if meta.active_dim > 0 and (not meta.active_model or meta.active_model == model_tag):
                 return meta.active_dim
-        except Exception:
-            pass
+        except Exception as exc:
+            _logger.warning("resolve_active_dim_meta_failed error_type=%s", type(exc).__name__)
         low = model_tag.lower()
         if "text-embedding-3-large" in low:
             return 3072

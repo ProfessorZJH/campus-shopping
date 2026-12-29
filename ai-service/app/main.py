@@ -46,7 +46,8 @@ from .observability import (
 )
 from .image_search import search_products_by_image
 from .product_index import ProductIndex
-from .provider_http import request_deadline_mono
+from .agent_fast_lane import AgentTurnCancelled
+from .provider_http import DeadlineExceededError, request_deadline_mono
 from .retrieval import KnowledgeStore, current_knowledge_vector_meta
 from .vector_backend import (
     VectorBackendUnavailableError,
@@ -134,10 +135,15 @@ class _FailoverIuiAgentProvider:
                     emitted_visible = True
                 yield chunk
             return
-        except StreamCancelled:
+        except (StreamCancelled, AgentTurnCancelled, DeadlineExceededError, TimeoutError):
             raise
         except Exception as exc:
-            if emitted_visible or (callable(cancel_fn) and cancel_fn()):
+            outer_dl = request_deadline_mono.get()
+            if (
+                emitted_visible
+                or (callable(cancel_fn) and cancel_fn())
+                or (outer_dl is not None and time.monotonic() >= outer_dl)
+            ):
                 raise
             self._cooldown_until[0] = time.monotonic() + self._cooldown_sec
             if isinstance(kwargs.get("meta_sink"), dict):
@@ -696,7 +702,6 @@ def create_app(settings: Settings | None = None):
                         pass
                 await _safe_close("products", products_ref)
                 await _safe_close("semantic_recall_executor", getattr(app.state, "semantic_recall_executor", None))
-                await _safe_close("executor", getattr(app.state, "executor", None))
                 await _safe_close("store", getattr(app.state, "store", None))
 
     app = FastAPI(
@@ -1412,8 +1417,10 @@ def create_app(settings: Settings | None = None):
             sem = fut.result(timeout=budget_sec)
             if isinstance(sem, dict) and isinstance(sem.get("productIds"), list) and sem["productIds"]:
                 return [str(pid) for pid in sem["productIds"] if pid]
-        except (FuturesTimeoutError, Exception):
-            pass
+        except FuturesTimeoutError as error:
+            failure("agent.semantic_recall.timeout", error)
+        except Exception as error:
+            failure("agent.semantic_recall", error)
         return []
 
     iui_failover_until = [0.0]
@@ -1540,8 +1547,14 @@ def create_app(settings: Settings | None = None):
 
         def format_sse(name: str, payload: Any) -> str:
             safe_name = name if isinstance(name, str) and _SAFE_SSE_EVENT_RE.fullmatch(name) else "failed"
-            encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-            encoded = encoded.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+            try:
+                encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                encoded = encoded.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+                encoded.encode("utf-8")
+            except Exception as error:
+                failure("agent.stream.serialize", error)
+                safe_name = "failed"
+                encoded = '{"errorCode":"AI_UNAVAILABLE"}'
             return f"event: {safe_name}\ndata: {encoded}\n\n"
 
         async def generate():
@@ -1550,8 +1563,11 @@ def create_app(settings: Settings | None = None):
             queue: asyncio.Queue[tuple[str, Any] | None] = asyncio.Queue()
 
             def publish(ev_name: str, payload: Any) -> None:
-                if not stopped.is_set():
-                    loop.call_soon_threadsafe(queue.put_nowait, (ev_name, payload))
+                if not stopped.is_set() and not loop.is_closed():
+                    try:
+                        loop.call_soon_threadsafe(queue.put_nowait, (ev_name, payload))
+                    except RuntimeError:
+                        pass
 
             def work():
                 trace_tok = CURRENT_TRACE_ID.set(stream_trace_id)
@@ -1613,7 +1629,11 @@ def create_app(settings: Settings | None = None):
                     if deadline_tok is not None:
                         request_deadline_mono.reset(deadline_tok)
                     release_gate()
-                    loop.call_soon_threadsafe(queue.put_nowait, None)
+                    if not loop.is_closed():
+                        try:
+                            loop.call_soon_threadsafe(queue.put_nowait, None)
+                        except RuntimeError:
+                            pass
 
             try:
                 if await _safe_is_disconnected(http_request):
@@ -1636,6 +1656,10 @@ def create_app(settings: Settings | None = None):
             except (asyncio.CancelledError, ClientDisconnect):
                 stopped.set()
                 raise
+            except Exception as error:
+                failure("agent.stream", error)
+                if not stopped.is_set():
+                    yield format_sse("failed", {"errorCode": "AI_UNAVAILABLE"})
             finally:
                 stopped.set()
                 if not started:

@@ -944,51 +944,6 @@ def test_p0_2_parse_fast_lock_directive_budget_unit_disambiguation():
     assert bad is not None and "budgetCent" not in bad
 
 
-def test_p1_10_main_does_not_pass_api_key_into_compiler_service_key(monkeypatch):
-    from fastapi.testclient import TestClient
-    from app import agent_loop, intelligent_ui
-    from app.config import Settings
-    from app.main import create_app
-
-    seen_calls: list[tuple[Any, Any]] = []
-    orig_fn = intelligent_ui.compiler_service_key
-
-    def spy_compiler_key(explicit=None, *, fallback=None):
-        seen_calls.append((explicit, fallback))
-        return orig_fn(explicit, fallback=fallback)
-
-    monkeypatch.setattr(intelligent_ui, "compiler_service_key", spy_compiler_key)
-    monkeypatch.setattr(
-        agent_loop,
-        "run_agent_turn",
-        lambda **kwargs: agent_loop.AgentTurnResult(answer="ok", mode="AGENT_V5"),
-    )
-
-    settings = Settings(
-        api_key="super-secret-service-key-123456",
-        llm_url="https://api.deepseek.com/v1",
-        llm_key="sk-dummy",
-        llm_model="deepseek-chat",
-        redis_enabled=False,
-    )
-    monkeypatch.setenv("AI_SERVICE_API_KEY", settings.api_key)
-    client = TestClient(create_app(settings))
-    resp = client.post(
-        "/v1/agent/run",
-        headers={"X-AI-Service-Key": settings.api_key},
-        json={
-            "question": "30元买无糖茶",
-            "javaToolBaseUrl": "http://127.0.0.1:8080/internal/ai/tools",
-            "capabilityToken": "cap-token-1234567890",
-            "enableIntelligentUi": True,
-        },
-    )
-    assert resp.status_code == 200
-    assert seen_calls == []
-    assert orig_fn() == ""
-    assert settings.api_key not in orig_fn()
-
-
 def test_s3_all_six_opus_reaudit_bypasses_and_nfkc_closed():
     from app.intelligent_ui import (
         OPENUI_LANG_COMPONENT_SPEC,
