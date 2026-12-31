@@ -550,7 +550,92 @@ export function runMutationSuite(options = {}) {
       const ast = analyzeDocument(':::js\nconst count = state(7);\n:::\n<Text>{count.value++}</Text>');
       const hasE305 = ast.diagnostics.some((d) => d.code === 'IUI-E305');
       const jsxNode = ast.children.find((c) => c.type === 'JSXElement');
-      return { killed: hasE305 && jsxNode?.executionEligibility === 'BLOCKED_INVALID', actualFailureLocation: 'static_analyzer.mjs::walkEstree(render_expr)', actualErrorCode: hasE305 ? 'IUI-E305' : 'NONE', evidence: `jsxExec=${jsxNode?.executionEligibility}, diags=${ast.diagnostics.map((d) => d.code).join(',')}` };
+      return { killed: hasE305 && jsxNode?.executionEligibility === 'BLOCKED_INVALID', actualFailureLocation: 'static_analyzer.mjs::walkEstree(PURE_RENDER)', actualErrorCode: hasE305 ? 'IUI-E305' : 'NONE', evidence: `jsxExec=${jsxNode?.executionEligibility}, diags=${ast.diagnostics.map((d) => d.code).join(',')}` };
+    },
+  );
+
+  // ==================== NEW 7 R2 MUTATIONS (MUT-39..MUT-45, R2 Sections 2-8) ====================
+
+  // R2-Bool-#1: Flip IUI-C126 jsExecutionForbidden true -> false (exact reviewer R2 Section 8 counterexample)
+  runMut(
+    { id: 'MUT-39', sectionRef: 'R2-Sec8-BoolTrueToFalse', originalCase: 'IUI-C126', mutation: 'Flip intermediateExpectation.jsExecutionForbidden from true to false on unclosed JS prefix', expectedReason: 'Bidirectional jsExecutionForbidden=false must reject prefix with DEFERRED_INCOMPLETE JS' },
+    () => {
+      const mutated = structuredClone(byId.get('IUI-C126'));
+      mutated.intermediateExpectation.jsExecutionForbidden = false;
+      const pAst = analyzeDocument(mutated.prefix, { streamTermination: 'STREAMING' });
+      const fAst = analyzeDocument(mutated.input, { streamTermination: mutated.streamTermination || 'EOF_NORMAL' });
+      const errs = verifyCaseAgainstExpectations(mutated, fAst, pAst);
+      const hit = errs.some((e) => e.includes('jsExecutionForbidden=false violated'));
+      return { killed: hit, actualFailureLocation: 'run_node_validator.mjs::inspectPrefixExecutionRegions', actualErrorCode: 'ASSERT_JS_EXEC_FORBIDDEN_FALSE', evidence: errs[0] || '' };
+    },
+  );
+
+  // R2-Bool-#2: Flip IUI-C115 jsExecutionForbidden false -> true
+  runMut(
+    { id: 'MUT-40', sectionRef: 'R2-Sec8-BoolFalseToTrue', originalCase: 'IUI-C115', mutation: 'Flip intermediateExpectation.jsExecutionForbidden from false to true on executable prefix', expectedReason: 'Bidirectional jsExecutionForbidden=true must reject executable prefix with 0 deferred nodes' },
+    () => {
+      const mutated = structuredClone(byId.get('IUI-C115'));
+      mutated.intermediateExpectation.jsExecutionForbidden = true;
+      const pAst = analyzeDocument(mutated.prefix, { streamTermination: 'STREAMING' });
+      const fAst = analyzeDocument(mutated.input, { streamTermination: mutated.streamTermination || 'EOF_NORMAL' });
+      const errs = verifyCaseAgainstExpectations(mutated, fAst, pAst);
+      const hit = errs.some((e) => e.includes('jsExecutionForbidden=true violated'));
+      return { killed: hit, actualFailureLocation: 'run_node_validator.mjs::inspectPrefixExecutionRegions', actualErrorCode: 'ASSERT_JS_EXEC_FORBIDDEN_TRUE', evidence: errs[0] || '' };
+    },
+  );
+
+  // R2-Bool-#3: Flip IUI-C106 identityPreservedForPreviewedNodes true -> false
+  runMut(
+    { id: 'MUT-41', sectionRef: 'R2-Sec8-BoolIdentity', originalCase: 'IUI-C106', mutation: 'Flip finalExpectation.identityPreservedForPreviewedNodes from true to false when IDs are preserved', expectedReason: 'Bidirectional identityPreservedForPreviewedNodes=false must fail when all previewed IDs survived' },
+    () => {
+      const mutated = structuredClone(byId.get('IUI-C106'));
+      mutated.finalExpectation.identityPreservedForPreviewedNodes = false;
+      const pAst = analyzeDocument(mutated.prefix, { streamTermination: 'STREAMING' });
+      const fAst = analyzeDocument(mutated.input, { streamTermination: mutated.streamTermination || 'EOF_NORMAL' });
+      const errs = verifyCaseAgainstExpectations(mutated, fAst, pAst);
+      const hit = errs.some((e) => e.includes('identityPreservedForPreviewedNodes=false violated'));
+      return { killed: hit, actualFailureLocation: 'run_node_validator.mjs::verifyCaseAgainstExpectations(identity)', actualErrorCode: 'ASSERT_IDENTITY_PRESERVED_FALSE', evidence: errs[0] || '' };
+    },
+  );
+
+  // R2-Prov-#1: Direct state handle alias inside derived() (Counterexample A)
+  runMut(
+    { id: 'MUT-42', sectionRef: 'R2-CE-A', originalCase: 'IUI-C033', mutation: 'Alias state handle const t = x; t.value++; inside derived()', expectedReason: 'Provenance tracker must preserve REACTIVE_HANDLE across aliases and reject with IUI-E305' },
+    () => {
+      const ast = analyzeDocument(':::js\nconst x = state(1);\nconst d = derived(() => { const t = x; t.value++; return 1; });\n:::');
+      const hasE305 = ast.diagnostics.some((d) => d.code === 'IUI-E305');
+      return { killed: hasE305 && ast.completionStatus === 'REJECTED', actualFailureLocation: 'static_analyzer.mjs::evalExpressionProvenance', actualErrorCode: hasE305 ? 'IUI-E305' : 'NONE', evidence: `status=${ast.completionStatus}, diags=${ast.diagnostics.map((d) => d.code).join(',')}` };
+    },
+  );
+
+  // R2-Prov-#2: State handle passed via parameter (Counterexample B)
+  runMut(
+    { id: 'MUT-43', sectionRef: 'R2-CE-B', originalCase: 'IUI-C033', mutation: 'Pass state handle x into bump(a) { a.value++; } from derived()', expectedReason: 'Parameter-sensitive function summary must reject handle write with IUI-E305' },
+    () => {
+      const ast = analyzeDocument(':::js\nconst x = state(0);\nfunction bump(a) { a.value++; return 1; }\nconst d = derived(() => bump(x));\n:::');
+      const hasE305 = ast.diagnostics.some((d) => d.code === 'IUI-E305');
+      return { killed: hasE305 && ast.completionStatus === 'REJECTED', actualFailureLocation: 'static_analyzer.mjs::evaluateArgAgainstParamEffect', actualErrorCode: hasE305 ? 'IUI-E305' : 'NONE', evidence: `status=${ast.completionStatus}, diags=${ast.diagnostics.map((d) => d.code).join(',')}` };
+    },
+  );
+
+  // R2-Prov-#3: State array passed to sort() helper vs spread copy (Counterexample D)
+  runMut(
+    { id: 'MUT-44', sectionRef: 'R2-CE-D', originalCase: 'IUI-C028', mutation: 'Pass live prices.value into cheapest(a) calling a.sort() vs spread copy [...prices.value]', expectedReason: 'Live prices.value sort must reject IUI-E305 while [...prices.value] copy must stay COMMITTED' },
+    () => {
+      const badAst = analyzeDocument(':::js\nconst prices = state([12, 5, 8]);\nfunction cheapest(a) { return a.sort((x, y) => x - y)[0]; }\nconst min = derived(() => cheapest(prices.value));\n:::');
+      const goodAst = analyzeDocument(':::js\nconst prices = state([12, 5, 8]);\nfunction cheapest(a) { return a.sort((x, y) => x - y)[0]; }\nconst min = derived(() => cheapest([...prices.value]));\n:::');
+      const ok = badAst.diagnostics.some((d) => d.code === 'IUI-E305') && goodAst.completionStatus === 'COMMITTED' && goodAst.diagnostics.length === 0;
+      return { killed: ok, actualFailureLocation: 'static_analyzer.mjs::evaluateArgAgainstParamEffect(freshDepth)', actualErrorCode: ok ? 'IUI-E305+ALLOW_COPY' : 'FAILED', evidence: `bad=${badAst.completionStatus}, good=${goodAst.completionStatus}` };
+    },
+  );
+
+  // R2-Prov-#4: Shallow array spread nested shared object mutation
+  runMut(
+    { id: 'MUT-45', sectionRef: 'R2-Sec5-ShallowCopy', originalCase: 'IUI-C028', mutation: 'Spread-copy [...rows.value] then mutate shared element copy[0].price++ inside derived()', expectedReason: 'Shallow copy freshDepth=1 steps down to freshDepth=0 on copy[0] and must reject IUI-E305' },
+    () => {
+      const ast = analyzeDocument(':::js\nconst rows = state([{ price: 10 }]);\nconst result = derived(() => { const copy = [...rows.value]; copy[0].price++; return copy[0].price; });\n:::');
+      const hasE305 = ast.diagnostics.some((d) => d.code === 'IUI-E305');
+      return { killed: hasE305 && ast.completionStatus === 'REJECTED', actualFailureLocation: 'static_analyzer.mjs::stepMemberProv(freshDepth)', actualErrorCode: hasE305 ? 'IUI-E305' : 'NONE', evidence: `status=${ast.completionStatus}, diags=${ast.diagnostics.map((d) => d.code).join(',')}` };
     },
   );
 
@@ -562,7 +647,8 @@ export function runMutationSuite(options = {}) {
     sampleCounts: {
       totalMutations: results.length,
       originalBaselineMutations: 22,
-      newR1Mutations: results.length - 22,
+      r1Mutations: 16,
+      r2Mutations: results.length - 38,
       killedCount: killed,
       survivedCount: survived.length,
       skipped: 0,
@@ -572,10 +658,12 @@ export function runMutationSuite(options = {}) {
     survivedCount: survived.length,
     allKilled: killed === results.length,
     beforeAfterComparison: {
-      reviewBaselineCommit: 'bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb',
-      beforeTotalMutations: 22,
-      afterTotalMutations: results.length,
-      newlyCaughtMutations: results.slice(22).map((r) => `${r.id}(${r.sectionRef}):${r.actualErrorCode}`),
+      r1ReviewBaselineCommit: 'bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb',
+      r2ReviewBaselineCommit: 'b398224a4fe4785846a1df3518ed4963e65dff15',
+      beforeR1Mutations: 22,
+      afterR1Mutations: 38,
+      afterR2Mutations: results.length,
+      newlyCaughtR2Mutations: results.slice(38).map((r) => `${r.id}(${r.sectionRef}):${r.actualErrorCode}`),
     },
     failedSamples: survived,
     skippedSamples: [],
@@ -608,7 +696,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
     JSON.stringify(
       {
         allKilled: report.allKilled,
-        killed: `${report.killedCount}/${report.totalMutations} (22 original + ${report.totalMutations - 22} R1 new)`,
+        killed: `${report.killedCount}/${report.totalMutations} (22 original + 16 R1 + ${report.totalMutations - 38} R2)`,
         survived: report.results.filter((r) => !r.killed),
       },
       null,

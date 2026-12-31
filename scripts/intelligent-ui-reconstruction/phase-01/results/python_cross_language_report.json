@@ -1,7 +1,9 @@
 {
   "specVersion": "1.0.0",
-  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
-  "generatedAtUtc": "2026-12-31T14:27:28.762870+00:00",
+  "r1ReviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "r2ReviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "reviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "generatedAtUtc": "2026-12-31T15:18:41.941453+00:00",
   "validatorRuntime": "python 3.11.9 (jsonschema Draft202012Validator)",
   "ebnfVerification": {
     "productionCount": 112,

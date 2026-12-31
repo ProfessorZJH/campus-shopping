@@ -8,9 +8,10 @@
   - 断言字段消费覆盖率报告（R1）：`scripts/intelligent-ui-reconstruction/phase-01/results/assertion-field-coverage-report.json`
   - 穷举流式前缀报告（R1）：`scripts/intelligent-ui-reconstruction/phase-01/results/exhaustive-prefix-report.json`
   - 静态语义专项报告（R1）：`scripts/intelligent-ui-reconstruction/phase-01/results/static-semantics-report.json`
+  - 响应式来源与参数副作用专项报告（R2）：`scripts/intelligent-ui-reconstruction/phase-01/results/reactive-provenance-report.json`
   - EBNF-实现一致性矩阵报告（R1）：`scripts/intelligent-ui-reconstruction/phase-01/results/grammar-conformance-report.json`
   - Python 独立跨语言报告：`scripts/intelligent-ui-reconstruction/phase-01/results/python_cross_language_report.json`
-  - 38+2 项防自证变异报告（R1）：`scripts/intelligent-ui-reconstruction/phase-01/results/mutation-test-report.json`
+  - 45+3 项防自证变异报告（R1/R2）：`scripts/intelligent-ui-reconstruction/phase-01/results/mutation-test-report.json`
 - **执行环境与锁定依赖**：Node.js `v22.16.0`（锁定 `acorn@8.14.1`、`acorn-jsx@5.3.2`、`ajv@8.17.1`、`ajv-formats@3.0.1`，见 `scripts/intelligent-ui-reconstruction/phase-01/package-lock.json`）+ Python `3.11.9`（`jsonschema@4.23.0` `Draft202012Validator`）。
 
 ---
@@ -28,10 +29,11 @@
 | **UTF-8 字节偏移与硬不变量** | Node + Python 独立双验 | **PASS (`168/168`)** | `0` 字节偏移越界、`0` 行列换算误差、`0` 未闭合 JS 获 `ELIGIBLE`、`0` DOM/框架/凭证泄漏 |
 | **R1 穷举合法前缀测试（P01-01）** | Node 4-Worker 穷举扫描器 | **PASS (`95,319/95,319`)** | `16,011` 示例前缀提前报错 **`425 -> 0`**；三类切分（UTF-16 / Unicode / UTF-8 原始字节）`0` 误判、`3,395/3,395` 半字符有效暂扣、`18/18` 负向对照拒绝 |
 | **R1 静态语义专项（P01-02/04/05）** | Node 静态语义套件 | **PASS (`51/51`)** | 间接副作用调用图 `18/18`、注册表组件类型 `17/17`、原语参数/`const`/渲染纯度 `16/16` |
+| **R2 响应式来源与参数副作用专项** | Node 来源追踪专项套件 | **PASS (`47/47`)** | **`26/26` 场景全覆盖**（`25` 负向拒绝 + `21` 合法纯计算对照 + `1` 节点区域并存验证）；句柄别名、参数传递/换序、浅拷贝共享子对象与纯展示/事件隔离全闭环 |
 | **R1 EBNF-实现一致性矩阵（P01-05）** | Node + Python | **PASS (`17/17`)** | 17 组核心产生式逐项完成正反例实测，明晰 EBNF/Acorn/静态语义职责分层 |
-| **R1 断言字段消费覆盖率（P01-03）** | Node + Python 独立双验 | **PASS (`39/39`)** | `unconsumedNormativeCount = 0`；`30/30` 流式 `prefix+continuation` 拼接实测；`126/126` 独立恢复模式推导双验 |
-| **防自证变异测试（22 原始 + 16 R1）** | Node 变异套件 | **PASS (`38/38`)** | 原 22 项 + R1 新增 16 类真实业务语义变异 100% 捕获（`survivedCount = 0`） |
-| **R1 端到端 `verify_all.py` 变异复测** | 隔离临时副本子进程 | **PASS (`2/2`)** | `IUI-C097.continuation` 与 `IUI-C001.expectedRecovery.mode` 篡改均令完整 `verify_all.py` 退出码为 `1`（正式夹具 SHA-256 零变动） |
+| **R1/R2 断言字段消费覆盖率与双向布尔校验** | Node + Python 独立双验 | **PASS (`39/39`)** | `unconsumedNormativeCount = 0`；`30/30` 流式 `prefix+continuation` 拼接实测；`126/126` 独立恢复模式推导与双向 `jsExecutionForbidden`/`identityPreservedForPreviewedNodes` 双验 |
+| **防自证变异测试（22 原 + 16 R1 + 7 R2）** | Node 变异套件 | **PASS (`45/45`)** | 原 22 项 + R1 16 项 + R2 7 项（句柄别名/参数传递/副本排序/浅拷贝/双向布尔）100% 捕获（`survivedCount = 0`） |
+| **R1/R2 端到端 `verify_all.py` 变异复测** | 隔离临时副本子进程 | **PASS (`3/3`)** | `IUI-C097.continuation`、`IUI-C001.expectedRecovery.mode` 与 `IUI-C126.jsExecutionForbidden` 篡改均令完整 `verify_all.py` 退出码为 `1`（正式夹具 SHA-256 零变动） |
 | **13 阶段能力矩阵门禁** | `verify_capability_matrix.py` | **PASS** | 16 项能力、13 个阶段、`IUI-ARCH-016` 口径及禁止 Phase 05 切流全部通过 |
 | **全仓静态与 DDD 边界门禁** | `python -X utf8 scripts/verify-release.py` | **PASS** | Java/MyBatis/Python/Markdown 链接与围栏检查、DDD 七模块边界全绿 |
 

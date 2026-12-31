@@ -1,8 +1,10 @@
 {
   "specVersion": "1.0.0",
-  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
-  "generatedAtUtc": "2026-12-31T14:28:31.136696+00:00",
-  "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification (R1 Remediated)",
+  "r1ReviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "r2ReviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "reviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "generatedAtUtc": "2026-12-31T15:20:18.948044+00:00",
+  "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification (R2 Remediated)",
   "offlineOnly": true,
   "executesModelJs": false,
   "allPassed": true,
@@ -23,12 +25,17 @@
       "passed": true
     },
     {
+      "name": "reactive_provenance_suite_r2",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
       "name": "python_cross_language_verifier",
       "exitCode": 0,
       "passed": true
     },
     {
-      "name": "mutation_test_suite_38",
+      "name": "mutation_test_suite_45",
       "exitCode": 0,
       "passed": true
     },
@@ -60,6 +67,7 @@
     "exhaustiveExamples12PrematureErrorsBeforeAfter": "425 -> 0",
     "exhaustiveNegativeControlsPassed": "18/18",
     "staticSemanticsPassed": "51/51",
+    "reactiveProvenanceR2Passed": "47/47 (26/26 scenarios)",
     "grammarConformanceMatrixPassed": "17/17",
     "pythonIndependentAstsValidated": 168,
     "pythonIndependentContinuationChecks": 30,
@@ -68,8 +76,8 @@
     "pythonDeduplicationStructuralDups": 0,
     "ebnfProductions": 112,
     "ebnfValid": true,
-    "mutationTestsKilled": "38/38",
-    "e2eVerifyAllMutationProofsPassed": "2/2"
+    "mutationTestsKilled": "45/45",
+    "e2eVerifyAllMutationProofsPassed": "3/3"
   },
   "failedStepDetails": []
 }

@@ -79,14 +79,14 @@ const FIELD_MUTATION_EVIDENCE = Object.freeze({
   continuation: ['MUT-23', 'MUT-24', 'E2E-MUT-CONTINUATION'],
   'intermediateExpectation.status': ['MUT-15'],
   'intermediateExpectation.pendingTailKind': ['MUT-30'],
-  'intermediateExpectation.jsExecutionForbidden': ['MUT-10'],
+  'intermediateExpectation.jsExecutionForbidden': ['MUT-10', 'MUT-39', 'MUT-40'],
   'intermediateExpectation.hasSyntheticAutoClose': ['MUT-15'],
   'intermediateExpectation.minCommittedNodes': ['MUT-30'],
   'intermediateExpectation.diagnosticCodes': ['MUT-16'],
   'finalExpectation.status': ['MUT-23'],
   'finalExpectation.pendingTailKind': ['MUT-30'],
   'finalExpectation.hasSyntheticAutoClose': ['MUT-15'],
-  'finalExpectation.identityPreservedForPreviewedNodes': ['MUT-28'],
+  'finalExpectation.identityPreservedForPreviewedNodes': ['MUT-28', 'MUT-41'],
   'finalExpectation.uiBlockCount': ['MUT-26'],
   'finalExpectation.jsBlockCount': ['MUT-27'],
 });
@@ -226,6 +226,53 @@ export function deriveActualRecoveryMode(finalDoc, prefixDoc = null) {
   }
   // 5. Clean complete document with no recovery needed
   return 'none';
+}
+
+export function inspectPrefixExecutionRegions(prefixDoc) {
+  let unclosedJsEligibleCount = 0;
+  let deferredNodeCount = 0;
+  let eligibleTopLevelExecutableCount = 0;
+  let blockedTopLevelExecutableCount = 0;
+
+  const walk = (n) => {
+    if (!n) return;
+    if (n.type === 'JavaScriptBlock' && !n.closed && n.executionEligibility === 'ELIGIBLE') {
+      unclosedJsEligibleCount += 1;
+    }
+    if (n.type === 'PendingNode' && n.executionEligibility === 'ELIGIBLE') {
+      unclosedJsEligibleCount += 1;
+    }
+    if (n.executionEligibility === 'DEFERRED_INCOMPLETE') {
+      deferredNodeCount += 1;
+    }
+    for (const a of n.attributes || []) {
+      if (a.executionEligibility === 'DEFERRED_INCOMPLETE') deferredNodeCount += 1;
+    }
+    for (const ev of n.events || []) {
+      if (ev.completionStatus === 'PENDING' && ev.executionEligibility === 'ELIGIBLE') {
+        unclosedJsEligibleCount += 1;
+      }
+      if (ev.executionEligibility === 'DEFERRED_INCOMPLETE') deferredNodeCount += 1;
+    }
+    for (const ch of n.children || []) walk(ch);
+  };
+
+  for (const ch of prefixDoc.children || []) {
+    if (ch.type === 'JavaScriptBlock' || ch.type === 'JSXElement' || ch.type === 'JSXFragment') {
+      if (ch.executionEligibility === 'ELIGIBLE') eligibleTopLevelExecutableCount += 1;
+      if (ch.executionEligibility === 'BLOCKED_INVALID') blockedTopLevelExecutableCount += 1;
+    }
+    walk(ch);
+  }
+
+  return {
+    unclosedJsEligibleCount,
+    deferredNodeCount,
+    eligibleTopLevelExecutableCount,
+    blockedTopLevelExecutableCount,
+    hasIncompleteOrNonExecutableTail:
+      deferredNodeCount > 0 || eligibleTopLevelExecutableCount === 0,
+  };
 }
 
 export function getHealthyCommittedTopLevelNodes(doc) {
@@ -626,16 +673,27 @@ export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null, tr
     if (prefixDoc.commitBoundary.pendingTailKind !== ie.pendingTailKind) {
       failures.push(`[prefix] pendingTailKind mismatch: expected=${ie.pendingTailKind} actual=${prefixDoc.commitBoundary.pendingTailKind}`);
     }
-    mark('intermediateExpectation.jsExecutionForbidden');
-    if (ie.jsExecutionForbidden) {
-      const unclosedJsEligible = prefixDoc.children.some(
-        (c) => c.type === 'JavaScriptBlock' && !c.closed && c.executionEligibility === 'ELIGIBLE',
-      );
-      if (unclosedJsEligible) {
-        failures.push('[prefix] SECURITY VIOLATION: unclosed JS block marked ELIGIBLE');
+    // R2 Section 8: Strict bidirectional & node-region-aware boolean assertion for jsExecutionForbidden
+    // - Always enforces hard invariant: unclosed JS / PendingNode / pending Event MUST NEVER be ELIGIBLE
+    // - true  => prefix MUST have an incomplete/deferred node region OR zero executable JS/UI blocks
+    //            (while allowing earlier completed healthy sibling blocks to stay node-level ELIGIBLE!)
+    // - false => prefix MUST have >= 1 ELIGIBLE top-level JS/UI node AND 0 DEFERRED_INCOMPLETE nodes
+    mark('intermediateExpectation.jsExecutionForbidden', 'inspectPrefixExecutionRegions');
+    const execInfo = inspectPrefixExecutionRegions(prefixDoc);
+    if (execInfo.unclosedJsEligibleCount > 0) {
+      failures.push(`[prefix] SECURITY VIOLATION: ${execInfo.unclosedJsEligibleCount} unclosed/pending JS node(s) marked ELIGIBLE`);
+    }
+    if (ie.jsExecutionForbidden === true) {
+      if (!execInfo.hasIncompleteOrNonExecutableTail || prefixDoc.executionEligibility === 'ELIGIBLE') {
+        failures.push(
+          `[prefix] jsExecutionForbidden=true violated: found ${execInfo.deferredNodeCount} DEFERRED_INCOMPLETE node(s), ${execInfo.eligibleTopLevelExecutableCount} ELIGIBLE top-level block(s), docExec=${prefixDoc.executionEligibility}`,
+        );
       }
-      if (prefixDoc.executionEligibility === 'ELIGIBLE') {
-        failures.push('[prefix] expected overall executionEligibility != ELIGIBLE while JS/expr incomplete');
+    } else if (ie.jsExecutionForbidden === false) {
+      if (execInfo.deferredNodeCount > 0 || execInfo.eligibleTopLevelExecutableCount === 0) {
+        failures.push(
+          `[prefix] jsExecutionForbidden=false violated: expected executable prefix with 0 DEFERRED_INCOMPLETE nodes, found deferred=${execInfo.deferredNodeCount}, eligibleBlocks=${execInfo.eligibleTopLevelExecutableCount}, docExec=${prefixDoc.executionEligibility}`,
+        );
       }
     }
     if (typeof ie.hasSyntheticAutoClose === 'boolean') {
@@ -688,24 +746,33 @@ export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null, tr
     }
     if (typeof fe.identityPreservedForPreviewedNodes === 'boolean') {
       mark('finalExpectation.identityPreservedForPreviewedNodes');
-      if (fe.identityPreservedForPreviewedNodes) {
-        const collectJsxIds = (nodes) => {
-          const ids = [];
-          const walk = (n) => {
-            if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
-              ids.push(n.identity.nodeId);
-              for (const ch of n.children || []) walk(ch);
-            }
-          };
-          for (const n of nodes) walk(n);
-          return ids;
-        };
-        const preIds = collectJsxIds(prefixDoc.children);
-        const finIds = new Set(collectJsxIds(finalTargetDoc.children));
-        for (const pid of preIds) {
-          if (!finIds.has(pid)) {
-            failures.push(`[identity] previewed JSX nodeId "${pid}" changed or disappeared upon stream completion!`);
+      const collectJsxIds = (nodes) => {
+        const ids = [];
+        const walk = (n) => {
+          if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
+            ids.push(n.identity.nodeId);
+            for (const ch of n.children || []) walk(ch);
           }
+        };
+        for (const n of nodes) walk(n);
+        return ids;
+      };
+      const preIds = collectJsxIds(prefixDoc.children);
+      const finIds = new Set(collectJsxIds(finalTargetDoc.children));
+      const missingIds = preIds.filter((pid) => !finIds.has(pid));
+      if (fe.identityPreservedForPreviewedNodes === true) {
+        if (preIds.length === 0) {
+          failures.push('[identity] identityPreservedForPreviewedNodes=true violated: prefix has 0 previewed JSX nodes');
+        }
+        for (const pid of missingIds) {
+          failures.push(`[identity] previewed JSX nodeId "${pid}" changed or disappeared upon stream completion!`);
+        }
+      } else {
+        // Strict reverse check when explicitly asserted false
+        if (preIds.length > 0 && missingIds.length === 0) {
+          failures.push(
+            `[identity] identityPreservedForPreviewedNodes=false violated: all ${preIds.length} previewed JSX nodeIds were preserved identically`,
+          );
         }
       }
     }

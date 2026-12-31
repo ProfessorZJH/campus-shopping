@@ -712,27 +712,213 @@ export function analyzeDocument(chunksOrString, options = {}) {
     };
   }
 
-  // Scope tables & Scoped Function Call-Graph (P01-02)
-  const documentSymbols = new Map(); // name -> { kind, blockId, scopeId, fnId?, initStaticType? }
+  // Scope tables & Parameter-Sensitive Scoped Call-Graph (P01-02 + R2 Reactive Provenance)
+  const documentSymbols = new Map(); // name -> { kind, blockId, scopeId, fnId?, initStaticType?, provenance? }
   const blockScopes = new Map(); // blockId -> { blockId, symbols: Map, hasEmittedJsx: boolean, derivedDeps: Map }
   const symbolToBlocks = new Map(); // symbolName -> Set<blockId> (for IUI-E303 cross-block detection)
-  const fnGraph = new Map(); // fnId -> { fnId, name, scopeId, directMutatesState, directCallsBatch, directUnprovableDynamic, callees: Set<fnId>, mutatesState, callsBatch, unprovableDynamic, mutationChain, reactiveReadDeps: Set<string> }
+  const fnGraph = new Map(); // fnId -> function summary with captured & parameter-sensitive effects + return provenance
   let fnSeq = 0;
   const resourcePrefetchPlan = [];
   let activeBlockScope = null;
   let blockSeq = 0;
 
-  const createFnRecord = (name, scopeId) => {
+  // ---------- Unified Reactive Provenance Abstract Domain (R2 Sections 3-6) ----------
+  const PROV_PRIMITIVE = Object.freeze({ kind: 'LOCAL_PRIMITIVE' });
+  const PROV_FRESH_LOCAL = Object.freeze({ kind: 'FRESH_LOCAL_VALUE' });
+  const PROV_UNKNOWN = Object.freeze({ kind: 'UNKNOWN_REF', freshDepth: 0 });
+
+  const makeReactiveHandle = (signalName, signalKind) => ({
+    kind: 'REACTIVE_HANDLE',
+    signalName,
+    signalKind,
+  });
+
+  const makeContainerOfHandle = (signalName, signalKind, freshDepth = 1) => ({
+    kind: 'CONTAINER_OF_HANDLE',
+    signalName,
+    signalKind,
+    freshDepth,
+  });
+
+  const makeReactiveValue = (signalName, signalKind, freshDepth = 0) => ({
+    kind: 'REACTIVE_VALUE_REF',
+    signalName,
+    signalKind,
+    freshDepth,
+  });
+
+  const makeParamRef = (paramIdx, viaValueProp = false, derefDepth = 0, freshDepth = 0) => ({
+    kind: 'PARAM_REF',
+    paramIdx,
+    viaValueProp,
+    derefDepth,
+    freshDepth,
+  });
+
+  const makeUnknownRef = (freshDepth = 0) =>
+    freshDepth === 0 ? PROV_UNKNOWN : { kind: 'UNKNOWN_REF', freshDepth };
+
+  const atomKey = (a) => {
+    if (!a) return 'P';
+    switch (a.kind) {
+      case 'REACTIVE_HANDLE':
+        return `RH:${a.signalName}:${a.signalKind}`;
+      case 'CONTAINER_OF_HANDLE':
+        return `CH:${a.signalName}:${a.signalKind}:${a.freshDepth}`;
+      case 'REACTIVE_VALUE_REF':
+        return `RV:${a.signalName}:${a.signalKind}:${a.freshDepth}`;
+      case 'PARAM_REF':
+        return `PR:${a.paramIdx}:${a.viaValueProp ? 1 : 0}:${a.derefDepth}:${a.freshDepth}`;
+      case 'UNKNOWN_REF':
+        return `U:${a.freshDepth || 0}`;
+      case 'FRESH_LOCAL_VALUE':
+        return 'FL';
+      default:
+        return 'P';
+    }
+  };
+
+  const flattenProv = (p) => {
+    if (!p) return [PROV_PRIMITIVE];
+    if (p.kind === 'UNION') return p.members;
+    return [p];
+  };
+
+  const joinProvenance = (...provs) => {
+    const map = new Map();
+    let hasFresh = false;
+    for (const p of provs) {
+      if (!p) continue;
+      for (const a of flattenProv(p)) {
+        if (a.kind === 'LOCAL_PRIMITIVE') continue;
+        if (a.kind === 'FRESH_LOCAL_VALUE') {
+          hasFresh = true;
+          continue;
+        }
+        const k = atomKey(a);
+        if (!map.has(k)) map.set(k, a);
+      }
+    }
+    if (map.size === 0) return hasFresh ? PROV_FRESH_LOCAL : PROV_PRIMITIVE;
+    if (map.size === 1) return map.values().next().value;
+    const members = Array.from(map.values()).slice(0, 8);
+    return { kind: 'UNION', members };
+  };
+
+  const provFingerprint = (p) =>
+    flattenProv(p)
+      .map(atomKey)
+      .sort()
+      .join('|');
+
+  const stepMemberProv = (prov, memberKey = null) => {
+    if (memberKey === 'length') return PROV_PRIMITIVE;
+    const out = [];
+    for (const a of flattenProv(prov)) {
+      if (a.kind === 'REACTIVE_HANDLE') {
+        if (memberKey === 'value' || a.signalKind === 'resource') {
+          out.push(makeReactiveValue(a.signalName, a.signalKind, 0));
+        } else {
+          out.push(PROV_UNKNOWN);
+        }
+      } else if (a.kind === 'CONTAINER_OF_HANDLE') {
+        if (a.freshDepth <= 1) {
+          out.push(makeReactiveHandle(a.signalName, a.signalKind));
+        } else {
+          out.push(makeContainerOfHandle(a.signalName, a.signalKind, a.freshDepth - 1));
+        }
+      } else if (a.kind === 'REACTIVE_VALUE_REF') {
+        out.push(makeReactiveValue(a.signalName, a.signalKind, Math.max(0, a.freshDepth - 1)));
+      } else if (a.kind === 'PARAM_REF') {
+        if (memberKey === 'value' && !a.viaValueProp && a.derefDepth === 0 && a.freshDepth === 0) {
+          out.push(makeParamRef(a.paramIdx, true, 0, 0));
+        } else if (a.freshDepth > 0) {
+          // Stepping into a copied parameter container peels 1 fresh layer AND enters 1 level deeper into the original param!
+          out.push(
+            makeParamRef(
+              a.paramIdx,
+              a.viaValueProp,
+              Math.min(3, a.derefDepth + 1),
+              a.freshDepth - 1,
+            ),
+          );
+        } else {
+          out.push(makeParamRef(a.paramIdx, a.viaValueProp, Math.min(3, a.derefDepth + 1), 0));
+        }
+      } else if (a.kind === 'UNKNOWN_REF') {
+        out.push(makeUnknownRef(Math.max(0, (a.freshDepth || 0) - 1)));
+      } else if (a.kind === 'FRESH_LOCAL_VALUE') {
+        out.push(PROV_FRESH_LOCAL);
+      } else {
+        out.push(PROV_PRIMITIVE);
+      }
+    }
+    return joinProvenance(...out);
+  };
+
+  // Wraps an existing provenance inside a newly allocated shallow container ([...arr], arr.slice(), { ...obj })
+  const wrapShallowCopyProv = (prov) => {
+    const out = [];
+    for (const a of flattenProv(prov)) {
+      if (a.kind === 'REACTIVE_HANDLE') {
+        out.push(makeContainerOfHandle(a.signalName, a.signalKind, 1));
+      } else if (a.kind === 'CONTAINER_OF_HANDLE') {
+        out.push(makeContainerOfHandle(a.signalName, a.signalKind, Math.min(2, a.freshDepth + 1)));
+      } else if (a.kind === 'REACTIVE_VALUE_REF') {
+        out.push(makeReactiveValue(a.signalName, a.signalKind, Math.min(2, a.freshDepth + 1)));
+      } else if (a.kind === 'PARAM_REF') {
+        out.push(makeParamRef(a.paramIdx, a.viaValueProp, a.derefDepth, Math.min(2, a.freshDepth + 1)));
+      } else if (a.kind === 'UNKNOWN_REF') {
+        out.push(makeUnknownRef(Math.min(2, (a.freshDepth || 0) + 1)));
+      } else {
+        out.push(PROV_FRESH_LOCAL);
+      }
+    }
+    return joinProvenance(...out);
+  };
+
+  const instantiateReturnProv = (retProv, argProvs) => {
+    const out = [];
+    for (const a of flattenProv(retProv)) {
+      if (a.kind !== 'PARAM_REF') {
+        out.push(a);
+        continue;
+      }
+      let cur = argProvs[a.paramIdx] || PROV_PRIMITIVE;
+      if (a.viaValueProp) cur = stepMemberProv(cur, 'value');
+      for (let d = 0; d < a.derefDepth; d += 1) cur = stepMemberProv(cur, null);
+      for (let f = 0; f < a.freshDepth; f += 1) cur = wrapShallowCopyProv(cur);
+      out.push(cur);
+    }
+    return joinProvenance(...out);
+  };
+
+  const createFnRecord = (name, scopeId, paramCount = 0) => {
     fnSeq += 1;
     const fnId = `fn#${fnSeq}`;
+    const paramEffects = Array.from({ length: paramCount }, () => ({
+      mutatesHandleValue: false,
+      mutatedDepths: new Set(),
+      readsParam: false,
+      chainHint: null,
+    }));
     const rec = {
       fnId,
       name,
       scopeId,
+      paramCount,
+      directMutatedSignals: new Map(), // signalName -> { signalKind, chain }
+      mutatedSignals: new Map(), // signalName -> { signalKind, chain }
       directMutatesState: false,
       directCallsBatch: false,
       directUnprovableDynamic: false,
       callees: new Set(),
+      forwardCalls: [], // { calleeFnId, calleeName, argProvs }
+      paramEffects,
+      directReturnProvs: [],
+      callReturnRefs: [], // { calleeFnId, argProvs }
+      returnedFnId: null,
+      returnProv: PROV_PRIMITIVE,
       mutatesState: false,
       callsBatch: false,
       unprovableDynamic: false,
@@ -743,22 +929,128 @@ export function analyzeDocument(chunksOrString, options = {}) {
     return rec;
   };
 
+  const addMutatedSignal = (map, signalName, signalKind, chain) => {
+    if (!map.has(signalName)) {
+      map.set(signalName, { signalKind, chain });
+      return true;
+    }
+    return false;
+  };
+
+  const recordParamEffect = (fnRec, paramIdx, effectKind, depth, chainHint) => {
+    if (paramIdx < 0 || paramIdx >= fnRec.paramEffects.length) return false;
+    const eff = fnRec.paramEffects[paramIdx];
+    let changed = false;
+    if (effectKind === 'handle_value') {
+      if (!eff.mutatesHandleValue) {
+        eff.mutatesHandleValue = true;
+        eff.chainHint = chainHint || eff.chainHint;
+        changed = true;
+      }
+    } else if (effectKind === 'depth') {
+      const clamped = Math.max(0, Math.min(3, depth));
+      if (!eff.mutatedDepths.has(clamped)) {
+        eff.mutatedDepths.add(clamped);
+        eff.chainHint = chainHint || eff.chainHint;
+        changed = true;
+      }
+    }
+    return changed;
+  };
+
+  // Compose a callee's parameter summary against an actual argument provenance at a call site
+  const evaluateArgAgainstParamEffect = (argProv, paramEff, calleeName, paramIdx) => {
+    const violations = []; // { kind: 'reactive_write' | 'unknown_write', signalName?, signalKind?, chain }
+    if (!paramEff) return violations;
+    const hasHandleWrite = paramEff.mutatesHandleValue;
+    const depths = Array.from(paramEff.mutatedDepths);
+    if (!hasHandleWrite && depths.length === 0) return violations;
+    const suffix = paramEff.chainHint ? `${calleeName}(param#${paramIdx}) -> ${paramEff.chainHint}` : `${calleeName}(param#${paramIdx})`;
+
+    for (const a of flattenProv(argProv)) {
+      if (a.kind === 'REACTIVE_HANDLE') {
+        violations.push({
+          kind: 'reactive_write',
+          signalName: a.signalName,
+          signalKind: a.signalKind,
+          chain: `${suffix} <- handle "${a.signalName}"`,
+        });
+      } else if (a.kind === 'CONTAINER_OF_HANDLE') {
+        if (depths.some((d) => d >= a.freshDepth)) {
+          violations.push({
+            kind: 'reactive_write',
+            signalName: a.signalName,
+            signalKind: a.signalKind,
+            chain: `${suffix} <- handle container "${a.signalName}"`,
+          });
+        }
+      } else if (a.kind === 'REACTIVE_VALUE_REF') {
+        const hitsLiveLayer =
+          (a.freshDepth === 0 && hasHandleWrite) || depths.some((d) => d >= a.freshDepth);
+        if (hitsLiveLayer) {
+          violations.push({
+            kind: 'reactive_write',
+            signalName: a.signalName,
+            signalKind: a.signalKind,
+            chain: `${suffix} <- ${a.freshDepth === 0 ? `${a.signalName}.value` : `shallowCopy(${a.signalName}.value, freshDepth=${a.freshDepth})`}`,
+          });
+        }
+      } else if (a.kind === 'UNKNOWN_REF') {
+        const hitsUnknown =
+          ((a.freshDepth || 0) === 0 && hasHandleWrite) || depths.some((d) => d >= (a.freshDepth || 0));
+        if (hitsUnknown) {
+          violations.push({
+            kind: 'unknown_write',
+            chain: `${suffix} <- unknown reference`,
+          });
+        }
+      }
+    }
+    return violations;
+  };
+
   const propagateFnGraphFixedPoint = () => {
     for (const rec of fnGraph.values()) {
+      for (const [sig, info] of rec.directMutatedSignals.entries()) {
+        addMutatedSignal(rec.mutatedSignals, sig, info.signalKind, info.chain);
+      }
       if (rec.directMutatesState && !rec.mutatesState) {
         rec.mutatesState = true;
-        rec.mutationChain = [rec.name];
+        rec.mutationChain = rec.mutationChain || [rec.name];
       }
       if (rec.directCallsBatch) rec.callsBatch = true;
       if (rec.directUnprovableDynamic) rec.unprovableDynamic = true;
+      if (rec.directReturnProvs.length > 0) {
+        rec.returnProv = joinProvenance(rec.returnProv, ...rec.directReturnProvs);
+      }
     }
+
     let changed = true;
-    while (changed) {
+    let iter = 0;
+    const MAX_ITER = 64;
+    while (changed && iter < MAX_ITER) {
       changed = false;
+      iter += 1;
       for (const rec of fnGraph.values()) {
+        // 1. Propagate return provenance across calls
+        for (const cr of rec.callReturnRefs) {
+          const callee = fnGraph.get(cr.calleeFnId);
+          if (!callee) continue;
+          const inst = instantiateReturnProv(callee.returnProv, cr.argProvs);
+          const before = provFingerprint(rec.returnProv);
+          rec.returnProv = joinProvenance(rec.returnProv, inst);
+          if (provFingerprint(rec.returnProv) !== before) changed = true;
+        }
+
+        // 2. Propagate captured effects across direct callees
         for (const calleeId of rec.callees) {
           const callee = fnGraph.get(calleeId);
           if (!callee) continue;
+          for (const [sig, info] of callee.mutatedSignals.entries()) {
+            if (addMutatedSignal(rec.mutatedSignals, sig, info.signalKind, [rec.name, ...info.chain])) {
+              changed = true;
+            }
+          }
           if (callee.mutatesState && !rec.mutatesState) {
             rec.mutatesState = true;
             rec.mutationChain = [rec.name, ...(callee.mutationChain || [callee.name])];
@@ -776,6 +1068,65 @@ export function analyzeDocument(chunksOrString, options = {}) {
             if (!rec.reactiveReadDeps.has(dep)) {
               rec.reactiveReadDeps.add(dep);
               changed = true;
+            }
+          }
+        }
+
+        // 3. Propagate parameter-sensitive side effects across forwardCalls (handles param renaming, reordering, aliasing & recursion!)
+        for (const fc of rec.forwardCalls) {
+          const callee = fnGraph.get(fc.calleeFnId);
+          if (!callee) continue;
+          for (let j = 0; j < fc.argProvs.length; j += 1) {
+            const calleeEff = callee.paramEffects[j];
+            if (!calleeEff) continue;
+            const hasHandleW = calleeEff.mutatesHandleValue;
+            const depths = Array.from(calleeEff.mutatedDepths);
+            if (!hasHandleW && depths.length === 0) continue;
+
+            const argProv = fc.argProvs[j];
+            const viaHint = calleeEff.chainHint
+              ? `${callee.name}(param#${j}) -> ${calleeEff.chainHint}`
+              : `${callee.name}(param#${j})`;
+
+            // Check reactive/unknown arguments passed by rec to callee
+            const argViolations = evaluateArgAgainstParamEffect(argProv, calleeEff, callee.name, j);
+            for (const v of argViolations) {
+              if (v.kind === 'reactive_write') {
+                if (addMutatedSignal(rec.mutatedSignals, v.signalName, v.signalKind, [rec.name, v.chain])) {
+                  changed = true;
+                }
+                if (!rec.mutatesState) {
+                  rec.mutatesState = true;
+                  rec.mutationChain = [rec.name, v.chain];
+                  changed = true;
+                }
+              } else if (v.kind === 'unknown_write' && !rec.unprovableDynamic) {
+                rec.unprovableDynamic = true;
+                changed = true;
+              }
+            }
+
+            // Propagate PARAM_REF arguments back onto caller's own paramEffects!
+            for (const a of flattenProv(argProv)) {
+              if (a.kind !== 'PARAM_REF') continue;
+              if (a.viaValueProp) {
+                const hitsVal =
+                  (a.freshDepth === 0 && hasHandleW) || depths.some((d) => d >= a.freshDepth);
+                if (hitsVal) {
+                  if (recordParamEffect(rec, a.paramIdx, 'handle_value', 0, viaHint)) changed = true;
+                }
+              } else {
+                if (hasHandleW && a.derefDepth === 0 && a.freshDepth === 0) {
+                  if (recordParamEffect(rec, a.paramIdx, 'handle_value', 0, viaHint)) changed = true;
+                }
+                for (const d of depths) {
+                  if (d >= a.freshDepth) {
+                    if (recordParamEffect(rec, a.paramIdx, 'depth', a.derefDepth + d, viaHint)) {
+                      changed = true;
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -870,150 +1221,420 @@ export function analyzeDocument(chunksOrString, options = {}) {
     return null;
   };
 
-  // Resolves whether an expression targets a reactive signal's .value (or local alias of it),
-  // strictly respecting lexical variable shadowing!
-  const resolveReactiveRoot = (expr, localStack, currentBlockScope) => {
-    if (!expr) return null;
-    if (expr.type === 'Identifier') {
-      const sym = lookupSymbol(expr.name, localStack, currentBlockScope);
-      if (sym && sym.level === 'local' && sym.info.reactiveAliasOf) {
-        return {
-          signalName: sym.info.reactiveAliasOf,
-          signalKind: sym.info.reactiveAliasKind || 'state',
-          isDirectValueProp: false,
-          viaAlias: true,
-        };
-      }
-      return null;
-    }
-    if (expr.type === 'MemberExpression') {
-      const key = getStaticMemberKey(expr);
-      if (key === 'value' && expr.object.type === 'Identifier') {
-        const sym = lookupSymbol(expr.object.name, localStack, currentBlockScope);
-        if (
-          sym &&
-          sym.level !== 'local' &&
-          (sym.info.kind === 'state' || sym.info.kind === 'derived' || sym.info.kind === 'resource')
-        ) {
-          return {
-            signalName: expr.object.name,
-            signalKind: sym.info.kind,
-            isDirectValueProp: true,
-            viaAlias: false,
-          };
+  // Evaluates the exact reactive/local/parameter provenance of ANY ESTree expression
+  const evalExpressionProvenance = (expr, localStack, currentBlockScope) => {
+    if (!expr || typeof expr !== 'object') return PROV_PRIMITIVE;
+    switch (expr.type) {
+      case 'Literal':
+      case 'TemplateLiteral':
+      case 'UnaryExpression':
+      case 'BinaryExpression':
+      case 'UpdateExpression':
+        return PROV_PRIMITIVE;
+
+      case 'Identifier': {
+        const sym = lookupSymbol(expr.name, localStack, currentBlockScope);
+        if (!sym) return PROV_PRIMITIVE;
+        if (sym.info.provenance) return sym.info.provenance;
+        if (sym.level !== 'local' && (sym.info.kind === 'state' || sym.info.kind === 'derived' || sym.info.kind === 'resource')) {
+          return makeReactiveHandle(expr.name, sym.info.kind);
         }
-        return null;
+        if (sym.level === 'builtin') return PROV_PRIMITIVE;
+        return PROV_FRESH_LOCAL;
       }
-      const parentRoot = resolveReactiveRoot(expr.object, localStack, currentBlockScope);
-      if (parentRoot) {
-        return { ...parentRoot, isDirectValueProp: false };
+
+      case 'MemberExpression': {
+        const objProv = evalExpressionProvenance(expr.object, localStack, currentBlockScope);
+        const key = getStaticMemberKey(expr);
+        return stepMemberProv(objProv, key);
+      }
+
+      case 'ArrayExpression': {
+        const elemProvs = [];
+        for (const el of expr.elements) {
+          if (!el) continue;
+          if (el.type === 'SpreadElement') {
+            elemProvs.push(wrapShallowCopyProv(evalExpressionProvenance(el.argument, localStack, currentBlockScope)));
+          } else {
+            elemProvs.push(wrapShallowCopyProv(evalExpressionProvenance(el, localStack, currentBlockScope)));
+          }
+        }
+        return elemProvs.length === 0 ? PROV_FRESH_LOCAL : joinProvenance(PROV_FRESH_LOCAL, ...elemProvs);
+      }
+
+      case 'ObjectExpression': {
+        const propProvs = [];
+        for (const prop of expr.properties) {
+          if (prop.type === 'SpreadElement') {
+            propProvs.push(wrapShallowCopyProv(evalExpressionProvenance(prop.argument, localStack, currentBlockScope)));
+          } else if (prop.type === 'Property') {
+            propProvs.push(wrapShallowCopyProv(evalExpressionProvenance(prop.value, localStack, currentBlockScope)));
+          }
+        }
+        return propProvs.length === 0 ? PROV_FRESH_LOCAL : joinProvenance(PROV_FRESH_LOCAL, ...propProvs);
+      }
+
+      case 'ConditionalExpression': {
+        return joinProvenance(
+          evalExpressionProvenance(expr.consequent, localStack, currentBlockScope),
+          evalExpressionProvenance(expr.alternate, localStack, currentBlockScope),
+        );
+      }
+
+      case 'LogicalExpression': {
+        return joinProvenance(
+          evalExpressionProvenance(expr.left, localStack, currentBlockScope),
+          evalExpressionProvenance(expr.right, localStack, currentBlockScope),
+        );
+      }
+
+      case 'SequenceExpression': {
+        const last = expr.expressions[expr.expressions.length - 1];
+        return evalExpressionProvenance(last, localStack, currentBlockScope);
+      }
+
+      case 'AssignmentExpression': {
+        return evalExpressionProvenance(expr.right, localStack, currentBlockScope);
+      }
+
+      case 'CallExpression': {
+        if (expr.callee.type === 'Identifier') {
+          const cname = expr.callee.name;
+          if (['Number', 'String', 'Boolean', 'parseInt', 'parseFloat', 'isNaN', 'isFinite'].includes(cname)) {
+            return PROV_PRIMITIVE;
+          }
+          const sym = lookupSymbol(cname, localStack, currentBlockScope);
+          if (sym?.info?.fnId) {
+            const calleeRec = fnGraph.get(sym.info.fnId);
+            if (calleeRec) {
+              const argProvs = expr.arguments.map((a) =>
+                a.type === 'SpreadElement'
+                  ? stepMemberProv(evalExpressionProvenance(a.argument, localStack, currentBlockScope), null)
+                  : evalExpressionProvenance(a, localStack, currentBlockScope),
+              );
+              return instantiateReturnProv(calleeRec.returnProv, argProvs);
+            }
+          }
+          return PROV_UNKNOWN;
+        }
+        if (expr.callee.type === 'MemberExpression') {
+          const mKey = getStaticMemberKey(expr.callee);
+          const recvProv = evalExpressionProvenance(expr.callee.object, localStack, currentBlockScope);
+          if (expr.callee.object.type === 'Identifier') {
+            const ns = expr.callee.object.name;
+            if (ns === 'Math' || ns === 'Number' || ns === 'String' || ns === 'Boolean') return PROV_PRIMITIVE;
+            if (ns === 'JSON' && mKey === 'stringify') return PROV_PRIMITIVE;
+            if (ns === 'JSON' && mKey === 'parse') return PROV_FRESH_LOCAL;
+            if (ns === 'Array' && mKey === 'isArray') return PROV_PRIMITIVE;
+            if (ns === 'Array' && mKey === 'from') {
+              const srcP = evalExpressionProvenance(expr.arguments[0], localStack, currentBlockScope);
+              return wrapShallowCopyProv(srcP);
+            }
+            if (ns === 'Object' && (mKey === 'keys' || mKey === 'values' || mKey === 'entries')) {
+              return mKey === 'keys'
+                ? PROV_FRESH_LOCAL
+                : wrapShallowCopyProv(evalExpressionProvenance(expr.arguments[0], localStack, currentBlockScope));
+            }
+            if (ns === 'Object' && mKey === 'assign') {
+              const targetP = evalExpressionProvenance(expr.arguments[0], localStack, currentBlockScope);
+              const srcPs = expr.arguments.slice(1).map((a) => wrapShallowCopyProv(evalExpressionProvenance(a, localStack, currentBlockScope)));
+              return joinProvenance(targetP, ...srcPs);
+            }
+          }
+          if (['slice', 'concat', 'filter', 'toSorted', 'toReversed', 'toSpliced', 'flat'].includes(mKey)) {
+            return wrapShallowCopyProv(recvProv);
+          }
+          if (mKey === 'map') {
+            const cb = expr.arguments[0];
+            if (cb && (cb.type === 'ArrowFunctionExpression' || cb.type === 'FunctionExpression')) {
+              const elemProv = stepMemberProv(recvProv, null);
+              const cbScope = new Map();
+              const p0 = cb.params[0];
+              if (p0 && p0.type === 'Identifier') {
+                cbScope.set(p0.name, { kind: 'param', provenance: elemProv });
+              } else if (p0) {
+                for (const nm of extractPatternNames(p0)) {
+                  cbScope.set(nm, { kind: 'param', provenance: stepMemberProv(elemProv, null) });
+                }
+              }
+              const nextStack = [...localStack, cbScope];
+              let retP = PROV_FRESH_LOCAL;
+              if (cb.body.type !== 'BlockStatement') {
+                retP = evalExpressionProvenance(cb.body, nextStack, currentBlockScope);
+              } else {
+                const rets = [];
+                const collectRets = (n) => {
+                  if (!n || typeof n !== 'object') return;
+                  if (n.type === 'FunctionDeclaration' || n.type === 'FunctionExpression' || n.type === 'ArrowFunctionExpression') return;
+                  if (n.type === 'ReturnStatement' && n.argument) {
+                    rets.push(evalExpressionProvenance(n.argument, nextStack, currentBlockScope));
+                    return;
+                  }
+                  for (const [k, v] of Object.entries(n)) {
+                    if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+                    if (Array.isArray(v)) v.forEach(collectRets);
+                    else if (v && typeof v.type === 'string') collectRets(v);
+                  }
+                };
+                collectRets(cb.body);
+                if (rets.length > 0) retP = joinProvenance(...rets);
+              }
+              // Outer .map() allocates a brand-new array container around each callback return value!
+              return wrapShallowCopyProv(retP);
+            }
+            return wrapShallowCopyProv(recvProv);
+          }
+          if (mKey === 'find' || mKey === 'findLast' || mKey === 'at') {
+            return stepMemberProv(recvProv, null);
+          }
+          if (mKey === 'sort' || mKey === 'reverse' || mKey === 'fill' || mKey === 'copyWithin') {
+            return recvProv;
+          }
+          if (
+            [
+              'join', 'toFixed', 'toPrecision', 'toString', 'trim', 'trimStart', 'trimEnd',
+              'toLowerCase', 'toUpperCase', 'replace', 'replaceAll', 'startsWith', 'endsWith',
+              'includes', 'some', 'every', 'indexOf', 'lastIndexOf', 'findIndex', 'localeCompare',
+              'format', 'has', 'padStart', 'padEnd', 'repeat', 'substring', 'charAt',
+            ].includes(mKey)
+          ) {
+            return PROV_PRIMITIVE;
+          }
+          if (mKey === 'split') return PROV_FRESH_LOCAL;
+          if (mKey === 'reduce' || mKey === 'reduceRight') {
+            const initArg = expr.arguments[1];
+            if (initArg && initArg.type === 'Literal') return PROV_PRIMITIVE;
+            return PROV_UNKNOWN;
+          }
+          return PROV_UNKNOWN;
+        }
+        return PROV_UNKNOWN;
+      }
+
+      case 'NewExpression':
+        return PROV_FRESH_LOCAL;
+
+      default:
+        return PROV_UNKNOWN;
+    }
+  };
+
+  // Evaluate direct property/element or mutating-method write against an object provenance
+  const inspectWriteOnProvenance = (objProv, propKey = null) => {
+    const reactiveWrites = []; // { signalName, signalKind, detail }
+    const paramWrites = []; // { paramIdx, effectKind: 'handle_value' | 'depth', depth }
+    let writesUnknown = false;
+
+    for (const a of flattenProv(objProv)) {
+      if (a.kind === 'REACTIVE_HANDLE') {
+        reactiveWrites.push({
+          signalName: a.signalName,
+          signalKind: a.signalKind,
+          detail: propKey ? `handle "${a.signalName}.${propKey}"` : `handle "${a.signalName}"`,
+        });
+      } else if (a.kind === 'CONTAINER_OF_HANDLE') {
+        if (a.freshDepth === 0) {
+          reactiveWrites.push({
+            signalName: a.signalName,
+            signalKind: a.signalKind,
+            detail: `handle "${a.signalName}"`,
+          });
+        }
+      } else if (a.kind === 'REACTIVE_VALUE_REF') {
+        if (a.freshDepth === 0) {
+          reactiveWrites.push({
+            signalName: a.signalName,
+            signalKind: a.signalKind,
+            detail: propKey ? `"${a.signalName}.value" property "${propKey}"` : `"${a.signalName}.value"`,
+          });
+        }
+      } else if (a.kind === 'PARAM_REF') {
+        if (a.viaValueProp) {
+          if (a.freshDepth === 0) {
+            paramWrites.push({ paramIdx: a.paramIdx, effectKind: 'handle_value', depth: 0 });
+          }
+        } else if (propKey === 'value' && a.derefDepth === 0 && a.freshDepth === 0) {
+          paramWrites.push({ paramIdx: a.paramIdx, effectKind: 'handle_value', depth: 0 });
+          paramWrites.push({ paramIdx: a.paramIdx, effectKind: 'depth', depth: 0 });
+        } else if (a.freshDepth === 0) {
+          paramWrites.push({ paramIdx: a.paramIdx, effectKind: 'depth', depth: a.derefDepth });
+        }
+      } else if (a.kind === 'UNKNOWN_REF' && (a.freshDepth || 0) === 0) {
+        writesUnknown = true;
       }
     }
-    return null;
+    return { reactiveWrites, paramWrites, writesUnknown };
   };
 
   // Classify whether a CallExpression in a pure context is statically provable, mutating, or unprovable dynamic
   const inspectCallPurity = (callNode, localStack, currentBlockScope) => {
     const callee = callNode.callee;
+    const argProvs = (callNode.arguments || []).map((a) =>
+      a.type === 'SpreadElement'
+        ? stepMemberProv(evalExpressionProvenance(a.argument, localStack, currentBlockScope), null)
+        : evalExpressionProvenance(a, localStack, currentBlockScope),
+    );
     if (callee.type === 'Identifier') {
       const cname = callee.name;
-      if (cname === 'batch') return { kind: 'calls_batch', name: 'batch' };
+      if (cname === 'batch') return { kind: 'calls_batch', name: 'batch', argProvs };
       const sym = lookupSymbol(cname, localStack, currentBlockScope);
-      if (!sym) return { kind: 'undeclared', name: cname };
+      if (!sym) return { kind: 'undeclared', name: cname, argProvs };
       if (sym.info.fnId) {
-        return { kind: 'static_fn', fnId: sym.info.fnId, name: cname };
+        return { kind: 'static_fn', fnId: sym.info.fnId, name: cname, argProvs };
       }
       if (sym.level === 'builtin' && SAFE_BUILTINS.has(cname)) {
-        return { kind: 'pure_builtin', name: cname };
+        return { kind: 'pure_builtin', name: cname, argProvs };
       }
-      // Parameter, let-variable, or non-static function reference -> unprovable dynamic call
-      return { kind: 'unprovable_dynamic', name: cname };
+      return { kind: 'unprovable_dynamic', name: cname, argProvs };
     }
     if (callee.type === 'MemberExpression') {
       const mKey = getStaticMemberKey(callee);
-      // Object.assign(target, ...) mutates target
+      // Object.assign(target, ...) mutates target at container level
       if (callee.object.type === 'Identifier' && callee.object.name === 'Object' && mKey === 'assign') {
-        const arg0Root = resolveReactiveRoot(callNode.arguments[0], localStack, currentBlockScope);
-        if (arg0Root) {
-          return { kind: 'mutates_reactive', signalName: arg0Root.signalName, method: 'Object.assign' };
+        const arg0Prov = argProvs[0] || PROV_PRIMITIVE;
+        const w = inspectWriteOnProvenance(arg0Prov, null);
+        if (w.reactiveWrites.length > 0 || w.paramWrites.length > 0 || w.writesUnknown) {
+          return { kind: 'mutating_method', method: 'Object.assign', writeInfo: w, argProvs };
         }
-        return { kind: 'pure_method', name: 'Object.assign' };
+        return { kind: 'pure_method', name: 'Object.assign', argProvs };
       }
       // Safe static namespace methods (Math.*, Number.*, Object.keys, JSON.parse, Array.from, etc.)
       if (callee.object.type === 'Identifier' && SAFE_STATIC_NAMESPACES.has(callee.object.name) && mKey && !callee.computed) {
-        return { kind: 'pure_method', name: `${callee.object.name}.${mKey}` };
+        return { kind: 'pure_method', name: `${callee.object.name}.${mKey}`, argProvs };
       }
-      // Mutating array methods: forbidden on reactive root, allowed on local arrays/copies
-      if (mKey && !callee.computed && MUTATING_ARRAY_METHODS.has(mKey)) {
-        const root = resolveReactiveRoot(callee.object, localStack, currentBlockScope);
-        if (root) {
-          return { kind: 'mutates_reactive', signalName: root.signalName, method: mKey };
-        }
-        return { kind: 'pure_local_mutation', method: mKey };
-      }
-      // Local Map/Set mutations (e.g. localMap.set/add/delete/clear)
-      if (mKey && !callee.computed && LOCAL_CONTAINER_METHODS.has(mKey)) {
-        const root = resolveReactiveRoot(callee.object, localStack, currentBlockScope);
-        if (root) {
-          return { kind: 'mutates_reactive', signalName: root.signalName, method: mKey };
-        }
-        return { kind: 'pure_local_mutation', method: mKey };
-      }
-      // Known pure ES2022 prototype methods (still inspect callback identifier args!)
-      if (mKey && !callee.computed && SAFE_PURE_METHODS.has(mKey)) {
+      // Mutating array/container methods: check receiver provenance (freshDepth === 0 -> mutates; freshDepth >= 1 -> local copy!)
+      if (mKey && !callee.computed && (MUTATING_ARRAY_METHODS.has(mKey) || LOCAL_CONTAINER_METHODS.has(mKey))) {
+        const recvProv = evalExpressionProvenance(callee.object, localStack, currentBlockScope);
+        const w = inspectWriteOnProvenance(recvProv, null);
         const callbackFnIds = [];
         for (const arg of callNode.arguments) {
           if (arg.type === 'Identifier') {
             const argSym = lookupSymbol(arg.name, localStack, currentBlockScope);
             if (argSym && argSym.info.fnId) {
-              callbackFnIds.push({ fnId: argSym.info.fnId, name: arg.name });
+              callbackFnIds.push({ fnId: argSym.info.fnId, name: arg.name, elemProv: stepMemberProv(recvProv, null) });
             }
           }
         }
-        return { kind: 'pure_method', name: mKey, callbackFnIds };
+        if (w.reactiveWrites.length > 0 || w.paramWrites.length > 0 || w.writesUnknown) {
+          return { kind: 'mutating_method', method: mKey, writeInfo: w, callbackFnIds, argProvs };
+        }
+        return { kind: 'pure_local_mutation', method: mKey, callbackFnIds, argProvs };
       }
-      return { kind: 'unprovable_dynamic', name: mKey ? `.${mKey}` : '[computed]' };
+      // Known pure ES2022 prototype methods (still inspect callback identifier args with element provenance!)
+      if (mKey && !callee.computed && SAFE_PURE_METHODS.has(mKey)) {
+        const recvProv = evalExpressionProvenance(callee.object, localStack, currentBlockScope);
+        const elemProv = stepMemberProv(recvProv, null);
+        const callbackFnIds = [];
+        for (const arg of callNode.arguments) {
+          if (arg.type === 'Identifier') {
+            const argSym = lookupSymbol(arg.name, localStack, currentBlockScope);
+            if (argSym && argSym.info.fnId) {
+              callbackFnIds.push({ fnId: argSym.info.fnId, name: arg.name, elemProv });
+            }
+          }
+        }
+        return { kind: 'pure_method', name: mKey, callbackFnIds, argProvs };
+      }
+      return { kind: 'unprovable_dynamic', name: mKey ? `.${mKey}` : '[computed]', argProvs };
     }
     if (callee.type === 'ConditionalExpression') {
       const leftRes = inspectCallPurity({ ...callNode, callee: callee.consequent }, localStack, currentBlockScope);
       const rightRes = inspectCallPurity({ ...callNode, callee: callee.alternate }, localStack, currentBlockScope);
-      return { kind: 'conditional', branches: [leftRes, rightRes] };
+      return { kind: 'conditional', branches: [leftRes, rightRes], argProvs };
     }
     if (callee.type === 'ArrowFunctionExpression' || callee.type === 'FunctionExpression') {
-      return { kind: 'inline_iife' };
+      return { kind: 'inline_iife', argProvs };
     }
-    return { kind: 'unprovable_dynamic', name: callee.type };
+    return { kind: 'unprovable_dynamic', name: callee.type, argProvs };
   };
 
-  // Scope-aware AST pre-analyzer populating fnGraph (handles nested functions, shadowing, aliases, recursion)
+  // Scope-aware AST pre-analyzer populating fnGraph with reactive provenance, parameter-sensitive effects & return provenance
   const analyzeFunctionBodyForGraph = (fnRec, fnNode, outerLocalStack, currentBlockScope) => {
     const scopeStack = outerLocalStack.map((m) => new Map(m));
     const fnScope = new Map();
     if (fnNode.id && fnNode.type === 'FunctionExpression') {
       fnScope.set(fnNode.id.name, { kind: 'function', fnId: fnRec.fnId });
     }
-    for (const p of fnNode.params || []) {
-      for (const nm of extractPatternNames(p)) {
-        fnScope.set(nm, { kind: 'param' });
+    (fnNode.params || []).forEach((p, idx) => {
+      if (p.type === 'Identifier') {
+        fnScope.set(p.name, { kind: 'param', paramIdx: idx, provenance: makeParamRef(idx, false, 0, 0) });
+      } else if (p.type === 'AssignmentPattern' && p.left.type === 'Identifier') {
+        fnScope.set(p.left.name, { kind: 'param', paramIdx: idx, provenance: makeParamRef(idx, false, 0, 0) });
+      } else {
+        // Destructured or rest parameter accesses inner members of argument idx
+        for (const nm of extractPatternNames(p)) {
+          fnScope.set(nm, {
+            kind: 'param',
+            paramIdx: idx,
+            provenance: makeParamRef(idx, false, p.type === 'RestElement' ? 0 : 1, 0),
+          });
+        }
       }
-    }
+    });
     scopeStack.push(fnScope);
+
+    const recordWriteInfo = (w, label) => {
+      for (const rw of w.reactiveWrites) {
+        addMutatedSignal(fnRec.directMutatedSignals, rw.signalName, rw.signalKind, [fnRec.name, rw.detail]);
+        fnRec.directMutatesState = true;
+      }
+      for (const pw of w.paramWrites) {
+        recordParamEffect(fnRec, pw.paramIdx, pw.effectKind, pw.depth, label);
+      }
+      if (w.writesUnknown) {
+        fnRec.directUnprovableDynamic = true;
+      }
+    };
 
     const recordCallOutcome = (outcome) => {
       if (!outcome) return;
       if (outcome.kind === 'calls_batch') {
         fnRec.directCallsBatch = true;
-      } else if (outcome.kind === 'mutates_reactive') {
-        fnRec.directMutatesState = true;
+      } else if (outcome.kind === 'mutating_method') {
+        recordWriteInfo(outcome.writeInfo, `.${outcome.method}()`);
+        for (const cb of outcome.callbackFnIds || []) {
+          fnRec.callees.add(cb.fnId);
+          fnRec.forwardCalls.push({ calleeFnId: cb.fnId, calleeName: cb.name, argProvs: [cb.elemProv] });
+        }
+      } else if (outcome.kind === 'pure_local_mutation') {
+        for (const cb of outcome.callbackFnIds || []) {
+          fnRec.callees.add(cb.fnId);
+          fnRec.forwardCalls.push({ calleeFnId: cb.fnId, calleeName: cb.name, argProvs: [cb.elemProv] });
+        }
       } else if (outcome.kind === 'static_fn') {
         fnRec.callees.add(outcome.fnId);
+        fnRec.forwardCalls.push({
+          calleeFnId: outcome.fnId,
+          calleeName: outcome.name,
+          argProvs: outcome.argProvs || [],
+        });
       } else if (outcome.kind === 'pure_method' && outcome.callbackFnIds) {
-        for (const cb of outcome.callbackFnIds) fnRec.callees.add(cb.fnId);
+        for (const cb of outcome.callbackFnIds) {
+          fnRec.callees.add(cb.fnId);
+          fnRec.forwardCalls.push({ calleeFnId: cb.fnId, calleeName: cb.name, argProvs: [cb.elemProv] });
+        }
       } else if (outcome.kind === 'unprovable_dynamic') {
         fnRec.directUnprovableDynamic = true;
       } else if (outcome.kind === 'conditional') {
         for (const b of outcome.branches) recordCallOutcome(b);
       }
+    };
+
+    const recordReturnExpr = (retExpr) => {
+      if (!retExpr) return;
+      if (retExpr.type === 'CallExpression' && retExpr.callee.type === 'Identifier') {
+        const sym = lookupSymbol(retExpr.callee.name, scopeStack, currentBlockScope);
+        if (sym?.info?.fnId) {
+          const argProvs = retExpr.arguments.map((a) =>
+            a.type === 'SpreadElement'
+              ? stepMemberProv(evalExpressionProvenance(a.argument, scopeStack, currentBlockScope), null)
+              : evalExpressionProvenance(a, scopeStack, currentBlockScope),
+          );
+          fnRec.callReturnRefs.push({ calleeFnId: sym.info.fnId, argProvs });
+          return;
+        }
+      }
+      fnRec.directReturnProvs.push(evalExpressionProvenance(retExpr, scopeStack, currentBlockScope));
     };
 
     const scan = (n, insideNestedFn = false) => {
@@ -1025,7 +1646,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           const nestedFns = [];
           for (const stmt of n.body) {
             if (stmt.type === 'FunctionDeclaration' && stmt.id) {
-              const childRec = createFnRecord(stmt.id.name, `${fnRec.scopeId}/${fnRec.name}`);
+              const childRec = createFnRecord(stmt.id.name, `${fnRec.scopeId}/${fnRec.name}`, stmt.params.length);
               blk.set(stmt.id.name, { kind: 'function', fnId: childRec.fnId });
               nestedFns.push({ rec: childRec, node: stmt });
             } else if (stmt.type === 'VariableDeclaration') {
@@ -1036,28 +1657,30 @@ export function analyzeDocument(chunksOrString, options = {}) {
                   (d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression')
                 ) {
                   if (stmt.kind === 'const') {
-                    const childRec = createFnRecord(d.id.name, `${fnRec.scopeId}/${fnRec.name}`);
+                    const childRec = createFnRecord(d.id.name, `${fnRec.scopeId}/${fnRec.name}`, d.init.params.length);
                     blk.set(d.id.name, { kind: 'function', fnId: childRec.fnId });
                     nestedFns.push({ rec: childRec, node: d.init });
                   } else {
                     blk.set(d.id.name, { kind: stmt.kind });
                   }
-                } else if (d.id.type === 'Identifier' && stmt.kind === 'const' && d.init && d.init.type === 'Identifier') {
-                  const targetSym = lookupSymbol(d.init.name, scopeStack, currentBlockScope);
-                  blk.set(d.id.name, {
-                    kind: 'const',
-                    ...(targetSym?.info?.fnId ? { fnId: targetSym.info.fnId } : {}),
-                    ...(targetSym?.info?.reactiveAliasOf ? { reactiveAliasOf: targetSym.info.reactiveAliasOf, reactiveAliasKind: targetSym.info.reactiveAliasKind } : {}),
-                  });
                 } else if (d.id.type === 'Identifier' && d.init) {
-                  const rRoot = resolveReactiveRoot(d.init, scopeStack, currentBlockScope);
+                  const initProv = evalExpressionProvenance(d.init, scopeStack, currentBlockScope);
+                  const targetSym =
+                    stmt.kind === 'const' && d.init.type === 'Identifier'
+                      ? lookupSymbol(d.init.name, scopeStack, currentBlockScope)
+                      : null;
                   blk.set(d.id.name, {
                     kind: stmt.kind,
-                    ...(rRoot ? { reactiveAliasOf: rRoot.signalName, reactiveAliasKind: rRoot.signalKind } : {}),
+                    provenance: initProv,
+                    ...(targetSym?.info?.fnId ? { fnId: targetSym.info.fnId } : {}),
                   });
                 } else {
+                  const initProv = d.init
+                    ? evalExpressionProvenance(d.init, scopeStack, currentBlockScope)
+                    : PROV_PRIMITIVE;
+                  const elemP = stepMemberProv(initProv, null);
                   for (const nm of extractPatternNames(d.id)) {
-                    blk.set(nm, { kind: stmt.kind });
+                    blk.set(nm, { kind: stmt.kind, provenance: elemP });
                   }
                 }
               }
@@ -1077,11 +1700,10 @@ export function analyzeDocument(chunksOrString, options = {}) {
           return; // handled in BlockStatement
         case 'ArrowFunctionExpression':
         case 'FunctionExpression': {
-          // Inline callback (e.g. inside .map() / .forEach() / IIFE): scan with its own param scope
           const innerScope = new Map();
           if (n.id) innerScope.set(n.id.name, { kind: 'function' });
           for (const p of n.params || []) {
-            for (const nm of extractPatternNames(p)) innerScope.set(nm, { kind: 'param' });
+            for (const nm of extractPatternNames(p)) innerScope.set(nm, { kind: 'param', provenance: PROV_FRESH_LOCAL });
           }
           scopeStack.push(innerScope);
           scan(n.body, true);
@@ -1096,17 +1718,32 @@ export function analyzeDocument(chunksOrString, options = {}) {
               d.init &&
               (d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression')
             ) {
-              continue; // already analyzed as nestedFn in BlockStatement
+              continue;
             }
             if (d.init) scan(d.init, insideNestedFn);
           }
+          return;
+        }
+        case 'ReturnStatement': {
+          if (!insideNestedFn && n.argument) {
+            if (n.argument.type === 'ArrowFunctionExpression' || n.argument.type === 'FunctionExpression') {
+              const retRec = createFnRecord(`${fnRec.name}$returned`, fnRec.scopeId, n.argument.params.length);
+              analyzeFunctionBodyForGraph(retRec, n.argument, scopeStack, currentBlockScope);
+              fnRec.returnedFnId = retRec.fnId;
+              fnRec.directReturnProvs.push(PROV_FRESH_LOCAL);
+              return;
+            }
+            recordReturnExpr(n.argument);
+          }
+          if (n.argument) scan(n.argument, insideNestedFn);
           return;
         }
         case 'ForStatement': {
           const loopScope = new Map();
           if (n.init && n.init.type === 'VariableDeclaration') {
             for (const d of n.init.declarations) {
-              for (const nm of extractPatternNames(d.id)) loopScope.set(nm, { kind: n.init.kind });
+              const initP = d.init ? evalExpressionProvenance(d.init, scopeStack, currentBlockScope) : PROV_PRIMITIVE;
+              for (const nm of extractPatternNames(d.id)) loopScope.set(nm, { kind: n.init.kind, provenance: initP });
             }
           }
           scopeStack.push(loopScope);
@@ -1120,10 +1757,14 @@ export function analyzeDocument(chunksOrString, options = {}) {
         case 'ForOfStatement':
         case 'ForInStatement': {
           scan(n.right, insideNestedFn);
+          const rightProv = evalExpressionProvenance(n.right, scopeStack, currentBlockScope);
+          const elemProv = n.type === 'ForOfStatement' ? stepMemberProv(rightProv, null) : PROV_PRIMITIVE;
           const loopScope = new Map();
           if (n.left.type === 'VariableDeclaration') {
             for (const d of n.left.declarations) {
-              for (const nm of extractPatternNames(d.id)) loopScope.set(nm, { kind: n.left.kind });
+              for (const nm of extractPatternNames(d.id)) {
+                loopScope.set(nm, { kind: n.left.kind, provenance: elemProv });
+              }
             }
           }
           scopeStack.push(loopScope);
@@ -1134,32 +1775,43 @@ export function analyzeDocument(chunksOrString, options = {}) {
         case 'AssignmentExpression':
         case 'UpdateExpression': {
           const target = n.type === 'AssignmentExpression' ? n.left : n.argument;
-          const root = resolveReactiveRoot(target, scopeStack, currentBlockScope);
-          if (root) {
-            fnRec.directMutatesState = true;
+          // Note: reassigning a local parameter/let identifier itself (`a = 10`) does NOT mutate the passed object!
+          if (target && target.type === 'MemberExpression') {
+            const objProv = evalExpressionProvenance(target.object, scopeStack, currentBlockScope);
+            const propKey = getStaticMemberKey(target);
+            const w = inspectWriteOnProvenance(objProv, propKey);
+            recordWriteInfo(w, propKey ? `.${propKey}` : '[index]');
+          } else if (n.type === 'AssignmentExpression' && target && target.type === 'Identifier') {
+            // If a local `let` variable is reassigned a reactive/param provenance, join its provenance conservatively
+            const sym = lookupSymbol(target.name, scopeStack, currentBlockScope);
+            if (sym && sym.level === 'local' && sym.info.kind === 'let') {
+              const rhsP = evalExpressionProvenance(n.right, scopeStack, currentBlockScope);
+              sym.info.provenance = joinProvenance(sym.info.provenance, rhsP);
+            }
           }
           scan(target, insideNestedFn);
           if (n.type === 'AssignmentExpression') scan(n.right, insideNestedFn);
           return;
         }
         case 'UnaryExpression': {
-          if (n.operator === 'delete') {
-            const root = resolveReactiveRoot(n.argument, scopeStack, currentBlockScope);
-            if (root) fnRec.directMutatesState = true;
+          if (n.operator === 'delete' && n.argument && n.argument.type === 'MemberExpression') {
+            const objProv = evalExpressionProvenance(n.argument.object, scopeStack, currentBlockScope);
+            const propKey = getStaticMemberKey(n.argument);
+            const w = inspectWriteOnProvenance(objProv, propKey);
+            recordWriteInfo(w, propKey ? `delete .${propKey}` : 'delete [index]');
           }
           scan(n.argument, insideNestedFn);
           return;
         }
         case 'MemberExpression': {
           const k = getStaticMemberKey(n);
-          if (k === 'value' && n.object.type === 'Identifier') {
-            const sym = lookupSymbol(n.object.name, scopeStack, currentBlockScope);
-            if (
-              sym &&
-              sym.level !== 'local' &&
-              (sym.info.kind === 'state' || sym.info.kind === 'derived' || sym.info.kind === 'resource')
-            ) {
-              fnRec.reactiveReadDeps.add(n.object.name);
+          const objProv = evalExpressionProvenance(n.object, scopeStack, currentBlockScope);
+          if (k === 'value') {
+            for (const a of flattenProv(objProv)) {
+              if (a.kind === 'REACTIVE_HANDLE') fnRec.reactiveReadDeps.add(a.signalName);
+              if (a.kind === 'PARAM_REF' && a.paramIdx < fnRec.paramEffects.length) {
+                fnRec.paramEffects[a.paramIdx].readsParam = true;
+              }
             }
           }
           scan(n.object, insideNestedFn);
@@ -1169,6 +1821,32 @@ export function analyzeDocument(chunksOrString, options = {}) {
         case 'CallExpression': {
           const outcome = inspectCallPurity(n, scopeStack, currentBlockScope);
           recordCallOutcome(outcome);
+          // Bind element provenance when scanning inline array callbacks (e.g. a.forEach(el => { el.x++; }))
+          if (
+            n.callee.type === 'MemberExpression' &&
+            ['map', 'filter', 'forEach', 'find', 'findIndex', 'some', 'every', 'flatMap', 'sort'].includes(
+              getStaticMemberKey(n.callee),
+            )
+          ) {
+            const recvProv = evalExpressionProvenance(n.callee.object, scopeStack, currentBlockScope);
+            const elemProv = stepMemberProv(recvProv, null);
+            scan(n.callee, insideNestedFn);
+            for (const arg of n.arguments) {
+              if (arg.type === 'ArrowFunctionExpression' || arg.type === 'FunctionExpression') {
+                const cbScope = new Map();
+                (arg.params || []).forEach((p, pIdx) => {
+                  const pProv = pIdx === 0 || getStaticMemberKey(n.callee) === 'sort' ? elemProv : PROV_PRIMITIVE;
+                  for (const nm of extractPatternNames(p)) cbScope.set(nm, { kind: 'param', provenance: pProv });
+                });
+                scopeStack.push(cbScope);
+                scan(arg.body, true);
+                scopeStack.pop();
+              } else {
+                scan(arg, insideNestedFn);
+              }
+            }
+            return;
+          }
           scan(n.callee, insideNestedFn);
           for (const arg of n.arguments) scan(arg, insideNestedFn);
           return;
@@ -1188,6 +1866,16 @@ export function analyzeDocument(chunksOrString, options = {}) {
       }
     };
 
+    if (fnNode.type === 'ArrowFunctionExpression' && fnNode.body.type !== 'BlockStatement') {
+      if (fnNode.body.type === 'ArrowFunctionExpression' || fnNode.body.type === 'FunctionExpression') {
+        const retRec = createFnRecord(`${fnRec.name}$returned`, fnRec.scopeId, fnNode.body.params.length);
+        analyzeFunctionBodyForGraph(retRec, fnNode.body, scopeStack, currentBlockScope);
+        fnRec.returnedFnId = retRec.fnId;
+        fnRec.directReturnProvs.push(PROV_FRESH_LOCAL);
+        return;
+      }
+      recordReturnExpr(fnNode.body);
+    }
     scan(fnNode.body, false);
   };
 
@@ -1197,9 +1885,58 @@ export function analyzeDocument(chunksOrString, options = {}) {
     return sourceBuffer.spanFromBytes(utf16ToByte[uStart], utf16ToByte[uEnd]);
   };
 
+  const isPureContext = (seCtx) =>
+    seCtx === 'PURE_DERIVED' || seCtx === 'PURE_RENDER' || seCtx === 'PURE_PROP';
+
+  const emitReactiveMutationDiag = (seCtx, signalName, signalKind, detail, span, ctx) => {
+    if (signalKind === 'derived' || signalKind === 'resource') {
+      ctx.diagRefs.push(
+        addDiag({
+          code: 'IUI-E304',
+          severity: 'error',
+          category: 'state',
+          sourceSpan: span,
+          message: `Cannot write to read-only ${signalKind} "${signalName}" in context ${seCtx} (${detail})`,
+          recoveryAction: 'isolate_block',
+          affectedBlock: ctx.affectedBlock,
+          recoverable: true,
+        }),
+      );
+      return;
+    }
+    if (isPureContext(seCtx)) {
+      if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
+      ctx.diagRefs.push(
+        addDiag({
+          code: 'IUI-E305',
+          severity: 'error',
+          category: 'state',
+          sourceSpan: span,
+          message: `Illegal reactive state mutation in ${seCtx}: affects state "${signalName}" via ${detail}`,
+          recoveryAction: 'isolate_block',
+          affectedBlock: ctx.affectedBlock,
+          recoverable: true,
+        }),
+      );
+    } else if (seCtx === 'INITIALIZATION') {
+      ctx.diagRefs.push(
+        addDiag({
+          code: 'IUI-E304',
+          severity: 'error',
+          category: 'state',
+          sourceSpan: span,
+          message: `Illegal top-level reactive state mutation in INITIALIZATION: affects state "${signalName}" via ${detail}`,
+          recoveryAction: 'isolate_block',
+          affectedBlock: ctx.affectedBlock,
+          recoverable: true,
+        }),
+      );
+    }
+  };
+
   /**
-   * Walks an ESTree AST subtree for security, lexical scope, reactivity purity,
-   * and embedded JSX elements. Zero code execution.
+   * Walks an ESTree AST subtree for security, lexical scope, unified reactive provenance
+   * & parameter-sensitive purity, and embedded JSX elements. Zero code execution.
    */
   const walkEstree = (node, ctx) => {
     if (!node || typeof node !== 'object') return;
@@ -1211,10 +1948,10 @@ export function analyzeDocument(chunksOrString, options = {}) {
         const pushed = node.type === 'BlockStatement';
         if (pushed) ctx.localStack.push(new Map());
         const nestedLocalFns = [];
-        // Pre-scan function & variable declarations in block (with local fnId & reactive alias tracking)
+        // Pre-scan function & variable declarations in block (with local fnId & full reactive provenance tracking)
         for (const stmt of node.body) {
           if (pushed && stmt.type === 'FunctionDeclaration' && stmt.id) {
-            const childRec = createFnRecord(stmt.id.name, `${ctx.scopeId}/local`);
+            const childRec = createFnRecord(stmt.id.name, `${ctx.scopeId}/local`, stmt.params.length);
             ctx.localStack[ctx.localStack.length - 1].set(stmt.id.name, { kind: 'function', fnId: childRec.fnId });
             nestedLocalFns.push({ rec: childRec, node: stmt });
           }
@@ -1226,32 +1963,32 @@ export function analyzeDocument(chunksOrString, options = {}) {
                 d.init &&
                 (d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression')
               ) {
-                const childRec = createFnRecord(d.id.name, `${ctx.scopeId}/local`);
+                const childRec = createFnRecord(d.id.name, `${ctx.scopeId}/local`, d.init.params.length);
                 ctx.localStack[ctx.localStack.length - 1].set(d.id.name, { kind: 'function', fnId: childRec.fnId });
                 nestedLocalFns.push({ rec: childRec, node: d.init });
-              } else if (d.id.type === 'Identifier' && stmt.kind === 'const' && d.init && d.init.type === 'Identifier') {
-                const targetSym = lookupSymbol(d.init.name, ctx.localStack, ctx.currentBlockScope);
-                ctx.localStack[ctx.localStack.length - 1].set(d.id.name, {
-                  kind: 'const',
-                  ...(targetSym?.info?.fnId ? { fnId: targetSym.info.fnId } : {}),
-                  ...(targetSym?.info?.reactiveAliasOf
-                    ? { reactiveAliasOf: targetSym.info.reactiveAliasOf, reactiveAliasKind: targetSym.info.reactiveAliasKind }
-                    : {}),
-                });
               } else if (d.id.type === 'Identifier' && d.init) {
-                const rRoot = resolveReactiveRoot(d.init, ctx.localStack, ctx.currentBlockScope);
+                const initProv = evalExpressionProvenance(d.init, ctx.localStack, ctx.currentBlockScope);
+                const targetSym =
+                  stmt.kind === 'const' && d.init.type === 'Identifier'
+                    ? lookupSymbol(d.init.name, ctx.localStack, ctx.currentBlockScope)
+                    : null;
                 const initStaticType =
                   stmt.kind === 'const'
                     ? inferStaticExprType(d.init, (nm) => lookupSymbol(nm, ctx.localStack, ctx.currentBlockScope))
                     : null;
                 ctx.localStack[ctx.localStack.length - 1].set(d.id.name, {
                   kind: stmt.kind,
+                  provenance: initProv,
                   ...(initStaticType ? { initStaticType } : {}),
-                  ...(rRoot ? { reactiveAliasOf: rRoot.signalName, reactiveAliasKind: rRoot.signalKind } : {}),
+                  ...(targetSym?.info?.fnId ? { fnId: targetSym.info.fnId } : {}),
                 });
               } else {
+                const initProv = d.init
+                  ? evalExpressionProvenance(d.init, ctx.localStack, ctx.currentBlockScope)
+                  : PROV_PRIMITIVE;
+                const elemP = stepMemberProv(initProv, null);
                 for (const nm of extractPatternNames(d.id)) {
-                  ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: stmt.kind });
+                  ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: stmt.kind, provenance: elemP });
                 }
               }
             }
@@ -1262,6 +1999,17 @@ export function analyzeDocument(chunksOrString, options = {}) {
             analyzeFunctionBodyForGraph(nf.rec, nf.node, ctx.localStack, ctx.currentBlockScope);
           }
           propagateFnGraphFixedPoint();
+          // Re-evaluate local variable provenances that called newly analyzed nested functions
+          for (const stmt of node.body) {
+            if (pushed && stmt.type === 'VariableDeclaration' && (stmt.kind === 'const' || stmt.kind === 'let')) {
+              for (const d of stmt.declarations) {
+                if (d.id.type === 'Identifier' && d.init && d.init.type !== 'ArrowFunctionExpression' && d.init.type !== 'FunctionExpression') {
+                  const slot = ctx.localStack[ctx.localStack.length - 1].get(d.id.name);
+                  if (slot) slot.provenance = evalExpressionProvenance(d.init, ctx.localStack, ctx.currentBlockScope);
+                }
+              }
+            }
+          }
         }
         for (const stmt of node.body) {
           walkEstree(stmt, { ...ctx, isTopLevelStmt: node.type === 'Program' });
@@ -1341,28 +2089,33 @@ export function analyzeDocument(chunksOrString, options = {}) {
         if (node.id && node.type === 'FunctionExpression') {
           fnScope.set(node.id.name, { kind: 'function' });
         }
-        for (const p of node.params) {
+        const boundParamProvs = ctx.boundParamProvs || null;
+        node.params.forEach((p, idx) => {
           if (p.type === 'AssignmentPattern') {
-            walkEstree(p.right, { ...ctx, isTopLevelStmt: false });
+            walkEstree(p.right, { ...ctx, isTopLevelStmt: false, boundParamProvs: null });
           }
+          const paramProv = boundParamProvs && boundParamProvs[idx] ? boundParamProvs[idx] : PROV_FRESH_LOCAL;
           for (const nm of extractPatternNames(p)) {
-            fnScope.set(nm, { kind: 'param' });
+            fnScope.set(nm, { kind: 'param', provenance: paramProv });
           }
-        }
+        });
         ctx.localStack.push(fnScope);
         const nextSideEffectCtx =
-          ctx.sideEffectContext === 'derived'
-            ? 'derived'
-            : ctx.sideEffectContext === 'render_expr'
-              ? 'render_expr'
-              : ctx.sideEffectContext === 'event_handler'
-                ? 'event_handler'
-                : 'function_body';
+          ctx.sideEffectContext === 'PURE_DERIVED'
+            ? 'PURE_DERIVED'
+            : ctx.sideEffectContext === 'PURE_RENDER'
+              ? 'PURE_RENDER'
+              : ctx.sideEffectContext === 'PURE_PROP'
+                ? 'PURE_PROP'
+                : ctx.sideEffectContext === 'EVENT_HANDLER'
+                  ? 'EVENT_HANDLER'
+                  : 'FUNCTION_BODY';
         walkEstree(node.body, {
           ...ctx,
           isTopLevelStmt: false,
           insideFunctionDepth: ctx.insideFunctionDepth + 1,
           sideEffectContext: nextSideEffectCtx,
+          boundParamProvs: null,
         });
         ctx.localStack.pop();
         return;
@@ -1372,8 +2125,9 @@ export function analyzeDocument(chunksOrString, options = {}) {
         ctx.localStack.push(new Map());
         if (node.init && node.init.type === 'VariableDeclaration') {
           for (const d of node.init.declarations) {
+            const initP = d.init ? evalExpressionProvenance(d.init, ctx.localStack, ctx.currentBlockScope) : PROV_PRIMITIVE;
             for (const nm of extractPatternNames(d.id)) {
-              ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: node.init.kind });
+              ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: node.init.kind, provenance: initP });
             }
           }
         }
@@ -1388,6 +2142,8 @@ export function analyzeDocument(chunksOrString, options = {}) {
       case 'ForOfStatement':
       case 'ForInStatement': {
         walkEstree(node.right, { ...ctx, isTopLevelStmt: false });
+        const rightProv = evalExpressionProvenance(node.right, ctx.localStack, ctx.currentBlockScope);
+        const elemProv = node.type === 'ForOfStatement' ? stepMemberProv(rightProv, null) : PROV_PRIMITIVE;
         ctx.localStack.push(new Map());
         if (node.left.type === 'VariableDeclaration') {
           if (node.left.kind === 'var') {
@@ -1406,7 +2162,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           }
           for (const d of node.left.declarations) {
             for (const nm of extractPatternNames(d.id)) {
-              ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: node.left.kind });
+              ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: node.left.kind, provenance: elemProv });
             }
           }
         }
@@ -1561,11 +2317,13 @@ export function analyzeDocument(chunksOrString, options = {}) {
             }),
           );
         }
-        // Track derived reactive dependency reads: <sig>.value
-        if (ctx.insideDerived && key === 'value' && node.object.type === 'Identifier') {
-          const sym = lookupSymbol(node.object.name, ctx.localStack, ctx.currentBlockScope);
-          if (sym && (sym.info.kind === 'state' || sym.info.kind === 'derived' || sym.info.kind === 'resource')) {
-            ctx.derivedDependencies.add(node.object.name);
+        // Track derived reactive dependency reads: <sig>.value (including via handle aliases!)
+        if (ctx.insideDerived && key === 'value') {
+          const objProv = evalExpressionProvenance(node.object, ctx.localStack, ctx.currentBlockScope);
+          for (const a of flattenProv(objProv)) {
+            if (a.kind === 'REACTIVE_HANDLE') {
+              ctx.derivedDependencies.add(a.signalName);
+            }
           }
         }
         walkEstree(node.object, { ...ctx, isTopLevelStmt: false });
@@ -1578,7 +2336,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
       case 'AssignmentExpression':
       case 'UpdateExpression': {
         const target = node.type === 'AssignmentExpression' ? node.left : node.argument;
-        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'derived' : 'function_body');
+        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'PURE_DERIVED' : 'FUNCTION_BODY');
 
         // P01-05: Enforce const / immutable binding reassignment prohibition (IUI-E401)
         const assignedDirectNames = [];
@@ -1602,48 +2360,29 @@ export function analyzeDocument(chunksOrString, options = {}) {
                 recoverable: true,
               }),
             );
+          } else if (node.type === 'AssignmentExpression' && sym && sym.level === 'local' && sym.info.kind === 'let') {
+            const rhsP = evalExpressionProvenance(node.right, ctx.localStack, ctx.currentBlockScope);
+            sym.info.provenance = joinProvenance(sym.info.provenance, rhsP);
           }
         }
 
-        // P01-02 & P01-05: Context-aware reactive state mutation check (respecting lexical shadowing!)
-        const reactiveRoot = resolveReactiveRoot(target, ctx.localStack, ctx.currentBlockScope);
-        if (reactiveRoot) {
-          if (reactiveRoot.signalKind === 'derived' || reactiveRoot.signalKind === 'resource') {
-            ctx.diagRefs.push(
-              addDiag({
-                code: 'IUI-E304',
-                severity: 'error',
-                category: 'state',
-                sourceSpan: spanOf(node),
-                message: `Cannot write to read-only ${reactiveRoot.signalKind} "${reactiveRoot.signalName}.value"`,
-                recoveryAction: 'isolate_block',
-                affectedBlock: ctx.affectedBlock,
-                recoverable: true,
-              }),
-            );
-          } else if (seCtx === 'derived' || seCtx === 'render_expr') {
-            if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
-            const ctxLabel = seCtx === 'derived' ? 'derived()' : 'JSX render/attribute expression';
+        // R2 Unified Reactive Provenance Write Check (handles direct state, handle aliases, shallow copies & nested objects!)
+        if (target && target.type === 'MemberExpression') {
+          const objProv = evalExpressionProvenance(target.object, ctx.localStack, ctx.currentBlockScope);
+          const propKey = getStaticMemberKey(target);
+          const w = inspectWriteOnProvenance(objProv, propKey);
+          for (const rw of w.reactiveWrites) {
+            emitReactiveMutationDiag(seCtx, rw.signalName, rw.signalKind, `direct write to ${rw.detail}`, spanOf(node), ctx);
+          }
+          if (w.writesUnknown && isPureContext(seCtx)) {
+            if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
             ctx.diagRefs.push(
               addDiag({
                 code: 'IUI-E305',
                 severity: 'error',
                 category: 'state',
                 sourceSpan: spanOf(node),
-                message: `Illegal side effect inside ${ctxLabel}: cannot mutate reactive state "${reactiveRoot.signalName}.value"`,
-                recoveryAction: 'isolate_block',
-                affectedBlock: ctx.affectedBlock,
-                recoverable: true,
-              }),
-            );
-          } else if (seCtx === 'top_level_init') {
-            ctx.diagRefs.push(
-              addDiag({
-                code: 'IUI-E304',
-                severity: 'error',
-                category: 'state',
-                sourceSpan: spanOf(node),
-                message: `Illegal top-level reactive state mutation on "${reactiveRoot.signalName}.value"; mutate state only inside event callbacks or helper functions invoked by events`,
+                message: `Conservative purity rejection in ${seCtx}: property write on statically unprovable reference`,
                 recoveryAction: 'isolate_block',
                 affectedBlock: ctx.affectedBlock,
                 recoverable: true,
@@ -1660,18 +2399,23 @@ export function analyzeDocument(chunksOrString, options = {}) {
       }
 
       case 'UnaryExpression': {
-        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'derived' : 'function_body');
-        if (node.operator === 'delete') {
-          const reactiveRoot = resolveReactiveRoot(node.argument, ctx.localStack, ctx.currentBlockScope);
-          if (reactiveRoot && (seCtx === 'derived' || seCtx === 'render_expr')) {
-            if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'PURE_DERIVED' : 'FUNCTION_BODY');
+        if (node.operator === 'delete' && node.argument && node.argument.type === 'MemberExpression') {
+          const objProv = evalExpressionProvenance(node.argument.object, ctx.localStack, ctx.currentBlockScope);
+          const propKey = getStaticMemberKey(node.argument);
+          const w = inspectWriteOnProvenance(objProv, propKey);
+          for (const rw of w.reactiveWrites) {
+            emitReactiveMutationDiag(seCtx, rw.signalName, rw.signalKind, `delete on ${rw.detail}`, spanOf(node), ctx);
+          }
+          if (w.writesUnknown && isPureContext(seCtx)) {
+            if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
             ctx.diagRefs.push(
               addDiag({
                 code: 'IUI-E305',
                 severity: 'error',
                 category: 'state',
                 sourceSpan: spanOf(node),
-                message: `Illegal side effect inside ${seCtx === 'derived' ? 'derived()' : 'JSX render expression'}: cannot delete property on "${reactiveRoot.signalName}.value"`,
+                message: `Conservative purity rejection in ${seCtx}: delete on statically unprovable reference`,
                 recoveryAction: 'isolate_block',
                 affectedBlock: ctx.affectedBlock,
                 recoverable: true,
@@ -1685,7 +2429,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
 
       case 'CallExpression':
       case 'NewExpression': {
-        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'derived' : 'function_body');
+        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'PURE_DERIVED' : 'FUNCTION_BODY');
         if (node.callee.type === 'Identifier') {
           const cname = node.callee.name;
           if ((cname === 'state' || cname === 'derived' || cname === 'resource') && !ctx.allowReactiveTopLevelDecl) {
@@ -1723,28 +2467,28 @@ export function analyzeDocument(chunksOrString, options = {}) {
                 }),
               );
             }
-            if (seCtx === 'derived' || seCtx === 'render_expr') {
-              if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+            if (isPureContext(seCtx)) {
+              if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
               ctx.diagRefs.push(
                 addDiag({
                   code: 'IUI-E305',
                   severity: 'error',
                   category: 'state',
                   sourceSpan: spanOf(node),
-                  message: `Illegal batch() transaction inside ${seCtx === 'derived' ? 'derived()' : 'JSX render expression'}`,
+                  message: `Illegal batch() transaction inside ${seCtx}`,
                   recoveryAction: 'isolate_block',
                   affectedBlock: ctx.affectedBlock,
                   recoverable: true,
                 }),
               );
-            } else if (seCtx === 'top_level_init') {
+            } else if (seCtx === 'INITIALIZATION') {
               ctx.diagRefs.push(
                 addDiag({
                   code: 'IUI-E304',
                   severity: 'error',
                   category: 'state',
                   sourceSpan: spanOf(node),
-                  message: 'batch() is disallowed during top-level initialization; call batch() inside event handlers',
+                  message: 'batch() is disallowed in INITIALIZATION; call batch() inside EVENT_HANDLER callbacks',
                   recoveryAction: 'isolate_block',
                   affectedBlock: ctx.affectedBlock,
                   recoverable: true,
@@ -1786,34 +2530,43 @@ export function analyzeDocument(chunksOrString, options = {}) {
           }
         }
 
-        // P01-02 & P01-05: Scoped transitive call-graph & conservative dynamic-call purity check
-        // in strictly pure contexts ('derived' and 'render_expr')
-        if (node.type === 'CallExpression' && (seCtx === 'derived' || seCtx === 'render_expr')) {
-          const ctxLabel = seCtx === 'derived' ? 'derived()' : 'JSX render/attribute expression';
+        // R2 Unified Call-Site Reactive Provenance & Parameter-Sensitive Side-Effect Check
+        // Runs in ALL contexts so read-only derived/resource writes are caught even inside EVENT_HANDLER!
+        if (node.type === 'CallExpression') {
           const checkOutcome = (outcome) => {
             if (!outcome) return;
-            if (outcome.kind === 'mutates_reactive') {
-              if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
-              ctx.diagRefs.push(
-                addDiag({
-                  code: 'IUI-E305',
-                  severity: 'error',
-                  category: 'state',
-                  sourceSpan: spanOf(node),
-                  message: `Illegal mutating method "${outcome.method}()" on reactive state "${outcome.signalName}.value" inside ${ctxLabel}`,
-                  recoveryAction: 'isolate_block',
-                  affectedBlock: ctx.affectedBlock,
-                  recoverable: true,
-                }),
-              );
+            if (outcome.kind === 'mutating_method') {
+              for (const rw of outcome.writeInfo.reactiveWrites) {
+                emitReactiveMutationDiag(seCtx, rw.signalName, rw.signalKind, `mutating method .${outcome.method}() on ${rw.detail}`, spanOf(node), ctx);
+              }
+              if (outcome.writeInfo.writesUnknown && isPureContext(seCtx)) {
+                if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
+                ctx.diagRefs.push(
+                  addDiag({
+                    code: 'IUI-E305',
+                    severity: 'error',
+                    category: 'state',
+                    sourceSpan: spanOf(node),
+                    message: `Conservative purity rejection in ${seCtx}: mutating method ".${outcome.method}()" on statically unprovable reference`,
+                    recoveryAction: 'isolate_block',
+                    affectedBlock: ctx.affectedBlock,
+                    recoverable: true,
+                  }),
+                );
+              }
             } else if (outcome.kind === 'static_fn') {
               const rec = fnGraph.get(outcome.fnId);
               if (rec) {
-                if (seCtx === 'derived') {
+                if (seCtx === 'PURE_DERIVED') {
                   for (const dep of rec.reactiveReadDeps) ctx.derivedDependencies.add(dep);
                 }
-                if (rec.mutatesState || rec.callsBatch) {
-                  if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+                // 1. Captured reactive signal mutations inside callee
+                if (rec.mutatedSignals.size > 0) {
+                  for (const [sig, info] of rec.mutatedSignals.entries()) {
+                    emitReactiveMutationDiag(seCtx, sig, info.signalKind, `call chain (${info.chain.join(' -> ')})`, spanOf(node), ctx);
+                  }
+                } else if ((rec.mutatesState || rec.callsBatch) && isPureContext(seCtx)) {
+                  if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
                   const chainStr = rec.mutationChain ? rec.mutationChain.join(' -> ') : outcome.name;
                   ctx.diagRefs.push(
                     addDiag({
@@ -1821,41 +2574,92 @@ export function analyzeDocument(chunksOrString, options = {}) {
                       severity: 'error',
                       category: 'state',
                       sourceSpan: spanOf(node),
-                      message: `Illegal indirect side effect inside ${ctxLabel}: calling "${outcome.name}()" reaches state mutation via call chain (${chainStr})`,
+                      message: `Illegal indirect side effect in ${seCtx}: calling "${outcome.name}()" via (${chainStr})`,
                       recoveryAction: 'isolate_block',
                       affectedBlock: ctx.affectedBlock,
                       recoverable: true,
                     }),
                   );
-                } else if (rec.unprovableDynamic) {
-                  if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+                } else if (rec.callsBatch && seCtx === 'INITIALIZATION') {
                   ctx.diagRefs.push(
                     addDiag({
-                      code: 'IUI-E305',
+                      code: 'IUI-E304',
                       severity: 'error',
                       category: 'state',
                       sourceSpan: spanOf(node),
-                      message: `Conservative purity rejection inside ${ctxLabel}: "${outcome.name}()" invokes a statically unprovable dynamic call`,
+                      message: `Illegal batch() call via "${outcome.name}()" in INITIALIZATION`,
                       recoveryAction: 'isolate_block',
                       affectedBlock: ctx.affectedBlock,
                       recoverable: true,
                     }),
                   );
                 }
+                if (rec.unprovableDynamic && isPureContext(seCtx)) {
+                  if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
+                  ctx.diagRefs.push(
+                    addDiag({
+                      code: 'IUI-E305',
+                      severity: 'error',
+                      category: 'state',
+                      sourceSpan: spanOf(node),
+                      message: `Conservative purity rejection in ${seCtx}: "${outcome.name}()" invokes a statically unprovable dynamic call`,
+                      recoveryAction: 'isolate_block',
+                      affectedBlock: ctx.affectedBlock,
+                      recoverable: true,
+                    }),
+                  );
+                }
+                // 2. Parameter-sensitive side effects composed with actual argument provenances!
+                const argProvs = outcome.argProvs || [];
+                for (let j = 0; j < argProvs.length; j += 1) {
+                  const pEff = rec.paramEffects[j];
+                  if (!pEff) continue;
+                  const argViolations = evaluateArgAgainstParamEffect(argProvs[j], pEff, outcome.name, j);
+                  for (const v of argViolations) {
+                    if (v.kind === 'reactive_write') {
+                      emitReactiveMutationDiag(seCtx, v.signalName, v.signalKind, v.chain, spanOf(node), ctx);
+                    } else if (v.kind === 'unknown_write' && isPureContext(seCtx)) {
+                      if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
+                      ctx.diagRefs.push(
+                        addDiag({
+                          code: 'IUI-E305',
+                          severity: 'error',
+                          category: 'state',
+                          sourceSpan: spanOf(node),
+                          message: `Conservative purity rejection in ${seCtx}: "${v.chain}" mutates statically unprovable reference`,
+                          recoveryAction: 'isolate_block',
+                          affectedBlock: ctx.affectedBlock,
+                          recoverable: true,
+                        }),
+                      );
+                    }
+                  }
+                }
               }
-            } else if (outcome.kind === 'pure_method' && outcome.callbackFnIds) {
+            } else if ((outcome.kind === 'pure_method' || outcome.kind === 'pure_local_mutation') && outcome.callbackFnIds) {
               for (const cb of outcome.callbackFnIds) {
                 const rec = fnGraph.get(cb.fnId);
-                if (rec && (rec.mutatesState || rec.callsBatch || rec.unprovableDynamic)) {
-                  if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
-                  const chainStr = rec.mutationChain ? rec.mutationChain.join(' -> ') : cb.name;
+                if (!rec) continue;
+                for (const [sig, info] of rec.mutatedSignals.entries()) {
+                  emitReactiveMutationDiag(seCtx, sig, info.signalKind, `callback "${cb.name}" in .${outcome.name || outcome.method}() (${info.chain.join(' -> ')})`, spanOf(node), ctx);
+                }
+                if (rec.paramEffects[0]) {
+                  const cbViolations = evaluateArgAgainstParamEffect(cb.elemProv, rec.paramEffects[0], cb.name, 0);
+                  for (const v of cbViolations) {
+                    if (v.kind === 'reactive_write') {
+                      emitReactiveMutationDiag(seCtx, v.signalName, v.signalKind, `callback in .${outcome.name || outcome.method}(): ${v.chain}`, spanOf(node), ctx);
+                    }
+                  }
+                }
+                if (rec.unprovableDynamic && isPureContext(seCtx)) {
+                  if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
                   ctx.diagRefs.push(
                     addDiag({
                       code: 'IUI-E305',
                       severity: 'error',
                       category: 'state',
                       sourceSpan: spanOf(node),
-                      message: `Illegal impure callback "${cb.name}" passed to ".${outcome.name}()" inside ${ctxLabel} (${chainStr})`,
+                      message: `Conservative purity rejection in ${seCtx}: callback "${cb.name}" in ".${outcome.name || outcome.method}()" is unprovably pure`,
                       recoveryAction: 'isolate_block',
                       affectedBlock: ctx.affectedBlock,
                       recoverable: true,
@@ -1863,15 +2667,15 @@ export function analyzeDocument(chunksOrString, options = {}) {
                   );
                 }
               }
-            } else if (outcome.kind === 'unprovable_dynamic') {
-              if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+            } else if (outcome.kind === 'unprovable_dynamic' && isPureContext(seCtx)) {
+              if (seCtx === 'PURE_DERIVED') ctx.derivedHasSideEffect = true;
               ctx.diagRefs.push(
                 addDiag({
                   code: 'IUI-E305',
                   severity: 'error',
                   category: 'state',
                   sourceSpan: spanOf(node),
-                  message: `Conservative purity rejection inside ${ctxLabel}: dynamic call "${outcome.name}" cannot be statically proven pure`,
+                  message: `Conservative purity rejection in ${seCtx}: dynamic call "${outcome.name}" cannot be statically proven pure`,
                   recoveryAction: 'isolate_block',
                   affectedBlock: ctx.affectedBlock,
                   recoverable: true,
@@ -1882,6 +2686,29 @@ export function analyzeDocument(chunksOrString, options = {}) {
             }
           };
           checkOutcome(inspectCallPurity(node, ctx.localStack, ctx.currentBlockScope));
+        }
+
+        // Bind element provenance when walking inline array method callbacks (e.g. rows.value.map(item => ...))
+        if (
+          node.type === 'CallExpression' &&
+          node.callee.type === 'MemberExpression' &&
+          ['map', 'filter', 'forEach', 'find', 'findIndex', 'findLast', 'some', 'every', 'flatMap', 'sort'].includes(
+            getStaticMemberKey(node.callee),
+          )
+        ) {
+          const recvProv = evalExpressionProvenance(node.callee.object, ctx.localStack, ctx.currentBlockScope);
+          const elemProv = stepMemberProv(recvProv, null);
+          const mName = getStaticMemberKey(node.callee);
+          walkEstree(node.callee, { ...ctx, isTopLevelStmt: false, allowReactiveTopLevelDecl: false });
+          for (const arg of node.arguments) {
+            if (arg.type === 'ArrowFunctionExpression' || arg.type === 'FunctionExpression') {
+              const bound = mName === 'sort' ? [elemProv, elemProv] : [elemProv];
+              walkEstree(arg, { ...ctx, isTopLevelStmt: false, allowReactiveTopLevelDecl: false, boundParamProvs: bound });
+            } else {
+              walkEstree(arg, { ...ctx, isTopLevelStmt: false, allowReactiveTopLevelDecl: false });
+            }
+          }
+          return;
         }
 
         walkEstree(node.callee, { ...ctx, isTopLevelStmt: false, allowReactiveTopLevelDecl: false });
@@ -2159,7 +2986,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
             referencedIdentifiers: innerRefs,
             nestedJsxElements: innerNestedJsx,
             isTopLevelStmt: false,
-            sideEffectContext: 'event_handler',
+            sideEffectContext: 'EVENT_HANDLER',
           });
           if (innerDiags.length === 0) execElig = 'ELIGIBLE';
         }
@@ -2229,7 +3056,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           ...ctx,
           diagRefs: attrDiags,
           isTopLevelStmt: false,
-          sideEffectContext: 'render_expr',
+          sideEffectContext: 'PURE_PROP',
         });
       }
 
@@ -2496,10 +3323,11 @@ export function analyzeDocument(chunksOrString, options = {}) {
       const pendingDerivedChecks = [];
       const topLevelFnNodes = [];
       const pendingConstAliases = [];
+      const pendingTopVarInits = [];
       for (const stmt of estree.body) {
         if (stmt.type === 'FunctionDeclaration' && stmt.id) {
           const span = mapEstreeSpan(stmt, utf16ToByte, 0);
-          const fnRec = createFnRecord(stmt.id.name, scopeId);
+          const fnRec = createFnRecord(stmt.id.name, scopeId, stmt.params.length);
           registerSymbol(targetMap, scopeId, stmt.id.name, 'function', span, diagRefs, affectedBlock, {
             fnId: fnRec.fnId,
           });
@@ -2754,7 +3582,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
               (init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression')
             ) {
               if (stmt.kind === 'const') {
-                const fnRec = createFnRecord(decl.id.name, scopeId);
+                const fnRec = createFnRecord(decl.id.name, scopeId, init.params.length);
                 registerSymbol(targetMap, scopeId, decl.id.name, 'function', dSpan, diagRefs, affectedBlock, {
                   fnId: fnRec.fnId,
                 });
@@ -2771,6 +3599,10 @@ export function analyzeDocument(chunksOrString, options = {}) {
                 decl.id.type === 'Identifier' && stmt.kind === 'const' && init
                   ? inferStaticExprType(init, (nm) => lookupSymbol(nm, [], targetBlock))
                   : null;
+              const initProv =
+                decl.id.type === 'Identifier' && init
+                  ? evalExpressionProvenance(init, [], targetBlock)
+                  : PROV_PRIMITIVE;
               for (const nm of extractPatternNames(decl.id)) {
                 registerSymbol(
                   targetMap,
@@ -2780,9 +3612,14 @@ export function analyzeDocument(chunksOrString, options = {}) {
                   dSpan,
                   diagRefs,
                   affectedBlock,
-                  initStaticType && decl.id.type === 'Identifier' ? { initStaticType } : {},
+                  decl.id.type === 'Identifier'
+                    ? { ...(initStaticType ? { initStaticType } : {}), provenance: initProv }
+                    : { provenance: stepMemberProv(initProv, null) },
                 );
                 declarations.push(nm);
+              }
+              if (decl.id.type === 'Identifier' && init) {
+                pendingTopVarInits.push({ name: decl.id.name, init });
               }
               if (decl.id.type === 'Identifier' && stmt.kind === 'const' && init && init.type === 'Identifier') {
                 pendingConstAliases.push({ aliasName: decl.id.name, targetName: init.name });
@@ -2792,20 +3629,44 @@ export function analyzeDocument(chunksOrString, options = {}) {
         }
       }
 
-      // Resolve top-level const function aliases (e.g., const g = f;)
+      // Resolve top-level const function & reactive handle/value aliases (e.g., const g = f; const alias = x;)
       for (const al of pendingConstAliases) {
         const tgt = lookupSymbol(al.targetName, [], targetBlock);
         const cur = targetMap.get(al.aliasName);
         if (cur && tgt?.info?.fnId) {
           cur.fnId = tgt.info.fnId;
         }
+        if (cur && tgt) {
+          cur.provenance = evalExpressionProvenance({ type: 'Identifier', name: al.targetName }, [], targetBlock);
+        }
       }
 
-      // P01-02: Build scoped call-graph for all top-level functions in this block & run fixed-point propagation
+      // R2: Two-round parameter-sensitive call-graph & return-provenance fixed-point analysis
+      // Round 1 discovers direct effects, parameter forwarding & return provenances;
+      // Round 2 resolves variables initialized from helper return values (e.g. const a = getItems(); a.push(1);)
       for (const fnItem of topLevelFnNodes) {
         analyzeFunctionBodyForGraph(fnItem.rec, fnItem.node, [], targetBlock);
       }
       propagateFnGraphFixedPoint();
+      for (const tv of pendingTopVarInits) {
+        const cur = targetMap.get(tv.name);
+        if (cur) {
+          cur.provenance = evalExpressionProvenance(tv.init, [], targetBlock);
+          if (tv.init.type === 'CallExpression' && tv.init.callee.type === 'Identifier') {
+            const calleeSym = lookupSymbol(tv.init.callee.name, [], targetBlock);
+            const calleeRec = calleeSym?.info?.fnId ? fnGraph.get(calleeSym.info.fnId) : null;
+            if (calleeRec?.returnedFnId) {
+              cur.fnId = calleeRec.returnedFnId;
+            }
+          }
+        }
+      }
+      if (topLevelFnNodes.some((f) => f.rec.returnProv.kind !== 'LOCAL_PRIMITIVE' && f.rec.returnProv.kind !== 'FRESH_LOCAL_VALUE')) {
+        for (const fnItem of topLevelFnNodes) {
+          analyzeFunctionBodyForGraph(fnItem.rec, fnItem.node, [], targetBlock);
+        }
+        propagateFnGraphFixedPoint();
+      }
 
       // Pass 2: validate derived declarations specifically (arity, zero-arg, purity & transitive dependency tracking)
       for (const item of pendingDerivedChecks) {
@@ -2887,7 +3748,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
             referencedIdentifiers: new Set(),
             nestedJsxElements: [],
             insideDerived: true,
-            sideEffectContext: 'derived',
+            sideEffectContext: 'PURE_DERIVED',
             derivedDependencies: deps,
             derivedHasSideEffect: false,
             insideFunctionDepth: 0,
@@ -2957,7 +3818,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
                   referencedIdentifiers: new Set(),
                   nestedJsxElements: [],
                   insideDerived: false,
-                  sideEffectContext: 'top_level_init',
+                  sideEffectContext: 'INITIALIZATION',
                   derivedDependencies: new Set(),
                   derivedHasSideEffect: false,
                   insideFunctionDepth: 0,
@@ -2982,7 +3843,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
                 referencedIdentifiers: new Set(),
                 nestedJsxElements: [],
                 insideDerived: false,
-                sideEffectContext: isFnInit ? 'function_body' : 'top_level_init',
+                sideEffectContext: isFnInit ? 'FUNCTION_BODY' : 'INITIALIZATION',
                 derivedDependencies: new Set(),
                 derivedHasSideEffect: false,
                 insideFunctionDepth: 0,
@@ -2992,7 +3853,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           }
           continue;
         }
-        const stmtCtx = stmt.type === 'FunctionDeclaration' ? 'function_body' : 'top_level_init';
+        const stmtCtx = stmt.type === 'FunctionDeclaration' ? 'FUNCTION_BODY' : 'INITIALIZATION';
         walkEstree(stmt, {
           utf16ToByte,
           offsetDelta: 0,
@@ -3051,7 +3912,8 @@ export function analyzeDocument(chunksOrString, options = {}) {
   };
 
   // Parse and analyze a closed JSX {expression}
-  const analyzeJsxExpression = (rawExpr, exprStartIdx, exprEndIdx, exprSpan, blockScope, parentScopePath, nodeId, isEventContext = false) => {
+  const analyzeJsxExpression = (rawExpr, exprStartIdx, exprEndIdx, exprSpan, blockScope, parentScopePath, nodeId, exprContext = 'PURE_RENDER') => {
+    const isEventContext = exprContext === 'EVENT_HANDLER';
     const diagRefs = [];
     const referencedIdentifiers = new Set();
     const nestedJsxElements = [];
@@ -3100,7 +3962,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
         referencedIdentifiers,
         nestedJsxElements,
         insideDerived: false,
-        sideEffectContext: isEventContext ? 'event_handler' : 'render_expr',
+        sideEffectContext: exprContext,
         derivedDependencies: new Set(),
         derivedHasSideEffect: false,
         insideFunctionDepth: 0,
@@ -3220,7 +4082,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
         blockScope,
         parentScopePath,
         `${parentScopePath}/Expr:${ordinalIdx}`,
-        false,
+        'PURE_RENDER',
       );
       return exprNode;
     }
@@ -3373,7 +4235,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
             blockScope,
             nodeId,
             `${nodeId}:attr:key`,
-            false,
+            'PURE_PROP',
           );
           exprNode = r.exprNode;
           aDiags.push(...r.diagRefs);
@@ -3551,7 +4413,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           blockScope,
           nodeId,
           `${nodeId}:eventExpr:${a.name}`,
-          true,
+          'EVENT_HANDLER',
         );
         aDiags.push(...r.diagRefs);
         let handlerKind = 'invalid';
@@ -3630,7 +4492,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           blockScope,
           nodeId,
           `${nodeId}:attrExpr:${a.name}`,
-          false,
+          'PURE_PROP',
         );
         exprNode = r.exprNode;
         exprEstree = r.estree;

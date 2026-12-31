@@ -1,9 +1,9 @@
 # 00 — Phase 01 执行摘要（IUI Language Specification v1.0）
 
-- **阶段标识**：`Phase 01 — Markdown + JSX + JavaScript 混合回答语言规范`（含第一轮独立审查整改 R1）
-- **基准提交**：承接 Phase 00 HEAD `d5b14c069c8e88b2fb800fc4fbacc3d290fff04b`（PR #172）；R1 整改承接独立审查基准 HEAD `bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb`（PR #173）
+- **阶段标识**：`Phase 01 — Markdown + JSX + JavaScript 混合回答语言规范`（含第一轮 R1 与第二轮 R2 独立审查整改）
+- **基准提交**：承接 Phase 00 HEAD `d5b14c069c8e88b2fb800fc4fbacc3d290fff04b`（PR #172）；R1 承接 `bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb`；R2 承接 `b398224a4fe4785846a1df3518ed4963e65dff15`（PR #173）
 - **冻结协议版本**：`IUI Language Specification v1.0`（`iui-lang/1.0`，`specVersion: 1.0.0`）
-- **最终交付状态**：`PHASE_01_R1_READY_FOR_INDEPENDENT_REVIEW`
+- **最终交付状态**：`PHASE_01_R2_READY_FOR_INDEPENDENT_REVIEW`
 
 ---
 
@@ -24,11 +24,11 @@
    - **126 条语义去重一致性语料**（`63` 合法完整 + `33` 非法完整 + `30` 流式前缀补全，`0` 精确重复、`0` 结构重复、`34/34` 强制覆盖标签 100% 覆盖）：**`126/126` 通过，`630` 完整分片 + `150` 流式前缀分片全部 `0` 分片漂移**；
    - **3 组 14 步逐前缀黄金夹具**（含 `3` 字节中文与 `4` 字节 Emoji 跨字节切分与无换行演进）：**`14/14` 通过**；
    - **跨语言独立核验**：Python 独立校验全部 **`168` 份序列化 AST**（`0` Schema 错误、`0` UTF-8 字节偏移或行列换算误差、`0` 框架/凭证泄漏）；
-   - **22 项原始 + 16 项 R1 新增防自证变异测试 + 2 项端到端 `verify_all.py` 变异复测**：**`38/38` 全部捕获（100% killed）**，且隔离临时副本篡改 `IUI-C097.continuation` 与 `IUI-C001.expectedRecovery.mode` 均令完整 `verify_all.py` 返回非零退出码 `1`；
-   - **R1 全量流式前缀、静态语义与断言覆盖率加固**（详见 [19-independent-review-r1-response.md](19-independent-review-r1-response.md) – [22-assertion-coverage-and-mutation-audit.md](22-assertion-coverage-and-mutation-audit.md)）：
+   - **22 项原始 + 16 项 R1 + 7 项 R2 防自证变异测试 + 3 项端到端 `verify_all.py` 变异复测**：**`45/45` 全部捕获（100% killed）**，且隔离临时副本篡改 `IUI-C097.continuation`、`IUI-C001.expectedRecovery.mode` 与 `IUI-C126.intermediateExpectation.jsExecutionForbidden` 均令完整 `verify_all.py` 返回非零退出码 `1`；
+   - **R1 / R2 全量流式前缀、响应式来源追踪、参数副作用与双向断言加固**（详见 [19-independent-review-r1-response.md](19-independent-review-r1-response.md) – [23-independent-review-r2-response.md](23-independent-review-r2-response.md)）：
      - `16,011` 个复杂示例前缀提前误判 **`425 -> 0`**；三类切分（JS UTF-16 / Unicode 码点 / UTF-8 原始字节）共 **`95,319`** 个合法前缀 **`0`** 提前误判、**`0`** 异常、**`0`** 未闭合 JS 获 `ELIGIBLE`；**`18/18`** 已完成非法负向对照在 `STREAMING` 与 `EOF_NORMAL` 均立即拒绝；
-     - 静态语义专项 **`51/51`**（`P01-02` 作用域调用图不动点间接副作用 `18/18`、`P01-04` 注册表静态/动态组件类型 `17/17`、`P01-05` 参数/不可变/四类上下文纯度 `16/16`）+ EBNF 一致性矩阵 **`17/17`** 全通过；
-     - 规范断言字段覆盖率 **`39/39`**（`unconsumedNormativeCount = 0`）；
+     - 静态语义专项 **`51/51`** + EBNF 一致性矩阵 **`17/17`** + **R2 响应式来源与参数副作用专项 `47/47`（`26/26` 场景全覆盖：`25` 负向拒绝 + `21` 合法纯计算对照 + `1` 节点区域并存验证）** 全通过；
+     - 规范断言字段覆盖率 **`39/39`**（`unconsumedNormativeCount = 0`），布尔断言 `jsExecutionForbidden` / `identityPreservedForPreviewedNodes` 全面实现 Node + Python 双语言严格双向与节点区域级校验；
    - **能力矩阵与仓库门禁**：`verify_capability_matrix.py`（16 项能力 / 13 阶段）通过；`scripts/verify-release.py` 通过；正式商城代码变动 **0 行**。
 
 ---

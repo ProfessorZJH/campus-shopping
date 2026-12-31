@@ -31,3 +31,17 @@
 | **非法事件表达式** | `<Button onClick="bad()" />`, `<Button onClick={123} />`, `<Card onClick={() => {}} />` | **拒绝 `IUI-E206`** | `IUI-C081` |
 | **未授权交易与扩展能力** | `host.confirmOrder("p1")`, `java.checkout()`, `<HtmlSandbox ... />` | **拒绝 `IUI-E404`** | `IUI-C092` |
 | **危险原始 HTML / 外链资源** | `<script>alert(1)</script>`, `resource("media.product_image", { url: "https://evil.test/x.png" })` | **拒绝 `IUI-E405` / `IUI-E406`** | `IUI-C093`, `IUI-C094` |
+
+---
+
+## 3. R2 静态语义分析与 Phase 03 运行时写屏障职责边界
+
+静态分析绝不能替代隔离运行时保护；本规范明确划定静态校验（Phase 01/02）与 QuickJS-NG WASM 运行时（Phase 03）的七项边界：
+
+1. **必须静态拒绝的直接状态写入**：在 `PURE_DERIVED`、`PURE_RENDER`、`PURE_PROP` 与 `INITIALIZATION` 中对 `state` 句柄、句柄多层别名、`state.value` 及其数组/对象原地变异的直接写入，以及任意上下文（含 `EVENT_HANDLER`）对只读 `derived`/`resource`（含 `resource.data`）的写入。
+2. **必须静态拒绝的已知参数副作用**：经单层/多层函数参数传递、参数重命名/换序、跨块辅助函数调用、函数返回的可变响应式引用及浅拷贝内部共享对象解引用（`[...rows.value]` 后 `copy[0].price++`）造成的副作用。
+3. **尚无法静态证明的引用关系**：运行期动态计算属性键（`obj[a + b]`）、高阶回调参数派发、数组/对象内动态函数派发（如 `fns.at(i)` 动态调用、`.call`/`.apply`）及超过已证明拷贝深度（`freshDepth > 2`）的自定义递归深拷贝；对不可静态证明纯度的动态调用在纯上下文采取保守静态拒绝（`IUI-E305`），绝不冒充已证明纯计算。
+4. **Phase 03 运行时只读写屏障强制要求**：QuickJS-NG WASM 在求值 `derived()`、JSX 渲染表达式与非事件属性前，必须开启运行期只读写屏障（Read-Only Write Barrier），阻断任何经动态别名或计算键落入响应式信号槽及代理对象图的写入。
+5. **防止 `derived`/渲染期状态写入**：静态拦截全部已知直接与参数副作用路径阻止块进入 `ELIGIBLE`，运行时只读写屏障兜底动态路径，双重确保渲染/派生无隐式状态环。
+6. **保持事件处理器合法更新能力**：同一状态更新辅助函数在 `EVENT_HANDLER` 中保持合法可调用，仅在事件事务内开启 `state()` 原子写与异常回滚，同时继续物理冻结 `derived`/`resource`。
+7. **避免合法局部计算误报**：词法遮蔽的局部对象（`const x = { value: 1 }; x.value++`）、新建数字数组副本排序（`[...prices.value].sort(...)`）、显式对象浅克隆（`rows.value.map(item => ({ ...item }))` 修改克隆顶层字段）与纯数学函数在静态与运行时均保持完整表达能力。

@@ -1,11 +1,11 @@
 {
   "specVersion": "1.0.0",
   "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
-  "workingTreeHeadCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
   "sourceDigest": {
     "algorithm": "sha256",
-    "fileCount": 18,
-    "digest": "2bdf26552d84c6786c52db48fbd43ca70f33abdf553a374fd4598c90a0770214"
+    "fileCount": 19,
+    "digest": "bc2ccebea8c2a23e95c3c28e7dc2684b66bc832768742399975a78c81f911f27"
   },
   "dependencyVersions": {
     "node": "v22.16.0",
@@ -15,7 +15,7 @@
     "ajv-formats": "3.0.1"
   },
   "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_mutation_tests.mjs",
-  "generatedAtUtc": "2026-12-31T14:27:27.912Z",
+  "generatedAtUtc": "2026-12-31T15:18:41.400Z",
   "unverifiedScope": [
     "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
     "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",
@@ -27,38 +27,32 @@
   ],
   "reportKind": "anti-self-verification-mutation-tests",
   "sampleCounts": {
-    "totalMutations": 38,
+    "totalMutations": 45,
     "originalBaselineMutations": 22,
-    "newR1Mutations": 16,
-    "killedCount": 38,
+    "r1Mutations": 16,
+    "r2Mutations": 7,
+    "killedCount": 45,
     "survivedCount": 0,
     "skipped": 0
   },
-  "totalMutations": 38,
-  "killedCount": 38,
+  "totalMutations": 45,
+  "killedCount": 45,
   "survivedCount": 0,
   "allKilled": true,
   "beforeAfterComparison": {
-    "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
-    "beforeTotalMutations": 22,
-    "afterTotalMutations": 38,
-    "newlyCaughtMutations": [
-      "MUT-23(R1-Sec8-#1):ASSERT_CONTINUATION_MISMATCH",
-      "MUT-24(R1-Sec8-#2):ASSERT_MISSING_CONTINUATION",
-      "MUT-25(R1-Sec8-#3):ASSERT_RECOVERY_MODE",
-      "MUT-26(R1-Sec8-#4):ASSERT_FINAL_UI_BLOCK_COUNT",
-      "MUT-27(R1-Sec8-#5):ASSERT_FINAL_JS_BLOCK_COUNT",
-      "MUT-28(R1-Sec8-#6):ASSERT_IDENTITY_DRIFT",
-      "MUT-29(R1-Sec8-#7):ASSERT_HEALTHY_PRESERVED_NODES",
-      "MUT-30(R1-Sec8-#8):ASSERT_COMMIT_BOUNDARY",
-      "MUT-31(R1-Sec8-#9):IUI-I003+IUI-E203",
-      "MUT-32(R1-Sec8-#10):IUI-I003+IUI-E101",
-      "MUT-33(R1-Sec8-#11):IUI-I004+IUI-E102",
-      "MUT-34(R1-Sec8-#12):IUI-E305",
-      "MUT-35(R1-Sec8-#13):IUI-E204",
-      "MUT-36(R1-Sec8-#14):IUI-E304",
-      "MUT-37(R1-Sec8-#15):IUI-E304",
-      "MUT-38(R1-Sec8-#16):IUI-E305"
+    "r1ReviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+    "r2ReviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+    "beforeR1Mutations": 22,
+    "afterR1Mutations": 38,
+    "afterR2Mutations": 45,
+    "newlyCaughtR2Mutations": [
+      "MUT-39(R2-Sec8-BoolTrueToFalse):ASSERT_JS_EXEC_FORBIDDEN_FALSE",
+      "MUT-40(R2-Sec8-BoolFalseToTrue):ASSERT_JS_EXEC_FORBIDDEN_TRUE",
+      "MUT-41(R2-Sec8-BoolIdentity):ASSERT_IDENTITY_PRESERVED_FALSE",
+      "MUT-42(R2-CE-A):IUI-E305",
+      "MUT-43(R2-CE-B):IUI-E305",
+      "MUT-44(R2-CE-D):IUI-E305+ALLOW_COPY",
+      "MUT-45(R2-Sec5-ShallowCopy):IUI-E305"
     ]
   },
   "failedSamples": [],
@@ -477,10 +471,87 @@
       "originalCase": "IUI-C036",
       "mutation": "Replace <Text>{count.value}</Text> with <Text>{count.value++}</Text>",
       "expectedReason": "Render-expression purity rule must reject reactive mutation with IUI-E305",
-      "actualFailureLocation": "static_analyzer.mjs::walkEstree(render_expr)",
+      "actualFailureLocation": "static_analyzer.mjs::walkEstree(PURE_RENDER)",
       "actualErrorCode": "IUI-E305",
       "killed": true,
       "evidence": "jsxExec=BLOCKED_INVALID, diags=IUI-E305"
+    },
+    {
+      "id": "MUT-39",
+      "sectionRef": "R2-Sec8-BoolTrueToFalse",
+      "originalCase": "IUI-C126",
+      "mutation": "Flip intermediateExpectation.jsExecutionForbidden from true to false on unclosed JS prefix",
+      "expectedReason": "Bidirectional jsExecutionForbidden=false must reject prefix with DEFERRED_INCOMPLETE JS",
+      "actualFailureLocation": "run_node_validator.mjs::inspectPrefixExecutionRegions",
+      "actualErrorCode": "ASSERT_JS_EXEC_FORBIDDEN_FALSE",
+      "killed": true,
+      "evidence": "[prefix] jsExecutionForbidden=false violated: expected executable prefix with 0 DEFERRED_INCOMPLETE nodes, found deferred=1, eligibleBlocks=0, docExec=DEFERRED_INCOMPLETE"
+    },
+    {
+      "id": "MUT-40",
+      "sectionRef": "R2-Sec8-BoolFalseToTrue",
+      "originalCase": "IUI-C115",
+      "mutation": "Flip intermediateExpectation.jsExecutionForbidden from false to true on executable prefix",
+      "expectedReason": "Bidirectional jsExecutionForbidden=true must reject executable prefix with 0 deferred nodes",
+      "actualFailureLocation": "run_node_validator.mjs::inspectPrefixExecutionRegions",
+      "actualErrorCode": "ASSERT_JS_EXEC_FORBIDDEN_TRUE",
+      "killed": true,
+      "evidence": "[prefix] jsExecutionForbidden=true violated: found 0 DEFERRED_INCOMPLETE node(s), 3 ELIGIBLE top-level block(s), docExec=ELIGIBLE"
+    },
+    {
+      "id": "MUT-41",
+      "sectionRef": "R2-Sec8-BoolIdentity",
+      "originalCase": "IUI-C106",
+      "mutation": "Flip finalExpectation.identityPreservedForPreviewedNodes from true to false when IDs are preserved",
+      "expectedReason": "Bidirectional identityPreservedForPreviewedNodes=false must fail when all previewed IDs survived",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations(identity)",
+      "actualErrorCode": "ASSERT_IDENTITY_PRESERVED_FALSE",
+      "killed": true,
+      "evidence": "[identity] identityPreservedForPreviewedNodes=false violated: all 2 previewed JSX nodeIds were preserved identically"
+    },
+    {
+      "id": "MUT-42",
+      "sectionRef": "R2-CE-A",
+      "originalCase": "IUI-C033",
+      "mutation": "Alias state handle const t = x; t.value++; inside derived()",
+      "expectedReason": "Provenance tracker must preserve REACTIVE_HANDLE across aliases and reject with IUI-E305",
+      "actualFailureLocation": "static_analyzer.mjs::evalExpressionProvenance",
+      "actualErrorCode": "IUI-E305",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E305"
+    },
+    {
+      "id": "MUT-43",
+      "sectionRef": "R2-CE-B",
+      "originalCase": "IUI-C033",
+      "mutation": "Pass state handle x into bump(a) { a.value++; } from derived()",
+      "expectedReason": "Parameter-sensitive function summary must reject handle write with IUI-E305",
+      "actualFailureLocation": "static_analyzer.mjs::evaluateArgAgainstParamEffect",
+      "actualErrorCode": "IUI-E305",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E305"
+    },
+    {
+      "id": "MUT-44",
+      "sectionRef": "R2-CE-D",
+      "originalCase": "IUI-C028",
+      "mutation": "Pass live prices.value into cheapest(a) calling a.sort() vs spread copy [...prices.value]",
+      "expectedReason": "Live prices.value sort must reject IUI-E305 while [...prices.value] copy must stay COMMITTED",
+      "actualFailureLocation": "static_analyzer.mjs::evaluateArgAgainstParamEffect(freshDepth)",
+      "actualErrorCode": "IUI-E305+ALLOW_COPY",
+      "killed": true,
+      "evidence": "bad=REJECTED, good=COMMITTED"
+    },
+    {
+      "id": "MUT-45",
+      "sectionRef": "R2-Sec5-ShallowCopy",
+      "originalCase": "IUI-C028",
+      "mutation": "Spread-copy [...rows.value] then mutate shared element copy[0].price++ inside derived()",
+      "expectedReason": "Shallow copy freshDepth=1 steps down to freshDepth=0 on copy[0] and must reject IUI-E305",
+      "actualFailureLocation": "static_analyzer.mjs::stepMemberProv(freshDepth)",
+      "actualErrorCode": "IUI-E305",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E305"
     }
   ],
   "endToEndVerifyAllMutationProof": {
@@ -522,6 +593,23 @@
         "expectedKeywordsMatched": true,
         "nodeErrorExcerpt": "[{\"id\": \"IUI-C001\", \"category\": \"valid_complete\", \"errors\": [\"expectedRecovery.mode mismatch: expected=whole_document_reject actual=none\"]}]",
         "pythonErrorExcerpt": "[\"IUI-C001: Python expectedRecovery.mode mismatch expected=whole_document_reject actual=none\"]",
+        "killed": true
+      },
+      {
+        "id": "E2E-MUT-JS-EXEC-FORBIDDEN",
+        "targetCaseId": "IUI-C126",
+        "field": "intermediateExpectation.jsExecutionForbidden",
+        "mutation": "Flip IUI-C126.intermediateExpectation.jsExecutionForbidden from true to false in isolated temp corpus and run full verify_all.py",
+        "verifyAllExitCode": 1,
+        "failedStepsInChildVerifyAll": [
+          "node_reference_validator",
+          "python_cross_language_verifier"
+        ],
+        "caughtByNodeValidator": true,
+        "caughtByPythonVerifier": true,
+        "expectedKeywordsMatched": true,
+        "nodeErrorExcerpt": "[{\"id\": \"IUI-C126\", \"category\": \"streaming_prefix\", \"errors\": [\"[prefix] jsExecutionForbidden=false violated: expected executable prefix with 0 DEFERRED_INCOMPLETE nodes, found deferred=1, eligibleBlocks=0, docExec=DEFERRED_INCOMPLETE\"]}]",
+        "pythonErrorExcerpt": "[\"IUI-C126: Python jsExecutionForbidden=false violated (deferred=1, eligible=0)\"]",
         "killed": true
       }
     ]

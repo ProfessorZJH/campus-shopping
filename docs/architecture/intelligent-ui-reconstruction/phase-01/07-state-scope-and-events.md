@@ -58,16 +58,21 @@ Phase 01 AST 每个节点均携带结构化 `IdentityInfo`，与 `StateIdentity`
 
 ---
 
-## 3. R1 明确补充：四类执行上下文副作用权限矩阵与内建原语参数契约（P01-02 / P01-05）
+## 3. R1 / R2 明确补充：五类求值上下文副作用权限矩阵、引用来源追踪与内建原语契约
 
-### 3.1 四类上下文的副作用权限（直接与间接调用统一执行）
+### 3.1 五类求值上下文的统一副作用权限（直接、别名、参数传递与返回引用统一执行）
 
-| 上下文 | 典型位置 | 读取 `state`/`derived`/`resource` | 写 `state.value` / 调用 `batch()` | 写只读 `derived`/`resource` | 局部变量 `let` / 局部副本排序 |
+所有直接赋值、自增自减、数组原地变异、`Object.assign` 目标写入以及经函数参数/返回引用传播的间接写入，均按统一求值上下文裁决（详见 [23-independent-review-r2-response.md](23-independent-review-r2-response.md)）：
+
+| 上下文 | 典型位置 | 读取 `state`/`derived`/`resource` | 写 `state.value` / 原地变异 `state` / `batch()` | 写只读 `derived`/`resource`（含 `r.data`） | 局部遮蔽变量 / 独立副本排序 |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| **顶层初始化（`top_level_init`）** | `:::js` 块顶层语句（函数体外） | 允许 | **禁止（`IUI-E304`）** | **禁止（`IUI-E304`）** | 允许（禁止重赋 `const` -> `IUI-E401`） |
-| **派生计算（`derived`）** | `derived(() => ...)` 及其全部传递被调函数 | 允许 | **禁止（`IUI-E305`）** | **禁止（`IUI-E304`）** | 允许（严格区分局部遮蔽与状态别名） |
-| **渲染求值（`render_expr`）** | `<Text>{...}</Text>`、非事件属性 `<Slider min={...} />`、`.map()` 渲染体 | 允许 | **禁止（`IUI-E305`）** | **禁止（`IUI-E304`）** | 允许（杜绝隐式重渲染触发状态循环） |
-| **事件事务（`event_handler`）** | `onClick` / `onChange` / `onSubmit` / `onSort` / `onQuantityChange` 等回调及由其调用的辅助函数 | 允许 | **允许（原子事务提交）** | **禁止（`IUI-E304`）** | 允许 |
+| **`INITIALIZATION`** | `:::js` 块顶层初始化语句（不含延迟返回闭包） | 允许 | **禁止（`IUI-E304`）** | **禁止（`IUI-E304`）** | 允许（禁止重赋 `const` -> `IUI-E401`） |
+| **`PURE_DERIVED`** | `derived(() => ...)` 及其全部传递被调函数与参数转发链 | 允许 | **禁止（`IUI-E305`）** | **禁止（`IUI-E304`）** | 允许（按 `freshDepth` 区分浅拷贝外层操作与共享子对象修改） |
+| **`PURE_RENDER`** | `<Text>{...}</Text>`、模板插值、动态列表 `.map()` 渲染体 | 允许 | **禁止（`IUI-E305`）**（仅隔离违规 JSX 块，保留前序健康 JS 块） | **禁止（`IUI-E304`）** | 允许（杜绝渲染期隐式状态循环） |
+| **`PURE_PROP`** | 非事件组件属性（`<Slider max={...} />`、`<Table rows={...} />` 等） | 允许 | **禁止（`IUI-E305`）**（仅隔离违规 JSX 块） | **禁止（`IUI-E304`）** | 允许 |
+| **`EVENT_HANDLER`** | `onClick` / `onChange` / `onSubmit` / `onSort` / `onQuantityChange` 等合法事件回调及由其调用的辅助函数 | 允许 | **允许（原子事务提交）** | **禁止（`IUI-E304`）** | 允许 |
+
+> **关键约束**：同一辅助函数（如 `function bump(a) { a.value++; }`）绝不因"可修改状态"而在全局禁用；其在 `PURE_DERIVED`/`PURE_RENDER`/`PURE_PROP` 调用并传入响应式句柄/引用时被精准拒绝（`IUI-E305`），而在 `EVENT_HANDLER` 中合法放行。形参自身重赋值（`a = 10`）视为局部重绑定而非外部状态修改；静态分析同时依赖 **Phase 03 运行时只读写屏障** 对动态计算键与反射路径兜底。
 
 ### 3.2 内建原语参数数量、声明位置与不可变绑定规则
 
@@ -75,6 +80,6 @@ Phase 01 AST 每个节点均携带结构化 `IdentityInfo`，与 `StateIdentity`
 | :--- | :--- | :---: |
 | `state(init)` | 仅限 `:::js` 顶层 `const` 声明；**精确 1 个**无展开参数，且 `init` 须 JSON 可序列化 | `IUI-E304` |
 | `derived(() => expr)` | 仅限 `:::js` 顶层 `const` 声明；**精确 1 个**零参数纯函数（`params.length === 0`，对齐 EBNF `ArrowOrFnZeroArg`） | `IUI-E304` / `IUI-E305` / `IUI-E306` |
-| `batch(() => { ... })` | 仅限事件回调或辅助函数体；**精确 1 个**零参数函数；禁止于 `derived()`、`render_expr` 或顶层初始化调用 | `IUI-E304` / `IUI-E305` |
+| `batch(() => { ... })` | 仅限事件回调或辅助函数体；**精确 1 个**零参数函数；禁止于 `PURE_DERIVED`/`PURE_RENDER`/`PURE_PROP`/`INITIALIZATION` 调用 | `IUI-E304` / `IUI-E305` |
 | `resource(kind, params?)` | 仅限 `:::js` 顶层 `const` 声明；**1 或 2 个**无展开参数，`kind` 须属白名单且 `params` 为静态对象（禁止外链 URL） | `IUI-E406` |
 | `const` 绑定不可重赋值 | 禁止对 `const` / `state` / `derived` / `resource` / `function` 绑定本身执行赋值（`k = 2`）、解构重写或自增自减（`k++`） | `IUI-E401` |

@@ -149,6 +149,44 @@ def derive_actual_recovery_mode_py(final_ast: dict[str, Any], prefix_ast: dict[s
     return "none"
 
 
+def inspect_prefix_execution_regions_py(prefix_ast: dict[str, Any]) -> dict[str, int]:
+    """Independent Python node-region execution inspection for bidirectional jsExecutionForbidden check."""
+    unclosed_eligible = 0
+    deferred = 0
+    eligible_top = 0
+
+    def walk(node: dict[str, Any]) -> None:
+        nonlocal unclosed_eligible, deferred
+        ntype = node.get("type")
+        ex = node.get("executionEligibility")
+        if ntype == "JavaScriptBlock" and not node.get("closed") and ex == "ELIGIBLE":
+            unclosed_eligible += 1
+        if ntype == "PendingNode" and ex == "ELIGIBLE":
+            unclosed_eligible += 1
+        if ex == "DEFERRED_INCOMPLETE":
+            deferred += 1
+        for a in node.get("attributes", []):
+            if a.get("executionEligibility") == "DEFERRED_INCOMPLETE":
+                deferred += 1
+        for ev in node.get("events", []):
+            if ev.get("completionStatus") == "PENDING" and ev.get("executionEligibility") == "ELIGIBLE":
+                unclosed_eligible += 1
+            if ev.get("executionEligibility") == "DEFERRED_INCOMPLETE":
+                deferred += 1
+        for ch in node.get("children", []):
+            walk(ch)
+
+    for ch in prefix_ast.get("children", []):
+        if ch.get("type") in ("JavaScriptBlock", "JSXElement", "JSXFragment") and ch.get("executionEligibility") == "ELIGIBLE":
+            eligible_top += 1
+        walk(ch)
+    return {
+        "unclosed_eligible": unclosed_eligible,
+        "deferred": deferred,
+        "eligible_top": eligible_top,
+    }
+
+
 def verify_ebnf_grammar(ebnf_path: Path) -> dict[str, Any]:
     text = ebnf_path.read_text(encoding="utf-8")
     no_comments = re.sub(r"\(\*.*?\*\)", "", text, flags=re.S)
@@ -514,12 +552,38 @@ def main() -> int:
 
         if case_def["category"] == "streaming_prefix":
             fe = case_def.get("finalExpectation", {})
+            ie = case_def.get("intermediateExpectation", {})
             ui_cnt = sum(1 for ch in c_ast.get("children", []) if ch.get("type") in ("JSXElement", "JSXFragment"))
             js_cnt = sum(1 for ch in c_ast.get("children", []) if ch.get("type") == "JavaScriptBlock")
             if "uiBlockCount" in fe and ui_cnt != fe["uiBlockCount"]:
                 errors.append(f"{cid}: Python finalExpectation.uiBlockCount expected={fe['uiBlockCount']} actual={ui_cnt}")
             if "jsBlockCount" in fe and js_cnt != fe["jsBlockCount"]:
                 errors.append(f"{cid}: Python finalExpectation.jsBlockCount expected={fe['jsBlockCount']} actual={js_cnt}")
+            if p_ast is not None and "jsExecutionForbidden" in ie:
+                info = inspect_prefix_execution_regions_py(p_ast)
+                if info["unclosed_eligible"] > 0:
+                    errors.append(f"{cid}: Python SECURITY VIOLATION unclosed/pending JS marked ELIGIBLE")
+                if ie["jsExecutionForbidden"] is True:
+                    if (info["deferred"] == 0 and info["eligible_top"] > 0) or p_ast.get("executionEligibility") == "ELIGIBLE":
+                        errors.append(f"{cid}: Python jsExecutionForbidden=true violated (deferred={info['deferred']}, eligible={info['eligible_top']})")
+                elif ie["jsExecutionForbidden"] is False:
+                    if info["deferred"] > 0 or info["eligible_top"] == 0:
+                        errors.append(f"{cid}: Python jsExecutionForbidden=false violated (deferred={info['deferred']}, eligible={info['eligible_top']})")
+            if p_ast is not None and isinstance(fe.get("identityPreservedForPreviewedNodes"), bool):
+                def _collect_jsx_ids(nodes: list[dict[str, Any]]) -> list[str]:
+                    out: list[str] = []
+                    for n in nodes:
+                        if n.get("type") in ("JSXElement", "JSXFragment"):
+                            out.append(n["identity"]["nodeId"])
+                            out.extend(_collect_jsx_ids(n.get("children", [])))
+                    return out
+                pre_ids = _collect_jsx_ids(p_ast.get("children", []))
+                fin_ids = set(_collect_jsx_ids(c_ast.get("children", [])))
+                missing_ids = [pid for pid in pre_ids if pid not in fin_ids]
+                if fe["identityPreservedForPreviewedNodes"] is True and (len(pre_ids) == 0 or len(missing_ids) > 0):
+                    errors.append(f"{cid}: Python identityPreservedForPreviewedNodes=true violated (missing={missing_ids})")
+                elif fe["identityPreservedForPreviewedNodes"] is False and len(pre_ids) > 0 and len(missing_ids) == 0:
+                    errors.append(f"{cid}: Python identityPreservedForPreviewedNodes=false violated (all {len(pre_ids)} preserved)")
 
     for cid, p_ast in bundle["streamingPrefixes"].items():
         asts_checked += 1
@@ -540,7 +604,9 @@ def main() -> int:
 
     report = {
         "specVersion": "1.0.0",
-        "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+        "r1ReviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+        "r2ReviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+        "reviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
         "generatedAtUtc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "validatorRuntime": f"python {sys.version.split()[0]} (jsonschema Draft202012Validator)",
         "ebnfVerification": ebnf_report,

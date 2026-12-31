@@ -1,11 +1,11 @@
 {
   "specVersion": "1.0.0",
   "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
-  "workingTreeHeadCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
   "sourceDigest": {
     "algorithm": "sha256",
-    "fileCount": 18,
-    "digest": "2bdf26552d84c6786c52db48fbd43ca70f33abdf553a374fd4598c90a0770214"
+    "fileCount": 19,
+    "digest": "bc2ccebea8c2a23e95c3c28e7dc2684b66bc832768742399975a78c81f911f27"
   },
   "dependencyVersions": {
     "node": "v22.16.0",
@@ -15,7 +15,7 @@
     "ajv-formats": "3.0.1"
   },
   "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_static_semantics_tests.mjs",
-  "generatedAtUtc": "2026-12-31T14:27:27.783Z",
+  "generatedAtUtc": "2026-12-31T15:18:40.912Z",
   "unverifiedScope": [
     "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
     "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",

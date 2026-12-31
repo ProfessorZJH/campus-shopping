@@ -25,4 +25,15 @@
 | **15** | **稳定身份来源** | 按 `IdentityInfo` 生成确定性层次 ID（`blockId`, `parentScopePath`, `localKey`, `componentType`, `nodeId`, `stateDeclarationId`），直接映射至 Phase 00 5 元组 `StateIdentity`。 |
 | **16** | **状态声明生命周期** | 区分 `document` 级与 `block` 级状态槽；显式禁止重复初始化覆盖用户状态；验证 `state()` 初值可序列化、`derived()` 纯函数无环、`bind` 仅绑定可写 `state`。 |
 | **17** | **任意分片等价不变量** | 对任意合法或非法文档，采用 `whole`、`single_byte`、`utf8_char`、`seeded_random` 与 `syntax_boundary_cut` 五种字节分片流式推入后的最终 AST、诊断、偏移与提交边界 **`MUST` 100% 逐字节一致**。 |
-| **18** | **强制接入的一致性夹具** | Phase 02 CI 必须直接接入以下 Phase 01 冻结资产并全部 100% 通过：<br/>- [spec/language.ebnf](spec/language.ebnf) & [spec/ast.schema.json](spec/ast.schema.json) & [spec/component-registry.json](spec/component-registry.json) & [spec/diagnostic.schema.json](spec/diagnostic.schema.json)<br/>- [examples/complex-examples.json](examples/complex-examples.json)（12 组 × 5 分片）<br/>- [fixtures/conformance-corpus.json](fixtures/conformance-corpus.json)（126 样本 × 5 分片 + 30 流式前缀）<br/>- [fixtures/streaming-golden-prefixes.json](fixtures/streaming-golden-prefixes.json)（3 组 14 步）<br/>- 同时在 Phase 02 新增 `1KB / 4KB / 16KB / 64KB / 256KB` 真实 $O(\Delta n)$ 吞吐与内存复杂度门禁。 |
+| **18** | **强制接入的一致性夹具** | Phase 02 CI 必须直接接入以下 Phase 01 冻结资产并全部 100% 通过：<br/>- [spec/language.ebnf](spec/language.ebnf) & [spec/ast.schema.json](spec/ast.schema.json) & [spec/component-registry.json](spec/component-registry.json) & [spec/diagnostic.schema.json](spec/diagnostic.schema.json)<br/>- [examples/complex-examples.json](examples/complex-examples.json)（12 组 × 5 分片）<br/>- [fixtures/conformance-corpus.json](fixtures/conformance-corpus.json)（126 样本 × 5 分片 + 30 流式前缀）<br/>- [fixtures/streaming-golden-prefixes.json](fixtures/streaming-golden-prefixes.json)（3 组 14 步）<br/>- R1/R2 专项回归套件：`run_exhaustive_prefix_tests.mjs`、`run_static_semantics_tests.mjs`、`run_reactive_provenance_tests.mjs`（26 场景）与 `run_mutation_tests.mjs`（45 变异）<br/>- 同时在 Phase 02 新增 `1KB / 4KB / 16KB / 64KB / 256KB` 真实 $O(\Delta n)$ 吞吐与内存复杂度门禁。 |
+
+---
+
+## 2. R2 静态来源分析与 Phase 03 运行时写屏障交接约束
+
+Phase 02 服务端增量编译器在实现静态语义子阶段时，必须完整继承并不得弱化 R2 冻结的来源追踪与上下文权限契约（详见 [07-state-scope-and-events.md](07-state-scope-and-events.md) 与 [13-security-model.md](13-security-model.md)）：
+
+1. **统一来源追踪与 `freshDepth` 代数**：必须追踪 `REACTIVE_HANDLE`（含多层别名与容器包裹）、`REACTIVE_VALUE_REF(freshDepth)`（区分 `0` 实时引用、`1` 单层浅拷贝与 `2` 显式对象映射克隆）、`PARAM_REF` 与词法遮蔽；不得退化为仅按变量名或仅检查直接 `.value` 写入。
+2. **参数相关函数摘要与有限不动点**：必须支持单/多参数重命名、换序、跨块调用、返回可变引用、延迟闭包工厂以及递归环路有限步终止，并区分形参自身重赋值（合法）与写入实参指向对象（按实参来源裁决）。
+3. **五类上下文统一权限**：同一辅助函数在 `PURE_DERIVED`/`PURE_RENDER`/`PURE_PROP` 拒绝响应式写入（`IUI-E305`，JSX 块局部隔离不丢弃前序健康 JS 块），在 `EVENT_HANDLER` 放行合法 `state` 写入，而 `derived`/`resource`（含 `resource.data`）写入在全部上下文拒绝（`IUI-E304`）。
+4. **节点区域级执行资格与 Phase 03 写屏障协同**：前序已闭合健康控件与后续未闭合 JS 块必须按节点级独立标记 `executionEligibility`（禁止以整文档状态抹杀已就绪前序交互或放行未闭合尾部 JS）；对无法静态证明的动态引用/计算键保留 `RUNTIME_VALIDATION_REQUIRED` 契约，交由 Phase 03 QuickJS-NG WASM 运行时只读写屏障强制兜底。

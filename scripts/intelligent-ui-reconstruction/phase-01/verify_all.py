@@ -1,24 +1,26 @@
 #!/usr/bin/env python3
-"""One-command offline verification suite for Phase 01 R1 (IUI Language Specification v1.0).
+"""One-command offline verification suite for Phase 01 R2 (IUI Language Specification v1.0).
 
 Executes with ZERO external API calls, ZERO MySQL, ZERO Java service, ZERO model JS execution:
 1. Node.js offline reference recognizer, Ajv Draft 2020-12 schema checks, 12 examples x 5 chunkings,
    3 golden streaming prefix progressions (14 steps), 126 corpus cases x 5 chunkings + 30 stitched
-   [prefix, continuation] runs, independent recovery mode derivation, and 100% assertion field
-   coverage audit (unconsumedNormativeCount === 0).
+   [prefix, continuation] runs, independent recovery mode derivation, bidirectional node-region-aware
+   boolean assertions, and 100% assertion field coverage audit (unconsumedNormativeCount === 0).
 2. Exhaustive valid streaming prefix suite (95,319 real prefixes across JS UTF-16, Unicode code points,
    and raw UTF-8 byte boundaries + 18 completed-invalid negative controls).
 3. Static semantics & EBNF grammar conformance suite (P01-02 indirect side-effects, P01-04 registry-driven
-   component static typing, P01-05 builtin arity / const immutability / 4-context purity, 17-row EBNF matrix).
-4. Python independent cross-language Draft 2020-12 schema, EBNF reachability, UTF-8 byte-span,
-   independent continuation + recovery mode checks, deduplication, and 34-tag coverage verifier.
-5. 38 anti-self-verification mutation tests (22 original + 16 R1 semantic mutations).
-6. Genuine End-to-End verify_all.py Mutation Proof on isolated temporary copies of conformance-corpus.json:
+   component static typing, P01-05 builtin arity / const immutability / 5-context purity, 17-row EBNF matrix).
+4. R2 Reactive provenance & parameter-sensitive side-effect suite (47 cases across all 26 scenarios).
+5. Python independent cross-language Draft 2020-12 schema, EBNF reachability, UTF-8 byte-span,
+   independent continuation + recovery mode + bidirectional boolean checks, deduplication, and 34-tag coverage verifier.
+6. 45 anti-self-verification mutation tests (22 original + 16 R1 + 7 R2 semantic & boolean mutations).
+7. Genuine End-to-End verify_all.py Mutation Proof on isolated temporary copies of conformance-corpus.json:
    - Mutating IUI-C097.continuation -> "WRONG" MUST cause full verify_all.py to exit non-zero (1).
    - Mutating IUI-C001.expectedRecovery.mode -> "whole_document_reject" MUST cause full verify_all.py to exit non-zero (1).
+   - Flipping IUI-C126.intermediateExpectation.jsExecutionForbidden -> false MUST cause full verify_all.py to exit non-zero (1).
    - Golden fixtures are verified byte-identical via SHA-256 before & after; temp copies are always removed.
-7. Phase 00 13-phase governance & 16-capability matrix verifier.
-8. Writes consolidated machine-readable report to results/phase01_validation_report.json.
+8. Phase 00 13-phase governance & 16-capability matrix verifier.
+9. Writes consolidated machine-readable report to results/phase01_validation_report.json.
 """
 from __future__ import annotations
 
@@ -94,6 +96,16 @@ def run_e2e_verify_all_mutation_proofs() -> dict[str, Any]:
                 doc, "IUI-C001", lambda c: c["expectedRecovery"].__setitem__("mode", "whole_document_reject")
             ),
         },
+        {
+            "id": "E2E-MUT-JS-EXEC-FORBIDDEN",
+            "targetCaseId": "IUI-C126",
+            "field": "intermediateExpectation.jsExecutionForbidden",
+            "mutation": "Flip IUI-C126.intermediateExpectation.jsExecutionForbidden from true to false in isolated temp corpus and run full verify_all.py",
+            "expectedFailureKeywords": ["jsExecutionForbidden", "IUI-C126"],
+            "apply": lambda doc: _mutate_case(
+                doc, "IUI-C126", lambda c: c["intermediateExpectation"].__setitem__("jsExecutionForbidden", False)
+            ),
+        },
     ]
 
     tmp_root = Path(tempfile.mkdtemp(prefix="iui_phase01_e2e_mut_"))
@@ -161,7 +173,7 @@ def run_e2e_verify_all_mutation_proofs() -> dict[str, Any]:
                 "killed": killed,
             }
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
             proof_results = list(pool.map(execute_one, mutations_spec))
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
@@ -237,6 +249,11 @@ def main() -> int:
             SCRIPTS_PHASE01_DIR,
         ),
         (
+            "reactive_provenance_suite_r2",
+            ["node", "src/run_reactive_provenance_tests.mjs", "--results-dir", str(results_dir)],
+            SCRIPTS_PHASE01_DIR,
+        ),
+        (
             "python_cross_language_verifier",
             [
                 sys.executable,
@@ -253,7 +270,7 @@ def main() -> int:
             SCRIPTS_PHASE01_DIR,
         ),
         (
-            "mutation_test_suite_38",
+            "mutation_test_suite_45",
             ["node", "src/run_mutation_tests.mjs", "--results-dir", str(results_dir)],
             SCRIPTS_PHASE01_DIR,
         ),
@@ -295,6 +312,7 @@ def main() -> int:
     cov_rep = read_if(results_dir / "assertion-field-coverage-report.json")
     pref_rep = read_if(results_dir / "exhaustive-prefix-report.json")
     sem_rep = read_if(results_dir / "static-semantics-report.json")
+    prov_rep = read_if(results_dir / "reactive-provenance-report.json")
     gcm_rep = read_if(results_dir / "grammar-conformance-report.json")
     py_rep = read_if(results_dir / "python_cross_language_report.json")
     mut_rep = read_if(results_dir / "mutation-test-report.json")
@@ -316,6 +334,7 @@ def main() -> int:
         and bool(cov_rep.get("allPassed"))
         and bool(pref_rep.get("allPassed"))
         and bool(sem_rep.get("allPassed"))
+        and bool(prov_rep.get("allPassed"))
         and bool(gcm_rep.get("allPassed"))
         and bool(py_rep.get("allPassed"))
         and bool(mut_rep.get("allKilled"))
@@ -324,9 +343,11 @@ def main() -> int:
 
     consolidated = {
         "specVersion": "1.0.0",
-        "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+        "r1ReviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+        "r2ReviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+        "reviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
         "generatedAtUtc": dt.datetime.now(dt.timezone.utc).isoformat(),
-        "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification (R1 Remediated)",
+        "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification (R2 Remediated)",
         "offlineOnly": True,
         "executesModelJs": False,
         "allPassed": all_passed,
@@ -348,6 +369,7 @@ def main() -> int:
             "exhaustiveExamples12PrematureErrorsBeforeAfter": f"{pref_rep.get('beforeAfterComparison', {}).get('examples12JsUtf16', {}).get('beforePrematureErrorPrefixes', 425)} -> {pref_rep.get('beforeAfterComparison', {}).get('examples12JsUtf16', {}).get('afterPrematureErrorPrefixes', -1)}",
             "exhaustiveNegativeControlsPassed": f"{pref_rep.get('streamingCredibilityDimensions', {}).get('G_completedInvalidRejection', {}).get('passedRuns', 0)}/{pref_rep.get('streamingCredibilityDimensions', {}).get('G_completedInvalidRejection', {}).get('totalNegativeControlRuns', 0)}",
             "staticSemanticsPassed": f"{sem_rep.get('sampleCounts', {}).get('passed', 0)}/{sem_rep.get('sampleCounts', {}).get('total', 0)}",
+            "reactiveProvenanceR2Passed": f"{prov_rep.get('sampleCounts', {}).get('passed', 0)}/{prov_rep.get('sampleCounts', {}).get('totalCases', 0)} ({prov_rep.get('sampleCounts', {}).get('scenariosCoveredCount', 0)}/26 scenarios)",
             "grammarConformanceMatrixPassed": f"{gcm_rep.get('sampleCounts', {}).get('passedGroups', 0)}/{gcm_rep.get('sampleCounts', {}).get('totalProductionGroups', 0)}",
             "pythonIndependentAstsValidated": py_rep.get("independentAstChecks", {}).get("totalAstsValidatedByPython", 0),
             "pythonIndependentContinuationChecks": py_rep.get("independentAstChecks", {}).get("independentContinuationChecksPassed", 0),
