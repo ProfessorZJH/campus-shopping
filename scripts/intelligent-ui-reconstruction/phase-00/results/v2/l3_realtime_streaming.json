@@ -1,0 +1,1358 @@
+{
+  "schemaVersion": "phase00-l3-realtime/2.0",
+  "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+  "executedAtUtc": "2026-12-31T07:55:52.884795+00:00",
+  "requestedModel": "gpt-4.1",
+  "tasksExecuted": [
+    "B01",
+    "D01",
+    "E01"
+  ],
+  "e03CompanionNote": "E03 real Java+MySQL price-drift quoteVersion rejection and re-confirmation are verified at L4 in results/v2/l4_java_mysql_e02_e03.json.",
+  "totalSpendUsd": 0.177848,
+  "runs": [
+    {
+      "taskId": "B01",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 7808,
+      "completionTokens": 1188,
+      "estimatedCostUsd": 0.02512,
+      "status": "FAIL",
+      "reason": "model_emitted_single_ui_block: model emitted only 1 :::iui block under single-block prompt (0 tail leaks).",
+      "capabilityClassification": "unavailable_in_current_impl",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 66,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 17.66,
+        "t3ModelFirstTokenMs": 3638.59,
+        "t4FirstSyntaxMs": 3996.89,
+        "t5FirstValidCompileMs": 4061.87,
+        "t7FirstVisibleUiMs": 7964.48,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 10682.56,
+        "t11FinalStableMs": 10825.09
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": false,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "B01",
+        "preText": "已为你梳理了本轮饮品采购的预算分配思路，可先调整预算上限，再下拉查看各款商品的详细参数与对比。\n\n\nCompile diagnostic\nExpected corresponding JSX closing tag for <p>. (18:71)\n¥11.50\n已选 3 款 · 3 件\n放弃\n确认加入购物车\n\n预算部分建议优先根据实际需求设定上限，避免超支；商品选择上三款饮品各有侧重，水适合日常补水，乌龙茶和可乐零度则兼顾口感与无糖需求，当前默认组合合计 ¥11.50。可随时在上方调整预算或商品件数，确认后仅加入购物车，不会自动下单或付款。",
+        "preAmountsYuan": [
+          11.5,
+          11.5
+        ],
+        "preAuthBarYuan": 11.5,
+        "sliderCount": 0,
+        "buttonCount": 2,
+        "checkboxCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 1,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "multi_block",
+        "b01Taxonomy": {
+          "rawModelIuiBlockCount": 1,
+          "parserUiEnds": 1,
+          "modelEmittedSingleUiBlock": true,
+          "modelEmittedTwoBlocksParserDroppedSecond": false,
+          "secondBlockRenderedAsProse": false,
+          "browserRenderedSingleBlock": true,
+          "bothBlocksRendered": false,
+          "bothBlocksInteractive": false
+        }
+      },
+      "domNodeCount": 34
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 6868,
+      "completionTokens": 1093,
+      "estimatedCostUsd": 0.02248,
+      "status": "PASS",
+      "reason": "Mid-stream budget slider edit survived stream completion and updated dependent display for 2 inputs.",
+      "capabilityClassification": "supported_and_verified",
+      "strictSemanticInteractionPass": true,
+      "liveFramesPushedDuringStream": 85,
+      "concurrentMidStreamEdit": {
+        "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+        "streamStillOpenAtEdit": true,
+        "framesArrivedBeforeEdit": 48,
+        "setMidStreamValue": "170",
+        "afterStreamEndBeforeRemountValue": "170",
+        "afterDoneValue": "170",
+        "preservedPostDone": true,
+        "framesArrivedAfterEdit": 37
+      },
+      "timings": {
+        "t2ModelReqMs": 19.55,
+        "t3ModelFirstTokenMs": 3504.12,
+        "t4FirstSyntaxMs": 3787.81,
+        "t5FirstValidCompileMs": 3865.64,
+        "t7FirstVisibleUiMs": 8703.33,
+        "t9MidStreamConcurrentInteractiveMs": 9804.87,
+        "t10LastTokenMs": 12271.25,
+        "t11FinalStableMs": 12431.0
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "D01",
+        "preText": "本轮已锁定「无糖饮料」方案，支持拖动预算滑块（50–200元）和调整每款饮料件数，所有金额与预算占用将实时联动。\n\n\n\n无糖饮料预算工作台\n\n预算 ¥170 · 占用 6%\n\n本轮预算上限\n170元\n\n东方树叶无糖乌龙茶 500ml\n\n500ml/瓶 · 0糖0脂 · 库存 32\n\n¥5.50\n\n1\n\n可口可乐零度无糖汽水 500ml\n\n500ml/瓶 · 0糖 · 库存 26\n\n¥4.00\n\n1\n清单合计\n¥9.50\n预算余量\n¥160.50\n¥9.50\n已选 2 款 · 2 件\n放弃\n确认加入购物车\n\n两款饮料分别适合喜欢无糖茶或汽水的同学，当前默认组合合计 ¥9.50，预算和件数均可在上方灵活调整，超预算时会有红色提示。确认后仅加入购物车，不会自动下单或付款。",
+        "preAmountsYuan": [
+          170.0,
+          5.5,
+          4.0,
+          9.5,
+          160.5,
+          9.5,
+          9.5
+        ],
+        "preAuthBarYuan": 9.5,
+        "sliderCount": 1,
+        "buttonCount": 6,
+        "checkboxCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 50,
+            "max": 200,
+            "step": 5,
+            "value": 170,
+            "label": "本轮预算上限 170元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "",
+            "aria": "减少",
+            "context": "¥5.50 1"
+          },
+          {
+            "idx": 1,
+            "text": "",
+            "aria": "增加",
+            "context": "¥5.50 1"
+          },
+          {
+            "idx": 2,
+            "text": "",
+            "aria": "减少",
+            "context": "¥4.00 1"
+          },
+          {
+            "idx": 3,
+            "text": "",
+            "aria": "增加",
+            "context": "¥4.00 1"
+          },
+          {
+            "idx": 4,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 5,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "post_done_slider_165",
+            "input": 165,
+            "actualSliderVal": 165,
+            "dependentTextContains165": true,
+            "eventToDomMs": 13,
+            "eventToPaintMs": 39
+          },
+          {
+            "step": 2,
+            "label": "post_done_slider_135",
+            "input": 135,
+            "actualSliderVal": 135,
+            "dependentTextContains135": true,
+            "eventToDomMs": 14.8,
+            "eventToPaintMs": 41
+          }
+        ],
+        "earlyEditRecord": {
+          "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+          "streamStillOpenAtEdit": true,
+          "framesArrivedBeforeEdit": 48,
+          "setMidStreamValue": "170",
+          "afterStreamEndBeforeRemountValue": "170",
+          "afterDoneValue": "170",
+          "preservedPostDone": true,
+          "framesArrivedAfterEdit": 37
+        },
+        "probeKind": "d01_budget_slider"
+      },
+      "domNodeCount": 82
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "length",
+      "promptTokens": 6207,
+      "completionTokens": 1400,
+      "estimatedCostUsd": 0.023614,
+      "status": "FAIL",
+      "reason": "NO_SKU_QUANTITY_CONTROLS: zero visible increment buttons found.",
+      "capabilityClassification": "generation_failed_this_run",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 80,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 16.51,
+        "t3ModelFirstTokenMs": 2776.98,
+        "t4FirstSyntaxMs": 3000.22,
+        "t5FirstValidCompileMs": 3079.42,
+        "t7FirstVisibleUiMs": 10466.95,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 12529.92,
+        "t11FinalStableMs": 12662.32
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "E01",
+        "preText": "本轮已为六人宿舍锁定四款无糖不辣商品，预算上限120元，可随时调整每款数量，实时查看人均花费与预算占用。\n\n\n\n六人宿舍预算工作台\n\n预算 ¥120 · 预算内\n\n预算已用\n¥53.30\n占用 44%\n人均花费\n¥8.88\n预算余量\n¥66.70\n¥53.30\n已选 4 款 · 4 件\n放弃\n确认加入购物车",
+        "preAmountsYuan": [
+          120.0,
+          53.3,
+          8.88,
+          66.7,
+          53.3
+        ],
+        "preAuthBarYuan": 53.3,
+        "sliderCount": 0,
+        "buttonCount": 2,
+        "checkboxCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 1,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping",
+        "authoritativeUnitPricesYuan": [
+          4.0,
+          5.5,
+          18.9,
+          24.9
+        ],
+        "matchedPlusButtons": 0,
+        "matchedMinusButtons": 0
+      },
+      "domNodeCount": 47
+    },
+    {
+      "taskId": "B01",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 5920,
+      "completionTokens": 502,
+      "estimatedCostUsd": 0.015856,
+      "status": "FAIL",
+      "reason": "model_emitted_single_ui_block: model emitted only 1 :::iui block under single-block prompt (0 tail leaks).",
+      "capabilityClassification": "unavailable_in_current_impl",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 31,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 20.07,
+        "t3ModelFirstTokenMs": 3445.8,
+        "t4FirstSyntaxMs": 3909.08,
+        "t5FirstValidCompileMs": 3943.07,
+        "t7FirstVisibleUiMs": 4333.76,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 6236.83,
+        "t11FinalStableMs": 6326.63
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "B01",
+        "preText": "在制定校园饮品采购预算时，建议先根据实际需求设定合理的预算上限，这样可以更好地控制花费并灵活调整选择。\n\n\n饮品采购预算思路\n\n建议先设定预算上限，再根据口味和健康需求灵活选择商品。\n\n预算调节区\n\n拖动滑块可实时调整预算上限，方便按需试算。\n\n预算上限\n花费基准 ¥11.50\n30元\n花费 ¥11.5\n商品选择说明\n\n本次对比涵盖三款常见校内饮品，均为无糖或低热量，适合日常解渴和健康需求。\n\n商品\n\t\n规格\n\t\n门店\n\t\n单价\n\t\n库存\n\n农夫山泉饮用天然水\t550ml/瓶\t东区二号生活超市\t2\t48\n东方树叶无糖乌龙茶\t500ml/瓶 · 0糖0脂\t东区二号生活超市\t5.5\t32\n可口可乐零度无糖汽水\t500ml/瓶 · 0糖\t东区二号生活超市\t4\t26\n¥0.00\n已选 0 款 · 0 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n预算滑块和商品对比表已分区展示，方便你先规划花费再按需挑选饮品，三款饮品均为校内热销且库存充足。",
+        "preAmountsYuan": [
+          11.5,
+          11.5,
+          0.0
+        ],
+        "preAuthBarYuan": 0.0,
+        "sliderCount": 0,
+        "buttonCount": 1,
+        "checkboxCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "multi_block",
+        "b01Taxonomy": {
+          "rawModelIuiBlockCount": 1,
+          "parserUiEnds": 1,
+          "modelEmittedSingleUiBlock": true,
+          "modelEmittedTwoBlocksParserDroppedSecond": false,
+          "secondBlockRenderedAsProse": false,
+          "browserRenderedSingleBlock": true,
+          "bothBlocksRendered": false,
+          "bothBlocksInteractive": false
+        }
+      },
+      "domNodeCount": 97
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 5785,
+      "completionTokens": 386,
+      "estimatedCostUsd": 0.014658,
+      "status": "FAIL",
+      "reason": "EARLY_STREAM_EDIT_LOST_POST_DONE: early={'mode': 'L3_REALTIME_CONCURRENT_STREAM_EDIT', 'streamStillOpenAtEdit': True, 'framesArrivedBeforeEdit': 12, 'setMidStreamValue': '170', 'afterStreamEndBeforeRemountValue': '170', 'afterDoneValue': '170', 'preservedPostDone': True, 'framesArrivedAfterEdit': 2}.",
+      "capabilityClassification": "unavailable_in_current_impl",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 14,
+      "concurrentMidStreamEdit": {
+        "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+        "streamStillOpenAtEdit": true,
+        "framesArrivedBeforeEdit": 12,
+        "setMidStreamValue": "170",
+        "afterStreamEndBeforeRemountValue": "170",
+        "afterDoneValue": "170",
+        "preservedPostDone": true,
+        "framesArrivedAfterEdit": 2
+      },
+      "timings": {
+        "t2ModelReqMs": 23.09,
+        "t3ModelFirstTokenMs": 3092.19,
+        "t4FirstSyntaxMs": 3481.33,
+        "t5FirstValidCompileMs": 3531.61,
+        "t7FirstVisibleUiMs": 3685.67,
+        "t9MidStreamConcurrentInteractiveMs": 4661.13,
+        "t10LastTokenMs": 6090.31,
+        "t11FinalStableMs": 6213.35
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "D01",
+        "preText": "已为你锁定总预算滑块与两款无糖饮料的实时清单，预算额度和合计金额会同步更新。\n\n\n无糖饮料预算工作台\n\n拖动预算滑块，灵活调整饮品件数\n\n当前预算\n¥170.00\n商品合计\n¥9.50\n剩余预算 (94%)\n¥160.50\n预算上限\n170元\n东方树叶无糖乌龙茶 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32\n¥5.50\n−\n1\n+\n可口可乐零度无糖汽水 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26\n¥4.00\n−\n1\n+\n¥9.50\n已选 2 款 · 2 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n两款饮料均为无糖配方，适合控糖或解腻，预算和件数可随时调整，合计金额实时同步。",
+        "preAmountsYuan": [
+          170.0,
+          9.5,
+          160.5,
+          5.5,
+          5.5,
+          4.0,
+          4.0,
+          9.5
+        ],
+        "preAuthBarYuan": 9.5,
+        "sliderCount": 0,
+        "buttonCount": 6,
+        "checkboxCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "−",
+            "aria": "减少",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 1,
+            "text": "+",
+            "aria": "增加",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 2,
+            "text": "−",
+            "aria": "减少",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "+",
+            "aria": "增加",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 5,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": {
+          "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+          "streamStillOpenAtEdit": true,
+          "framesArrivedBeforeEdit": 12,
+          "setMidStreamValue": "170",
+          "afterStreamEndBeforeRemountValue": "170",
+          "afterDoneValue": "170",
+          "preservedPostDone": true,
+          "framesArrivedAfterEdit": 2
+        },
+        "probeKind": "d01_budget_slider"
+      },
+      "domNodeCount": 89
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 5898,
+      "completionTokens": 706,
+      "estimatedCostUsd": 0.017444,
+      "status": "PASS",
+      "reason": "Authoritative total progressed by exact catalog SKU price +5.50 twice (62.80->68.30->73.80) and reversed cleanly.",
+      "capabilityClassification": "supported_and_verified",
+      "strictSemanticInteractionPass": true,
+      "liveFramesPushedDuringStream": 24,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 19.29,
+        "t3ModelFirstTokenMs": 2672.36,
+        "t4FirstSyntaxMs": 3030.34,
+        "t5FirstValidCompileMs": 3041.25,
+        "t7FirstVisibleUiMs": 3296.72,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 7794.61,
+        "t11FinalStableMs": 8136.02
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "E01",
+        "preText": "为六人宿舍定制的可调采购方案如下，已兼顾无糖与不辣需求，预算与人均花费实时同步。\n\n\n六人宿舍采购 · 兼顾无糖与不辣\n\n东区二号生活超市、学苑零食铺 · 满足无糖/不辣需求\n\n当前预算\n¥120.00\n商品合计 · 人均 ¥10.47\n¥62.80\n剩余预算 (48%)\n¥57.20\n群收款实算：人均 ¥10.46（其中 4 人 ¥10.47）\n复制群 AA 账单\n总预算上限\n花费基准 ¥62.80\n120元\n花费 ¥62.8\n跨 2 店自提\n少跑一趟 · 并为同店\n东区二号生活超市（5件）\n营业中 · 到店即取\n学苑零食铺（1件）\n营业中 · 到店即取\n东方树叶无糖乌龙茶 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32\n¥11.00\n¥5.50 × 2\n−\n2\n+\n可口可乐零度无糖汽水 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26\n¥8.00\n¥4.00 × 2\n−\n2\n+\n伊利纯牛奶宿舍六连包 250ml×6\n东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15\n¥18.90\n−\n1\n+\n三只松鼠原味每日坚果 7袋装\n学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14\n¥24.90\n−\n1\n+\n¥62.80\n已选 4 款 · 6 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n坚果和牛奶适合全员分享，无糖饮品满足两位同学需求，所有商品均不辣且可自提，数量可根据实际口味和预算灵活调整。",
+        "preAmountsYuan": [
+          120.0,
+          10.47,
+          62.8,
+          57.2,
+          10.46,
+          10.47,
+          62.8,
+          62.8,
+          5.5,
+          11.0,
+          5.5,
+          4.0,
+          8.0,
+          4.0,
+          18.9,
+          18.9,
+          24.9,
+          24.9,
+          62.8
+        ],
+        "preAuthBarYuan": 62.8,
+        "sliderCount": 0,
+        "buttonCount": 12,
+        "checkboxCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "复制群 AA 账单",
+            "aria": "",
+            "context": "复制群 AA 账单"
+          },
+          {
+            "idx": 1,
+            "text": "少跑一趟 · 并为同店",
+            "aria": "",
+            "context": "少跑一趟 · 并为同店"
+          },
+          {
+            "idx": 2,
+            "text": "−",
+            "aria": "减少",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 3,
+            "text": "+",
+            "aria": "增加",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 4,
+            "text": "−",
+            "aria": "减少",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 5,
+            "text": "+",
+            "aria": "增加",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 6,
+            "text": "−",
+            "aria": "减少",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 7,
+            "text": "+",
+            "aria": "增加",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 8,
+            "text": "−",
+            "aria": "减少",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 9,
+            "text": "+",
+            "aria": "增加",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 10,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 11,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "sku_increment_1",
+            "input": "− 2 +",
+            "preAuthBarYuan": 62.8,
+            "actualAuthBarYuan": 68.3,
+            "preAmountsYuan": [
+              120.0,
+              10.47,
+              62.8,
+              57.2,
+              10.46,
+              10.47,
+              62.8,
+              62.8,
+              5.5,
+              11.0,
+              5.5,
+              4.0,
+              8.0,
+              4.0,
+              18.9,
+              18.9,
+              24.9,
+              24.9,
+              62.8
+            ],
+            "actualAmountsYuan": [
+              120.0,
+              11.38,
+              65.99,
+              54.01,
+              11.38,
+              11.39,
+              68.3,
+              68.3,
+              5.5,
+              16.5,
+              5.5,
+              4.0,
+              8.0,
+              4.0,
+              18.9,
+              18.9,
+              24.9,
+              24.9,
+              68.3
+            ],
+            "textChanged": true,
+            "eventToDomMs": 41.4,
+            "eventToPaintMs": 66.6
+          },
+          {
+            "step": 2,
+            "label": "sku_increment_2",
+            "input": "− 2 +",
+            "preAuthBarYuan": 68.3,
+            "actualAuthBarYuan": 73.8,
+            "preAmountsYuan": [
+              120.0,
+              11.38,
+              65.99,
+              54.01,
+              11.38,
+              11.39,
+              68.3,
+              68.3,
+              5.5,
+              16.5,
+              5.5,
+              4.0,
+              8.0,
+              4.0,
+              18.9,
+              18.9,
+              24.9,
+              24.9,
+              68.3
+            ],
+            "actualAmountsYuan": [
+              120.0,
+              12.3,
+              69.96,
+              50.04,
+              12.3,
+              73.8,
+              73.8,
+              5.5,
+              22.0,
+              5.5,
+              4.0,
+              8.0,
+              4.0,
+              18.9,
+              18.9,
+              24.9,
+              24.9,
+              73.8
+            ],
+            "textChanged": true,
+            "eventToDomMs": 7.3,
+            "eventToPaintMs": 39
+          },
+          {
+            "step": 3,
+            "label": "sku_reverse_decrement",
+            "input": "− 2 +",
+            "preAuthBarYuan": 73.8,
+            "actualAuthBarYuan": 68.3,
+            "preAmountsYuan": [
+              120.0,
+              12.3,
+              69.96,
+              50.04,
+              12.3,
+              73.8,
+              73.8,
+              5.5,
+              22.0,
+              5.5,
+              4.0,
+              8.0,
+              4.0,
+              18.9,
+              18.9,
+              24.9,
+              24.9,
+              73.8
+            ],
+            "actualAmountsYuan": [
+              120.0,
+              11.38,
+              71.43,
+              48.57,
+              11.38,
+              11.39,
+              68.3,
+              68.3,
+              5.5,
+              16.5,
+              5.5,
+              4.0,
+              8.0,
+              4.0,
+              18.9,
+              18.9,
+              24.9,
+              24.9,
+              68.3
+            ],
+            "textChanged": true,
+            "eventToDomMs": 7.1,
+            "eventToPaintMs": 39.6
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping",
+        "authoritativeUnitPricesYuan": [
+          4.0,
+          5.5,
+          18.9,
+          24.9
+        ],
+        "matchedPlusButtons": 4,
+        "matchedMinusButtons": 4,
+        "targetButtonContextMatchesSku": true
+      },
+      "domNodeCount": 135
+    },
+    {
+      "taskId": "B01",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 6938,
+      "completionTokens": 888,
+      "estimatedCostUsd": 0.02098,
+      "status": "FAIL",
+      "reason": "model_emitted_single_ui_block: model emitted only 1 :::iui block under single-block prompt (0 tail leaks).",
+      "capabilityClassification": "unavailable_in_current_impl",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 51,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 21.24,
+        "t3ModelFirstTokenMs": 2888.2,
+        "t4FirstSyntaxMs": 3307.32,
+        "t5FirstValidCompileMs": 3334.18,
+        "t7FirstVisibleUiMs": 3743.48,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 7855.71,
+        "t11FinalStableMs": 7951.27
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "B01",
+        "preText": "在校园导购中，合理设定预算有助于控制总花费，避免冲动消费。建议先根据自身需求和场合设定一个预算上限，再在此范围内挑选性价比高、健康或适合口味的商品。\n\n\n预算设置\n\n拖动下方滑块可灵活调整本次购物的预算上限，实时查看剩余可用额度，方便理性搭配。\n\n¥11.50 / ¥120.00\n\n预算上限\n120元\n商品选择说明\n\n本次推荐优先考虑无糖、低热量饮品，兼顾口感与健康，适合日常解渴或搭配夜宵。下表可直观对比各商品规格、价格与卖点，助你做出合适选择。\n\n商品\n\t\n规格\n\t\n卖点\n\t\n单价\n\t\n数量\n\n\n农\n\n农夫山泉饮用天然水 550ml\n\n东区二号生活超市\n\n\t550ml/瓶\t基础解渴 · 适合日常\t¥2.00\t\n−\n1\n+\n\n\n东\n\n东方树叶无糖乌龙茶 500ml\n\n东区二号生活超市\n\n\t500ml/瓶 · 0糖0脂\t无糖茶饮 · 清爽解腻\t¥5.50\t\n−\n1\n+\n\n\n可\n\n可口可乐零度无糖汽水 500ml\n\n东区二号生活超市\n\n\t500ml/瓶 · 0糖\t无糖汽水 · 口感刺激\t¥4.00\t\n−\n1\n+\n¥11.50\n已选 3 款 · 3 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n三款饮品各有特色，水适合基础补水，乌龙茶适合清爽解腻，零度可乐则更有气泡感，按需搭配即可。",
+        "preAmountsYuan": [
+          11.5,
+          120.0,
+          2.0,
+          5.5,
+          4.0,
+          11.5
+        ],
+        "preAuthBarYuan": 11.5,
+        "sliderCount": 1,
+        "buttonCount": 11,
+        "checkboxCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 10,
+            "max": 120,
+            "step": 1,
+            "value": 120,
+            "label": "预算上限 120元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "农",
+            "aria": "查看 农夫山泉饮用天然水 550ml 详情",
+            "context": "农 农夫山泉饮用天然水 550ml 东区二号生活超市"
+          },
+          {
+            "idx": 1,
+            "text": "−",
+            "aria": "减少 农夫山泉饮用天然水 550ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 2,
+            "text": "+",
+            "aria": "增加 农夫山泉饮用天然水 550ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "东",
+            "aria": "查看 东方树叶无糖乌龙茶 500ml 详情",
+            "context": "东 东方树叶无糖乌龙茶 500ml 东区二号生活超市"
+          },
+          {
+            "idx": 4,
+            "text": "−",
+            "aria": "减少 东方树叶无糖乌龙茶 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 5,
+            "text": "+",
+            "aria": "增加 东方树叶无糖乌龙茶 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 6,
+            "text": "可",
+            "aria": "查看 可口可乐零度无糖汽水 500ml 详情",
+            "context": "可 可口可乐零度无糖汽水 500ml 东区二号生活超市"
+          },
+          {
+            "idx": 7,
+            "text": "−",
+            "aria": "减少 可口可乐零度无糖汽水 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 8,
+            "text": "+",
+            "aria": "增加 可口可乐零度无糖汽水 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 9,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 10,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "multi_block",
+        "b01Taxonomy": {
+          "rawModelIuiBlockCount": 1,
+          "parserUiEnds": 1,
+          "modelEmittedSingleUiBlock": true,
+          "modelEmittedTwoBlocksParserDroppedSecond": false,
+          "secondBlockRenderedAsProse": false,
+          "browserRenderedSingleBlock": true,
+          "bothBlocksRendered": false,
+          "bothBlocksInteractive": false
+        }
+      },
+      "domNodeCount": 116
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 6785,
+      "completionTokens": 602,
+      "estimatedCostUsd": 0.018386,
+      "status": "PASS",
+      "reason": "Mid-stream budget slider edit survived stream completion and updated dependent display for 2 inputs.",
+      "capabilityClassification": "supported_and_verified",
+      "strictSemanticInteractionPass": true,
+      "liveFramesPushedDuringStream": 35,
+      "concurrentMidStreamEdit": {
+        "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+        "streamStillOpenAtEdit": true,
+        "framesArrivedBeforeEdit": 10,
+        "setMidStreamValue": "170",
+        "afterStreamEndBeforeRemountValue": "170",
+        "afterDoneValue": "170",
+        "preservedPostDone": true,
+        "framesArrivedAfterEdit": 25
+      },
+      "timings": {
+        "t2ModelReqMs": 18.59,
+        "t3ModelFirstTokenMs": 2866.56,
+        "t4FirstSyntaxMs": 3088.67,
+        "t5FirstValidCompileMs": 3108.22,
+        "t7FirstVisibleUiMs": 3328.08,
+        "t9MidStreamConcurrentInteractiveMs": 4307.72,
+        "t10LastTokenMs": 5833.17,
+        "t11FinalStableMs": 5936.35
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "D01",
+        "preText": "已为你准备好预算滑块和两款无糖饮料的数量调节清单，预算和合计金额会实时同步显示。\n\n\n预算篮子\n\n¥9.50 / ¥170.00\n\n预算上限\n170元\n东\n\n东方树叶无糖乌龙茶 500ml\n\n500ml/瓶 · 0糖0脂\n\n¥5.50\n\n−\n1\n+\n可\n\n可口可乐零度无糖汽水 500ml\n\n500ml/瓶 · 0糖\n\n¥4.00\n\n−\n1\n+\n¥9.50\n已选 2 款 · 2 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n两款都是无糖饮料，乌龙茶清爽解腻，可乐零度气泡感强，数量可随预算灵活调整。",
+        "preAmountsYuan": [
+          9.5,
+          170.0,
+          5.5,
+          4.0,
+          9.5
+        ],
+        "preAuthBarYuan": 9.5,
+        "sliderCount": 1,
+        "buttonCount": 8,
+        "checkboxCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 50,
+            "max": 200,
+            "step": 1,
+            "value": 170,
+            "label": "预算上限 170元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "东",
+            "aria": "查看 东方树叶无糖乌龙茶 500ml 详情",
+            "context": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 1 +"
+          },
+          {
+            "idx": 1,
+            "text": "−",
+            "aria": "减少 东方树叶无糖乌龙茶 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 2,
+            "text": "+",
+            "aria": "增加 东方树叶无糖乌龙茶 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "可",
+            "aria": "查看 可口可乐零度无糖汽水 500ml 详情",
+            "context": "可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "−",
+            "aria": "减少 可口可乐零度无糖汽水 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 5,
+            "text": "+",
+            "aria": "增加 可口可乐零度无糖汽水 500ml 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 6,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 7,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "post_done_slider_165",
+            "input": 165,
+            "actualSliderVal": 165,
+            "dependentTextContains165": true,
+            "eventToDomMs": 8,
+            "eventToPaintMs": 36.3
+          },
+          {
+            "step": 2,
+            "label": "post_done_slider_135",
+            "input": 135,
+            "actualSliderVal": 135,
+            "dependentTextContains135": true,
+            "eventToDomMs": 8.2,
+            "eventToPaintMs": 24.1
+          }
+        ],
+        "earlyEditRecord": {
+          "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+          "streamStillOpenAtEdit": true,
+          "framesArrivedBeforeEdit": 10,
+          "setMidStreamValue": "170",
+          "afterStreamEndBeforeRemountValue": "170",
+          "afterDoneValue": "170",
+          "preservedPostDone": true,
+          "framesArrivedAfterEdit": 25
+        },
+        "probeKind": "d01_budget_slider"
+      },
+      "domNodeCount": 67
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "2.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 6935,
+      "completionTokens": 680,
+      "estimatedCostUsd": 0.01931,
+      "status": "FAIL",
+      "reason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9].",
+      "capabilityClassification": "generation_failed_this_run",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 46,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 23.53,
+        "t3ModelFirstTokenMs": 3715.38,
+        "t4FirstSyntaxMs": 3974.19,
+        "t5FirstValidCompileMs": 3996.91,
+        "t7FirstVisibleUiMs": 4218.7,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 6719.27,
+        "t11FinalStableMs": 7062.6
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "2.0.0",
+        "taskId": "E01",
+        "preText": "已为六人宿舍筛选无糖饮品与不辣坚果，预算充足，人数与数量可灵活调整，顶部实时显示AA分摊。\n\n\n六人宿舍采购\n\n6 人\n\n人均 ¥10.46（其中 4 人 ¥10.47） · 合计 ¥62.80\n\n东\n东方树叶无糖乌龙茶 500ml\n\n500ml/瓶 · 0糖0脂\n\n¥5.50\n\n−\n2\n+\n可\n可口可乐零度无糖汽水 500ml\n\n500ml/瓶 · 0糖\n\n¥4.00\n\n−\n2\n+\n伊\n伊利纯牛奶宿舍六连包 250ml×6\n\n1500ml/提 · 无蔗糖\n\n¥18.90\n\n−\n1\n+\n三\n三只松鼠原味每日坚果 7袋装\n\n175g/盒 · 不辣无添加蔗糖\n\n¥24.90\n\n−\n1\n+\n¥62.80\n已选 4 款 · 6 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n无糖饮品和不辣坚果都已覆盖，牛奶适合全员，数量可按实际口味偏好调整。",
+        "preAmountsYuan": [
+          10.46,
+          10.47,
+          62.8,
+          5.5,
+          4.0,
+          18.9,
+          24.9,
+          62.8
+        ],
+        "preAuthBarYuan": 62.8,
+        "sliderCount": 0,
+        "buttonCount": 16,
+        "checkboxCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "",
+            "aria": "减少人数",
+            "context": "六人宿舍采购 6 人"
+          },
+          {
+            "idx": 1,
+            "text": "",
+            "aria": "增加人数",
+            "context": "六人宿舍采购 6 人"
+          },
+          {
+            "idx": 2,
+            "text": "东",
+            "aria": "查看 东方树叶无糖乌龙茶 500ml 详情",
+            "context": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 +"
+          },
+          {
+            "idx": 3,
+            "text": "−",
+            "aria": "减少 东方树叶无糖乌龙茶 500ml 数量",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 4,
+            "text": "+",
+            "aria": "增加 东方树叶无糖乌龙茶 500ml 数量",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 5,
+            "text": "可",
+            "aria": "查看 可口可乐零度无糖汽水 500ml 详情",
+            "context": "可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 +"
+          },
+          {
+            "idx": 6,
+            "text": "−",
+            "aria": "减少 可口可乐零度无糖汽水 500ml 数量",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 7,
+            "text": "+",
+            "aria": "增加 可口可乐零度无糖汽水 500ml 数量",
+            "context": "− 2 +"
+          },
+          {
+            "idx": 8,
+            "text": "伊",
+            "aria": "查看 伊利纯牛奶宿舍六连包 250ml×6 详情",
+            "context": "伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 +"
+          },
+          {
+            "idx": 9,
+            "text": "−",
+            "aria": "减少 伊利纯牛奶宿舍六连包 250ml×6 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 10,
+            "text": "+",
+            "aria": "增加 伊利纯牛奶宿舍六连包 250ml×6 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 11,
+            "text": "三",
+            "aria": "查看 三只松鼠原味每日坚果 7袋装 详情",
+            "context": "三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 12,
+            "text": "−",
+            "aria": "减少 三只松鼠原味每日坚果 7袋装 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 13,
+            "text": "+",
+            "aria": "增加 三只松鼠原味每日坚果 7袋装 数量",
+            "context": "− 1 +"
+          },
+          {
+            "idx": 14,
+            "text": "放弃",
+            "aria": "",
+            "context": "放弃"
+          },
+          {
+            "idx": 15,
+            "text": "确认加入购物车",
+            "aria": "",
+            "context": "确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "sku_increment_1",
+            "input": "六人宿舍采购 6 人",
+            "preAuthBarYuan": 62.8,
+            "actualAuthBarYuan": 62.8,
+            "preAmountsYuan": [
+              10.46,
+              10.47,
+              62.8,
+              5.5,
+              4.0,
+              18.9,
+              24.9,
+              62.8
+            ],
+            "actualAmountsYuan": [
+              8.97,
+              8.98,
+              62.8,
+              5.5,
+              4.0,
+              18.9,
+              24.9,
+              62.8
+            ],
+            "textChanged": true,
+            "eventToDomMs": 47.4,
+            "eventToPaintMs": 62.8
+          },
+          {
+            "step": 2,
+            "label": "sku_increment_2",
+            "input": "六人宿舍采购 6 人",
+            "preAuthBarYuan": 62.8,
+            "actualAuthBarYuan": 62.8,
+            "preAmountsYuan": [
+              8.97,
+              8.98,
+              62.8,
+              5.5,
+              4.0,
+              18.9,
+              24.9,
+              62.8
+            ],
+            "actualAmountsYuan": [
+              7.85,
+              62.8,
+              5.5,
+              4.0,
+              18.9,
+              24.9,
+              62.8
+            ],
+            "textChanged": true,
+            "eventToDomMs": 31.2,
+            "eventToPaintMs": 60.2
+          },
+          {
+            "step": 3,
+            "label": "sku_reverse_decrement",
+            "input": "六人宿舍采购 6 人",
+            "preAuthBarYuan": 62.8,
+            "actualAuthBarYuan": 62.8,
+            "preAmountsYuan": [
+              7.85,
+              62.8,
+              5.5,
+              4.0,
+              18.9,
+              24.9,
+              62.8
+            ],
+            "actualAmountsYuan": [
+              8.97,
+              8.98,
+              62.8,
+              5.5,
+              4.0,
+              18.9,
+              24.9,
+              62.8
+            ],
+            "textChanged": true,
+            "eventToDomMs": 33.9,
+            "eventToPaintMs": 61.9
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping",
+        "authoritativeUnitPricesYuan": [
+          4.0,
+          5.5,
+          18.9,
+          24.9
+        ],
+        "matchedPlusButtons": 5,
+        "matchedMinusButtons": 5,
+        "targetButtonContextMatchesSku": true
+      },
+      "domNodeCount": 91
+    }
+  ]
+}

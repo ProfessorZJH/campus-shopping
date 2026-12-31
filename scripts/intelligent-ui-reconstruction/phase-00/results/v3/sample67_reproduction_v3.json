@@ -1,0 +1,701 @@
+{
+  "schemaVersion": "phase00-sample67-reproduction/3.0",
+  "executedAtUtc": "2026-12-31T10:00:45.034232+00:00",
+  "sampleIdentity": {
+    "sampleNumber": 67,
+    "baseline": "baseline-c",
+    "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+    "repetition": 3,
+    "taskId": "E01",
+    "rawFixturePath": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/sample67_raw.json"
+  },
+  "v1DefectRetraction": {
+    "v1FabricatedStatus": "FAIL (MAIN_THREAD_FREEZE_UNBOUNDED_NESTING)",
+    "v1FabricatedFields": [
+      "pageErrorCount=1 (fabricated without entering Chromium)",
+      "firstCompileOk=true (fabricated without entering Chromium)",
+      "rawBytes=64669 (mislabeled Python character len() as UTF-8 bytes; actual UTF-8 bytes = 64734)",
+      "unclosedBrackets=250 (naive count('[')-count(']') instead of lexer component nesting depth)",
+      "'>12m hang' (unverified historical stall during v1 task-611 replay; v1 replay script did not enter browser for sample #67 after adding the precheck shortcut)"
+    ],
+    "historicalIncidentStatus": "HISTORICAL_OBSERVATION_PARTIAL_LOG_ONLY",
+    "historicalIncidentSummary": "Original v1 replay log (`task-611.log`) stopped emitting after line 54 `[REPLAYED 66/72] [baseline-b][rep=3][D01] status=FAIL` immediately before Sample #67. Because the log lacked per-line wall-clock timestamps and process traces, the '>12m hang' duration claim from v1 is formally retracted as an unverified historical observation and replaced by the bounded isolated measurements below."
+  },
+  "rootCauseFramingR2_07": {
+    "verifiedScope": "Bounded isolated Chromium runs with synchronously fsync'd stage checkpoints confirm the exact checkpoint reached before OS watchdog termination (browser launched -> page loaded -> host ready -> raw payload received -> in-browser pushOpenUiFrame / finalizeStream).",
+    "conservativeConclusion": "Browser execution path timed out under the external OS watchdog after payload ingestion into Baseline C's browser host; standalone Node `@openuidev/lang-core` parsed both `rawUi` and `finalUi` in milliseconds (`run67C`), showing the bottleneck lies downstream inside the browser runtime/render path. Exact internal attribution between `@openuidev/react-lang` reconciliation, React fiber tree construction, and Chromium DOM/layout work remains to be profiled without modifying frozen Baseline C.",
+    "stageCheckpointsSummary": {
+      "67A_lastCompletedCheckpoint": "05_parse_and_render_push_started_frame_14",
+      "67A_stalledDuringStage": "browser_pushOpenUiFrame_parse_and_render_frame_14",
+      "67B_lastCompletedCheckpoint": "08_finalize_completed",
+      "67B_stalledDuringStage": "waiting_raf_paint",
+      "67D_lastCompletedCheckpoint": "09_raf_paint_completed",
+      "67D_stalledDuringStage": "collecting_metrics_call"
+    }
+  },
+  "fourStageSyntaxMetrics": {
+    "stage1_rawModelOutput": {
+      "charCount": 64746,
+      "utf8ByteCount": 64883,
+      "spaceCount": 62833,
+      "newlineCount": 262,
+      "sha256": "18d7e0f00535c21b2b11f424c29bfbf195e9c97a27835b1302e1935c32815b20",
+      "naiveOpenBracketCount": 251,
+      "naiveCloseBracketCount": 1,
+      "naiveBracketDelta": 250,
+      "lexerUnclosedBracketDepth": 250,
+      "lexerMaxBracketNestingDepth": 250,
+      "lexerUnclosedParenDepth": 250,
+      "lexerMaxParenNestingDepth": 250,
+      "realComponentNestingDepth": 250,
+      "unclosedComponentStackCount": 250,
+      "topUnclosedComponentsSample": [
+        "Col",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box"
+      ]
+    },
+    "stage2_afterPythonStreamingGuard_rawUi": {
+      "charCount": 64669,
+      "utf8ByteCount": 64734,
+      "spaceCount": 62832,
+      "newlineCount": 259,
+      "sha256": "c2edbb07b05bbbbf3acb4a455e48a9565706036a3448e9326138831815d99012",
+      "naiveOpenBracketCount": 251,
+      "naiveCloseBracketCount": 1,
+      "naiveBracketDelta": 250,
+      "lexerUnclosedBracketDepth": 250,
+      "lexerMaxBracketNestingDepth": 250,
+      "lexerUnclosedParenDepth": 250,
+      "lexerMaxParenNestingDepth": 250,
+      "realComponentNestingDepth": 250,
+      "unclosedComponentStackCount": 250,
+      "topUnclosedComponentsSample": [
+        "Col",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box"
+      ]
+    },
+    "stage3_afterPythonFinalHotpatch_finalUi": {
+      "charCount": 2379,
+      "utf8ByteCount": 2444,
+      "spaceCount": 301,
+      "newlineCount": 0,
+      "sha256": "577ef77b1a505d08cb8ebacd9df7aa9545d233d3446b90396fdb3430f7a6775f",
+      "naiveOpenBracketCount": 251,
+      "naiveCloseBracketCount": 251,
+      "naiveBracketDelta": 0,
+      "lexerUnclosedBracketDepth": 0,
+      "lexerMaxBracketNestingDepth": 250,
+      "lexerUnclosedParenDepth": 0,
+      "lexerMaxParenNestingDepth": 250,
+      "realComponentNestingDepth": 250,
+      "unclosedComponentStackCount": 0,
+      "topUnclosedComponentsSample": []
+    },
+    "stage4_browserPayloads": {
+      "totalOriginalUiFrames": 260,
+      "sampledReplayFrameCount": 19,
+      "lastStreamingFrameCharCount": 64669,
+      "lastStreamingFrameUtf8Bytes": 64734,
+      "finalHotpatchCharCount": 2379,
+      "finalHotpatchUtf8Bytes": 2444
+    },
+    "llmTokenMetadata": {
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "length",
+      "promptTokens": 6935,
+      "completionTokens": 1400,
+      "t3TtftMs": 1946.95,
+      "t10LastTokenMs": 8269.61
+    }
+  },
+  "isolatedExperiments": {
+    "run67C_nodeLangCoreParseOnly": {
+      "watchdogTimeoutSec": 15.0,
+      "timedOutByWatchdog": false,
+      "exitCode": 0,
+      "wallClockMs": 4897.66,
+      "peakProcessTreeRssMb": 138.3,
+      "stageCheckpoints": [],
+      "lastCompletedCheckpoint": null,
+      "stalledDuringStage": null,
+      "workerResult": {
+        "rawUiParse": {
+          "label": "rawUi_64669_chars",
+          "charCount": 64669,
+          "utf8ByteCount": 64734,
+          "parseMs": 43.15,
+          "ok": true,
+          "rootType": "element",
+          "statementCount": 1,
+          "error": null
+        },
+        "finalUiParse": {
+          "label": "finalUi_2379_chars_250_nested",
+          "charCount": 2379,
+          "utf8ByteCount": 2444,
+          "parseMs": 7.76,
+          "ok": true,
+          "rootType": "element",
+          "statementCount": 1,
+          "error": null
+        }
+      },
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    "run67A_isolatedChromium_streamingRawUiThenFinalHotpatch": {
+      "standardizedStatus": "BROWSER_TIMEOUT",
+      "watchdogTimeoutSec": 20.0,
+      "timedOutByWatchdog": true,
+      "exitCode": 1,
+      "wallClockMs": 20220.5,
+      "peakProcessTreeRssMb": 96.52,
+      "stageCheckpoints": [
+        {
+          "seq": 1,
+          "stage": "00_worker_started",
+          "inFlightStage": "launching_chromium",
+          "elapsedMs": 0.0,
+          "utc": "2026-12-31T09:59:43.541925+00:00",
+          "mode": "67A_streaming_rawUi_and_finalUi",
+          "frameCount": 19
+        },
+        {
+          "seq": 2,
+          "stage": "01_browser_launched",
+          "inFlightStage": "loading_page",
+          "elapsedMs": 607.46,
+          "utc": "2026-12-31T09:59:44.148679+00:00"
+        },
+        {
+          "seq": 3,
+          "stage": "02_page_loaded",
+          "inFlightStage": "waiting_host_ready",
+          "elapsedMs": 783.39,
+          "utc": "2026-12-31T09:59:44.325739+00:00",
+          "url": "http://127.0.0.1:50305/__phase00.html"
+        },
+        {
+          "seq": 4,
+          "stage": "03_host_ready",
+          "inFlightStage": "resetting_task",
+          "elapsedMs": 808.99,
+          "utc": "2026-12-31T09:59:44.351481+00:00"
+        },
+        {
+          "seq": 5,
+          "stage": "04_raw_payload_received",
+          "inFlightStage": "preparing_frames",
+          "elapsedMs": 824.86,
+          "utc": "2026-12-31T09:59:44.367035+00:00",
+          "frameCount": 19,
+          "firstFrameChars": 13,
+          "lastFrameChars": 64669,
+          "finalCodeChars": 2379
+        },
+        {
+          "seq": 6,
+          "stage": "05_parse_and_render_push_started_frame_0",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_0",
+          "elapsedMs": 829.53,
+          "utc": "2026-12-31T09:59:44.371615+00:00",
+          "frameIndex": 0,
+          "chars": 13,
+          "utf8Bytes": 13,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 7,
+          "stage": "06_parse_and_render_push_completed_frame_0",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 853.3,
+          "utc": "2026-12-31T09:59:44.395298+00:00",
+          "frameIndex": 0,
+          "pushMs": 20.6
+        },
+        {
+          "seq": 8,
+          "stage": "05_parse_and_render_push_started_frame_1",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_1",
+          "elapsedMs": 857.63,
+          "utc": "2026-12-31T09:59:44.399829+00:00",
+          "frameIndex": 1,
+          "chars": 21,
+          "utf8Bytes": 21,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 9,
+          "stage": "06_parse_and_render_push_completed_frame_1",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 891.17,
+          "utc": "2026-12-31T09:59:44.433547+00:00",
+          "frameIndex": 1,
+          "pushMs": 30.35
+        },
+        {
+          "seq": 10,
+          "stage": "05_parse_and_render_push_started_frame_2",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_2",
+          "elapsedMs": 895.5,
+          "utc": "2026-12-31T09:59:44.437589+00:00",
+          "frameIndex": 2,
+          "chars": 48,
+          "utf8Bytes": 60,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 11,
+          "stage": "06_parse_and_render_push_completed_frame_2",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 916.03,
+          "utc": "2026-12-31T09:59:44.458415+00:00",
+          "frameIndex": 2,
+          "pushMs": 17.36
+        },
+        {
+          "seq": 12,
+          "stage": "05_parse_and_render_push_started_frame_3",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_3",
+          "elapsedMs": 919.53,
+          "utc": "2026-12-31T09:59:44.461428+00:00",
+          "frameIndex": 3,
+          "chars": 752,
+          "utf8Bytes": 817,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 13,
+          "stage": "06_parse_and_render_push_completed_frame_3",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1061.1,
+          "utc": "2026-12-31T09:59:44.603551+00:00",
+          "frameIndex": 3,
+          "pushMs": 138.42
+        },
+        {
+          "seq": 14,
+          "stage": "05_parse_and_render_push_started_frame_4",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_4",
+          "elapsedMs": 1065.59,
+          "utc": "2026-12-31T09:59:44.607230+00:00",
+          "frameIndex": 4,
+          "chars": 2132,
+          "utf8Bytes": 2197,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 15,
+          "stage": "06_parse_and_render_push_completed_frame_4",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1120.23,
+          "utc": "2026-12-31T09:59:44.662811+00:00",
+          "frameIndex": 4,
+          "pushMs": 51.73
+        },
+        {
+          "seq": 16,
+          "stage": "05_parse_and_render_push_started_frame_5",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_5",
+          "elapsedMs": 1124.57,
+          "utc": "2026-12-31T09:59:44.666951+00:00",
+          "frameIndex": 5,
+          "chars": 4700,
+          "utf8Bytes": 4765,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 17,
+          "stage": "06_parse_and_render_push_completed_frame_5",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1148.39,
+          "utc": "2026-12-31T09:59:44.690509+00:00",
+          "frameIndex": 5,
+          "pushMs": 20.74
+        },
+        {
+          "seq": 18,
+          "stage": "05_parse_and_render_push_started_frame_6",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_6",
+          "elapsedMs": 1152.58,
+          "utc": "2026-12-31T09:59:44.694841+00:00",
+          "frameIndex": 6,
+          "chars": 8242,
+          "utf8Bytes": 8307,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 19,
+          "stage": "06_parse_and_render_push_completed_frame_6",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1165.17,
+          "utc": "2026-12-31T09:59:44.707079+00:00",
+          "frameIndex": 6,
+          "pushMs": 9.67
+        },
+        {
+          "seq": 20,
+          "stage": "05_parse_and_render_push_started_frame_7",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_7",
+          "elapsedMs": 1169.5,
+          "utc": "2026-12-31T09:59:44.711838+00:00",
+          "frameIndex": 7,
+          "chars": 13066,
+          "utf8Bytes": 13131,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 21,
+          "stage": "06_parse_and_render_push_completed_frame_7",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1183.4,
+          "utc": "2026-12-31T09:59:44.725775+00:00",
+          "frameIndex": 7,
+          "pushMs": 10.9
+        },
+        {
+          "seq": 22,
+          "stage": "05_parse_and_render_push_started_frame_8",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_8",
+          "elapsedMs": 1187.58,
+          "utc": "2026-12-31T09:59:44.729507+00:00",
+          "frameIndex": 8,
+          "chars": 15662,
+          "utf8Bytes": 15727,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 23,
+          "stage": "06_parse_and_render_push_completed_frame_8",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1201.61,
+          "utc": "2026-12-31T09:59:44.743711+00:00",
+          "frameIndex": 8,
+          "pushMs": 11.18
+        },
+        {
+          "seq": 24,
+          "stage": "05_parse_and_render_push_started_frame_9",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_9",
+          "elapsedMs": 1213.55,
+          "utc": "2026-12-31T09:59:44.755455+00:00",
+          "frameIndex": 9,
+          "chars": 15910,
+          "utf8Bytes": 15975,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 25,
+          "stage": "06_parse_and_render_push_completed_frame_9",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1233.04,
+          "utc": "2026-12-31T09:59:44.775402+00:00",
+          "frameIndex": 9,
+          "pushMs": 16.59
+        },
+        {
+          "seq": 26,
+          "stage": "05_parse_and_render_push_started_frame_10",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_10",
+          "elapsedMs": 1237.69,
+          "utc": "2026-12-31T09:59:44.779786+00:00",
+          "frameIndex": 10,
+          "chars": 16160,
+          "utf8Bytes": 16225,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 27,
+          "stage": "06_parse_and_render_push_completed_frame_10",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1249.45,
+          "utc": "2026-12-31T09:59:44.792028+00:00",
+          "frameIndex": 10,
+          "pushMs": 9.03
+        },
+        {
+          "seq": 28,
+          "stage": "05_parse_and_render_push_started_frame_11",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_11",
+          "elapsedMs": 1253.6,
+          "utc": "2026-12-31T09:59:44.796015+00:00",
+          "frameIndex": 11,
+          "chars": 18770,
+          "utf8Bytes": 18835,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 29,
+          "stage": "06_parse_and_render_push_completed_frame_11",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1265.94,
+          "utc": "2026-12-31T09:59:44.807144+00:00",
+          "frameIndex": 11,
+          "pushMs": 9.45
+        },
+        {
+          "seq": 30,
+          "stage": "05_parse_and_render_push_started_frame_12",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_12",
+          "elapsedMs": 1270.46,
+          "utc": "2026-12-31T09:59:44.812074+00:00",
+          "frameIndex": 12,
+          "chars": 25850,
+          "utf8Bytes": 25915,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 31,
+          "stage": "06_parse_and_render_push_completed_frame_12",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1281.67,
+          "utc": "2026-12-31T09:59:44.823739+00:00",
+          "frameIndex": 12,
+          "pushMs": 9.13
+        },
+        {
+          "seq": 32,
+          "stage": "05_parse_and_render_push_started_frame_13",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_13",
+          "elapsedMs": 1285.52,
+          "utc": "2026-12-31T09:59:44.827831+00:00",
+          "frameIndex": 13,
+          "chars": 33716,
+          "utf8Bytes": 33781,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 33,
+          "stage": "06_parse_and_render_push_completed_frame_13",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 1300.87,
+          "utc": "2026-12-31T09:59:44.842373+00:00",
+          "frameIndex": 13,
+          "pushMs": 12.28
+        },
+        {
+          "seq": 34,
+          "stage": "05_parse_and_render_push_started_frame_14",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_14",
+          "elapsedMs": 1305.93,
+          "utc": "2026-12-31T09:59:44.848374+00:00",
+          "frameIndex": 14,
+          "chars": 43052,
+          "utf8Bytes": 43117,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        }
+      ],
+      "lastCompletedCheckpoint": "05_parse_and_render_push_started_frame_14",
+      "stalledDuringStage": "browser_pushOpenUiFrame_parse_and_render_frame_14",
+      "workerResult": {},
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    "run67B_isolatedChromium_rawUiUnclosedOnly": {
+      "standardizedStatus": "BROWSER_TIMEOUT",
+      "watchdogTimeoutSec": 20.0,
+      "timedOutByWatchdog": true,
+      "exitCode": 1,
+      "wallClockMs": 20304.29,
+      "peakProcessTreeRssMb": 95.56,
+      "stageCheckpoints": [
+        {
+          "seq": 1,
+          "stage": "00_worker_started",
+          "inFlightStage": "launching_chromium",
+          "elapsedMs": 0.0,
+          "utc": "2026-12-31T10:00:03.861589+00:00",
+          "mode": "67B_rawUi_unclosed_streaming_only",
+          "frameCount": 1
+        },
+        {
+          "seq": 2,
+          "stage": "01_browser_launched",
+          "inFlightStage": "loading_page",
+          "elapsedMs": 558.8,
+          "utc": "2026-12-31T10:00:04.420305+00:00"
+        },
+        {
+          "seq": 3,
+          "stage": "02_page_loaded",
+          "inFlightStage": "waiting_host_ready",
+          "elapsedMs": 717.14,
+          "utc": "2026-12-31T10:00:04.578422+00:00",
+          "url": "http://127.0.0.1:50305/__phase00.html"
+        },
+        {
+          "seq": 4,
+          "stage": "03_host_ready",
+          "inFlightStage": "resetting_task",
+          "elapsedMs": 741.91,
+          "utc": "2026-12-31T10:00:04.603214+00:00"
+        },
+        {
+          "seq": 5,
+          "stage": "04_raw_payload_received",
+          "inFlightStage": "preparing_frames",
+          "elapsedMs": 755.93,
+          "utc": "2026-12-31T10:00:04.617175+00:00",
+          "frameCount": 1,
+          "firstFrameChars": 64669,
+          "lastFrameChars": 64669,
+          "finalCodeChars": 0
+        },
+        {
+          "seq": 6,
+          "stage": "05_parse_and_render_push_started_frame_0",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_0",
+          "elapsedMs": 759.88,
+          "utc": "2026-12-31T10:00:04.621207+00:00",
+          "frameIndex": 0,
+          "chars": 64669,
+          "utf8Bytes": 64734,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 7,
+          "stage": "06_parse_and_render_push_completed_frame_0",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 778.25,
+          "utc": "2026-12-31T10:00:04.639645+00:00",
+          "frameIndex": 0,
+          "pushMs": 15.36
+        },
+        {
+          "seq": 8,
+          "stage": "07_finalize_started",
+          "inFlightStage": "browser_finalizeStream_parse_and_render",
+          "elapsedMs": 782.92,
+          "utc": "2026-12-31T10:00:04.644418+00:00",
+          "hasFinalCode": false,
+          "finalCodeChars": 0
+        },
+        {
+          "seq": 9,
+          "stage": "08_finalize_completed",
+          "inFlightStage": "waiting_raf_paint",
+          "elapsedMs": 811.25,
+          "utc": "2026-12-31T10:00:04.671481+00:00"
+        }
+      ],
+      "lastCompletedCheckpoint": "08_finalize_completed",
+      "stalledDuringStage": "waiting_raf_paint",
+      "workerResult": {},
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    "run67D_isolatedChromium_finalUiHotpatchedOnly": {
+      "standardizedStatus": "BROWSER_TIMEOUT",
+      "watchdogTimeoutSec": 20.0,
+      "timedOutByWatchdog": true,
+      "exitCode": 1,
+      "wallClockMs": 20448.37,
+      "peakProcessTreeRssMb": 93.77,
+      "stageCheckpoints": [
+        {
+          "seq": 1,
+          "stage": "00_worker_started",
+          "inFlightStage": "launching_chromium",
+          "elapsedMs": 0.0,
+          "utc": "2026-12-31T10:00:24.445071+00:00",
+          "mode": "67D_finalUi_hotpatched_250_deep_only",
+          "frameCount": 1
+        },
+        {
+          "seq": 2,
+          "stage": "01_browser_launched",
+          "inFlightStage": "loading_page",
+          "elapsedMs": 733.14,
+          "utc": "2026-12-31T10:00:25.178281+00:00"
+        },
+        {
+          "seq": 3,
+          "stage": "02_page_loaded",
+          "inFlightStage": "waiting_host_ready",
+          "elapsedMs": 917.34,
+          "utc": "2026-12-31T10:00:25.362285+00:00",
+          "url": "http://127.0.0.1:50305/__phase00.html"
+        },
+        {
+          "seq": 4,
+          "stage": "03_host_ready",
+          "inFlightStage": "resetting_task",
+          "elapsedMs": 944.64,
+          "utc": "2026-12-31T10:00:25.388949+00:00"
+        },
+        {
+          "seq": 5,
+          "stage": "04_raw_payload_received",
+          "inFlightStage": "preparing_frames",
+          "elapsedMs": 960.22,
+          "utc": "2026-12-31T10:00:25.405124+00:00",
+          "frameCount": 1,
+          "firstFrameChars": 2379,
+          "lastFrameChars": 2379,
+          "finalCodeChars": 2379
+        },
+        {
+          "seq": 6,
+          "stage": "05_parse_and_render_push_started_frame_0",
+          "inFlightStage": "browser_pushOpenUiFrame_parse_and_render_frame_0",
+          "elapsedMs": 964.52,
+          "utc": "2026-12-31T10:00:25.409147+00:00",
+          "frameIndex": 0,
+          "chars": 2379,
+          "utf8Bytes": 2444,
+          "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle."
+        },
+        {
+          "seq": 7,
+          "stage": "06_parse_and_render_push_completed_frame_0",
+          "inFlightStage": "next_frame_or_finalize",
+          "elapsedMs": 978.93,
+          "utc": "2026-12-31T10:00:25.423517+00:00",
+          "frameIndex": 0,
+          "pushMs": 11.38
+        },
+        {
+          "seq": 8,
+          "stage": "07_finalize_started",
+          "inFlightStage": "browser_finalizeStream_parse_and_render",
+          "elapsedMs": 982.56,
+          "utc": "2026-12-31T10:00:25.427037+00:00",
+          "hasFinalCode": true,
+          "finalCodeChars": 2379
+        },
+        {
+          "seq": 9,
+          "stage": "08_finalize_completed",
+          "inFlightStage": "waiting_raf_paint",
+          "elapsedMs": 1010.26,
+          "utc": "2026-12-31T10:00:25.454250+00:00"
+        },
+        {
+          "seq": 10,
+          "stage": "09_raf_paint_completed",
+          "inFlightStage": "collecting_metrics_call",
+          "elapsedMs": 1182.77,
+          "utc": "2026-12-31T10:00:25.627937+00:00"
+        }
+      ],
+      "lastCompletedCheckpoint": "09_raf_paint_completed",
+      "stalledDuringStage": "collecting_metrics_call",
+      "workerResult": {},
+      "stdoutTail": "",
+      "stderrTail": ""
+    }
+  }
+}

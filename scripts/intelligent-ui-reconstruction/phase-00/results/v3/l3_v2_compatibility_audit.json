@@ -1,0 +1,116 @@
+{
+  "schemaVersion": "phase00-l3-v2-compatibility-audit/3.0",
+  "executedAtUtc": "2026-12-31T12:24:07.149713+00:00",
+  "sourceV2Artifact": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/l3_realtime_streaming.json",
+  "currentOracleVersion": "3.0.0",
+  "requiredTraceSchemaVersion": "3.0.0",
+  "note": "Original v2 L3 artifact is preserved untouched. Legacy v2 traces lacking v3.0.0 SKU-bound integer-cent fields are explicitly marked INSUFFICIENT_TRACE (never upgraded to v3 PASS and never mislabeled as product FAIL).",
+  "summaryCounts": {
+    "PASS": 0,
+    "FAIL": 4,
+    "NEEDS_REVIEW": 0,
+    "INSUFFICIENT_TRACE": 5,
+    "BLOCKED": 0
+  },
+  "rows": [
+    {
+      "taskId": "B01",
+      "baseline": "baseline-a",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "FAIL",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "FAIL",
+      "v3ReevaluatedReason": "model_emitted_single_ui_block: model emitted only 1 :::iui block under single-block prompt (0 tail leaks).",
+      "v3CapabilityClassification": "unavailable_in_current_impl"
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-a",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "PASS",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "INSUFFICIENT_TRACE",
+      "v3ReevaluatedReason": "INSUFFICIENT_TRACE: legacy D01 trace (oracle='2.0.0', schema=None) lacks changedLineContains165/135 & textChanged fields required by oracle v3.0.0.",
+      "v3CapabilityClassification": "insufficient_trace_schema"
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-a",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "FAIL",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "INSUFFICIENT_TRACE",
+      "v3ReevaluatedReason": "INSUFFICIENT_TRACE: traceSchemaVersion=None (oracle v3.0.0 requires v3.0.0 integer-cent per-SKU & animation-settlement trace).",
+      "v3CapabilityClassification": "insufficient_trace_schema"
+    },
+    {
+      "taskId": "B01",
+      "baseline": "baseline-b",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "FAIL",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "FAIL",
+      "v3ReevaluatedReason": "model_emitted_single_ui_block: model emitted only 1 :::iui block under single-block prompt (0 tail leaks).",
+      "v3CapabilityClassification": "unavailable_in_current_impl"
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-b",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "FAIL",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "FAIL",
+      "v3ReevaluatedReason": "EARLY_STREAM_EDIT_LOST_POST_DONE: early={'mode': 'L3_REALTIME_CONCURRENT_STREAM_EDIT', 'streamStillOpenAtEdit': True, 'framesArrivedBeforeEdit': 12, 'setMidStreamValue': '170', 'afterStreamEndBeforeRemountValue': '170', 'afterDoneValue': '170', 'preservedPostDone': True, 'framesArrivedAfterEdit': 2}.",
+      "v3CapabilityClassification": "unavailable_in_current_impl"
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-b",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "PASS",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "INSUFFICIENT_TRACE",
+      "v3ReevaluatedReason": "INSUFFICIENT_TRACE: traceSchemaVersion=None (oracle v3.0.0 requires v3.0.0 integer-cent per-SKU & animation-settlement trace).",
+      "v3CapabilityClassification": "insufficient_trace_schema"
+    },
+    {
+      "taskId": "B01",
+      "baseline": "baseline-c",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "FAIL",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "FAIL",
+      "v3ReevaluatedReason": "model_emitted_single_ui_block: model emitted only 1 :::iui block under single-block prompt (0 tail leaks).",
+      "v3CapabilityClassification": "unavailable_in_current_impl"
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-c",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "PASS",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "INSUFFICIENT_TRACE",
+      "v3ReevaluatedReason": "INSUFFICIENT_TRACE: legacy D01 trace (oracle='2.0.0', schema=None) lacks changedLineContains165/135 & textChanged fields required by oracle v3.0.0.",
+      "v3CapabilityClassification": "insufficient_trace_schema"
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-c",
+      "recordedCollectionOracleVersion": "2.0.0",
+      "recordedTraceSchemaVersion": "2.0.0",
+      "preservedV2Status": "FAIL",
+      "reevaluatedWithOracleVersion": "3.0.0",
+      "v3ReevaluatedStatus": "INSUFFICIENT_TRACE",
+      "v3ReevaluatedReason": "INSUFFICIENT_TRACE: traceSchemaVersion=None (oracle v3.0.0 requires v3.0.0 integer-cent per-SKU & animation-settlement trace).",
+      "v3CapabilityClassification": "insufficient_trace_schema"
+    }
+  ]
+}

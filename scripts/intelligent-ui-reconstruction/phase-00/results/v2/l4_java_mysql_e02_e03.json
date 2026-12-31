@@ -1,0 +1,60 @@
+{
+  "schemaVersion": "phase00-l4-java-mysql/2.0",
+  "experimentLayer": "L4_JAVA_MYSQL_REAL_TRANSACTION",
+  "executedAtUtc": "2026-12-31T08:02:24.670597+00:00",
+  "isolatedDatabase": "campus_phase00_r1_l4",
+  "isolatedDatabaseDroppedOnExit": true,
+  "springBootStartupMs": 15781.61,
+  "overallStatus": "PASS",
+  "mavenAuthoritySuites": {
+    "passed": true,
+    "exitCode": 0,
+    "elapsedMs": 16028.02,
+    "testClasses": [
+      "ProposalAndTurnLeaseHardeningTest",
+      "AgentV5EndToEndAndRedTeamTest",
+      "AgentToolGatewayAndTruthLockTest"
+    ],
+    "bootJarFound": true,
+    "stdoutTail": "thod.invoke(Method.java:568) at org.springframework.web.method.support.InvocableHandlerMethod.doInvoke(InvocableHandlerMethod.java:257) at org.springframework.web.method.support.InvocableHandlerMethod.invokeForRequest(InvocableHandlerMethod.java:190) at org.springframework.web.servlet.mvc.method.annotation.ServletInvocableHandlerMethod.invokeAndHandle(ServletInvocableHandlerMethod.java:118)\n16:02:02.956 [main] WARN cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler -- ҵ������ܾ� code=A0006\n16:02:02.961 [main] WARN cn.bugstack.ai.trigger.http.GlobalApiExceptionHandler -- ҵ������ܾ� code=G0001\n",
+    "stderrTail": "Java HotSpot(TM) 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended\n"
+  },
+  "l4_E02_stockZeroRejection": {
+    "status": "PASS",
+    "experimentLayer": "L4_JAVA_MYSQL_REAL_TRANSACTION",
+    "httpStatus": 422,
+    "businessCode": "I0001",
+    "businessInfo": "可售库存不足",
+    "dbCartRowCountAfterReject": 0,
+    "dbProposalStatusAfterReject": "PENDING"
+  },
+  "l4_E03_priceDriftStaleRejectAndReconfirm": {
+    "status": "PASS",
+    "experimentLayer": "L4_JAVA_MYSQL_REAL_TRANSACTION",
+    "step1_historicalProposalsRestored": [
+      "prop_l4_e03_v1",
+      "prop_l4_e03_v2"
+    ],
+    "step2_staleQuoteAttempt": {
+      "proposalId": "prop_l4_e03_v1",
+      "lockedPriceCent": 550,
+      "lockedQuoteVersion": 1,
+      "currentDbPriceCent": 680,
+      "currentDbVersion": 2,
+      "httpStatus": 409,
+      "businessCode": "C0002",
+      "businessInfo": "商品价格或版本已变化，请重新确认",
+      "dbCartRowCountAfterStaleReject": 0,
+      "dbStaleProposalStatus": "PENDING"
+    },
+    "step3_reconfirmUpdatedQuote": {
+      "proposalId": "prop_l4_e03_v2",
+      "updatedPriceCent": 680,
+      "updatedQuoteVersion": 2,
+      "httpStatus": 200,
+      "businessCode": "0000",
+      "dbCartQuantityVerified": 2,
+      "dbUpdatedProposalStatusVerified": "CONFIRMED"
+    }
+  }
+}

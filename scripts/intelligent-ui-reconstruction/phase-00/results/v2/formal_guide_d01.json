@@ -1,0 +1,235 @@
+{
+  "schemaVersion": "phase00-formal-guide-d01/2.0",
+  "experimentLayer": "L4_FORMAL_GUIDE_PAGE_LIFECYCLE",
+  "executedAtUtc": "2026-12-31T07:53:34.112721+00:00",
+  "noteOnBaselineA": "Baseline A (e8d8f772) predates Agent v5 SSE v3 (`artifact_delta`/`artifact_locked`); formal Guide.vue lifecycle is verified on Baseline B (main) and Baseline C (PR #171), distinct from the L1 harness fault-injection simulation (`simulateGuideDoneRemount: true`).",
+  "comparisonWithHarnessSimulation": "Formally proves on unmodified Guide.vue + GuideConversation.vue that `thinking: true -> false` unmounts `.is-streaming-row` (`blk-iui-drf_formal_d01`) and mounts a fresh persisted assistant row (`art-1`), wiping mid-stream slider value 165 back to default 100.",
+  "results": [
+    {
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "lifecycleSource": "FORMAL_UNMODIFIED_GUIDE_PAGE",
+      "status": "REPRODUCED_STATE_WIPED_ON_DONE_REMOUNT",
+      "r1_04_nineMandatoryFields": {
+        "01_initialMessageIdAndBlockId": {
+          "streamingRowPresent": true,
+          "streamingMessageId": null,
+          "streamingBlockIdFormula": "blk-iui-drf_formal_d01"
+        },
+        "02_mountCount": {
+          "openUiRendererMounts": 2,
+          "intelligentUiBlockMounts": 2,
+          "mountsBeforeUserDrag": 1
+        },
+        "03_userModifiedValue": "165",
+        "04_valueAfterSubsequentChunk": {
+          "sliderValue": "165",
+          "visibleTextPreserved165": true
+        },
+        "05_valueAfterArtifactLocked": {
+          "sliderValue": "165",
+          "visibleTextPreserved165": true
+        },
+        "06_doneEventObserved": true,
+        "07_persistedBlockId": "art-1",
+        "08_unmountAndRemountCounts": {
+          "streamingRowUnmounts": 1,
+          "intelligentUiBlockUnmounts": 1,
+          "openUiRendererUnmounts": 1,
+          "remountConfirmed": true
+        },
+        "09_finalVisibleValue": {
+          "sliderInputValue": "100",
+          "visibleTextLabel": "当前预算=¥100",
+          "userStateWipedByFormalGuideDoneTransition": true
+        }
+      },
+      "sseEventsSent": [
+        {
+          "event": "stage",
+          "ts": 23505.158
+        },
+        {
+          "event": "answer_delta",
+          "ts": 23505.158
+        },
+        {
+          "event": "artifact_delta",
+          "ts": 23505.158
+        },
+        {
+          "event": "artifact_delta",
+          "ts": 23505.389
+        },
+        {
+          "event": "artifact_locked",
+          "ts": 23505.426
+        },
+        {
+          "event": "done",
+          "ts": 23505.688
+        }
+      ],
+      "lifecycleTimeline": [
+        {
+          "ev": "streaming_row_mount",
+          "detail": "",
+          "t": 773
+        },
+        {
+          "ev": "iui_block_mount",
+          "detail": "streaming_row",
+          "t": 792
+        },
+        {
+          "ev": "renderer_mount",
+          "detail": "streaming_row",
+          "t": 793
+        },
+        {
+          "ev": "iui_block_mount",
+          "detail": "persisted_row",
+          "t": 1312
+        },
+        {
+          "ev": "streaming_row_unmount",
+          "detail": "",
+          "t": 1312
+        },
+        {
+          "ev": "iui_block_unmount",
+          "detail": "",
+          "t": 1312
+        },
+        {
+          "ev": "renderer_unmount",
+          "detail": "",
+          "t": 1312
+        },
+        {
+          "ev": "renderer_mount",
+          "detail": "persisted_row",
+          "t": 1315
+        }
+      ],
+      "pageErrors": [],
+      "screenshots": [
+        "assets/screenshots/FORMAL_GUIDE_D01_baseline-b_midstream_165.png",
+        "assets/screenshots/FORMAL_GUIDE_D01_baseline-b_post_done.png"
+      ]
+    },
+    {
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "lifecycleSource": "FORMAL_UNMODIFIED_GUIDE_PAGE",
+      "status": "REPRODUCED_STATE_WIPED_ON_DONE_REMOUNT",
+      "r1_04_nineMandatoryFields": {
+        "01_initialMessageIdAndBlockId": {
+          "streamingRowPresent": true,
+          "streamingMessageId": null,
+          "streamingBlockIdFormula": "blk-iui-drf_formal_d01"
+        },
+        "02_mountCount": {
+          "openUiRendererMounts": 2,
+          "intelligentUiBlockMounts": 2,
+          "mountsBeforeUserDrag": 1
+        },
+        "03_userModifiedValue": "165",
+        "04_valueAfterSubsequentChunk": {
+          "sliderValue": "165",
+          "visibleTextPreserved165": true
+        },
+        "05_valueAfterArtifactLocked": {
+          "sliderValue": "165",
+          "visibleTextPreserved165": true
+        },
+        "06_doneEventObserved": true,
+        "07_persistedBlockId": "art-1",
+        "08_unmountAndRemountCounts": {
+          "streamingRowUnmounts": 1,
+          "intelligentUiBlockUnmounts": 1,
+          "openUiRendererUnmounts": 1,
+          "remountConfirmed": true
+        },
+        "09_finalVisibleValue": {
+          "sliderInputValue": "100",
+          "visibleTextLabel": "当前预算=¥100",
+          "userStateWipedByFormalGuideDoneTransition": true
+        }
+      },
+      "sseEventsSent": [
+        {
+          "event": "stage",
+          "ts": 23578.081
+        },
+        {
+          "event": "answer_delta",
+          "ts": 23578.081
+        },
+        {
+          "event": "artifact_delta",
+          "ts": 23578.081
+        },
+        {
+          "event": "artifact_delta",
+          "ts": 23578.288
+        },
+        {
+          "event": "artifact_locked",
+          "ts": 23578.32
+        },
+        {
+          "event": "done",
+          "ts": 23578.584
+        }
+      ],
+      "lifecycleTimeline": [
+        {
+          "ev": "streaming_row_mount",
+          "detail": "",
+          "t": 734
+        },
+        {
+          "ev": "iui_block_mount",
+          "detail": "streaming_row",
+          "t": 750
+        },
+        {
+          "ev": "renderer_mount",
+          "detail": "streaming_row",
+          "t": 753
+        },
+        {
+          "ev": "iui_block_mount",
+          "detail": "persisted_row",
+          "t": 1247
+        },
+        {
+          "ev": "streaming_row_unmount",
+          "detail": "",
+          "t": 1247
+        },
+        {
+          "ev": "iui_block_unmount",
+          "detail": "",
+          "t": 1247
+        },
+        {
+          "ev": "renderer_unmount",
+          "detail": "",
+          "t": 1247
+        },
+        {
+          "ev": "renderer_mount",
+          "detail": "persisted_row",
+          "t": 1251
+        }
+      ],
+      "pageErrors": [],
+      "screenshots": [
+        "assets/screenshots/FORMAL_GUIDE_D01_baseline-c_midstream_165.png",
+        "assets/screenshots/FORMAL_GUIDE_D01_baseline-c_post_done.png"
+      ]
+    }
+  ]
+}

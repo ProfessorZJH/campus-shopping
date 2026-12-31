@@ -1,0 +1,178 @@
+{
+  "schemaVersion": "phase00-sample67-reproduction/2.0",
+  "executedAtUtc": "2026-12-31T07:34:01.821666+00:00",
+  "sampleIdentity": {
+    "sampleNumber": 67,
+    "baseline": "baseline-c",
+    "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+    "repetition": 3,
+    "taskId": "E01",
+    "rawFixturePath": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/sample67_raw.json"
+  },
+  "v1DefectRetraction": {
+    "v1FabricatedStatus": "FAIL (MAIN_THREAD_FREEZE_UNBOUNDED_NESTING)",
+    "v1FabricatedFields": [
+      "pageErrorCount=1 (fabricated without entering Chromium)",
+      "firstCompileOk=true (fabricated without entering Chromium)",
+      "rawBytes=64669 (mislabeled Python character len() as UTF-8 bytes; actual UTF-8 bytes = 64734)",
+      "unclosedBrackets=250 (naive count('[')-count(']') instead of lexer component nesting depth)",
+      "'>12m hang' (unverified historical stall during v1 task-611 replay; v1 replay script did not enter browser for sample #67 after adding the precheck shortcut)"
+    ],
+    "historicalIncidentStatus": "HISTORICAL_OBSERVATION_PARTIAL_LOG_ONLY",
+    "historicalIncidentSummary": "Original v1 replay log (`task-611.log`) stopped emitting after line 54 `[REPLAYED 66/72] [baseline-b][rep=3][D01] status=FAIL` immediately before Sample #67. Because the log lacked per-line wall-clock timestamps and process traces, the '>12m hang' duration claim from v1 is formally retracted as an unverified historical observation and replaced by the bounded isolated measurements below."
+  },
+  "fourStageSyntaxMetrics": {
+    "stage1_rawModelOutput": {
+      "charCount": 64746,
+      "utf8ByteCount": 64883,
+      "spaceCount": 62833,
+      "newlineCount": 262,
+      "sha256": "18d7e0f00535c21b2b11f424c29bfbf195e9c97a27835b1302e1935c32815b20",
+      "naiveOpenBracketCount": 251,
+      "naiveCloseBracketCount": 1,
+      "naiveBracketDelta": 250,
+      "lexerUnclosedBracketDepth": 250,
+      "lexerMaxBracketNestingDepth": 250,
+      "lexerUnclosedParenDepth": 250,
+      "lexerMaxParenNestingDepth": 250,
+      "realComponentNestingDepth": 250,
+      "unclosedComponentStackCount": 250,
+      "topUnclosedComponentsSample": [
+        "Col",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box"
+      ]
+    },
+    "stage2_afterPythonStreamingGuard_rawUi": {
+      "charCount": 64669,
+      "utf8ByteCount": 64734,
+      "spaceCount": 62832,
+      "newlineCount": 259,
+      "sha256": "c2edbb07b05bbbbf3acb4a455e48a9565706036a3448e9326138831815d99012",
+      "naiveOpenBracketCount": 251,
+      "naiveCloseBracketCount": 1,
+      "naiveBracketDelta": 250,
+      "lexerUnclosedBracketDepth": 250,
+      "lexerMaxBracketNestingDepth": 250,
+      "lexerUnclosedParenDepth": 250,
+      "lexerMaxParenNestingDepth": 250,
+      "realComponentNestingDepth": 250,
+      "unclosedComponentStackCount": 250,
+      "topUnclosedComponentsSample": [
+        "Col",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box",
+        "Box"
+      ]
+    },
+    "stage3_afterPythonFinalHotpatch_finalUi": {
+      "charCount": 2379,
+      "utf8ByteCount": 2444,
+      "spaceCount": 301,
+      "newlineCount": 0,
+      "sha256": "577ef77b1a505d08cb8ebacd9df7aa9545d233d3446b90396fdb3430f7a6775f",
+      "naiveOpenBracketCount": 251,
+      "naiveCloseBracketCount": 251,
+      "naiveBracketDelta": 0,
+      "lexerUnclosedBracketDepth": 0,
+      "lexerMaxBracketNestingDepth": 250,
+      "lexerUnclosedParenDepth": 0,
+      "lexerMaxParenNestingDepth": 250,
+      "realComponentNestingDepth": 250,
+      "unclosedComponentStackCount": 0,
+      "topUnclosedComponentsSample": []
+    },
+    "stage4_browserPayloads": {
+      "totalOriginalUiFrames": 260,
+      "sampledReplayFrameCount": 19,
+      "lastStreamingFrameCharCount": 64669,
+      "lastStreamingFrameUtf8Bytes": 64734,
+      "finalHotpatchCharCount": 2379,
+      "finalHotpatchUtf8Bytes": 2444
+    },
+    "llmTokenMetadata": {
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "length",
+      "promptTokens": 6935,
+      "completionTokens": 1400,
+      "t3TtftMs": 1946.95,
+      "t10LastTokenMs": 8269.61
+    }
+  },
+  "isolatedExperiments": {
+    "run67C_nodeLangCoreParseOnly": {
+      "watchdogTimeoutSec": 15.0,
+      "timedOutByWatchdog": false,
+      "exitCode": 0,
+      "wallClockMs": 3010.6,
+      "peakProcessTreeRssMb": 147.18,
+      "workerResult": {
+        "rawUiParse": {
+          "label": "rawUi_64669_chars",
+          "charCount": 64669,
+          "utf8ByteCount": 64734,
+          "parseMs": 8.77,
+          "ok": true,
+          "rootType": "element",
+          "statementCount": 1,
+          "error": null
+        },
+        "finalUiParse": {
+          "label": "finalUi_2379_chars_250_nested",
+          "charCount": 2379,
+          "utf8ByteCount": 2444,
+          "parseMs": 1.43,
+          "ok": true,
+          "rootType": "element",
+          "statementCount": 1,
+          "error": null
+        }
+      },
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    "run67A_isolatedChromium_streamingRawUiThenFinalHotpatch": {
+      "standardizedStatus": "BROWSER_TIMEOUT",
+      "watchdogTimeoutSec": 20.0,
+      "timedOutByWatchdog": true,
+      "exitCode": 1,
+      "wallClockMs": 20243.63,
+      "peakProcessTreeRssMb": 96.03,
+      "workerResult": {},
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    "run67B_isolatedChromium_rawUiUnclosedOnly": {
+      "standardizedStatus": "BROWSER_TIMEOUT",
+      "watchdogTimeoutSec": 20.0,
+      "timedOutByWatchdog": true,
+      "exitCode": 1,
+      "wallClockMs": 20383.88,
+      "peakProcessTreeRssMb": 94.76,
+      "workerResult": {},
+      "stdoutTail": "",
+      "stderrTail": ""
+    },
+    "run67D_isolatedChromium_finalUiHotpatchedOnly": {
+      "standardizedStatus": "BROWSER_TIMEOUT",
+      "watchdogTimeoutSec": 20.0,
+      "timedOutByWatchdog": true,
+      "exitCode": 1,
+      "wallClockMs": 20313.85,
+      "peakProcessTreeRssMb": 94.38,
+      "workerResult": {},
+      "stdoutTail": "",
+      "stderrTail": ""
+    }
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "schemaVersion": "phase00-pipeline-cache-tests/3.0",
+  "executedAtUtc": "2026-12-31T12:27:18.695587+00:00",
+  "totalTests": 15,
+  "passedTests": 15,
+  "allPassed": true,
+  "tests": [
+    {
+      "testId": "CACHE-01_oracle_change_reexecutes_and_invalidates_resume",
+      "passed": true,
+      "statusBefore": "PASS",
+      "statusAfter": "FAIL",
+      "reasonAfter": "MODIFIED_ORACLE_V2_1_EXECUTED",
+      "resumeRejectedOnOracleMismatch": true
+    },
+    {
+      "testId": "CACHE-02_fixture_change_invalidates_resume",
+      "passed": true,
+      "errorRaised": "INTEGRITY_MISMATCH (RESUME_MANIFEST_MISMATCH): Refusing to reuse previous run artifacts because inputs/content changed:\n  - fixtureHash: existing='fh1' != current='fh2_modified_catalog'"
+    },
+    {
+      "testId": "CACHE-03_missing_raw_response_marks_unreproducible_never_pass",
+      "passed": true,
+      "actualStatus": "UNREPRODUCIBLE",
+      "browserExecutionStatus": "NOT_EXECUTED"
+    },
+    {
+      "testId": "CACHE-04_committed_raw_archive_offline_ready",
+      "passed": true,
+      "committedArchiveExists": true,
+      "validRecoveredStreams": 60,
+      "explicitUnreproducibleTombstones": 12
+    },
+    {
+      "testId": "CACHE-05_offline_evaluate_zero_paid_api_calls",
+      "passed": true,
+      "returnCode": 0,
+      "apiCallsAttempted": 0
+    },
+    {
+      "testId": "CACHE-06_oracle_file_sha_change_without_version_bump_invalidates_resume",
+      "passed": true
+    },
+    {
+      "testId": "CACHE-07_stale_fixture_fails_fast_on_stage_evaluate",
+      "passed": true,
+      "errorRaised": "INTEGRITY_MISMATCH (EVALUATE_MANIFEST_MISMATCH): Inputs or replay traces changed since `--stage replay` was recorded; re-run `--stage replay --fresh` before `--stage evaluate`:\n  -"
+    },
+    {
+      "testId": "CACHE-08_default_replay_purges_stale_evaluations_and_summaries",
+      "passed": true
+    },
+    {
+      "testId": "R2-CACHE-01_tamper_fulltext_keep_old_sha256_rejected",
+      "passed": true,
+      "errorRaised": "INTEGRITY_MISMATCH: rep=1:E01:baseline-b stored rawResponseSha256='c7115395e5fe84c62359f2888d750f4a8fe5253b5e9c36a93daf6b0d5c53d9f8' does not match recomputed fullText sha256='06fcac6c8b7d561ce7ebd0cf"
+    },
+    {
+      "testId": "R2-CACHE-02_swap_two_streaming_chunks_rejected",
+      "passed": true,
+      "errorRaised": "INTEGRITY_MISMATCH: rep=1:E01:baseline-b stored chunkStreamSha256='eec78550c8cbcf79f95fb33799be3ef6c4a5e9ea526a278829e5f3d1615494c9' does not match recomputed chunk/frame digest='61850f8371ada281167ab",
+      "legacyDigestChangedOnSwap": true
+    },
+    {
+      "testId": "R2-CACHE-03_delete_one_streaming_chunk_rejected",
+      "passed": true,
+      "errorRaised": "INTEGRITY_MISMATCH: rep=1:E01:baseline-b stored chunkStreamSha256='eec78550c8cbcf79f95fb33799be3ef6c4a5e9ea526a278829e5f3d1615494c9' does not match recomputed chunk/frame digest='784256c8dc0c98b7d428a",
+      "legacyDigestChangedOnDelete": true
+    },
+    {
+      "testId": "R2-CACHE-04_tamper_replay_traces_jsonl_rejected",
+      "passed": true,
+      "errorRaised": "INTEGRITY_MISMATCH (EVALUATE_MANIFEST_MISMATCH): Inputs or replay traces changed since `--stage replay` was recorded; re-run `--stage replay --fresh` before `--stage evaluate`:\n  - replayTracesSha256:"
+    },
+    {
+      "testId": "R2-CACHE-05_modify_model_or_sampling_config_rejected",
+      "passed": true,
+      "errorRaised": "INTEGRITY_MISMATCH (EVALUATE_MANIFEST_MISMATCH): Inputs or replay traces changed since `--stage replay` was recorded; re-run `--stage replay --fresh` before `--stage evaluate`:\n  - samplingConfig: rep"
+    },
+    {
+      "testId": "R2-CACHE-06_missing_manifest_rejected_on_evaluate",
+      "passed": true,
+      "errorRaised": "MISSING_MANIFEST: Formal `--stage evaluate` requires <TEMP_DIR>/runs_r2_no_manifest/no-manifest/manifest.json produced by `--stage replay`. Refusing to evaluate unregistered replay_traces.jsonl withou"
+    },
+    {
+      "testId": "R2-CACHE-07_legitimate_oracle_upgrade_reevaluates_cleanly",
+      "passed": true,
+      "reasonAfterUpgrade": "LEGITIMATE_ORACLE_UPGRADE_EXECUTED"
+    }
+  ]
+}

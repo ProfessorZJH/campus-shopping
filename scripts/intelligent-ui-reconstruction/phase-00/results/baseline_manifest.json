@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "phase00-baselines/1.0",
+  "verifiedAtUtc": "2026-12-29T10:14:14.498297+00:00",
+  "originMainHeadAtFreeze": "780e390ad857f0c40560a7056b92544972003021",
+  "originMainMatchesBaselineB": true,
+  "baselines": [
+    {
+      "id": "Baseline A",
+      "slug": "baseline-a",
+      "expectedCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "actualCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "immutableMatch": true,
+      "trackedClean": true,
+      "commitDate": "2026-12-26T17:58:35+08:00",
+      "commitSubject": "feat(iui): adopt OpenUI Lang & official @openuidev/react-ui lazy island with 0ms reactive cart bridge (#161)",
+      "engine": "genui-engine (MDX-like Compiler + QuickJS-NG WASM + HostReconciler)",
+      "worktreeSymbolicPath": "<worktrees>/baseline-a"
+    },
+    {
+      "id": "Baseline B",
+      "slug": "baseline-b",
+      "expectedCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "actualCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "immutableMatch": true,
+      "trackedClean": true,
+      "commitDate": "2026-12-29T16:14:47+08:00",
+      "commitSubject": "Merge pull request #170 from ProfessorZJH/fix/audit-cleanup-iui-20261229",
+      "engine": "OpenUI Lang (@openuidev/react-lang 1.4.2 + Campus* Micro-Tools)",
+      "worktreeSymbolicPath": "<worktrees>/baseline-b"
+    },
+    {
+      "id": "Baseline C",
+      "slug": "baseline-c",
+      "expectedCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "actualCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "immutableMatch": true,
+      "trackedClean": true,
+      "commitDate": "2026-12-29T17:38:54+08:00",
+      "commitSubject": "feat(frontend): add atomic QtyStepper/ProductThumb, 60fps interaction & editorial CSS",
+      "engine": "OpenUI Lang (@openuidev/intelligent-ui-library 0.0.7 Atomic Primitives)",
+      "worktreeSymbolicPath": "<worktrees>/baseline-c"
+    }
+  ]
+}

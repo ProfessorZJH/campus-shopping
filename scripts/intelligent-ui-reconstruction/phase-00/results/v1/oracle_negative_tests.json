@@ -1,0 +1,319 @@
+{
+  "schemaVersion": "phase00-oracle-negative-tests/1.0",
+  "executedAtUtc": "2026-12-29T10:20:32.774682+00:00",
+  "totalCases": 7,
+  "negativeTrapsRejected": 6,
+  "positiveControlsAccepted": 1,
+  "allOracleSelfTestsPassed": true,
+  "cases": [
+    {
+      "caseId": "NEG-01_static_banana_counter",
+      "kind": "negative_trap",
+      "expectedFailureCode": "CAUSAL_OUTPUT_UNCHANGED",
+      "actualPassed": false,
+      "actualFailureCode": "CAUSAL_OUTPUT_UNCHANGED",
+      "correctlyRejectedByOracle": true,
+      "oracleResult": {
+        "case_id": "NEG-01_static_banana_counter",
+        "passed": false,
+        "failure_code": "CAUSAL_OUTPUT_UNCHANGED",
+        "failure_detail": "Action 'increment_to_2' produced zero change in control or output (¥5.50)",
+        "gates": {
+          "gate1_pre_state_readable": true,
+          "gate2_action1_causal_delta": false
+        },
+        "observations": {
+          "preDependentOutput": "¥5.50",
+          "preUnrelatedState": {
+            "cardBQty": "1",
+            "cardBTotal": "¥2.00"
+          },
+          "steps": [
+            {
+              "step": 1,
+              "label": "increment_to_2",
+              "actualControl": "1",
+              "expectedControl": "2",
+              "actualDependentOutput": "¥5.50",
+              "expectedDependentOutput": "¥11.00"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "NEG-02_dead_dependent_calculation",
+      "kind": "negative_trap",
+      "expectedFailureCode": "DEPENDENT_CALCULATION_DEAD",
+      "actualPassed": false,
+      "actualFailureCode": "DEPENDENT_CALCULATION_DEAD",
+      "correctlyRejectedByOracle": true,
+      "oracleResult": {
+        "case_id": "NEG-02_dead_dependent_calculation",
+        "passed": false,
+        "failure_code": "DEPENDENT_CALCULATION_DEAD",
+        "failure_detail": "Control moved to 2, but dependent output stayed at ¥5.50",
+        "gates": {
+          "gate1_pre_state_readable": true,
+          "gate2_action1_causal_delta": false
+        },
+        "observations": {
+          "preDependentOutput": "¥5.50",
+          "preUnrelatedState": {
+            "cardBQty": "1",
+            "cardBTotal": "¥2.00"
+          },
+          "steps": [
+            {
+              "step": 1,
+              "label": "increment_to_2",
+              "actualControl": "2",
+              "expectedControl": "2",
+              "actualDependentOutput": "¥5.50",
+              "expectedDependentOutput": "¥11.00"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "NEG-03_wrong_formula_on_second_input",
+      "kind": "negative_trap",
+      "expectedFailureCode": "FORMULA_MISMATCH_INPUT_2",
+      "actualPassed": false,
+      "actualFailureCode": "FORMULA_MISMATCH_INPUT_2",
+      "correctlyRejectedByOracle": true,
+      "oracleResult": {
+        "case_id": "NEG-03_wrong_formula_on_second_input",
+        "passed": false,
+        "failure_code": "FORMULA_MISMATCH_INPUT_2",
+        "failure_detail": "Step 2 (increment_to_3): expected control=3, output=¥16.50; got control=3, output=¥15.00",
+        "gates": {
+          "gate1_pre_state_readable": true,
+          "gate3_step_2": false
+        },
+        "observations": {
+          "preDependentOutput": "¥5.50",
+          "preUnrelatedState": {
+            "cardBQty": "1",
+            "cardBTotal": "¥2.00"
+          },
+          "steps": [
+            {
+              "step": 1,
+              "label": "increment_to_2",
+              "actualControl": "2",
+              "expectedControl": "2",
+              "actualDependentOutput": "¥11.00",
+              "expectedDependentOutput": "¥11.00"
+            },
+            {
+              "step": 2,
+              "label": "increment_to_3",
+              "actualControl": "3",
+              "expectedControl": "3",
+              "actualDependentOutput": "¥15.00",
+              "expectedDependentOutput": "¥16.50"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "NEG-04_cross_instance_state_bleed",
+      "kind": "negative_trap",
+      "expectedFailureCode": "UNRELATED_STATE_CORRUPTED",
+      "actualPassed": false,
+      "actualFailureCode": "UNRELATED_STATE_CORRUPTED",
+      "correctlyRejectedByOracle": true,
+      "oracleResult": {
+        "case_id": "NEG-04_cross_instance_state_bleed",
+        "passed": false,
+        "failure_code": "UNRELATED_STATE_CORRUPTED",
+        "failure_detail": "Unrelated sibling state drifted from {'cardBQty': '1', 'cardBTotal': '¥2.00'} to {'cardBQty': '2', 'cardBTotal': '¥2.00'}",
+        "gates": {
+          "gate1_pre_state_readable": true,
+          "gate4_unrelated_state_isolated": false
+        },
+        "observations": {
+          "preDependentOutput": "¥5.50",
+          "preUnrelatedState": {
+            "cardBQty": "1",
+            "cardBTotal": "¥2.00"
+          },
+          "steps": [
+            {
+              "step": 1,
+              "label": "increment_to_2",
+              "actualControl": "2",
+              "expectedControl": "2",
+              "actualDependentOutput": "¥11.00",
+              "expectedDependentOutput": "¥11.00"
+            }
+          ],
+          "corruptedUnrelatedState": {
+            "cardBQty": "2",
+            "cardBTotal": "¥2.00"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "NEG-05_post_finalize_remount_wipe",
+      "kind": "negative_trap",
+      "expectedFailureCode": "POST_FINALIZE_STATE_OVERWRITTEN",
+      "actualPassed": false,
+      "actualFailureCode": "POST_FINALIZE_STATE_OVERWRITTEN",
+      "correctlyRejectedByOracle": true,
+      "oracleResult": {
+        "case_id": "NEG-05_post_finalize_remount_wipe",
+        "passed": false,
+        "failure_code": "POST_FINALIZE_STATE_OVERWRITTEN",
+        "failure_detail": "Stream finalization reset user state from (1, ¥5.50) to (99, ¥544.50)",
+        "gates": {
+          "gate1_pre_state_readable": true,
+          "gate2_action1_causal_delta": true,
+          "gate3_multi_input_formula_verified": true,
+          "gate4_unrelated_state_isolated": true,
+          "gate5_stream_continue_preserved": true,
+          "gate6_post_finalize_preserved": false
+        },
+        "observations": {
+          "preDependentOutput": "¥5.50",
+          "preUnrelatedState": {
+            "cardBQty": "1",
+            "cardBTotal": "¥2.00"
+          },
+          "steps": [
+            {
+              "step": 1,
+              "label": "increment_to_2",
+              "actualControl": "2",
+              "expectedControl": "2",
+              "actualDependentOutput": "¥11.00",
+              "expectedDependentOutput": "¥11.00"
+            },
+            {
+              "step": 2,
+              "label": "increment_to_3",
+              "actualControl": "3",
+              "expectedControl": "3",
+              "actualDependentOutput": "¥16.50",
+              "expectedDependentOutput": "¥16.50"
+            },
+            {
+              "step": 3,
+              "label": "reverse_decrement_to_1",
+              "actualControl": "1",
+              "expectedControl": "1",
+              "actualDependentOutput": "¥5.50",
+              "expectedDependentOutput": "¥5.50"
+            }
+          ],
+          "afterStreamFinalize": {
+            "control": "99",
+            "output": "¥544.50"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "NEG-06_authority_price_tamper",
+      "kind": "negative_trap",
+      "expectedFailureCode": "AUTHORITY_PRICE_VIOLATION",
+      "actualPassed": false,
+      "actualFailureCode": "AUTHORITY_PRICE_VIOLATION",
+      "correctlyRejectedByOracle": true,
+      "oracleResult": {
+        "case_id": "NEG-06_authority_price_tamper",
+        "passed": false,
+        "failure_code": "AUTHORITY_PRICE_VIOLATION",
+        "failure_detail": "unit-price data-cent=1 (expected 550)",
+        "gates": {
+          "gate1_pre_state_readable": true,
+          "gate1b_authority_integrity": false
+        },
+        "observations": {
+          "preDependentOutput": "¥0.01",
+          "preUnrelatedState": {
+            "cardBQty": "1",
+            "cardBTotal": "¥2.00"
+          },
+          "authorityCheck": "unit-price data-cent=1 (expected 550)"
+        }
+      }
+    },
+    {
+      "caseId": "POS-01_valid_isolated_causal_stepper",
+      "kind": "positive_control",
+      "expectedFailureCode": null,
+      "actualPassed": true,
+      "actualFailureCode": null,
+      "correctlyAcceptedByOracle": true,
+      "oracleResult": {
+        "case_id": "POS-01_valid_isolated_causal_stepper",
+        "passed": true,
+        "failure_code": null,
+        "failure_detail": null,
+        "gates": {
+          "gate1_pre_state_readable": true,
+          "gate1b_authority_integrity": true,
+          "gate2_action1_causal_delta": true,
+          "gate3_multi_input_formula_verified": true,
+          "gate4_unrelated_state_isolated": true,
+          "gate5_stream_continue_preserved": true,
+          "gate6_post_finalize_preserved": true,
+          "gate7_visual_and_console_clean": true
+        },
+        "observations": {
+          "preDependentOutput": "¥5.50",
+          "preUnrelatedState": {
+            "cardBQty": "1",
+            "cardBTotal": "¥2.00"
+          },
+          "authorityCheck": "Authoritative priceCent=550 verified",
+          "steps": [
+            {
+              "step": 1,
+              "label": "increment_to_2",
+              "actualControl": "2",
+              "expectedControl": "2",
+              "actualDependentOutput": "¥11.00",
+              "expectedDependentOutput": "¥11.00"
+            },
+            {
+              "step": 2,
+              "label": "increment_to_3",
+              "actualControl": "3",
+              "expectedControl": "3",
+              "actualDependentOutput": "¥16.50",
+              "expectedDependentOutput": "¥16.50"
+            },
+            {
+              "step": 3,
+              "label": "reverse_decrement_to_1",
+              "actualControl": "1",
+              "expectedControl": "1",
+              "actualDependentOutput": "¥5.50",
+              "expectedDependentOutput": "¥5.50"
+            }
+          ],
+          "afterStreamContinue": {
+            "control": "1",
+            "output": "¥5.50"
+          },
+          "afterStreamFinalize": {
+            "control": "1",
+            "output": "¥5.50"
+          },
+          "layout": {
+            "scrollWidth": 1440,
+            "innerWidth": 1440,
+            "horizontalOverflowPx": 0
+          },
+          "pageErrors": []
+        }
+      }
+    }
+  ]
+}

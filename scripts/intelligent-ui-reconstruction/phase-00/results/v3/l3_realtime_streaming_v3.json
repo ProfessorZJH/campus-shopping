@@ -1,0 +1,1892 @@
+{
+  "schemaVersion": "phase00-l3-realtime/3.0",
+  "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+  "oracleVersion": "3.0.0",
+  "traceSchemaVersion": "3.0.0",
+  "executedAtUtc": "2026-12-31T10:13:36.218073+00:00",
+  "requestedModel": "gpt-4.1",
+  "tasksExecuted": [
+    "D01",
+    "E01"
+  ],
+  "e03CompanionNote": "E03 real Java+MySQL price-drift quoteVersion rejection and re-confirmation are verified at L4 in results/v2/l4_java_mysql_e02_e03.json.",
+  "totalSpendUsd": 0.118468,
+  "runs": [
+    {
+      "taskId": "D01",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "3.0.0",
+      "traceSchemaVersion": "3.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "length",
+      "promptTokens": 6868,
+      "completionTokens": 1400,
+      "estimatedCostUsd": 0.024936,
+      "status": "PASS",
+      "reason": "Mid-stream budget slider edit survived stream completion and dynamically mutated dependent display for 2 inputs (165 & 135).",
+      "capabilityClassification": "supported_and_verified",
+      "strictSemanticInteractionPass": true,
+      "liveFramesPushedDuringStream": 75,
+      "concurrentMidStreamEdit": {
+        "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+        "streamStillOpenAtEdit": true,
+        "framesArrivedBeforeEdit": 52,
+        "setMidStreamValue": "170",
+        "afterStreamEndBeforeRemountValue": "170",
+        "afterDoneValue": "170",
+        "preservedPostDone": true,
+        "framesArrivedAfterEdit": 23
+      },
+      "timings": {
+        "t2ModelReqMs": 6.36,
+        "t3ModelFirstTokenMs": 2825.49,
+        "t4FirstSyntaxMs": 2909.7,
+        "t5FirstValidCompileMs": 2998.86,
+        "t7FirstVisibleUiMs": 8591.3,
+        "t9MidStreamConcurrentInteractiveMs": 9743.73,
+        "t10LastTokenMs": 11314.03,
+        "t11FinalStableMs": 11464.23
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "D01",
+        "preText": "本轮已为你锁定两款无糖饮料，预算额度可在上方滑块灵活调整，饮料件数支持实时增减。\n\n\n\n无糖饮料预算工作台\n\n预算 ¥170 · 占用 6%\n\n预算已用\n¥9.50\n占用 6%\n本轮预算上限\n170元\n¥9.50\n已选 2 款 · 2 件\n放弃\n确认加入购物车",
+        "preAmountsYuan": [
+          170.0,
+          9.5,
+          9.5
+        ],
+        "preAuthBarYuan": 9.5,
+        "preAuthBarCent": 950,
+        "sliderCount": 1,
+        "buttonCount": 2,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 50,
+            "max": 200,
+            "step": 5,
+            "value": 170,
+            "label": "本轮预算上限 170元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥9.50 已选 2 款 · 2 件 放弃 确认加入购物车"
+          },
+          {
+            "idx": 1,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥9.50 已选 2 款 · 2 件 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "post_done_slider_165",
+            "input": 165,
+            "actualSliderVal": 165,
+            "textChanged": true,
+            "changedLineContains165": true,
+            "dependentTextContains165": true,
+            "eventToDomMs": 21.1,
+            "eventToPaintMs": 43
+          },
+          {
+            "step": 2,
+            "label": "post_done_slider_135",
+            "input": 135,
+            "actualSliderVal": 135,
+            "textChanged": true,
+            "changedLineContains135": true,
+            "dependentTextContains135": true,
+            "eventToDomMs": 18.1,
+            "eventToPaintMs": 33.7
+          }
+        ],
+        "earlyEditRecord": {
+          "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+          "streamStillOpenAtEdit": true,
+          "framesArrivedBeforeEdit": 52,
+          "setMidStreamValue": "170",
+          "afterStreamEndBeforeRemountValue": "170",
+          "afterDoneValue": "170",
+          "preservedPostDone": true,
+          "framesArrivedAfterEdit": 23
+        },
+        "probeKind": "d01_budget_slider",
+        "preContainsBothTargets": false
+      },
+      "domNodeCount": 46
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "3.0.0",
+      "traceSchemaVersion": "3.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "length",
+      "promptTokens": 6207,
+      "completionTokens": 1400,
+      "estimatedCostUsd": 0.023614,
+      "status": "FAIL",
+      "reason": "NO_SKU_QUANTITY_CONTROLS: zero visible increment buttons found.",
+      "capabilityClassification": "generation_failed_this_run",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 83,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 14.05,
+        "t3ModelFirstTokenMs": 2803.98,
+        "t4FirstSyntaxMs": 3102.29,
+        "t5FirstValidCompileMs": 3209.6,
+        "t7FirstVisibleUiMs": 12161.41,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 13787.35,
+        "t11FinalStableMs": 13935.59
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "本轮已锁定四款校内现货（全部无糖不辣），你可直接调整每件数量，预算上限与人数均可灵活调节。\n\n\n\n六人宿舍预算工作台\n\n预算 ¥120 · 预算内\n\n预算已用\n¥53.30\n占用 44%\n人均花费\n¥8.88\n预算余量\n¥66.70\n¥53.30\n已选 4 款 · 4 件\n放弃\n确认加入购物车",
+        "preAmountsYuan": [
+          120.0,
+          53.3,
+          8.88,
+          66.7,
+          53.3
+        ],
+        "preAuthBarYuan": 53.3,
+        "preAuthBarCent": 5330,
+        "sliderCount": 0,
+        "buttonCount": 2,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥53.30 已选 4 款 · 4 件 放弃 确认加入购物车"
+          },
+          {
+            "idx": 1,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥53.30 已选 4 款 · 4 件 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "priceCent": 550
+          },
+          "sku_cola_zero_500": {
+            "title": "可口可乐零度无糖汽水 500ml",
+            "priceCent": 400
+          },
+          "sku_milk_250x6": {
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "priceCent": 1890
+          },
+          "sku_nuts_daily_175": {
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": false,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 3,
+          "animationSettledMs": 0,
+          "firstCapturedTotalStr": null,
+          "firstCapturedWasFlowing": false,
+          "intermediateTotalsStr": [],
+          "finalSettledTotalStr": null,
+          "finalSettledRemainStr": null,
+          "finalSettledBarStr": "53.30",
+          "firstCapturedTotalCent": null,
+          "intermediateTotalsCent": [],
+          "finalSettledTotalCent": null,
+          "finalSettledBarCent": 5330
+        },
+        "skuRowsInitial": [],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": false,
+          "isFlowing": false,
+          "summaryTotalStr": null,
+          "summaryBudgetStr": null,
+          "summaryRemainStr": null,
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": null,
+          "summaryPeople": null,
+          "aaBaseStr": null,
+          "aaRemCount": null,
+          "aaRemStr": null,
+          "barTotalStr": "53.30",
+          "summaryTotalCent": null,
+          "summaryBudgetCent": null,
+          "summaryRemainCent": null,
+          "summaryPerPersonCent": null,
+          "aaBaseCent": null,
+          "aaRemCent": null,
+          "barTotalCent": 5330
+        },
+        "matchedSkuBoundRows": 0,
+        "matchedPlusButtons": 0,
+        "matchedMinusButtons": 0,
+        "targetButtonContextMatchesSku": false
+      },
+      "domNodeCount": 47
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "3.0.0",
+      "traceSchemaVersion": "3.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 5785,
+      "completionTokens": 366,
+      "estimatedCostUsd": 0.014498,
+      "status": "FAIL",
+      "reason": "EARLY_STREAM_EDIT_LOST_POST_DONE: early={'mode': 'L3_REALTIME_CONCURRENT_STREAM_EDIT', 'streamStillOpenAtEdit': True, 'framesArrivedBeforeEdit': 12, 'setMidStreamValue': '170', 'afterStreamEndBeforeRemountValue': '170', 'afterDoneValue': '170', 'preservedPostDone': True, 'framesArrivedAfterEdit': 2}.",
+      "capabilityClassification": "unavailable_in_current_impl",
+      "strictSemanticInteractionPass": false,
+      "liveFramesPushedDuringStream": 14,
+      "concurrentMidStreamEdit": {
+        "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+        "streamStillOpenAtEdit": true,
+        "framesArrivedBeforeEdit": 12,
+        "setMidStreamValue": "170",
+        "afterStreamEndBeforeRemountValue": "170",
+        "afterDoneValue": "170",
+        "preservedPostDone": true,
+        "framesArrivedAfterEdit": 2
+      },
+      "timings": {
+        "t2ModelReqMs": 20.15,
+        "t3ModelFirstTokenMs": 3177.56,
+        "t4FirstSyntaxMs": 3609.1,
+        "t5FirstValidCompileMs": 3630.16,
+        "t7FirstVisibleUiMs": 3946.15,
+        "t9MidStreamConcurrentInteractiveMs": 4255.75,
+        "t10LastTokenMs": 5691.99,
+        "t11FinalStableMs": 5797.17
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "D01",
+        "preText": "已为你锁定总预算滑块与两款无糖饮料清单，预算额度和合计实时同步。\n\n\n无糖饮料预算工作台\n\n预算额度与饮料件数实时联动\n\n当前预算\n¥170.00\n商品合计\n¥9.50\n剩余预算 (94%)\n¥160.50\n总预算\n170元\n东方树叶无糖乌龙茶 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32\n¥5.50\n−\n1\n+\n可口可乐零度无糖汽水 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26\n¥4.00\n−\n1\n+\n¥9.50\n已选 2 款 · 2 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n两款饮料均为无糖配方，预算滑块可灵活调整额度，适合按需增减件数。",
+        "preAmountsYuan": [
+          170.0,
+          9.5,
+          160.5,
+          5.5,
+          5.5,
+          4.0,
+          4.0,
+          9.5
+        ],
+        "preAuthBarYuan": 9.5,
+        "preAuthBarCent": 950,
+        "sliderCount": 0,
+        "buttonCount": 6,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "无糖饮料预算工作台 预算额度与饮料件数实时联动 当前预算 ¥170.00 商品合计 ¥9.50 剩余预算 (94%) ¥160.50 总预算 170元 东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 + 可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 1,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "无糖饮料预算工作台 预算额度与饮料件数实时联动 当前预算 ¥170.00 商品合计 ¥9.50 剩余预算 (94%) ¥160.50 总预算 170元 东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 + 可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 2,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "无糖饮料预算工作台 预算额度与饮料件数实时联动 当前预算 ¥170.00 商品合计 ¥9.50 剩余预算 (94%) ¥160.50 总预算 170元 东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 + 可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "无糖饮料预算工作台 预算额度与饮料件数实时联动 当前预算 ¥170.00 商品合计 ¥9.50 剩余预算 (94%) ¥160.50 总预算 170元 东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 + 可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥9.50 已选 2 款 · 2 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 5,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥9.50 已选 2 款 · 2 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": {
+          "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+          "streamStillOpenAtEdit": true,
+          "framesArrivedBeforeEdit": 12,
+          "setMidStreamValue": "170",
+          "afterStreamEndBeforeRemountValue": "170",
+          "afterDoneValue": "170",
+          "preservedPostDone": true,
+          "framesArrivedAfterEdit": 2
+        },
+        "probeKind": "d01_budget_slider",
+        "preContainsBothTargets": false
+      },
+      "domNodeCount": 89
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "3.0.0",
+      "traceSchemaVersion": "3.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 5898,
+      "completionTokens": 754,
+      "estimatedCostUsd": 0.017828,
+      "status": "PASS",
+      "reason": "Verified exact integer-cent SKU binding for sku_oolong_500 (unit=550c): qty 1->2->3->2, bar 5330c->5880c->6430c->5880c, all unrelated SKUs invariant, post-settlement summary consistent.",
+      "capabilityClassification": "supported_and_verified",
+      "strictSemanticInteractionPass": true,
+      "liveFramesPushedDuringStream": 28,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 22.82,
+        "t3ModelFirstTokenMs": 2610.01,
+        "t4FirstSyntaxMs": 3066.02,
+        "t5FirstValidCompileMs": 3081.65,
+        "t7FirstVisibleUiMs": 3250.33,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 8388.21,
+        "t11FinalStableMs": 8728.88
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "为六人宿舍定制的可调采购清单如下，无糖与不辣需求均已兼顾，预算进度与人均分摊一目了然。\n\n\n六人宿舍采购清单\n\n无糖饮品与不辣坚果均已覆盖，拖动调整数量或预算\n\n当前预算\n¥120.00\n商品合计 · 人均 ¥8.88\n¥53.30\n剩余预算 (56%)\n¥66.70\n群收款实算：人均 ¥8.88（其中 2 人 ¥8.89）\n复制群 AA 账单\n宿舍人数\n6人\n总预算上限\n120元\n跨 2 店自提\n少跑一趟 · 并为同店\n东区二号生活超市（3件）\n营业中 · 到店即取\n学苑零食铺（1件）\n营业中 · 到店即取\n东方树叶无糖乌龙茶 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32\n¥5.50\n−\n1\n+\n可口可乐零度无糖汽水 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26\n¥4.00\n−\n1\n+\n伊利纯牛奶宿舍六连包 250ml×6\n东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15\n¥18.90\n−\n1\n+\n三只松鼠原味每日坚果 7袋装\n学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14\n¥24.90\n−\n1\n+\n¥53.30\n已选 4 款 · 4 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n饮品与坚果均为无糖/不辣款，牛奶适合全宿舍分享，支持自提分两店顺路取齐。可根据实际口味和人数灵活增减件数。",
+        "preAmountsYuan": [
+          120.0,
+          8.88,
+          53.3,
+          66.7,
+          8.88,
+          8.89,
+          5.5,
+          5.5,
+          4.0,
+          4.0,
+          18.9,
+          18.9,
+          24.9,
+          24.9,
+          53.3
+        ],
+        "preAuthBarYuan": 53.3,
+        "preAuthBarCent": 5330,
+        "sliderCount": 0,
+        "buttonCount": 12,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "复制群 AA 账单",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "复制群 AA 账单",
+            "rowText": "当前预算 ¥120.00 商品合计 · 人均 ¥8.88 ¥53.30 剩余预算 (56%) ¥66.70 群收款实算：人均 ¥8.88（其中 2 人 ¥8.89） 复制群 AA 账单"
+          },
+          {
+            "idx": 1,
+            "text": "少跑一趟 · 并为同店",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "少跑一趟 · 并为同店",
+            "rowText": "跨 2 店自提 少跑一趟 · 并为同店 东区二号生活超市（3件） 营业中 · 到店即取 学苑零食铺（1件） 营业中 · 到店即取"
+          },
+          {
+            "idx": 2,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 5,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 6,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15 ¥18.90 − 1 +"
+          },
+          {
+            "idx": 7,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15 ¥18.90 − 1 +"
+          },
+          {
+            "idx": 8,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 9,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 10,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥53.30 已选 4 款 · 4 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 11,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥53.30 已选 4 款 · 4 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "target_sku_increment_1",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 5330,
+            "actualAuthBarCent": 5880,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 1,
+                "rowSubtotalCent": 550,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": true,
+              "isFlowing": false,
+              "summaryTotalStr": "58.80",
+              "summaryBudgetStr": "120.00",
+              "summaryRemainStr": "61.20",
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": "9.80",
+              "summaryPeople": null,
+              "aaBaseStr": "9.80",
+              "aaRemCount": 0,
+              "aaRemStr": null,
+              "barTotalStr": "58.80",
+              "summaryTotalCent": 5880,
+              "summaryBudgetCent": 12000,
+              "summaryRemainCent": 6120,
+              "summaryPerPersonCent": 980,
+              "aaBaseCent": 980,
+              "aaRemCent": null,
+              "barTotalCent": 5880
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": true,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 19,
+              "animationSettledMs": 254.6,
+              "firstCapturedTotalStr": "¥56.49",
+              "firstCapturedWasFlowing": true,
+              "intermediateTotalsStr": [
+                "¥56.49",
+                "¥57.30",
+                "¥57.83",
+                "¥58.17",
+                "¥58.39",
+                "¥58.54",
+                "¥58.63",
+                "¥58.69",
+                "¥58.73",
+                "¥58.75",
+                "¥58.77",
+                "¥58.78",
+                "¥58.79",
+                "¥58.80"
+              ],
+              "finalSettledTotalStr": "¥58.80",
+              "finalSettledRemainStr": "¥61.20",
+              "finalSettledBarStr": "58.80",
+              "firstCapturedTotalCent": 5649,
+              "intermediateTotalsCent": [
+                5649,
+                5730,
+                5783,
+                5817,
+                5839,
+                5854,
+                5863,
+                5869,
+                5873,
+                5875,
+                5877,
+                5878,
+                5879,
+                5880
+              ],
+              "finalSettledTotalCent": 5880,
+              "finalSettledBarCent": 5880
+            },
+            "eventToDomMs": 49.3,
+            "eventToPaintMs": 72.8,
+            "animationSettledMs": 327.4
+          },
+          {
+            "step": 2,
+            "label": "target_sku_increment_2",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 5880,
+            "actualAuthBarCent": 6430,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": 1650,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": true,
+              "isFlowing": false,
+              "summaryTotalStr": "64.30",
+              "summaryBudgetStr": "120.00",
+              "summaryRemainStr": "55.70",
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": "10.72",
+              "summaryPeople": null,
+              "aaBaseStr": "10.71",
+              "aaRemCount": 4,
+              "aaRemStr": "10.72",
+              "barTotalStr": "64.30",
+              "summaryTotalCent": 6430,
+              "summaryBudgetCent": 12000,
+              "summaryRemainCent": 5570,
+              "summaryPerPersonCent": 1072,
+              "aaBaseCent": 1071,
+              "aaRemCent": 1072,
+              "barTotalCent": 6430
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": true,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 19,
+              "animationSettledMs": 256.5,
+              "firstCapturedTotalStr": "¥61.98",
+              "firstCapturedWasFlowing": true,
+              "intermediateTotalsStr": [
+                "¥61.98",
+                "¥62.80",
+                "¥63.33",
+                "¥63.67",
+                "¥63.89",
+                "¥64.03",
+                "¥64.13",
+                "¥64.19",
+                "¥64.23",
+                "¥64.25",
+                "¥64.27",
+                "¥64.28",
+                "¥64.29",
+                "¥64.30"
+              ],
+              "finalSettledTotalStr": "¥64.30",
+              "finalSettledRemainStr": "¥55.70",
+              "finalSettledBarStr": "64.30",
+              "firstCapturedTotalCent": 6198,
+              "intermediateTotalsCent": [
+                6198,
+                6280,
+                6333,
+                6367,
+                6389,
+                6403,
+                6413,
+                6419,
+                6423,
+                6425,
+                6427,
+                6428,
+                6429,
+                6430
+              ],
+              "finalSettledTotalCent": 6430,
+              "finalSettledBarCent": 6430
+            },
+            "eventToDomMs": 47,
+            "eventToPaintMs": 71.1,
+            "animationSettledMs": 327.6
+          },
+          {
+            "step": 3,
+            "label": "target_sku_reverse_decrement",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 6430,
+            "actualAuthBarCent": 5880,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": 1650,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": true,
+              "isFlowing": false,
+              "summaryTotalStr": "58.80",
+              "summaryBudgetStr": "120.00",
+              "summaryRemainStr": "61.20",
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": "9.80",
+              "summaryPeople": null,
+              "aaBaseStr": "9.80",
+              "aaRemCount": 0,
+              "aaRemStr": null,
+              "barTotalStr": "58.80",
+              "summaryTotalCent": 5880,
+              "summaryBudgetCent": 12000,
+              "summaryRemainCent": 6120,
+              "summaryPerPersonCent": 980,
+              "aaBaseCent": 980,
+              "aaRemCent": null,
+              "barTotalCent": 5880
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": true,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 19,
+              "animationSettledMs": 260.6,
+              "firstCapturedTotalStr": "¥61.11",
+              "firstCapturedWasFlowing": true,
+              "intermediateTotalsStr": [
+                "¥61.11",
+                "¥60.30",
+                "¥59.77",
+                "¥59.43",
+                "¥59.21",
+                "¥59.07",
+                "¥58.97",
+                "¥58.91",
+                "¥58.87",
+                "¥58.85",
+                "¥58.83",
+                "¥58.82",
+                "¥58.81",
+                "¥58.80"
+              ],
+              "finalSettledTotalStr": "¥58.80",
+              "finalSettledRemainStr": "¥61.20",
+              "finalSettledBarStr": "58.80",
+              "firstCapturedTotalCent": 6111,
+              "intermediateTotalsCent": [
+                6111,
+                6030,
+                5977,
+                5943,
+                5921,
+                5907,
+                5897,
+                5891,
+                5887,
+                5885,
+                5883,
+                5882,
+                5881,
+                5880
+              ],
+              "finalSettledTotalCent": 5880,
+              "finalSettledBarCent": 5880
+            },
+            "eventToDomMs": 39.9,
+            "eventToPaintMs": 64.8,
+            "animationSettledMs": 325.4
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "priceCent": 550
+          },
+          "sku_cola_zero_500": {
+            "title": "可口可乐零度无糖汽水 500ml",
+            "priceCent": 400
+          },
+          "sku_milk_250x6": {
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "priceCent": 1890
+          },
+          "sku_nuts_daily_175": {
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": true,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 3,
+          "animationSettledMs": 0,
+          "firstCapturedTotalStr": "¥53.30",
+          "firstCapturedWasFlowing": false,
+          "intermediateTotalsStr": [
+            "¥53.30"
+          ],
+          "finalSettledTotalStr": "¥53.30",
+          "finalSettledRemainStr": "¥66.70",
+          "finalSettledBarStr": "53.30",
+          "firstCapturedTotalCent": 5330,
+          "intermediateTotalsCent": [
+            5330
+          ],
+          "finalSettledTotalCent": 5330,
+          "finalSettledBarCent": 5330
+        },
+        "skuRowsInitial": [
+          {
+            "skuId": "sku_oolong_500",
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "authoritativeUnitPriceCent": 550,
+            "qty": 1,
+            "rowSubtotalYuanStr": "5.50",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 +",
+            "plusButtonIdx": 3,
+            "minusButtonIdx": 2,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 550
+          },
+          {
+            "skuId": "sku_cola_zero_500",
+            "title": "可口可乐零度无糖汽水 500ml",
+            "authoritativeUnitPriceCent": 400,
+            "qty": 1,
+            "rowSubtotalYuanStr": "4.00",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +",
+            "plusButtonIdx": 5,
+            "minusButtonIdx": 4,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 400
+          },
+          {
+            "skuId": "sku_milk_250x6",
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "authoritativeUnitPriceCent": 1890,
+            "qty": 1,
+            "rowSubtotalYuanStr": "18.90",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15 ¥18.90 − 1 +",
+            "plusButtonIdx": 7,
+            "minusButtonIdx": 6,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 1890
+          },
+          {
+            "skuId": "sku_nuts_daily_175",
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "authoritativeUnitPriceCent": 2490,
+            "qty": 1,
+            "rowSubtotalYuanStr": "24.90",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14 ¥24.90 − 1 +",
+            "plusButtonIdx": 9,
+            "minusButtonIdx": 8,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 2490
+          }
+        ],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": true,
+          "isFlowing": false,
+          "summaryTotalStr": "53.30",
+          "summaryBudgetStr": "120.00",
+          "summaryRemainStr": "66.70",
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": "8.88",
+          "summaryPeople": null,
+          "aaBaseStr": "8.88",
+          "aaRemCount": 2,
+          "aaRemStr": "8.89",
+          "barTotalStr": "53.30",
+          "summaryTotalCent": 5330,
+          "summaryBudgetCent": 12000,
+          "summaryRemainCent": 6670,
+          "summaryPerPersonCent": 888,
+          "aaBaseCent": 888,
+          "aaRemCent": 889,
+          "barTotalCent": 5330
+        },
+        "matchedSkuBoundRows": 4,
+        "matchedPlusButtons": 4,
+        "matchedMinusButtons": 4,
+        "targetSkuId": "sku_oolong_500",
+        "targetSkuTitle": "东方树叶无糖乌龙茶 500ml",
+        "targetSkuUnitPriceCent": 550,
+        "targetButtonContextMatchesSku": true
+      },
+      "domNodeCount": 141
+    },
+    {
+      "taskId": "D01",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "3.0.0",
+      "traceSchemaVersion": "3.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 6785,
+      "completionTokens": 585,
+      "estimatedCostUsd": 0.01825,
+      "status": "PASS",
+      "reason": "Mid-stream budget slider edit survived stream completion and dynamically mutated dependent display for 2 inputs (165 & 135).",
+      "capabilityClassification": "supported_and_verified",
+      "strictSemanticInteractionPass": true,
+      "liveFramesPushedDuringStream": 37,
+      "concurrentMidStreamEdit": {
+        "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+        "streamStillOpenAtEdit": true,
+        "framesArrivedBeforeEdit": 10,
+        "setMidStreamValue": "170",
+        "afterStreamEndBeforeRemountValue": "170",
+        "afterDoneValue": "170",
+        "preservedPostDone": true,
+        "framesArrivedAfterEdit": 27
+      },
+      "timings": {
+        "t2ModelReqMs": 18.9,
+        "t3ModelFirstTokenMs": 3087.1,
+        "t4FirstSyntaxMs": 3321.13,
+        "t5FirstValidCompileMs": 3356.65,
+        "t7FirstVisibleUiMs": 3768.55,
+        "t9MidStreamConcurrentInteractiveMs": 4179.14,
+        "t10LastTokenMs": 5791.5,
+        "t11FinalStableMs": 5907.31
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "D01",
+        "preText": "已为你准备好总预算滑块和两款无糖饮料的数量调节清单，预算额度和合计会实时更新。\n\n\n预算篮子\n\n¥9.50 / ¥170.00\n\n预算上限\n170元\n东\n\n东方树叶无糖乌龙茶 500ml\n\n500ml/瓶 · 0糖0脂 · 东区二号生活超市\n\n¥5.50\n\n−\n1\n+\n可\n\n可口可乐零度无糖汽水 500ml\n\n500ml/瓶 · 0糖 · 东区二号生活超市\n\n¥4.00\n\n−\n1\n+\n¥9.50\n已选 2 款 · 2 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n两款都是无糖饮料，口味清爽，数量可按需调整，预算进度一目了然。",
+        "preAmountsYuan": [
+          9.5,
+          170.0,
+          5.5,
+          4.0,
+          9.5
+        ],
+        "preAuthBarYuan": 9.5,
+        "preAuthBarCent": 950,
+        "sliderCount": 1,
+        "buttonCount": 8,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 50,
+            "max": 200,
+            "step": 1,
+            "value": 170,
+            "label": "预算上限 170元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "东",
+            "aria": "查看 东方树叶无糖乌龙茶 500ml 详情",
+            "role": "",
+            "ariaChecked": null,
+            "context": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 · 东区二号生活超市 ¥5.50 − 1 +",
+            "rowText": "预算篮子 ¥9.50 / ¥170.00 预算上限 170元 东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 · 东区二号生活超市 ¥5.50 − 1 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 · 东区二号生活超市 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 1,
+            "text": "−",
+            "aria": "减少 东方树叶无糖乌龙茶 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "预算篮子 ¥9.50 / ¥170.00 预算上限 170元 东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 · 东区二号生活超市 ¥5.50 − 1 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 · 东区二号生活超市 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 2,
+            "text": "+",
+            "aria": "增加 东方树叶无糖乌龙茶 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "预算篮子 ¥9.50 / ¥170.00 预算上限 170元 东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 · 东区二号生活超市 ¥5.50 − 1 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 · 东区二号生活超市 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "可",
+            "aria": "查看 可口可乐零度无糖汽水 500ml 详情",
+            "role": "",
+            "ariaChecked": null,
+            "context": "可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 · 东区二号生活超市 ¥4.00 − 1 +",
+            "rowText": "预算篮子 ¥9.50 / ¥170.00 预算上限 170元 东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 · 东区二号生活超市 ¥5.50 − 1 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 · 东区二号生活超市 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "−",
+            "aria": "减少 可口可乐零度无糖汽水 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "预算篮子 ¥9.50 / ¥170.00 预算上限 170元 东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 · 东区二号生活超市 ¥5.50 − 1 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 · 东区二号生活超市 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 5,
+            "text": "+",
+            "aria": "增加 可口可乐零度无糖汽水 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "预算篮子 ¥9.50 / ¥170.00 预算上限 170元 东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 · 东区二号生活超市 ¥5.50 − 1 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 · 东区二号生活超市 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 6,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥9.50 已选 2 款 · 2 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 7,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥9.50 已选 2 款 · 2 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "post_done_slider_165",
+            "input": 165,
+            "actualSliderVal": 165,
+            "textChanged": true,
+            "changedLineContains165": true,
+            "dependentTextContains165": true,
+            "eventToDomMs": 17.5,
+            "eventToPaintMs": 42.7
+          },
+          {
+            "step": 2,
+            "label": "post_done_slider_135",
+            "input": 135,
+            "actualSliderVal": 135,
+            "textChanged": true,
+            "changedLineContains135": true,
+            "dependentTextContains135": true,
+            "eventToDomMs": 18,
+            "eventToPaintMs": 39.6
+          }
+        ],
+        "earlyEditRecord": {
+          "mode": "L3_REALTIME_CONCURRENT_STREAM_EDIT",
+          "streamStillOpenAtEdit": true,
+          "framesArrivedBeforeEdit": 10,
+          "setMidStreamValue": "170",
+          "afterStreamEndBeforeRemountValue": "170",
+          "afterDoneValue": "170",
+          "preservedPostDone": true,
+          "framesArrivedAfterEdit": 27
+        },
+        "probeKind": "d01_budget_slider",
+        "preContainsBothTargets": false
+      },
+      "domNodeCount": 67
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+      "oracleVersion": "3.0.0",
+      "traceSchemaVersion": "3.0.0",
+      "apiCallOk": true,
+      "httpStatus": 200,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "promptTokens": 6935,
+      "completionTokens": 684,
+      "estimatedCostUsd": 0.019342,
+      "status": "PASS",
+      "reason": "Verified exact integer-cent SKU binding for sku_oolong_500 (unit=550c): qty 2->3->4->3, bar 6280c->6830c->7380c->6830c, all unrelated SKUs invariant, post-settlement summary consistent.",
+      "capabilityClassification": "supported_and_verified",
+      "strictSemanticInteractionPass": true,
+      "liveFramesPushedDuringStream": 46,
+      "concurrentMidStreamEdit": null,
+      "timings": {
+        "t2ModelReqMs": 12.61,
+        "t3ModelFirstTokenMs": 2286.22,
+        "t4FirstSyntaxMs": 2626.37,
+        "t5FirstValidCompileMs": 2639.64,
+        "t7FirstVisibleUiMs": 2856.94,
+        "t9MidStreamConcurrentInteractiveMs": "UNKNOWN",
+        "t10LastTokenMs": 5332.21,
+        "t11FinalStableMs": 5667.68
+      },
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "pageErrorCount": 0,
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "已为六人宿舍筛选无糖饮品与不辣坚果，预算充足可灵活调整数量，顶部实时显示人均分摊。\n\n\n六人宿舍采购\n\n6 人\n\n人均 ¥10.46（其中 4 人 ¥10.47） · 合计 ¥62.80\n\n东\n东方树叶无糖乌龙茶 500ml\n\n500ml/瓶 · 0糖0脂\n\n¥5.50\n\n−\n2\n+\n可\n可口可乐零度无糖汽水 500ml\n\n500ml/瓶 · 0糖\n\n¥4.00\n\n−\n2\n+\n伊\n伊利纯牛奶宿舍六连包 250ml×6\n\n1500ml/提 · 无蔗糖\n\n¥18.90\n\n−\n1\n+\n三\n三只松鼠原味每日坚果 7袋装\n\n175g/盒 · 不辣无添加蔗糖\n\n¥24.90\n\n−\n1\n+\n¥62.80\n已选 4 款 · 6 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n无糖饮品适合控糖同学，坚果和牛奶均为不辣无添加蔗糖，数量可按口味和需求自由调整。",
+        "preAmountsYuan": [
+          10.46,
+          10.47,
+          62.8,
+          5.5,
+          4.0,
+          18.9,
+          24.9,
+          62.8
+        ],
+        "preAuthBarYuan": 62.8,
+        "preAuthBarCent": 6280,
+        "sliderCount": 0,
+        "buttonCount": 16,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "",
+            "aria": "减少人数",
+            "role": "",
+            "ariaChecked": null,
+            "context": "六人宿舍采购 6 人",
+            "rowText": "六人宿舍采购 6 人"
+          },
+          {
+            "idx": 1,
+            "text": "",
+            "aria": "增加人数",
+            "role": "",
+            "ariaChecked": null,
+            "context": "六人宿舍采购 6 人",
+            "rowText": "六人宿舍采购 6 人"
+          },
+          {
+            "idx": 2,
+            "text": "东",
+            "aria": "查看 东方树叶无糖乌龙茶 500ml 详情",
+            "role": "",
+            "ariaChecked": null,
+            "context": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "−",
+            "aria": "减少 东方树叶无糖乌龙茶 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 2 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "+",
+            "aria": "增加 东方树叶无糖乌龙茶 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 2 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 5,
+            "text": "可",
+            "aria": "查看 可口可乐零度无糖汽水 500ml 详情",
+            "role": "",
+            "ariaChecked": null,
+            "context": "可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 6,
+            "text": "−",
+            "aria": "减少 可口可乐零度无糖汽水 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 2 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 7,
+            "text": "+",
+            "aria": "增加 可口可乐零度无糖汽水 500ml 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 2 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 8,
+            "text": "伊",
+            "aria": "查看 伊利纯牛奶宿舍六连包 250ml×6 详情",
+            "role": "",
+            "ariaChecked": null,
+            "context": "伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 9,
+            "text": "−",
+            "aria": "减少 伊利纯牛奶宿舍六连包 250ml×6 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 10,
+            "text": "+",
+            "aria": "增加 伊利纯牛奶宿舍六连包 250ml×6 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 11,
+            "text": "三",
+            "aria": "查看 三只松鼠原味每日坚果 7袋装 详情",
+            "role": "",
+            "ariaChecked": null,
+            "context": "三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 12,
+            "text": "−",
+            "aria": "减少 三只松鼠原味每日坚果 7袋装 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 13,
+            "text": "+",
+            "aria": "增加 三只松鼠原味每日坚果 7袋装 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 + 可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 + 伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 + 三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 14,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥62.80 已选 4 款 · 6 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 15,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥62.80 已选 4 款 · 6 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "target_sku_increment_1",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 6280,
+            "actualAuthBarCent": 6830,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 2,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 2,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "68.30",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 6830
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "68.30",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 6830
+            },
+            "eventToDomMs": 40.8,
+            "eventToPaintMs": 68.4,
+            "animationSettledMs": 68.4
+          },
+          {
+            "step": 2,
+            "label": "target_sku_increment_2",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 6830,
+            "actualAuthBarCent": 7380,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 2,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 4,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 2,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "73.80",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 7380
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "73.80",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 7380
+            },
+            "eventToDomMs": 44.3,
+            "eventToPaintMs": 72.3,
+            "animationSettledMs": 72.3
+          },
+          {
+            "step": 3,
+            "label": "target_sku_reverse_decrement",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 7380,
+            "actualAuthBarCent": 6830,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 4,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 2,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 2,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "68.30",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 6830
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "68.30",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 6830
+            },
+            "eventToDomMs": 44,
+            "eventToPaintMs": 70.4,
+            "animationSettledMs": 70.4
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "priceCent": 550
+          },
+          "sku_cola_zero_500": {
+            "title": "可口可乐零度无糖汽水 500ml",
+            "priceCent": 400
+          },
+          "sku_milk_250x6": {
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "priceCent": 1890
+          },
+          "sku_nuts_daily_175": {
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": false,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 3,
+          "animationSettledMs": 0,
+          "firstCapturedTotalStr": null,
+          "firstCapturedWasFlowing": false,
+          "intermediateTotalsStr": [],
+          "finalSettledTotalStr": null,
+          "finalSettledRemainStr": null,
+          "finalSettledBarStr": "62.80",
+          "firstCapturedTotalCent": null,
+          "intermediateTotalsCent": [],
+          "finalSettledTotalCent": null,
+          "finalSettledBarCent": 6280
+        },
+        "skuRowsInitial": [
+          {
+            "skuId": "sku_oolong_500",
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "authoritativeUnitPriceCent": 550,
+            "qty": 2,
+            "rowSubtotalYuanStr": null,
+            "rowText": "东 东方树叶无糖乌龙茶 500ml 500ml/瓶 · 0糖0脂 ¥5.50 − 2 +",
+            "plusButtonIdx": 4,
+            "minusButtonIdx": 3,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": null
+          },
+          {
+            "skuId": "sku_cola_zero_500",
+            "title": "可口可乐零度无糖汽水 500ml",
+            "authoritativeUnitPriceCent": 400,
+            "qty": 2,
+            "rowSubtotalYuanStr": null,
+            "rowText": "可 可口可乐零度无糖汽水 500ml 500ml/瓶 · 0糖 ¥4.00 − 2 +",
+            "plusButtonIdx": 7,
+            "minusButtonIdx": 6,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": null
+          },
+          {
+            "skuId": "sku_milk_250x6",
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "authoritativeUnitPriceCent": 1890,
+            "qty": 1,
+            "rowSubtotalYuanStr": "18.90",
+            "rowText": "伊 伊利纯牛奶宿舍六连包 250ml×6 1500ml/提 · 无蔗糖 ¥18.90 − 1 +",
+            "plusButtonIdx": 10,
+            "minusButtonIdx": 9,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 1890
+          },
+          {
+            "skuId": "sku_nuts_daily_175",
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "authoritativeUnitPriceCent": 2490,
+            "qty": 1,
+            "rowSubtotalYuanStr": null,
+            "rowText": "三 三只松鼠原味每日坚果 7袋装 175g/盒 · 不辣无添加蔗糖 ¥24.90 − 1 +",
+            "plusButtonIdx": 13,
+            "minusButtonIdx": 12,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": null
+          }
+        ],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": false,
+          "isFlowing": false,
+          "summaryTotalStr": null,
+          "summaryBudgetStr": null,
+          "summaryRemainStr": null,
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": null,
+          "summaryPeople": null,
+          "aaBaseStr": null,
+          "aaRemCount": null,
+          "aaRemStr": null,
+          "barTotalStr": "62.80",
+          "summaryTotalCent": null,
+          "summaryBudgetCent": null,
+          "summaryRemainCent": null,
+          "summaryPerPersonCent": null,
+          "aaBaseCent": null,
+          "aaRemCent": null,
+          "barTotalCent": 6280
+        },
+        "matchedSkuBoundRows": 4,
+        "matchedPlusButtons": 5,
+        "matchedMinusButtons": 5,
+        "targetSkuId": "sku_oolong_500",
+        "targetSkuTitle": "东方树叶无糖乌龙茶 500ml",
+        "targetSkuUnitPriceCent": 550,
+        "targetButtonContextMatchesSku": true
+      },
+      "domNodeCount": 91
+    }
+  ]
+}

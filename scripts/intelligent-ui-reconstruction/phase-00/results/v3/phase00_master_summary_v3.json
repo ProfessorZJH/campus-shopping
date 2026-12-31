@@ -1,0 +1,1200 @@
+{
+  "schemaVersion": "phase00-master-summary/3.0",
+  "aggregatedAtUtc": "2026-12-31T12:27:39.076730+00:00",
+  "r2RemediationBaselineSha": "f9b9a24678fdcd40d91d901f2141c8250b22bf99",
+  "oracleVersion": "3.0.0",
+  "traceSchemaVersion": "3.0.0",
+  "preservedArchives": {
+    "v1Files": [
+      "baseline_manifest.json",
+      "deterministic_benchmarks.csv",
+      "deterministic_benchmarks.json",
+      "environment_manifest.json",
+      "live_model_benchmarks.csv",
+      "live_model_benchmarks.json",
+      "live_model_benchmarks.jsonl",
+      "oracle_negative_tests.json",
+      "p00_reproductions.json",
+      "phase00_master_summary.json"
+    ],
+    "v2TopLevelFiles": [
+      "deterministic_benchmarks_v2.csv",
+      "deterministic_benchmarks_v2.json",
+      "formal_guide_d01.json",
+      "l3_realtime_streaming.json",
+      "l4_java_mysql_e02_e03.json",
+      "oracle_negative_tests_v2.json",
+      "p00_reproductions_v2.json",
+      "phase00_master_summary_v2.json",
+      "pipeline_cache_tests.json",
+      "r1_metrics_comparison.json",
+      "sample67_reproduction.json"
+    ]
+  },
+  "baselinesVerified": true,
+  "environmentChecked": true,
+  "experimentLayers": {
+    "L0_staticSourceAndComplexityProof": {
+      "executed": true,
+      "artifact": "results/v2/p00_reproductions_v2.json"
+    },
+    "L1_deterministicRuntimeAndOracleSelfTests": {
+      "oracleSelfTestsV3": {
+        "executed": true,
+        "allPassed": true,
+        "negativeTrapsRejected": 45,
+        "negativeTrapsTotal": 45,
+        "positiveControlsAccepted": 5,
+        "positiveControlsTotal": 5
+      },
+      "pipelineCacheIntegrityTestsV3": {
+        "executed": true,
+        "allPassed": true,
+        "passedTests": 15,
+        "totalTests": 15
+      },
+      "deterministicSuiteV3": {
+        "executed": true,
+        "totalRuns": 90,
+        "summaryByBaseline": {
+          "baseline-a": {
+            "totalTasks": 30,
+            "passEndToEnd": 22,
+            "passIsolatedComponent": 22,
+            "fail": 6,
+            "notImplemented": 2,
+            "unsupported": 0,
+            "publicPass": 17,
+            "hiddenPass": 5,
+            "interactiveTasksTotal": 24,
+            "firstInteractiveMeasuredCount": 23,
+            "medianEventToPaintMs": 278.2
+          },
+          "baseline-b": {
+            "totalTasks": 30,
+            "passEndToEnd": 13,
+            "passIsolatedComponent": 15,
+            "fail": 15,
+            "notImplemented": 2,
+            "unsupported": 0,
+            "publicPass": 10,
+            "hiddenPass": 3,
+            "interactiveTasksTotal": 24,
+            "firstInteractiveMeasuredCount": 17,
+            "medianEventToPaintMs": 33.1
+          },
+          "baseline-c": {
+            "totalTasks": 30,
+            "passEndToEnd": 17,
+            "passIsolatedComponent": 19,
+            "fail": 11,
+            "notImplemented": 2,
+            "unsupported": 0,
+            "publicPass": 13,
+            "hiddenPass": 4,
+            "interactiveTasksTotal": 24,
+            "firstInteractiveMeasuredCount": 21,
+            "medianEventToPaintMs": 39.7
+          }
+        }
+      }
+    },
+    "L2_liveModelBrowserReplayV3": {
+      "v3-v1cache-audit": {
+        "baseline-a": {
+          "totalScheduledRuns": 24,
+          "reproducibleRuns": 20,
+          "statusCounts": {
+            "PASS": 3,
+            "FAIL": 15,
+            "NEEDS_REVIEW": 2,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 4,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 20,
+              "denominator": 20,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 10,
+              "denominator": 20,
+              "rate": 0.5,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 2,
+              "denominator": 4,
+              "rate": 0.5,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 15,
+              "denominator": 16,
+              "rate": 0.9375,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 1,
+              "denominator": 16,
+              "rate": 0.0625,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 0,
+              "denominator": 6,
+              "rate": 0.0,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 4,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "unreproducible_missing_raw": 4,
+              "supported_and_verified": 1,
+              "unavailable_in_current_impl": 5,
+              "generation_failed_this_run": 8,
+              "plain_text_decision": 4,
+              "expression_not_found_yet": 2
+            },
+            "14_needsReviewCount": 2
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 2,
+            "modelEmittedOneUiBlock": 2,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 2,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1868.91,
+            "medianTotalGenerationMs": 7147.59,
+            "totalPromptTokens": 132499,
+            "totalCompletionTokens": 22201,
+            "totalCostUsd": 0.442606
+          }
+        },
+        "baseline-b": {
+          "totalScheduledRuns": 24,
+          "reproducibleRuns": 20,
+          "statusCounts": {
+            "PASS": 3,
+            "FAIL": 16,
+            "NEEDS_REVIEW": 1,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 4,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 20,
+              "denominator": 20,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 2,
+              "denominator": 20,
+              "rate": 0.1,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 0,
+              "denominator": 4,
+              "rate": 0.0,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 3,
+              "denominator": 16,
+              "rate": 0.1875,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 3,
+              "denominator": 6,
+              "rate": 0.5,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 4,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "unreproducible_missing_raw": 4,
+              "expression_not_found_yet": 1,
+              "unavailable_in_current_impl": 12,
+              "supported_and_verified": 3,
+              "plain_text_decision": 4
+            },
+            "14_needsReviewCount": 1
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 2,
+            "modelEmittedOneUiBlock": 2,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 2,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1885.36,
+            "medianTotalGenerationMs": 4991.41,
+            "totalPromptTokens": 115937,
+            "totalCompletionTokens": 13622,
+            "totalCostUsd": 0.34085
+          }
+        },
+        "baseline-c": {
+          "totalScheduledRuns": 24,
+          "reproducibleRuns": 20,
+          "statusCounts": {
+            "PASS": 6,
+            "FAIL": 11,
+            "NEEDS_REVIEW": 3,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 4,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 20,
+              "denominator": 20,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 1,
+              "denominator": 20,
+              "rate": 0.05,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 4,
+              "denominator": 4,
+              "rate": 1.0,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 16,
+              "denominator": 16,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 15,
+              "denominator": 16,
+              "rate": 0.9375,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 15,
+              "denominator": 16,
+              "rate": 0.9375,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 15,
+              "denominator": 16,
+              "rate": 0.9375,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 2,
+              "denominator": 16,
+              "rate": 0.125,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 2,
+              "denominator": 6,
+              "rate": 0.3333,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 4,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "unreproducible_missing_raw": 4,
+              "expression_not_found_yet": 3,
+              "unavailable_in_current_impl": 5,
+              "supported_and_verified": 2,
+              "generation_failed_this_run": 5,
+              "plain_text_decision": 4,
+              "runtime_execution_failure": 1
+            },
+            "14_needsReviewCount": 3
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 2,
+            "modelEmittedOneUiBlock": 2,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 2,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1883.12,
+            "medianTotalGenerationMs": 6460.9,
+            "totalPromptTokens": 134806,
+            "totalCompletionTokens": 14849,
+            "totalCostUsd": 0.388404
+          }
+        }
+      },
+      "v3-live-1400tok": {
+        "baseline-a": {
+          "totalScheduledRuns": 24,
+          "reproducibleRuns": 24,
+          "statusCounts": {
+            "PASS": 4,
+            "FAIL": 18,
+            "NEEDS_REVIEW": 2,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 0,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 24,
+              "denominator": 24,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 11,
+              "denominator": 24,
+              "rate": 0.4583,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 3,
+              "denominator": 6,
+              "rate": 0.5,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 17,
+              "denominator": 18,
+              "rate": 0.9444,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 1,
+              "denominator": 18,
+              "rate": 0.0556,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 0,
+              "denominator": 6,
+              "rate": 0.0,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 0,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "plain_text_decision": 6,
+              "unavailable_in_current_impl": 6,
+              "generation_failed_this_run": 9,
+              "supported_and_verified": 1,
+              "expression_not_found_yet": 2
+            },
+            "14_needsReviewCount": 2
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 3,
+            "modelEmittedOneUiBlock": 3,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 3,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1961.69,
+            "medianTotalGenerationMs": 7147.59,
+            "totalPromptTokens": 159012,
+            "totalCompletionTokens": 25137,
+            "totalCostUsd": 0.51912
+          }
+        },
+        "baseline-b": {
+          "totalScheduledRuns": 24,
+          "reproducibleRuns": 24,
+          "statusCounts": {
+            "PASS": 3,
+            "FAIL": 20,
+            "NEEDS_REVIEW": 1,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 0,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 24,
+              "denominator": 24,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 2,
+              "denominator": 24,
+              "rate": 0.0833,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 0,
+              "denominator": 6,
+              "rate": 0.0,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 3,
+              "denominator": 18,
+              "rate": 0.1667,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 3,
+              "denominator": 6,
+              "rate": 0.5,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 0,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "plain_text_decision": 6,
+              "unavailable_in_current_impl": 14,
+              "expression_not_found_yet": 1,
+              "supported_and_verified": 3
+            },
+            "14_needsReviewCount": 1
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 3,
+            "modelEmittedOneUiBlock": 3,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 3,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1888.07,
+            "medianTotalGenerationMs": 5476.2,
+            "totalPromptTokens": 138849,
+            "totalCompletionTokens": 15779,
+            "totalCostUsd": 0.40393
+          }
+        },
+        "baseline-c": {
+          "totalScheduledRuns": 24,
+          "reproducibleRuns": 24,
+          "statusCounts": {
+            "PASS": 8,
+            "FAIL": 13,
+            "NEEDS_REVIEW": 3,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 0,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 24,
+              "denominator": 24,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 1,
+              "denominator": 24,
+              "rate": 0.0417,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 6,
+              "denominator": 6,
+              "rate": 1.0,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 18,
+              "denominator": 18,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 17,
+              "denominator": 18,
+              "rate": 0.9444,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 17,
+              "denominator": 18,
+              "rate": 0.9444,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 17,
+              "denominator": 18,
+              "rate": 0.9444,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 2,
+              "denominator": 18,
+              "rate": 0.1111,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 2,
+              "denominator": 6,
+              "rate": 0.3333,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 0,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "plain_text_decision": 6,
+              "unavailable_in_current_impl": 6,
+              "generation_failed_this_run": 6,
+              "expression_not_found_yet": 3,
+              "supported_and_verified": 2,
+              "runtime_execution_failure": 1
+            },
+            "14_needsReviewCount": 3
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 3,
+            "modelEmittedOneUiBlock": 3,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 3,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1946.95,
+            "medianTotalGenerationMs": 6460.9,
+            "totalPromptTokens": 161097,
+            "totalCompletionTokens": 16949,
+            "totalCostUsd": 0.457786
+          }
+        }
+      },
+      "v3-sensitivity-3000tok": {
+        "baseline-a": {
+          "totalScheduledRuns": 3,
+          "reproducibleRuns": 3,
+          "statusCounts": {
+            "PASS": 1,
+            "FAIL": 2,
+            "NEEDS_REVIEW": 0,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 0,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 1,
+              "denominator": 3,
+              "rate": 0.3333,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 1,
+              "denominator": 2,
+              "rate": 0.5,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 0,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "generation_failed_this_run": 2,
+              "supported_and_verified": 1
+            },
+            "14_needsReviewCount": 0
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 0,
+            "modelEmittedOneUiBlock": 0,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 0,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1982.96,
+            "medianTotalGenerationMs": 10699.52,
+            "totalPromptTokens": 19420,
+            "totalCompletionTokens": 4961,
+            "totalCostUsd": 0.078528
+          }
+        },
+        "baseline-b": {
+          "totalScheduledRuns": 3,
+          "reproducibleRuns": 3,
+          "statusCounts": {
+            "PASS": 1,
+            "FAIL": 2,
+            "NEEDS_REVIEW": 0,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 0,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 1,
+              "denominator": 3,
+              "rate": 0.3333,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 1,
+              "denominator": 2,
+              "rate": 0.5,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 0,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "unavailable_in_current_impl": 2,
+              "supported_and_verified": 1
+            },
+            "14_needsReviewCount": 0
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 0,
+            "modelEmittedOneUiBlock": 0,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 0,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 2076.42,
+            "medianTotalGenerationMs": 6265.83,
+            "totalPromptTokens": 17459,
+            "totalCompletionTokens": 3223,
+            "totalCostUsd": 0.060702
+          }
+        },
+        "baseline-c": {
+          "totalScheduledRuns": 3,
+          "reproducibleRuns": 3,
+          "statusCounts": {
+            "PASS": 0,
+            "FAIL": 3,
+            "NEEDS_REVIEW": 0,
+            "INSUFFICIENT_TRACE": 0,
+            "UNSUPPORTED": 0,
+            "BLOCKED": 0,
+            "UNREPRODUCIBLE": 0,
+            "UNKNOWN": 0,
+            "NOT_RUN": 0
+          },
+          "r1_05_fourteenMetrics": {
+            "01_modelCallSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+            },
+            "02_tokenTruncationRate": {
+              "numerator": 1,
+              "denominator": 3,
+              "rate": 0.3333,
+              "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+            },
+            "03_plainTextSelectionAccuracy": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+            },
+            "04_uiOutputProtocolComplianceRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+            },
+            "05_firstCompileSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+            },
+            "06_finalCompileSuccessRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+            },
+            "07_firstVisibleUiRate": {
+              "numerator": 3,
+              "denominator": 3,
+              "rate": 1.0,
+              "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+            },
+            "08_strictSemanticInteractionRate": {
+              "numerator": 0,
+              "denominator": 3,
+              "rate": 0.0,
+              "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+            },
+            "09_earlyStreamInteractionRate": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+            },
+            "10_userStatePreservationRate": {
+              "numerator": 0,
+              "denominator": 0,
+              "rate": null,
+              "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+            },
+            "11_completeBusinessTaskSuccessRate_L2Only": {
+              "numerator": 0,
+              "denominator": 2,
+              "rate": 0.0,
+              "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+            },
+            "12_unknownBlockedNotRunUnreproducible": {
+              "UNKNOWN": 0,
+              "BLOCKED": 0,
+              "NOT_RUN": 0,
+              "UNREPRODUCIBLE": 0,
+              "INSUFFICIENT_TRACE": 0
+            },
+            "13_unsupportedAndCapabilityClassification": {
+              "generation_failed_this_run": 3
+            },
+            "14_needsReviewCount": 0
+          },
+          "b01SixBucketBreakdown": {
+            "totalB01ApiOkRuns": 0,
+            "modelEmittedOneUiBlock": 0,
+            "modelEmittedTwoBlocksParserDroppedSecond": 0,
+            "secondBlockRenderedAsProseTail": 0,
+            "browserRenderedOneBlock": 0,
+            "browserRenderedBothBlocks": 0,
+            "bothBlocksOperable": 0,
+            "modelEmittedZeroUiBlocks": 0
+          },
+          "latencyAndCost": {
+            "medianTtftMs": 1811.9,
+            "medianTotalGenerationMs": 7750.1,
+            "totalPromptTokens": 20496,
+            "totalCompletionTokens": 5376,
+            "totalCostUsd": 0.084
+          }
+        }
+      },
+      "animationStabilityAuditR2_06": {
+        "baselineBL2E01Count": 3,
+        "midAnimationTransientCapturesObserved": 12,
+        "allPostSettlementTotalsMatchAuthoritativeBarExactCents": true,
+        "confirmedProductMathDefectAfterSettlement": false
+      },
+      "sample67CheckpointedWatchdogV3": {
+        "executed": true,
+        "artifact": "results/v3/sample67_reproduction_v3.json",
+        "checkpoints": {
+          "67A_lastCompletedCheckpoint": "05_parse_and_render_push_started_frame_14",
+          "67A_stalledDuringStage": "browser_pushOpenUiFrame_parse_and_render_frame_14",
+          "67B_lastCompletedCheckpoint": "08_finalize_completed",
+          "67B_stalledDuringStage": "waiting_raf_paint",
+          "67D_lastCompletedCheckpoint": "09_raf_paint_completed",
+          "67D_stalledDuringStage": "collecting_metrics_call"
+        }
+      }
+    },
+    "L3_liveModelRealtimeStreaming": {
+      "v2CompatibilityAudit": {
+        "PASS": 0,
+        "FAIL": 4,
+        "NEEDS_REVIEW": 0,
+        "INSUFFICIENT_TRACE": 5,
+        "BLOCKED": 0
+      },
+      "v3TargetedConfirmation": {
+        "executed": true,
+        "artifact": "results/v3/l3_realtime_streaming_v3.json",
+        "totalRuns": 6,
+        "totalCostUsd": 0.118468,
+        "tasksExecuted": [
+          "D01",
+          "E01"
+        ],
+        "statusCounts": {
+          "PASS": 4,
+          "FAIL": 2,
+          "NEEDS_REVIEW": 0,
+          "INSUFFICIENT_TRACE": 0,
+          "BLOCKED": 0
+        }
+      }
+    },
+    "L4_formalMallRealPageAndJavaMysqlTransactions": {
+      "formalUnmodifiedGuideD01": {
+        "executed": true,
+        "artifact": "results/v2/formal_guide_d01.json",
+        "results": {
+          "baseline-b": "REPRODUCED_STATE_WIPED_ON_DONE_REMOUNT",
+          "baseline-c": "REPRODUCED_STATE_WIPED_ON_DONE_REMOUNT"
+        }
+      },
+      "isolatedJavaMysqlE02E03": {
+        "executed": true,
+        "artifact": "results/v2/l4_java_mysql_e02_e03.json",
+        "overallStatus": "PASS",
+        "e02Status": "PASS",
+        "e03Status": "PASS"
+      }
+    }
+  }
+}

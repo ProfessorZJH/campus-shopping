@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "phase00-env/1.0",
+  "checkedAtUtc": "2026-12-29T10:14:16.888425+00:00",
+  "platform": {
+    "system": "Windows",
+    "release": "10",
+    "machine": "AMD64",
+    "python": "3.11.9",
+    "node": "v22.16.0",
+    "npm": "10.9.2",
+    "java": "java version \"17.0.12\" 2024-07-16 LTS"
+  },
+  "playwrightChromium": {
+    "available": true,
+    "browser": "chromium",
+    "version": "136.0.7103.25"
+  },
+  "openaiApi": {
+    "keyPresent": true,
+    "reachable": true,
+    "httpStatus": 200,
+    "configuredIuiModel": "gpt-4.1",
+    "configuredModelAvailable": true,
+    "candidateModels": [
+      "gpt-4.1",
+      "gpt-4.1-2025-04-14",
+      "gpt-4.1-mini",
+      "gpt-4.1-mini-2025-04-14",
+      "gpt-4o",
+      "gpt-4o-2024-08-06",
+      "gpt-4o-2024-11-20",
+      "gpt-4o-mini",
+      "gpt-4o-mini-2024-07-18",
+      "gpt-4o-mini-transcribe",
+      "gpt-4o-mini-transcribe-2025-03-20",
+      "gpt-4o-mini-transcribe-2025-12-15",
+      "gpt-4o-mini-tts",
+      "gpt-4o-mini-tts-2025-03-20",
+      "gpt-4o-mini-tts-2025-12-15",
+      "gpt-4o-transcribe",
+      "gpt-4o-transcribe-diarize",
+      "gpt-5.3-codex",
+      "gpt-5.4",
+      "gpt-5.4-2026-03-05",
+      "gpt-5.4-mini",
+      "gpt-5.4-mini-2026-03-17",
+      "gpt-5.4-nano",
+      "gpt-5.4-nano-2026-03-17",
+      "gpt-5.4-pro"
+    ]
+  },
+  "worktrees": {
+    "baseline-a": {
+      "exists": true,
+      "genuiEngineNodeModules": true,
+      "frontendNodeModules": false
+    },
+    "baseline-b": {
+      "exists": true,
+      "genuiEngineNodeModules": false,
+      "frontendNodeModules": true
+    },
+    "baseline-c": {
+      "exists": true,
+      "genuiEngineNodeModules": false,
+      "frontendNodeModules": true
+    }
+  }
+}

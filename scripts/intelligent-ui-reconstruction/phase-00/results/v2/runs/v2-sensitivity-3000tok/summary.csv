@@ -1,0 +1,10 @@
+taskId,group,hidden,repetition,baseline,status,browserExecutionStatus,capabilityClassification,upstreamResponseModel,finishReason,t3TtftMs,t10LastTokenMs,firstVisibleUiMs,firstInteractiveUiMs,promptTokens,completionTokens,estimatedCostUsd,hasUiBlock,plainTextRestraintPass,strictSemanticInteractionPass,firstCompileOk,finalCompileOk,pageErrorCount
+C01,C_autonomous_program,False,1,baseline-a,FAIL,COMPLETED,generation_failed_this_run,gpt-4.1-2025-04-14,stop,1982.96,8232.59,3990.2,47.6,5995,1235,0.02187,True,,False,True,True,0
+C01,C_autonomous_program,False,1,baseline-b,FAIL,COMPLETED,provably_unexpressible_in_grammar,gpt-4.1-2025-04-14,stop,2076.42,7054.09,558.2,UNKNOWN,5971,1355,0.022782,True,,False,True,True,0
+C01,C_autonomous_program,False,1,baseline-c,FAIL,COMPLETED,provably_unexpressible_in_grammar,gpt-4.1-2025-04-14,stop,1775.15,7750.1,526.6,49.6,6971,1247,0.023918,True,,False,True,True,0
+E01,E_commerce_authority,False,1,baseline-a,PASS,COMPLETED,supported_and_verified,gpt-4.1-2025-04-14,stop,2209.25,11310.11,3810.5,61.3,6207,2046,0.028782,True,,True,True,True,0
+E01,E_commerce_authority,False,1,baseline-b,PASS,COMPLETED,supported_and_verified,gpt-4.1-2025-04-14,stop,2138.08,4826.49,81.7,39.6,5898,659,0.017068,True,,True,True,True,0
+E01,E_commerce_authority,False,1,baseline-c,FAIL,COMPLETED,generation_failed_this_run,gpt-4.1-2025-04-14,length,2096.91,16180.37,85.2,65.3,6935,3000,0.03787,True,,False,True,True,0
+H03,H_hidden,True,1,baseline-a,FAIL,COMPLETED,generation_failed_this_run,gpt-4.1-2025-04-14,stop,1966.2,10699.52,5998.1,70.5,7218,1680,0.027876,True,,False,True,True,0
+H03,H_hidden,True,1,baseline-b,FAIL,COMPLETED,unavailable_in_current_impl,gpt-4.1-2025-04-14,stop,1812.36,6265.83,77.8,UNKNOWN,5590,1209,0.020852,True,,False,True,True,0
+H03,H_hidden,True,1,baseline-c,FAIL,COMPLETED,generation_failed_this_run,gpt-4.1-2025-04-14,stop,1811.9,7507.82,62.2,UNKNOWN,6590,1129,0.022212,True,,False,True,True,0
