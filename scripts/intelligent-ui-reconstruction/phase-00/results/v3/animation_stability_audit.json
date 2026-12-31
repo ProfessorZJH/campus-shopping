@@ -1,6 +1,6 @@
 {
   "schemaVersion": "phase00-r2-animation-stability-audit/3.0",
-  "generatedAtUtc": "2026-12-31T12:25:06.399488+00:00",
+  "generatedAtUtc": "2026-12-31T12:27:39.001667+00:00",
   "sourceCodeRootCause": "baseline-b/frontend/src/genui/openui/campusMicroTools.ts:550-615 (`useSpringNumber(total, 26)`) animates `商品合计` and `剩余预算` over requestAnimationFrame while `.is-flowing` is active (converging when `Math.abs(diff) < 0.008`), whereas `[data-testid='iui-action-bar']` updates synchronously. R1 captured DOM immediately after click and observed mid-spring transient values (60.20 vs 62.80, 75.52 vs 81.70, 60.19 vs 62.80).",
   "measurementMethod": "Pure requestAnimationFrame convergence loop (`oracle.wait_for_animation_settlement`, 3 consecutive stable frames after `.is-flowing` clears, bounded 1500ms cap, ZERO fixed sleep). Records firstCaptured, intermediate frames, finalSettled, Event-to-DOM, Event-to-Paint, and Animation Settled separately.",
   "summaryConclusion": {

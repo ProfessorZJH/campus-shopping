@@ -44,7 +44,7 @@
   "rawCaptureCount": 72,
   "browserHarnessVersion": "3.0.0",
   "harnessSha256": "13ef9057f4c82334d36c50bbc026f16251e584d423311f2f0b67eb06440a9c0e",
-  "runnerSha256": "7eb20a9f7deede6f81b2febc9011fb9ea380248f6d157e944120faae0f660f8a",
+  "runnerSha256": "e1e34f813bc130a60ecb7095ebe4475c7db69a2863cf9564e544ba6b2a448fff",
   "oracleVersion": "3.0.0",
   "oracleSha256": "a2893ca22fd74f8d365e81c144cd0245bec1d1534b8358319c697021e3e55cc5",
   "benchmarkScriptCommit": "f9b9a24678fdcd40d91d901f2141c8250b22bf99",
@@ -54,8 +54,8 @@
     "playwright": "1.52.0",
     "os": "Windows 10"
   },
-  "replayTracesSha256": "7c90238d3dd62977f09a9828f4d5d46cc6bcc7052de8999a6a1aa2bee5a8539e",
+  "replayTracesSha256": "56b66d4653053eabc5c23b31f6154a5e2680eb53317fe7aa6360c0f47333d327",
   "replayTraceCount": 72,
   "replayedAtUtc": "2026-12-31T10:10:20.330778+00:00",
-  "evaluatedAtUtc": "2026-12-31T12:24:02.805874+00:00"
+  "evaluatedAtUtc": "2026-12-31T12:27:35.275441+00:00"
 }

@@ -261,6 +261,11 @@ def verify_and_hash_raw_entries(raw_entries: list[dict[str, Any]]) -> dict[str, 
     }
 
 
+def sha256_text_file_lf(path: Path) -> str:
+    """Cross-OS line-ending-normalized SHA-256 so Windows CRLF and Linux/macOS LF checkouts match identically."""
+    return sha256_text(path.read_bytes().replace(b"\r\n", b"\n").decode("utf-8"))
+
+
 def _compute_manifest(
     *,
     run_id: str,
@@ -277,7 +282,7 @@ def _compute_manifest(
     raw_entries: list[dict[str, Any]],
 ) -> dict[str, Any]:
     task_hash = sha256_text(json.dumps(tasks, sort_keys=True, ensure_ascii=False))
-    fixture_hash = sha256_file(fixture_path) if fixture_path.exists() else "MISSING"
+    fixture_hash = sha256_text_file_lf(fixture_path) if fixture_path.exists() else "MISSING"
     prompt_hash = sha256_text(
         json.dumps(
             sorted(prompt_versions.items(), key=lambda kv: kv[0]),
@@ -312,10 +317,10 @@ def _compute_manifest(
         "rawResponseHash": content_hashes["rawResponseHash"],
         "rawCaptureCount": len(raw_entries),
         "browserHarnessVersion": BROWSER_HARNESS_VERSION,
-        "harnessSha256": sha256_file(PHASE00_SCRIPTS_DIR / "run_live_model_benchmarks.py"),
-        "runnerSha256": sha256_file(PHASE00_SCRIPTS_DIR / "live_stage_runner.py"),
+        "harnessSha256": sha256_text_file_lf(PHASE00_SCRIPTS_DIR / "run_live_model_benchmarks.py"),
+        "runnerSha256": sha256_text_file_lf(PHASE00_SCRIPTS_DIR / "live_stage_runner.py"),
         "oracleVersion": ORACLE_VERSION,
-        "oracleSha256": sha256_file(PHASE00_SCRIPTS_DIR / "oracle.py"),
+        "oracleSha256": sha256_text_file_lf(PHASE00_SCRIPTS_DIR / "oracle.py"),
         "benchmarkScriptCommit": _git_head_sha(),
         "runtimeVersion": _runtime_versions(),
     }
@@ -382,7 +387,7 @@ def validate_evaluate_manifest(
             mismatches.append(f"replayTracesSha256: traces file missing at {traces_path}")
         else:
             recorded_trace_sha = existing.get("replayTracesSha256")
-            actual_trace_sha = sha256_file(traces_path)
+            actual_trace_sha = sha256_text_file_lf(traces_path)
             if not recorded_trace_sha:
                 mismatches.append(
                     "replayTracesSha256: missing in manifest.json (unregistered replay_traces.jsonl cannot be trusted)"
@@ -411,7 +416,7 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
 
 def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8") as fh:
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
         for r in records:
             fh.write(json.dumps(sanitize_for_output(r), ensure_ascii=False) + "\n")
 
@@ -1483,7 +1488,7 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
             pass
 
     _write_jsonl(traces_path, ordered_traces)
-    manifest["replayTracesSha256"] = sha256_file(traces_path)
+    manifest["replayTracesSha256"] = sha256_text_file_lf(traces_path)
     manifest["replayTraceCount"] = len(ordered_traces)
     manifest["traceSchemaVersion"] = TRACE_SCHEMA_VERSION
     manifest["replayedAtUtc"] = datetime.now(timezone.utc).isoformat()

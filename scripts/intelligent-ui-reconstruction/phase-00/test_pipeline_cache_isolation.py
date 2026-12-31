@@ -331,7 +331,7 @@ def main() -> int:
                 fixture_path=fixture_path,
                 raw_entries=ordered,
             )
-            m["replayTracesSha256"] = sha256_file(traces_file)
+            m["replayTracesSha256"] = runner.sha256_text_file_lf(traces_file)
             return m
 
         # ------------------------------------------------------------------
