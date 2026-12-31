@@ -1,0 +1,2393 @@
+{
+  "schemaVersion": "phase00-p00-reproductions/1.0",
+  "executedAtUtc": "2026-12-29T10:25:59.192174+00:00",
+  "jsCompilerAndOpenUiCore": {
+    "executedAtUtc": "2026-12-29T10:25:20.850Z",
+    "p00_01_js": {
+      "baselineACompilerDirectMdx": {
+        "supportsMultiBlockWithoutPythonFenceSplitter": true,
+        "committedBlocks": 5,
+        "programBytes": 1570,
+        "note": "CompilerSession supports interleaved blocks when fed raw MDX, but Mall Python SingleStreamInterleavedSplitter enforces a 1-block :::iui...:::end gate and IntelligentUiBlock hardcodes instanceId=\"iui-1\"."
+      },
+      "openuiLangCoreMultiFence": {
+        "rootType": "element",
+        "statementCount": 2,
+        "serializedRootJson": "{\"type\":\"element\",\"typeName\":\"Col\",\"props\":{\"children\":[{\"type\":\"element\",\"typeName\":\"Text\",\"props\":{\"text\":\"B\"},\"partial\":false,\"hasDynamicProps\":false,\"componentId\":\"root.0\"}]},\"partial\":false,\"hasDynamicProps\":false,\"componentId\":\"root\",\"statementId\":\"root\"}",
+        "firstBlockOverwrittenBySecondRoot": true,
+        "proseDroppedOutsideRoot": true
+      }
+    },
+    "p00_02_js": {
+      "openuiLangCoreWithoutNewline": {
+        "input": "root = Col([Text(\"NoNewlineYet\")])",
+        "hasRootBeforeNewline": true,
+        "rootType": "Col",
+        "incompleteFlag": false
+      },
+      "openuiTwoStatementsSameLineNoNewline": {
+        "input": "t1 = Text(\"One\") root = Col([t1])",
+        "hasRoot": false,
+        "errors": [
+          "No root statement"
+        ]
+      },
+      "baselineACompilerJsxWithoutNewline": {
+        "input": "<Stack><Text>NoNewlineYet</Text>",
+        "programEmittedBeforeNewline": true,
+        "diagnostics": [
+          "AUTO_CLOSED_JSX"
+        ]
+      }
+    },
+    "p00_03_js": [
+      {
+        "probe": "openui007_col_open",
+        "code": "root = Col(",
+        "streamingRootNonNull": false,
+        "streamingRootType": null,
+        "streamingChildrenCount": null,
+        "finalRootNonNull": false,
+        "finalErrorsCount": 1
+      },
+      {
+        "probe": "openui007_col_empty",
+        "code": "root = Col([])",
+        "streamingRootNonNull": true,
+        "streamingRootType": "element",
+        "streamingChildrenCount": 0,
+        "finalRootNonNull": true,
+        "finalErrorsCount": 0
+      },
+      {
+        "probe": "openui007_row_text_x",
+        "code": "root = Row([Text(\"x\")])",
+        "streamingRootNonNull": true,
+        "streamingRootType": "element",
+        "streamingChildrenCount": 1,
+        "finalRootNonNull": true,
+        "finalErrorsCount": 0
+      },
+      {
+        "probe": "campus_col_open",
+        "code": "root = Col(",
+        "streamingRootNonNull": false,
+        "streamingRootType": null,
+        "streamingChildrenCount": null,
+        "finalRootNonNull": false,
+        "finalErrorsCount": 1
+      },
+      {
+        "probe": "campus_col_empty",
+        "code": "root = Col([])",
+        "streamingRootNonNull": true,
+        "streamingRootType": "element",
+        "streamingChildrenCount": 0,
+        "finalRootNonNull": true,
+        "finalErrorsCount": 0
+      },
+      {
+        "probe": "campus_row_text",
+        "code": "root = Row([Text(\"x\")])",
+        "streamingRootNonNull": true,
+        "streamingRootType": "element",
+        "streamingChildrenCount": 1,
+        "finalRootNonNull": true,
+        "finalErrorsCount": 0
+      }
+    ],
+    "p00_04_scaling_js": {
+      "chunkSizeChars": 256,
+      "baselineA_openRootContainer": [
+        {
+          "scale": "1KB",
+          "actualBytes": 1070,
+          "totalChunks": 4,
+          "processedChunks": 4,
+          "abortedAt12sCap": false,
+          "totalCompileMs": 11.98,
+          "avgChunkMs": 2.996,
+          "maxChunkMs": 4.232,
+          "wouldFailDefault500msTimeoutAtChunk": null,
+          "exceedsDefault64KBProtocolMaxSourceBytes": false,
+          "totalReparsedChars": 2399,
+          "reparseAmplificationRatio": 2.78,
+          "cumulativeFullProgramWireBytes": 15274,
+          "cumulativeDeltaWireBytes": 12964,
+          "heapDeltaBytes": 3790560,
+          "quickJsFinalExecMs": 18.135,
+          "reconcilerApplyMs": null
+        },
+        {
+          "scale": "4KB",
+          "actualBytes": 4112,
+          "totalChunks": 13,
+          "processedChunks": 13,
+          "abortedAt12sCap": false,
+          "totalCompileMs": 47.26,
+          "avgChunkMs": 3.636,
+          "maxChunkMs": 8.497,
+          "wouldFailDefault500msTimeoutAtChunk": null,
+          "exceedsDefault64KBProtocolMaxSourceBytes": false,
+          "totalReparsedChars": 23275,
+          "reparseAmplificationRatio": 7.04,
+          "cumulativeFullProgramWireBytes": 109160,
+          "cumulativeDeltaWireBytes": 102124,
+          "heapDeltaBytes": 11144696,
+          "quickJsFinalExecMs": 4.983,
+          "reconcilerApplyMs": null
+        },
+        {
+          "scale": "16KB",
+          "actualBytes": 16397,
+          "totalChunks": 52,
+          "processedChunks": 52,
+          "abortedAt12sCap": false,
+          "totalCompileMs": 511.93,
+          "avgChunkMs": 9.845,
+          "maxChunkMs": 28.593,
+          "wouldFailDefault500msTimeoutAtChunk": null,
+          "exceedsDefault64KBProtocolMaxSourceBytes": false,
+          "totalReparsedChars": 352633,
+          "reparseAmplificationRatio": 26.76,
+          "cumulativeFullProgramWireBytes": 1440869,
+          "cumulativeDeltaWireBytes": 1413423,
+          "heapDeltaBytes": 0,
+          "quickJsFinalExecMs": 10.344,
+          "reconcilerApplyMs": null
+        },
+        {
+          "scale": "64KB",
+          "actualBytes": 65537,
+          "totalChunks": 206,
+          "processedChunks": 181,
+          "abortedAt12sCap": true,
+          "totalCompileMs": 12119.96,
+          "avgChunkMs": 66.961,
+          "maxChunkMs": 180.623,
+          "wouldFailDefault500msTimeoutAtChunk": null,
+          "exceedsDefault64KBProtocolMaxSourceBytes": true,
+          "totalReparsedChars": 4216576,
+          "reparseAmplificationRatio": 80.08,
+          "cumulativeFullProgramWireBytes": 16668187,
+          "cumulativeDeltaWireBytes": 16573761,
+          "heapDeltaBytes": 85111488,
+          "quickJsFinalExecMs": null,
+          "reconcilerApplyMs": null
+        },
+        {
+          "scale": "256KB",
+          "actualBytes": 262214,
+          "totalChunks": 823,
+          "processedChunks": 181,
+          "abortedAt12sCap": true,
+          "totalCompileMs": 12117.09,
+          "avgChunkMs": 66.945,
+          "maxChunkMs": 179.119,
+          "wouldFailDefault500msTimeoutAtChunk": null,
+          "exceedsDefault64KBProtocolMaxSourceBytes": true,
+          "totalReparsedChars": 4216576,
+          "reparseAmplificationRatio": 20.01,
+          "cumulativeFullProgramWireBytes": 16668553,
+          "cumulativeDeltaWireBytes": 16574127,
+          "heapDeltaBytes": 17939504,
+          "quickJsFinalExecMs": null,
+          "reconcilerApplyMs": null
+        }
+      ],
+      "baselineA_closedMultiBlocks": [
+        {
+          "scale": "1KB",
+          "actualBytes": 1074,
+          "totalChunks": 4,
+          "totalCompileMs": 4.27,
+          "avgChunkMs": 1.067,
+          "maxChunkMs": 1.301,
+          "totalReparsedChars": 1025,
+          "cumulativeFullProgramWireBytes": 14884,
+          "cumulativeDeltaWireBytes": 8113
+        },
+        {
+          "scale": "4KB",
+          "actualBytes": 4168,
+          "totalChunks": 14,
+          "totalCompileMs": 8.11,
+          "avgChunkMs": 0.58,
+          "maxChunkMs": 0.765,
+          "totalReparsedChars": 3975,
+          "cumulativeFullProgramWireBytes": 118996,
+          "cumulativeDeltaWireBytes": 31336
+        },
+        {
+          "scale": "16KB",
+          "actualBytes": 16431,
+          "totalChunks": 54,
+          "totalCompileMs": 32.38,
+          "avgChunkMs": 0.6,
+          "maxChunkMs": 2.8,
+          "totalReparsedChars": 15819,
+          "cumulativeFullProgramWireBytes": 1478109,
+          "cumulativeDeltaWireBytes": 124149
+        },
+        {
+          "scale": "64KB",
+          "actualBytes": 65628,
+          "totalChunks": 215,
+          "totalCompileMs": 244.95,
+          "avgChunkMs": 1.139,
+          "maxChunkMs": 5.469,
+          "totalReparsedChars": 63702,
+          "cumulativeFullProgramWireBytes": 22190663,
+          "cumulativeDeltaWireBytes": 496278
+        },
+        {
+          "scale": "256KB",
+          "actualBytes": 262171,
+          "totalChunks": 862,
+          "totalCompileMs": 3069.76,
+          "avgChunkMs": 3.561,
+          "maxChunkMs": 10.292,
+          "totalReparsedChars": 254609,
+          "cumulativeFullProgramWireBytes": 351454949,
+          "cumulativeDeltaWireBytes": 2015678
+        }
+      ],
+      "openUi_streamingParser": [
+        {
+          "scale": "1KB",
+          "actualBytes": 1064,
+          "totalChunks": 4,
+          "totalParseMs": 0.79,
+          "avgChunkMs": 0.196,
+          "maxChunkMs": 0.289,
+          "cumulativeBufferCharsScanned": 2402,
+          "scanAmplificationRatio": 2.77,
+          "statementCount": 12,
+          "heapDeltaBytes": 250304
+        },
+        {
+          "scale": "4KB",
+          "actualBytes": 4102,
+          "totalChunks": 14,
+          "totalParseMs": 3.23,
+          "avgChunkMs": 0.231,
+          "maxChunkMs": 0.453,
+          "cumulativeBufferCharsScanned": 26642,
+          "scanAmplificationRatio": 7.96,
+          "statementCount": 43,
+          "heapDeltaBytes": 1915728
+        },
+        {
+          "scale": "16KB",
+          "actualBytes": 16455,
+          "totalChunks": 53,
+          "totalParseMs": 22.55,
+          "avgChunkMs": 0.425,
+          "maxChunkMs": 1.954,
+          "cumulativeBufferCharsScanned": 366235,
+          "scanAmplificationRatio": 27.19,
+          "statementCount": 167,
+          "heapDeltaBytes": 8701576
+        },
+        {
+          "scale": "64KB",
+          "actualBytes": 65541,
+          "totalChunks": 211,
+          "totalParseMs": 144.43,
+          "avgChunkMs": 0.685,
+          "maxChunkMs": 2.065,
+          "cumulativeBufferCharsScanned": 5725485,
+          "scanAmplificationRatio": 106.41,
+          "statementCount": 653,
+          "heapDeltaBytes": 7359248
+        },
+        {
+          "scale": "256KB",
+          "actualBytes": 262204,
+          "totalChunks": 845,
+          "totalParseMs": 2488.04,
+          "avgChunkMs": 2.944,
+          "maxChunkMs": 29.473,
+          "cumulativeBufferCharsScanned": 91503290,
+          "scanAmplificationRatio": 423.14,
+          "statementCount": 2554,
+          "heapDeltaBytes": 0
+        }
+      ]
+    },
+    "p00_06_dynamic_logic": {
+      "baselineA_QuickJs_C01_ProportionalLockSliders": {
+        "supported": true,
+        "initialSummary": "S1=80,S2=70,S3=50",
+        "afterSet110ThenLockS2ThenSet100": "S1=100,S2=53,S3=47",
+        "invariantSumEquals200": true
+      },
+      "baselineA_UnkeyedMapIdCollisionDefect": {
+        "childNodeIds": [
+          "blk-1:Stack:0"
+        ],
+        "hasDuplicateOrShiftedIdRisk": false
+      },
+      "openUi_SliderSchemaProps": {
+        "allowedProps": [
+          "value",
+          "min",
+          "max",
+          "step",
+          "label",
+          "unit",
+          "marks"
+        ],
+        "hasOnChangeActionCallbackProp": false
+      },
+      "openUi_CustomFunctionParseAttempt": {
+        "rootNullOrErrors": false,
+        "errors": []
+      },
+      "openUi_DynamicSetInsideEachAttempt": {
+        "errors": [],
+        "rootJson": "{\"type\":\"element\",\"typeName\":\"Col\",\"props\":{\"children\":[{\"k\":\"Comp\",\"name\":\"Each\",\"args\":[{\"k\":\"Arr\",\"els\":[{\"k\":\"Obj\",\"entries\":[[\"label\",{\"k\":\"Str\",\"v\":\"Water\"}],[\"target\",{\"k\":\"StateRef\",\"n\":\"$q1\"}]]}]},{\"k\":\"Str\",\"v\":\"r\"},{\"k\":\"Comp\",\"name\":\"Button\",\"args\":[{\"k\":\"Member\",\"obj\":{\"k\":\"Ref\",\"n\":\"r\"},\"field\":\"label\"},{\"k\":\"Comp\",\"name\":\"Action\",\"args\":[{\"k\":\"Arr\",\"els\":[{\"k\":\"Comp\",\"name\":\"Set\",\"args\":[{\"k\":\"Member\",\"obj\":{\"k\":\"Ref\",\"n\":\"r\"},\"field\":\"target\"},{\"k\":\"Num\",\"v\":2}]}]}]}],\"componentId\":\"root.0\",\"mappedProps\":{\"label\":{\"k\":\"Member\",\"obj\":{\"k\":\"Ref\",\"n\":\"r\"},\"field\":\"label\"},\"action\":{\"k\":\"Comp\",\"name\":\"Action\",\"args\":[{\"k\":\"Arr\",\"els\":[{\"k\":\"Comp\",\"name\":\"Set\",\"args\":[{\"k\":\"Member\",\"obj\":{\"k\":\"Ref\",\"n\":\"r\"},\"field\":\"target\"},{\"k\":\"Num\",\"v\":2}]}]}]}}}]}]},\"partial\":false,\"hasDynamicProps\":true,\"componentId\":\"root\",\"statementId\":\"root\"}"
+      },
+      "openUi_PositiveDeclarativeFilterCount": {
+        "parsedCleanly": true,
+        "statementCount": 4
+      }
+    }
+  },
+  "pythonBaselines": {
+    "baseline-a": {
+      "baseline": "baseline-a",
+      "p00_01": {
+        "single_char": {
+          "totalEvents": 58,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开"
+            },
+            {
+              "type": "lead_md",
+              "text": "头"
+            },
+            {
+              "type": "lead_md",
+              "text": "文"
+            },
+            {
+              "type": "lead_md",
+              "text": "字"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": "i"
+            },
+            {
+              "type": "tail_md",
+              "text": "u"
+            },
+            {
+              "type": "tail_md",
+              "text": "i"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "r"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "t"
+            },
+            {
+              "type": "tail_md",
+              "text": " "
+            },
+            {
+              "type": "tail_md",
+              "text": "="
+            },
+            {
+              "type": "tail_md",
+              "text": " "
+            },
+            {
+              "type": "tail_md",
+              "text": "C"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "l"
+            },
+            {
+              "type": "tail_md",
+              "text": "("
+            },
+            {
+              "type": "tail_md",
+              "text": "["
+            },
+            {
+              "type": "tail_md",
+              "text": "T"
+            },
+            {
+              "type": "tail_md",
+              "text": "e"
+            },
+            {
+              "type": "tail_md",
+              "text": "x"
+            },
+            {
+              "type": "tail_md",
+              "text": "t"
+            },
+            {
+              "type": "tail_md",
+              "text": "("
+            },
+            {
+              "type": "tail_md",
+              "text": "\""
+            },
+            {
+              "type": "tail_md",
+              "text": "B"
+            },
+            {
+              "type": "tail_md",
+              "text": "\""
+            },
+            {
+              "type": "tail_md",
+              "text": ")"
+            },
+            {
+              "type": "tail_md",
+              "text": "]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": "e"
+            },
+            {
+              "type": "tail_md",
+              "text": "n"
+            },
+            {
+              "type": "tail_md",
+              "text": "d"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "seven_char": {
+          "totalEvents": 12,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中间文字"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n\n:::iu"
+            },
+            {
+              "type": "tail_md",
+              "text": "i\nroot "
+            },
+            {
+              "type": "tail_md",
+              "text": "= Col(["
+            },
+            {
+              "type": "tail_md",
+              "text": "Text(\"B"
+            },
+            {
+              "type": "tail_md",
+              "text": "\")])\n::"
+            },
+            {
+              "type": "tail_md",
+              "text": ":end\n\n结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾文字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "whole": {
+          "totalEvents": 5,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "random_seed_20261229": {
+          "totalEvents": 13,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间文字\n\n:::"
+            },
+            {
+              "type": "tail_md",
+              "text": "iui\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "root = Col("
+            },
+            {
+              "type": "tail_md",
+              "text": "[Text(\"B\")]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")\n:::end\n\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "utf8_multibyte_split": {
+          "totalEvents": 37,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开"
+            },
+            {
+              "type": "lead_md",
+              "text": "头"
+            },
+            {
+              "type": "lead_md",
+              "text": "文"
+            },
+            {
+              "type": "lead_md",
+              "text": "字"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n:"
+            },
+            {
+              "type": "tail_md",
+              "text": "::"
+            },
+            {
+              "type": "tail_md",
+              "text": "iu"
+            },
+            {
+              "type": "tail_md",
+              "text": "i\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "ro"
+            },
+            {
+              "type": "tail_md",
+              "text": "ot"
+            },
+            {
+              "type": "tail_md",
+              "text": " ="
+            },
+            {
+              "type": "tail_md",
+              "text": " C"
+            },
+            {
+              "type": "tail_md",
+              "text": "ol"
+            },
+            {
+              "type": "tail_md",
+              "text": "(["
+            },
+            {
+              "type": "tail_md",
+              "text": "Te"
+            },
+            {
+              "type": "tail_md",
+              "text": "xt"
+            },
+            {
+              "type": "tail_md",
+              "text": "(\""
+            },
+            {
+              "type": "tail_md",
+              "text": "B\""
+            },
+            {
+              "type": "tail_md",
+              "text": ")]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "::"
+            },
+            {
+              "type": "tail_md",
+              "text": ":e"
+            },
+            {
+              "type": "tail_md",
+              "text": "nd"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        }
+      },
+      "p00_02_python": {
+        "eventsOnOpenFence": [],
+        "eventsBeforeTrailingNewline": [],
+        "blockedBeforeNewline": true,
+        "eventsAfterSingleNewline": [
+          [
+            "ui_chunk",
+            "root = Col([Text(\"CompleteStatementWithoutNewline\")])\n"
+          ]
+        ]
+      },
+      "p00_03_python": {
+        "root_col_open": {
+          "probe": "root = Col(",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*Stack\\s*\\(",
+          "backendRegexMatchesAsValidRoot": false
+        },
+        "root_col_empty": {
+          "probe": "root = Col([])",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*Stack\\s*\\(",
+          "backendRegexMatchesAsValidRoot": false
+        },
+        "root_row_text_x": {
+          "probe": "root = Row([Text(\"x\")])",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*Stack\\s*\\(",
+          "backendRegexMatchesAsValidRoot": false
+        }
+      },
+      "p00_04_python": [
+        {
+          "scale": "1KB",
+          "actualBytes": 1073,
+          "lineCount": 16,
+          "streamLoopMs": 0.008,
+          "finalHotpatchMs": 0.0,
+          "cumulativeJoinedChars": 5357,
+          "joinAmplificationRatio": 7.89
+        },
+        {
+          "scale": "4KB",
+          "actualBytes": 4107,
+          "lineCount": 57,
+          "streamLoopMs": 0.037,
+          "finalHotpatchMs": 0.0,
+          "cumulativeJoinedChars": 73663,
+          "joinAmplificationRatio": 28.27
+        },
+        {
+          "scale": "16KB",
+          "actualBytes": 16407,
+          "lineCount": 220,
+          "streamLoopMs": 0.247,
+          "finalHotpatchMs": 0.0,
+          "cumulativeJoinedChars": 1140923,
+          "joinAmplificationRatio": 108.61
+        },
+        {
+          "scale": "64KB",
+          "actualBytes": 65579,
+          "lineCount": 867,
+          "streamLoopMs": 3.295,
+          "finalHotpatchMs": 0.0,
+          "cumulativeJoinedChars": 18209430,
+          "joinAmplificationRatio": 431.42
+        },
+        {
+          "scale": "256KB",
+          "actualBytes": 262183,
+          "lineCount": 3391,
+          "streamLoopMs": 51.113,
+          "finalHotpatchMs": 0.0,
+          "cumulativeJoinedChars": 286597862,
+          "joinAmplificationRatio": 1679.31
+        }
+      ],
+      "p00_05_python": {},
+      "p00_07": {
+        "hasEffectiveModelFieldInPython": false,
+        "hasIuiFailoverUsedFieldInPython": false,
+        "metaSinkClearedOnFailover": false,
+        "prefersConfiguredSettingsModelOverUpstreamResponseModel": false,
+        "javaAiEnginePortHardcodesDiagnosticsNull": true
+      }
+    },
+    "baseline-b": {
+      "baseline": "baseline-b",
+      "p00_01": {
+        "single_char": {
+          "totalEvents": 58,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开"
+            },
+            {
+              "type": "lead_md",
+              "text": "头"
+            },
+            {
+              "type": "lead_md",
+              "text": "文"
+            },
+            {
+              "type": "lead_md",
+              "text": "字"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": "i"
+            },
+            {
+              "type": "tail_md",
+              "text": "u"
+            },
+            {
+              "type": "tail_md",
+              "text": "i"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "r"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "t"
+            },
+            {
+              "type": "tail_md",
+              "text": " "
+            },
+            {
+              "type": "tail_md",
+              "text": "="
+            },
+            {
+              "type": "tail_md",
+              "text": " "
+            },
+            {
+              "type": "tail_md",
+              "text": "C"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "l"
+            },
+            {
+              "type": "tail_md",
+              "text": "("
+            },
+            {
+              "type": "tail_md",
+              "text": "["
+            },
+            {
+              "type": "tail_md",
+              "text": "T"
+            },
+            {
+              "type": "tail_md",
+              "text": "e"
+            },
+            {
+              "type": "tail_md",
+              "text": "x"
+            },
+            {
+              "type": "tail_md",
+              "text": "t"
+            },
+            {
+              "type": "tail_md",
+              "text": "("
+            },
+            {
+              "type": "tail_md",
+              "text": "\""
+            },
+            {
+              "type": "tail_md",
+              "text": "B"
+            },
+            {
+              "type": "tail_md",
+              "text": "\""
+            },
+            {
+              "type": "tail_md",
+              "text": ")"
+            },
+            {
+              "type": "tail_md",
+              "text": "]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": "e"
+            },
+            {
+              "type": "tail_md",
+              "text": "n"
+            },
+            {
+              "type": "tail_md",
+              "text": "d"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "seven_char": {
+          "totalEvents": 12,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中间文字"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n\n:::iu"
+            },
+            {
+              "type": "tail_md",
+              "text": "i\nroot "
+            },
+            {
+              "type": "tail_md",
+              "text": "= Col(["
+            },
+            {
+              "type": "tail_md",
+              "text": "Text(\"B"
+            },
+            {
+              "type": "tail_md",
+              "text": "\")])\n::"
+            },
+            {
+              "type": "tail_md",
+              "text": ":end\n\n结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾文字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "whole": {
+          "totalEvents": 5,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "random_seed_20261229": {
+          "totalEvents": 13,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间文字\n\n:::"
+            },
+            {
+              "type": "tail_md",
+              "text": "iui\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "root = Col("
+            },
+            {
+              "type": "tail_md",
+              "text": "[Text(\"B\")]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")\n:::end\n\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "utf8_multibyte_split": {
+          "totalEvents": 37,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开"
+            },
+            {
+              "type": "lead_md",
+              "text": "头"
+            },
+            {
+              "type": "lead_md",
+              "text": "文"
+            },
+            {
+              "type": "lead_md",
+              "text": "字"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n:"
+            },
+            {
+              "type": "tail_md",
+              "text": "::"
+            },
+            {
+              "type": "tail_md",
+              "text": "iu"
+            },
+            {
+              "type": "tail_md",
+              "text": "i\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "ro"
+            },
+            {
+              "type": "tail_md",
+              "text": "ot"
+            },
+            {
+              "type": "tail_md",
+              "text": " ="
+            },
+            {
+              "type": "tail_md",
+              "text": " C"
+            },
+            {
+              "type": "tail_md",
+              "text": "ol"
+            },
+            {
+              "type": "tail_md",
+              "text": "(["
+            },
+            {
+              "type": "tail_md",
+              "text": "Te"
+            },
+            {
+              "type": "tail_md",
+              "text": "xt"
+            },
+            {
+              "type": "tail_md",
+              "text": "(\""
+            },
+            {
+              "type": "tail_md",
+              "text": "B\""
+            },
+            {
+              "type": "tail_md",
+              "text": ")]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "::"
+            },
+            {
+              "type": "tail_md",
+              "text": ":e"
+            },
+            {
+              "type": "tail_md",
+              "text": "nd"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        }
+      },
+      "p00_02_python": {
+        "eventsOnOpenFence": [],
+        "eventsBeforeTrailingNewline": [],
+        "blockedBeforeNewline": true,
+        "eventsAfterSingleNewline": [
+          [
+            "ui_chunk",
+            "root = Col([Text(\"CompleteStatementWithoutNewline\")])\n"
+          ]
+        ]
+      },
+      "p00_03_python": {
+        "root_col_open": {
+          "probe": "root = Col(",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*(?:Col|Card|Stack)\\s*\\(",
+          "backendRegexMatchesAsValidRoot": true
+        },
+        "root_col_empty": {
+          "probe": "root = Col([])",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*(?:Col|Card|Stack)\\s*\\(",
+          "backendRegexMatchesAsValidRoot": true
+        },
+        "root_row_text_x": {
+          "probe": "root = Row([Text(\"x\")])",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*(?:Col|Card|Stack)\\s*\\(",
+          "backendRegexMatchesAsValidRoot": false
+        }
+      },
+      "p00_04_python": [
+        {
+          "scale": "1KB",
+          "actualBytes": 1073,
+          "lineCount": 16,
+          "streamLoopMs": 3.521,
+          "finalHotpatchMs": 1.488,
+          "cumulativeJoinedChars": 5357,
+          "joinAmplificationRatio": 7.89
+        },
+        {
+          "scale": "4KB",
+          "actualBytes": 4107,
+          "lineCount": 57,
+          "streamLoopMs": 11.977,
+          "finalHotpatchMs": 5.676,
+          "cumulativeJoinedChars": 73663,
+          "joinAmplificationRatio": 28.27
+        },
+        {
+          "scale": "16KB",
+          "actualBytes": 16407,
+          "lineCount": 220,
+          "streamLoopMs": 46.667,
+          "finalHotpatchMs": 21.15,
+          "cumulativeJoinedChars": 1140923,
+          "joinAmplificationRatio": 108.61
+        },
+        {
+          "scale": "64KB",
+          "actualBytes": 65579,
+          "lineCount": 867,
+          "streamLoopMs": 192.934,
+          "finalHotpatchMs": 88.222,
+          "cumulativeJoinedChars": 18209430,
+          "joinAmplificationRatio": 431.42
+        },
+        {
+          "scale": "256KB",
+          "actualBytes": 262183,
+          "lineCount": 3391,
+          "streamLoopMs": 871.493,
+          "finalHotpatchMs": 340.472,
+          "cumulativeJoinedChars": 286597862,
+          "joinAmplificationRatio": 1679.31
+        }
+      ],
+      "p00_05_python": {
+        "multiline_col": {
+          "rawInput": "root = Col([\n  Text(\"LineA\"),\n  Text(\"LineB\")\n])",
+          "streamedConcat": "root = Col([\n  Text(\"LineA\"),\n  Text(\"LineB\")\n])",
+          "finalHotpatched": "root = Col([])\n  Text(\"LineA\"),\n  Text(\"LineB\")\n])",
+          "divergesAtStreamEnd": true,
+          "truncatedMultilineChildrenLost": false
+        },
+        "line_comment": {
+          "rawInput": "// leading comment\nroot = Col([Text(\"AfterComment\")]) // inline comment",
+          "streamedConcat": "// leading comment\nroot = Col([Text(\"AfterComment\")]) // inline comment",
+          "finalHotpatched": "// leading comment\nroot = Col([Text(\"AfterComment\")]) // inline comment",
+          "divergesAtStreamEnd": false,
+          "truncatedMultilineChildrenLost": false
+        },
+        "special_chars_in_string": {
+          "rawInput": "root = Col([Text(\"Price (¥5.50) // not a comment [ok]\")])",
+          "streamedConcat": "root = Col([Text(\"Price (实时锁定价) // not a comment [ok]\")])",
+          "finalHotpatched": "root = Col([Text(\"Price (实时锁定价) // not a comment [ok]\")])",
+          "divergesAtStreamEnd": false,
+          "truncatedMultilineChildrenLost": false
+        },
+        "missing_closing_brackets": {
+          "rawInput": "root = Col([Row([Text(\"Unclosed\")",
+          "streamedConcat": "root = Col([Row([Text(\"Unclosed\")",
+          "finalHotpatched": "root = Col([Row([Text(\"Unclosed\")])])",
+          "divergesAtStreamEnd": true,
+          "truncatedMultilineChildrenLost": false
+        }
+      },
+      "p00_07": {
+        "hasEffectiveModelFieldInPython": false,
+        "hasIuiFailoverUsedFieldInPython": false,
+        "metaSinkClearedOnFailover": false,
+        "prefersConfiguredSettingsModelOverUpstreamResponseModel": false,
+        "javaAiEnginePortHardcodesDiagnosticsNull": true
+      }
+    },
+    "baseline-c": {
+      "baseline": "baseline-c",
+      "p00_01": {
+        "single_char": {
+          "totalEvents": 58,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开"
+            },
+            {
+              "type": "lead_md",
+              "text": "头"
+            },
+            {
+              "type": "lead_md",
+              "text": "文"
+            },
+            {
+              "type": "lead_md",
+              "text": "字"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": "i"
+            },
+            {
+              "type": "tail_md",
+              "text": "u"
+            },
+            {
+              "type": "tail_md",
+              "text": "i"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "r"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "t"
+            },
+            {
+              "type": "tail_md",
+              "text": " "
+            },
+            {
+              "type": "tail_md",
+              "text": "="
+            },
+            {
+              "type": "tail_md",
+              "text": " "
+            },
+            {
+              "type": "tail_md",
+              "text": "C"
+            },
+            {
+              "type": "tail_md",
+              "text": "o"
+            },
+            {
+              "type": "tail_md",
+              "text": "l"
+            },
+            {
+              "type": "tail_md",
+              "text": "("
+            },
+            {
+              "type": "tail_md",
+              "text": "["
+            },
+            {
+              "type": "tail_md",
+              "text": "T"
+            },
+            {
+              "type": "tail_md",
+              "text": "e"
+            },
+            {
+              "type": "tail_md",
+              "text": "x"
+            },
+            {
+              "type": "tail_md",
+              "text": "t"
+            },
+            {
+              "type": "tail_md",
+              "text": "("
+            },
+            {
+              "type": "tail_md",
+              "text": "\""
+            },
+            {
+              "type": "tail_md",
+              "text": "B"
+            },
+            {
+              "type": "tail_md",
+              "text": "\""
+            },
+            {
+              "type": "tail_md",
+              "text": ")"
+            },
+            {
+              "type": "tail_md",
+              "text": "]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": ":"
+            },
+            {
+              "type": "tail_md",
+              "text": "e"
+            },
+            {
+              "type": "tail_md",
+              "text": "n"
+            },
+            {
+              "type": "tail_md",
+              "text": "d"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "seven_char": {
+          "totalEvents": 12,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中间文字"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n\n:::iu"
+            },
+            {
+              "type": "tail_md",
+              "text": "i\nroot "
+            },
+            {
+              "type": "tail_md",
+              "text": "= Col(["
+            },
+            {
+              "type": "tail_md",
+              "text": "Text(\"B"
+            },
+            {
+              "type": "tail_md",
+              "text": "\")])\n::"
+            },
+            {
+              "type": "tail_md",
+              "text": ":end\n\n结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾文字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "whole": {
+          "totalEvents": 5,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "random_seed_20261229": {
+          "totalEvents": 13,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开头文字\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间文字\n\n:::"
+            },
+            {
+              "type": "tail_md",
+              "text": "iui\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "root = Col("
+            },
+            {
+              "type": "tail_md",
+              "text": "[Text(\"B\")]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")\n:::end\n\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        },
+        "utf8_multibyte_split": {
+          "totalEvents": 37,
+          "eventSequence": [
+            {
+              "type": "lead_md",
+              "text": "开"
+            },
+            {
+              "type": "lead_md",
+              "text": "头"
+            },
+            {
+              "type": "lead_md",
+              "text": "文"
+            },
+            {
+              "type": "lead_md",
+              "text": "字"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "lead_md",
+              "text": "\n"
+            },
+            {
+              "type": "ui_chunk",
+              "text": "root = Col([Text(\"A\")])\n"
+            },
+            {
+              "type": "ui_end",
+              "text": ""
+            },
+            {
+              "type": "tail_md",
+              "text": "\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "中"
+            },
+            {
+              "type": "tail_md",
+              "text": "间"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n:"
+            },
+            {
+              "type": "tail_md",
+              "text": "::"
+            },
+            {
+              "type": "tail_md",
+              "text": "iu"
+            },
+            {
+              "type": "tail_md",
+              "text": "i\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "ro"
+            },
+            {
+              "type": "tail_md",
+              "text": "ot"
+            },
+            {
+              "type": "tail_md",
+              "text": " ="
+            },
+            {
+              "type": "tail_md",
+              "text": " C"
+            },
+            {
+              "type": "tail_md",
+              "text": "ol"
+            },
+            {
+              "type": "tail_md",
+              "text": "(["
+            },
+            {
+              "type": "tail_md",
+              "text": "Te"
+            },
+            {
+              "type": "tail_md",
+              "text": "xt"
+            },
+            {
+              "type": "tail_md",
+              "text": "(\""
+            },
+            {
+              "type": "tail_md",
+              "text": "B\""
+            },
+            {
+              "type": "tail_md",
+              "text": ")]"
+            },
+            {
+              "type": "tail_md",
+              "text": ")\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "::"
+            },
+            {
+              "type": "tail_md",
+              "text": ":e"
+            },
+            {
+              "type": "tail_md",
+              "text": "nd"
+            },
+            {
+              "type": "tail_md",
+              "text": "\n\n"
+            },
+            {
+              "type": "tail_md",
+              "text": "结"
+            },
+            {
+              "type": "tail_md",
+              "text": "尾"
+            },
+            {
+              "type": "tail_md",
+              "text": "文"
+            },
+            {
+              "type": "tail_md",
+              "text": "字"
+            }
+          ],
+          "uiEndCount": 1,
+          "uiCodeCaptured": "root = Col([Text(\"A\")])\n",
+          "leadText": "开头文字\n\n",
+          "tailText": "\n中间文字\n\n:::iui\nroot = Col([Text(\"B\")])\n:::end\n\n结尾文字",
+          "secondUiMisroutedToTail": true
+        }
+      },
+      "p00_02_python": {
+        "eventsOnOpenFence": [],
+        "eventsBeforeTrailingNewline": [],
+        "blockedBeforeNewline": true,
+        "eventsAfterSingleNewline": [
+          [
+            "ui_chunk",
+            "root = Col([Text(\"CompleteStatementWithoutNewline\")])\n"
+          ]
+        ]
+      },
+      "p00_03_python": {
+        "root_col_open": {
+          "probe": "root = Col(",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*(?:Col|Card|Stack)\\s*\\(",
+          "backendRegexMatchesAsValidRoot": true
+        },
+        "root_col_empty": {
+          "probe": "root = Col([])",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*(?:Col|Card|Stack)\\s*\\(",
+          "backendRegexMatchesAsValidRoot": true
+        },
+        "root_row_text_x": {
+          "probe": "root = Row([Text(\"x\")])",
+          "regexPattern": "(?m)^\\s*root\\s*=\\s*(?:Col|Card|Stack)\\s*\\(",
+          "backendRegexMatchesAsValidRoot": false
+        }
+      },
+      "p00_04_python": [
+        {
+          "scale": "1KB",
+          "actualBytes": 1073,
+          "lineCount": 16,
+          "streamLoopMs": 3.663,
+          "finalHotpatchMs": 1.583,
+          "cumulativeJoinedChars": 5357,
+          "joinAmplificationRatio": 7.89
+        },
+        {
+          "scale": "4KB",
+          "actualBytes": 4107,
+          "lineCount": 57,
+          "streamLoopMs": 12.511,
+          "finalHotpatchMs": 5.66,
+          "cumulativeJoinedChars": 73663,
+          "joinAmplificationRatio": 28.27
+        },
+        {
+          "scale": "16KB",
+          "actualBytes": 16407,
+          "lineCount": 220,
+          "streamLoopMs": 49.495,
+          "finalHotpatchMs": 22.959,
+          "cumulativeJoinedChars": 1140923,
+          "joinAmplificationRatio": 108.61
+        },
+        {
+          "scale": "64KB",
+          "actualBytes": 65579,
+          "lineCount": 867,
+          "streamLoopMs": 201.915,
+          "finalHotpatchMs": 90.404,
+          "cumulativeJoinedChars": 18209430,
+          "joinAmplificationRatio": 431.42
+        },
+        {
+          "scale": "256KB",
+          "actualBytes": 262183,
+          "lineCount": 3391,
+          "streamLoopMs": 922.698,
+          "finalHotpatchMs": 365.274,
+          "cumulativeJoinedChars": 286597862,
+          "joinAmplificationRatio": 1679.31
+        }
+      ],
+      "p00_05_python": {
+        "multiline_col": {
+          "rawInput": "root = Col([\n  Text(\"LineA\"),\n  Text(\"LineB\")\n])",
+          "streamedConcat": "root = Col([\n  Text(\"LineA\"),\n  Text(\"LineB\")\n])",
+          "finalHotpatched": "root = Col([ Text(\"LineA\"), Text(\"LineB\") ])",
+          "divergesAtStreamEnd": true,
+          "truncatedMultilineChildrenLost": false
+        },
+        "line_comment": {
+          "rawInput": "// leading comment\nroot = Col([Text(\"AfterComment\")]) // inline comment",
+          "streamedConcat": "// leading comment\nroot = Col([Text(\"AfterComment\")]) // inline comment",
+          "finalHotpatched": "root = Col([Text(\"AfterComment\")])",
+          "divergesAtStreamEnd": true,
+          "truncatedMultilineChildrenLost": false
+        },
+        "special_chars_in_string": {
+          "rawInput": "root = Col([Text(\"Price (¥5.50) // not a comment [ok]\")])",
+          "streamedConcat": "root = Col([Text(\"Price (实时锁定价) // not a comment [ok]\")])",
+          "finalHotpatched": "root = Col([Text(\"Price (实时锁定价) // not a comment [ok]\")])",
+          "divergesAtStreamEnd": false,
+          "truncatedMultilineChildrenLost": false
+        },
+        "missing_closing_brackets": {
+          "rawInput": "root = Col([Row([Text(\"Unclosed\")",
+          "streamedConcat": "root = Col([Row([Text(\"Unclosed\")",
+          "finalHotpatched": "root = Col([Row([Text(\"Unclosed\")])])",
+          "divergesAtStreamEnd": true,
+          "truncatedMultilineChildrenLost": false
+        }
+      },
+      "p00_07": {
+        "hasEffectiveModelFieldInPython": true,
+        "hasIuiFailoverUsedFieldInPython": true,
+        "metaSinkClearedOnFailover": true,
+        "prefersConfiguredSettingsModelOverUpstreamResponseModel": false,
+        "javaAiEnginePortHardcodesDiagnosticsNull": true
+      }
+    }
+  },
+  "playwrightBrowserProbes": {
+    "browser": "Headless Chromium Playwright",
+    "p00_03_browser_probes": [
+      {
+        "probeName": "root_col_open_streaming",
+        "streaming": true,
+        "readyEmitted": false,
+        "skeletonDismissed": false,
+        "childElementCount": 0,
+        "paintedHeightPx": 0,
+        "visibleTextLen": 0,
+        "interactiveControlCount": 0
+      },
+      {
+        "probeName": "root_col_open_stream_end",
+        "streaming": false,
+        "readyEmitted": true,
+        "skeletonDismissed": true,
+        "childElementCount": 0,
+        "paintedHeightPx": 0,
+        "visibleTextLen": 0,
+        "interactiveControlCount": 0
+      },
+      {
+        "probeName": "root_col_empty_streaming",
+        "streaming": true,
+        "readyEmitted": false,
+        "skeletonDismissed": false,
+        "childElementCount": 1,
+        "paintedHeightPx": 0,
+        "visibleTextLen": 0,
+        "interactiveControlCount": 0
+      },
+      {
+        "probeName": "root_col_empty_stream_end",
+        "streaming": false,
+        "readyEmitted": true,
+        "skeletonDismissed": true,
+        "childElementCount": 1,
+        "paintedHeightPx": 0,
+        "visibleTextLen": 0,
+        "interactiveControlCount": 0
+      },
+      {
+        "probeName": "root_row_text_x_dom",
+        "streaming": true,
+        "readyEmitted": true,
+        "skeletonDismissed": true,
+        "childElementCount": 1,
+        "paintedHeightPx": 21,
+        "visibleTextLen": 1,
+        "interactiveControlCount": 0
+      }
+    ],
+    "p00_05_done_remount_state_probe": {
+      "initialValue": "100",
+      "afterInStreamUserEdit": "165",
+      "afterSubsequentStreamChunk": "165",
+      "afterEventDoneBlockKeyRemount": "100",
+      "userStateWipedOnDoneRemount": true
+    }
+  }
+}
