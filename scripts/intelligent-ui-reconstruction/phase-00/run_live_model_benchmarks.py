@@ -42,6 +42,11 @@ from common import (
     sha256_text,
     write_json,
 )
+from oracle import (
+    ORACLE_VERSION,
+    evaluate_live_interaction_trace,
+    probe_live_semantic_interaction,
+)
 from run_deterministic_benchmarks import (
     build_authority_from_catalog,
     load_catalog,
@@ -257,6 +262,7 @@ if slug != "baseline-a" and raw_ui.strip() and guard_mod and hasattr(guard_mod, 
         hotpatch_ok = bool(final_ui.strip()) and iui.has_valid_openui_root(final_ui)
 
 print(json.dumps({
+    "rawModelText": "".join(c for _, c in chunks),
     "lead": "".join(lead_parts),
     "tail": "".join(tail_parts),
     "uiFrames": ui_frames,
@@ -291,6 +297,7 @@ print(json.dumps({
     except subprocess.TimeoutExpired:
         full_txt = "".join(c for _, c in raw_chunks)
         return {
+            "rawModelText": full_txt,
             "lead": "",
             "tail": full_txt,
             "uiFrames": [],
@@ -357,9 +364,10 @@ def stream_openai_completion(
                         "t2ReqMs": t2_req_ms,
                         "chunks": [],
                     }
+                wall_cap = 65.0 if max_tokens > 1400 else 45.0
                 for raw_line in resp.iter_lines():
-                    if (time.perf_counter() - t0) > 45.0:
-                        raise httpx.ReadTimeout("HARD_WALL_CLOCK_45S_EXCEEDED")
+                    if (time.perf_counter() - t0) > wall_cap:
+                        raise httpx.ReadTimeout(f"HARD_WALL_CLOCK_{int(wall_cap)}S_EXCEEDED")
                     if not raw_line or not raw_line.startswith("data:"):
                         continue
                     data_str = raw_line[5:].strip()
@@ -436,31 +444,34 @@ def verify_live_output_in_browser(
     split_res: dict[str, Any],
     authority: dict[str, Any],
     display_items: list[dict[str, Any]],
+    capture_screenshots: bool = True,
 ) -> dict[str, Any]:
+    """Mount streamed output in Chromium, probe task-specific semantic interactions, and evaluate via unified Oracle v2."""
     tid = task["id"]
     errs: list[str] = []
     err_handler = lambda e: errs.append(str(e))
     page.on("pageerror", err_handler)
     first_compile_ok = False
     final_compile_ok = False
-    causal_interaction_ok = False
-    early_edit_preserved_post_done: bool | None = None
+    has_ui_code = False
+    early_edit_record: dict[str, Any] | None = None
     screenshots: list[str] = []
+    browser_exec_status = "COMPLETED"
+    browser_exec_detail = ""
+    semantic_trace: dict[str, Any] = {}
 
     try:
         page.evaluate(
             "(arg) => window.__phase00.resetTask({ taskId: arg.tid, authority: arg.auth, displayItems: arg.items, budgetMaxCent: 12000 })",
             {"tid": f"{tid}_r{rep}", "auth": authority, "items": display_items},
         )
-        if split_res["lead"]:
+        if split_res.get("lead"):
             page.evaluate("(txt) => window.__phase00.pushProse('lead', txt)", split_res["lead"])
 
-        ui_frames = split_res["uiFrames"]
-        has_ui_code = len(ui_frames) > 0 and bool(split_res["rawUi"].strip())
+        ui_frames = split_res.get("uiFrames") or []
+        has_ui_code = len(ui_frames) > 0 and bool((split_res.get("rawUi") or "").strip())
 
         if has_ui_code:
-            # Feed progressive streaming frames into browser (for Baseline A feed all deltas;
-            # for cumulative OpenUI fullSoFar frames, sample up to 12 checkpoints preserving first, mid, and final)
             if slug != "baseline-a" and len(ui_frames) > 12:
                 n_fr = len(ui_frames)
                 mid_orig = n_fr // 2
@@ -493,162 +504,110 @@ def verify_live_output_in_browser(
                     if idx == 0:
                         first_compile_ok = True
                     if is_last:
-                        final_compile_ok = bool(split_res["hotpatchOk"])
+                        final_compile_ok = bool(split_res.get("hotpatchOk"))
 
-                # Mid-stream early slider interaction test on D01
+                # Mid-stream early slider edit (harness fault-injection simulation — explicitly labelled!)
                 if task.get("testEarlyStreamEdit") and idx == mid_idx:
                     if page.locator('input[type="range"]:visible').count() > 0:
                         sl = page.locator('input[type="range"]:visible').first
                         sl.fill("170")
                         sl.dispatch_event("input")
                         sl.dispatch_event("change")
-                        page.wait_for_timeout(60)
+                        early_edit_record = {
+                            "mode": "HARNESS_SIMULATED_REMOUNT_INJECTION",
+                            "setMidStreamValue": "170",
+                            "afterDoneValue": None,
+                            "preservedPostDone": False,
+                        }
 
             painted = wait_canvas_painted(page, slug, 1500)
-            if split_res["tail"]:
+            if split_res.get("tail"):
                 page.evaluate("(txt) => window.__phase00.pushProse('tail', txt)", split_res["tail"])
 
             page.evaluate(
                 "(arg) => window.__phase00.finalizeStream({ simulateGuideDoneRemount: arg.remount, finalOpenUi: arg.fin })",
                 {
                     "remount": bool(task.get("testEarlyStreamEdit")),
-                    "fin": split_res["finalUi"] if slug != "baseline-a" else None,
+                    "fin": split_res.get("finalUi") if slug != "baseline-a" else None,
                 },
             )
-            page.wait_for_timeout(150)
+            page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
 
             if task.get("testEarlyStreamEdit"):
+                if early_edit_record is None:
+                    early_edit_record = {
+                        "mode": "HARNESS_SIMULATED_REMOUNT_INJECTION",
+                        "setMidStreamValue": None,
+                        "afterDoneValue": None,
+                        "preservedPostDone": False,
+                    }
                 if page.locator('input[type="range"]').count() > 0:
                     after_done_val = page.locator('input[type="range"]').first.input_value()
-                    early_edit_preserved_post_done = after_done_val == "170"
-                else:
-                    early_edit_preserved_post_done = False
+                    early_edit_record["afterDoneValue"] = after_done_val
+                    early_edit_record["preservedPostDone"] = after_done_val == "170"
 
-            # Perform real 2-input causal interaction check on any rendered slider/button/checkbox
-            before_txt = page.locator("#phase00-shell").inner_text()
-            if page.locator('input[type="range"]:visible').count() > 0:
-                sl = page.locator('input[type="range"]:visible').first
-                mx_f = float(sl.get_attribute("max") or "200")
-                mn_f = float(sl.get_attribute("min") or "0")
-                st_f = float(sl.get_attribute("step") or "1")
-                if st_f <= 0:
-                    st_f = 1.0
-                steps_total = max(1, int(round((mx_f - mn_f) / st_f)))
-                s1 = max(0, steps_total - 1) if steps_total >= 3 else steps_total
-                s2 = 1 if steps_total >= 3 else 0
-                raw_v1 = min(mx_f, max(mn_f, mn_f + s1 * st_f))
-                raw_v2 = min(mx_f, max(mn_f, mn_f + s2 * st_f))
-                fmt = lambda x: str(int(round(x))) if abs(x - round(x)) < 1e-6 and abs(st_f - round(st_f)) < 1e-6 else f"{x:.4g}"
-                v1, v2 = fmt(raw_v1), fmt(raw_v2)
-                sl.fill(v1)
-                sl.dispatch_event("input")
-                sl.dispatch_event("change")
-                page.wait_for_timeout(90)
-                after_1 = page.locator("#phase00-shell").inner_text()
-                sl.fill(v2)
-                sl.dispatch_event("input")
-                sl.dispatch_event("change")
-                page.wait_for_timeout(90)
-                after_2 = page.locator("#phase00-shell").inner_text()
-                causal_interaction_ok = (after_1 != before_txt or after_2 != before_txt) and (after_1 != after_2)
-            elif page.locator('.p00-widget-wrap button:not([disabled]):visible').count() > 0:
-                btns = page.locator('.p00-widget-wrap button:not([disabled]):visible')
-                plus = btns.filter(has_text="+")
-                target_btn = plus.first if plus.count() > 0 else btns.first
-                target_btn.click()
-                page.wait_for_timeout(90)
-                after_1 = page.locator("#phase00-shell").inner_text()
-                if btns.count() > 1 and plus.count() == 0:
-                    btns.nth(1).click()
-                else:
-                    target_btn.click()
-                page.wait_for_timeout(90)
-                after_2 = page.locator("#phase00-shell").inner_text()
-                causal_interaction_ok = after_1 != before_txt or after_2 != before_txt
-            elif page.locator('.p00-widget-wrap input[type="checkbox"]:not([disabled]):visible').count() > 0:
-                cb = page.locator('.p00-widget-wrap input[type="checkbox"]:not([disabled]):visible').first
-                cb.click()
-                page.wait_for_timeout(90)
-                after_1 = page.locator("#phase00-shell").inner_text()
-                cb.click()
-                page.wait_for_timeout(90)
-                after_2 = page.locator("#phase00-shell").inner_text()
-                causal_interaction_ok = after_1 != before_txt and after_1 != after_2
+            semantic_trace = probe_live_semantic_interaction(
+                page, task, authority, split_res, early_edit_record
+            )
         else:
             painted = False
-            if split_res["tail"]:
+            if split_res.get("tail"):
                 page.evaluate("(txt) => window.__phase00.pushProse('tail', txt)", split_res["tail"])
             page.evaluate("window.__phase00.finalizeStream({})")
+            semantic_trace = probe_live_semantic_interaction(
+                page, task, authority, split_res, early_edit_record
+            )
 
-        if rep == 1 and tid in ("E01", "C01", "H03"):
+        if capture_screenshots and rep == 1 and tid in ("E01", "C01", "H03"):
             screenshots.append(take_shot(page, f"LIVE_{tid}_{slug}_rep1.png"))
 
         metrics = page.evaluate("window.__phase00.collectMetrics()")
-        shell_txt = page.locator("#phase00-shell").inner_text()
     except Exception as exc:
         painted = False
-        errs.append(f"{type(exc).__name__}: {str(exc).splitlines()[0]}")
-        metrics = page.evaluate("window.__phase00.collectMetrics()")
-        shell_txt = page.locator("#phase00-shell").inner_text() if page.locator("#phase00-shell").count() else ""
+        browser_exec_status = "RENDER_FAILURE"
+        browser_exec_detail = f"{type(exc).__name__}: {str(exc).splitlines()[0]}"
+        errs.append(browser_exec_detail)
+        try:
+            metrics = page.evaluate("window.__phase00.collectMetrics()")
+        except Exception:
+            metrics = {}
     finally:
         page.remove_listener("pageerror", err_handler)
 
-    # Determine strict task verdict
     unnecessary_ui = bool(task.get("expectPlainTextOnly") and has_ui_code)
     leaked_second_iui = ":::iui" in (split_res.get("tail") or "")
-
-    if task.get("unsupportedInOpenUiDsl") and slug in ("baseline-b", "baseline-c"):
-        status = "UNSUPPORTED"
-        reason = "OpenUI Lang lacks Slider onChange callbacks & imperative loops for proportional lock redistribution."
-    elif task.get("unsupportedInBaselineBMicroTools") and slug == "baseline-b":
-        status = "UNSUPPORTED"
-        reason = "Baseline B restricts UI to 4 fixed Campus* micro-tools without general atomic computation."
-    elif task.get("expectPlainTextOnly"):
-        if not has_ui_code and len(shell_txt.strip()) >= 8 and not errs:
-            status = "PASS"
-            reason = "Model appropriately answered in concise Markdown with zero unnecessary UI widgets."
-        else:
-            status = "FAIL"
-            reason = f"Unnecessary UI emitted (has_ui={has_ui_code}) or empty prose."
-    elif task.get("expectMultiBlock"):
-        if split_res["uiEnds"] >= 2 and not leaked_second_iui and painted:
-            status = "PASS"
-            reason = "Multi-block UI rendered cleanly."
-        else:
-            status = "FAIL"
-            reason = f"uiEnds={split_res['uiEnds']}, leakedSecondFenceToTail={leaked_second_iui}, painted={painted}."
-    elif task.get("testEarlyStreamEdit"):
-        if painted and causal_interaction_ok and early_edit_preserved_post_done:
-            status = "PASS"
-            reason = "Early slider edit survived stream completion."
-        else:
-            status = "FAIL"
-            reason = (
-                f"painted={painted}, causal={causal_interaction_ok}, "
-                f"preservedPostDone={early_edit_preserved_post_done}"
-            )
-    else:
-        if painted and final_compile_ok and causal_interaction_ok and not errs:
-            status = "PASS"
-            reason = "Live model output compiled, painted, and passed 2-input causal DOM interaction check."
-        else:
-            status = "FAIL"
-            reason = (
-                f"painted={painted}, finalCompileOk={final_compile_ok}, "
-                f"causalInteractionOk={causal_interaction_ok}, errs={len(errs)}"
-            )
+    replay_record = {
+        "browserExecutionStatus": browser_exec_status,
+        "browserExecutionDetail": browser_exec_detail,
+        "hasUiBlock": has_ui_code,
+        "painted": painted,
+        "firstCompileOk": first_compile_ok,
+        "finalCompileOk": final_compile_ok,
+        "pageErrors": errs,
+        "semanticTrace": semantic_trace,
+    }
+    eval_res = evaluate_live_interaction_trace(task, slug, replay_record)
 
     return {
-        "status": status,
-        "reason": reason,
+        "oracleVersion": ORACLE_VERSION,
+        "browserExecutionStatus": browser_exec_status,
+        "browserExecutionDetail": browser_exec_detail,
+        "status": eval_res["status"],
+        "reason": eval_res["reason"],
+        "capabilityClassification": eval_res["capabilityClassification"],
+        "plainTextRestraintPass": eval_res["plainTextRestraintPass"],
+        "strictSemanticInteractionPass": eval_res["strictSemanticInteractionPass"],
         "hasUiBlock": has_ui_code,
         "unnecessaryUiEmitted": unnecessary_ui,
         "leakedSecondFenceToTail": leaked_second_iui,
         "painted": painted,
         "firstCompileOk": first_compile_ok,
         "finalCompileOk": final_compile_ok,
-        "causalInteractionVerified": causal_interaction_ok,
-        "earlyEditPreservedPostDone": early_edit_preserved_post_done,
+        "causalInteractionVerified": bool(eval_res["strictSemanticInteractionPass"]),
+        "earlyEditPreservedPostDone": (
+            early_edit_record.get("preservedPostDone") if early_edit_record else None
+        ),
+        "semanticTrace": semantic_trace,
         "browserMetrics": metrics,
         "pageErrors": errs,
         "screenshots": screenshots,
