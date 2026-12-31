@@ -1,0 +1,268 @@
+{
+  "specVersion": "1.0.0",
+  "description": "12 normative complex language examples for IUI Language Specification v1.0 (Phase 01). All examples use the exact same general-purpose Markdown + :::js + JSX language without task-specific widgets or custom syntax.",
+  "examples": [
+    {
+      "id": "EX01",
+      "title": "纯文本校园超市营业时间问答（克制原则：零无意义 UI）",
+      "userPrompt": "东区二号生活超市几点关门？自提核销最晚几点？",
+      "source": "东区二号生活超市每日营业时间为 **07:30–23:00**，自提点核销截止时间为 **22:45**。\n\n如果你只需要确认营业时间，无需打开额外交互卡片；若计划晚间下单，建议在 **22:30 前**完成确认以免错过自提核销窗口。",
+      "stateAndScopeSummary": "纯 Markdown 文档（scope: doc），零 state()、零 derived()、零 JS 逻辑块、零 JSX 组件。",
+      "expectedInteractionSemantics": "无交互控件；验证模型在纯事实问答场景下保持纯文本克制，避免生成无意义卡片（对齐 Phase 00 A02/H01 与 OpenAI Taste/Judgment 原则）。",
+      "streamingCommitBoundaries": [
+        "第一段文本到达即进入 PREVIEWABLE 渐进展示，无需等待换行或 UI 围栏。",
+        "流正常结束（EOF_NORMAL）后整体转入 COMMITTED，committedByteOffset == totalBytes。"
+      ],
+      "involvedComponents": [],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1,
+        "stateNames": [],
+        "derivedNames": [],
+        "distinctBlockScopeCount": 0
+      }
+    },
+    {
+      "id": "EX02",
+      "title": "两个 UI Block 中间穿插 Markdown（彻底根治 P00-01）",
+      "userPrompt": "先说明宿舍饮水规划思路，再给一个饮水数量滑块；接着说明零食搭配建议，再给一个独立的零食对比卡片，最后给总结。",
+      "source": "### 一、饮水采购思路\n\n宿舍常备饮用水建议按人均每天 2 瓶规划，先确定基础数量：\n\n:::js\nconst bottles = state(12);\nconst waterCost = derived(() => bottles.value * 2);\n:::\n<Card title=\"饮水预算试算\">\n  <Stack gap=\"sm\">\n    <Slider label=\"饮用水瓶数\" min={6} max={36} step={2} bind={bottles} unit=\"瓶\" />\n    <Metric label=\"本地试算小计\" value={waterCost.value} format=\"currency_cny\" />\n  </Stack>\n</Card>\n\n### 二、零食搭配建议\n\n确定饮水后，再挑选 2 款无糖/高蛋白补给品做轻量对比：\n\n:::js\nconst selectedPack = state(\"nuts\");\nconst packPrice = derived(() => (selectedPack.value === \"nuts\" ? 29.9 : 22.5));\n:::\n<Card title=\"零食方案对比\">\n  <Stack gap=\"sm\">\n    <Select label=\"主选零食\" options={[{ label: \"每日坚果 175g\", value: \"nuts\" }, { label: \"手撕牛肉干 100g\", value: \"jerky\" }]} bind={selectedPack} />\n    <Metric label=\"参考单价\" value={packPrice.value} format=\"currency_cny\" />\n  </Stack>\n</Card>\n\n### 三、总结\n\n以上两个模块相互独立，你可以分别微调饮水瓶数与零食类型，互不干扰。",
+      "stateAndScopeSummary": "包含 3 段 Markdown 与 2 个独立 UI Block 作用域（block:ui-1 与 block:ui-2）；各块内 state()/derived() 严格隔离。",
+      "expectedInteractionSemantics": "调整 Block 1 的 bottles 滑块仅更新 waterCost；切换 Block 2 的 selectedPack 仅更新 packPrice；两者互不串用状态且第二个 UI 块绝不泄露至尾部 Markdown。",
+      "streamingCommitBoundaries": [
+        "Markdown 1 在首个 :::js 到达时立即 COMMITTED。",
+        "Block 1 的 :::js 闭合后即具备 ELIGIBLE，随后 <Card> 闭合即完成 Block 1 提前可交互提交。",
+        "Markdown 2、Block 2 与 Markdown 3 按序独立流式提交。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Slider", "Metric", "Select"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 2,
+        "jsBlockCount": 2,
+        "markdownCount": 3,
+        "stateNames": ["bottles", "selectedPack"],
+        "derivedNames": ["waterCost", "packPrice"],
+        "distinctBlockScopeCount": 2
+      }
+    },
+    {
+      "id": "EX03",
+      "title": "三个滑块固定总预算 200 元锁定按比例重分配（完整 C01 算法）",
+      "userPrompt": "给我三个预算滑块（饮品、零食、日用品），总预算固定 200 元；任意滑块变化时其他未锁定滑块按比例自动分配，并支持锁定任意项且禁止总和超过 200。",
+      "source": "以下预算分配器将总预算严格恒定在 **200 元**；拖动任意未锁定滑块时，剩余未锁定项会按原权重比例重新分配，并在极端输入下自动夹紧防超支：\n\n:::js\nconst TOTAL = 200;\nconst values = state([80, 70, 50]);\nconst locks = state([false, false, false]);\nconst labels = [\"饮品\", \"零食\", \"日用品\"];\n\nconst sumBudget = derived(() => values.value.reduce((acc, v) => acc + v, 0));\n\nfunction rebalance(idx, rawNext) {\n  if (locks.value[idx]) return;\n  const cur = [...values.value];\n  const lockedSum = cur.reduce((acc, v, i) => (i !== idx && locks.value[i] ? acc + v : acc), 0);\n  const maxAllowed = Math.max(0, TOTAL - lockedSum);\n  const nextVal = Math.max(0, Math.min(maxAllowed, Math.round(rawNext)));\n  const others = [0, 1, 2].filter((i) => i !== idx && !locks.value[i]);\n  if (others.length === 0) return;\n  const remaining = TOTAL - lockedSum - nextVal;\n  const otherWeightSum = others.reduce((acc, i) => acc + cur[i], 0);\n  const next = [...cur];\n  next[idx] = nextVal;\n  let allocated = 0;\n  for (let k = 0; k < others.length; k++) {\n    const oi = others[k];\n    if (k === others.length - 1) {\n      next[oi] = Math.max(0, remaining - allocated);\n    } else {\n      const share = otherWeightSum > 0 ? Math.round((cur[oi] / otherWeightSum) * remaining) : Math.floor(remaining / others.length);\n      next[oi] = share;\n      allocated += share;\n    }\n  }\n  values.value = next;\n}\n\nfunction toggleLock(idx) {\n  const next = [...locks.value];\n  next[idx] = !next[idx];\n  locks.value = next;\n}\n:::\n<Card title=\"200 元三项比例联动预算器\">\n  <Stack gap=\"md\">\n    <Row justify=\"between\">\n      <Metric label=\"总预算恒定校验\" value={sumBudget.value} format=\"currency_cny\" tone=\"brand\" />\n      <Badge tone=\"success\">恒等 200 元</Badge>\n    </Row>\n    <Stack gap=\"sm\">\n      {labels.map((name, i) => (\n        <Row key={name} justify=\"between\" align=\"center\">\n          <Slider label={name} min={0} max={200} step={1} value={values.value[i]} disabled={locks.value[i]} onChange={(v) => rebalance(i, v)} unit=\"元\" />\n          <Checkbox label=\"锁定\" checked={locks.value[i]} onChange={() => toggleLock(i)} />\n        </Row>\n      ))}\n    </Stack>\n  </Stack>\n</Card>",
+      "stateAndScopeSummary": "单块 block:ui-1；state: values([80,70,50])、locks([false,false,false])；derived: sumBudget；自定义求解函数 rebalance/toggleLock。",
+      "expectedInteractionSemantics": "拖动 S1 至 110 -> (110, 53, 37)；锁定 S2=53 后将 S1 拖至 200 -> 自动夹紧为 (147, 53, 0)，总和恒等于 200（绝不出现 253）；全部零权重时自动均分剩余预算。",
+      "streamingCommitBoundaries": [
+        "Markdown 引言先提交。",
+        "rebalance/toggleLock 所在 :::js 块闭合前 executionEligibility 严格为 DEFERRED_INCOMPLETE；闭合后升级为 ELIGIBLE。",
+        "<Card> 流式渲染时先展示标题与指标框架，列表 map 表达式闭合后全部滑块与锁定框具备交互资格。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Row", "Metric", "Badge", "Slider", "Checkbox"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1,
+        "stateNames": ["values", "locks"],
+        "derivedNames": ["sumBudget"],
+        "distinctBlockScopeCount": 1
+      }
+    },
+    {
+      "id": "EX04",
+      "title": "支持增删改、撤销、重做的动态购物方案编辑器（完整 C03 算法）",
+      "userPrompt": "创建一个支持添加条目、修改数量、删除条目、撤销（Undo）和重做（Redo）的宿舍购物清单编辑器。",
+      "source": "下面的方案编辑器使用不可变快照历史栈记录每次增删改操作，支持多步撤销与重做：\n\n:::js\nconst items = state([\n  { id: \"i1\", name: \"农夫山泉 550ml\", price: 2, qty: 6 },\n  { id: \"i2\", name: \"东方树叶乌龙茶 500ml\", price: 5.5, qty: 2 }\n]);\nconst past = state([]);\nconst future = state([]);\nconst draftName = state(\"\");\nconst draftPrice = state(\"6\");\nconst nextSeq = state(3);\n\nconst totalAmount = derived(() => items.value.reduce((s, it) => s + it.price * it.qty, 0));\nconst canUndo = derived(() => past.value.length > 0);\nconst canRedo = derived(() => future.value.length > 0);\n\nfunction commitItems(nextList) {\n  batch(() => {\n    past.value = [...past.value, items.value];\n    items.value = nextList;\n    future.value = [];\n  });\n}\n\nfunction addItem() {\n  const title = draftName.value.trim();\n  const p = Number(draftPrice.value);\n  if (!title || !isFinite(p) || p <= 0) return;\n  const id = `i${nextSeq.value}`;\n  batch(() => {\n    nextSeq.value = nextSeq.value + 1;\n    commitItems([...items.value, { id, name: title, price: p, qty: 1 }]);\n    draftName.value = \"\";\n  });\n}\n\nfunction adjustQty(id, delta) {\n  const nextList = items.value\n    .map((it) => (it.id === id ? { ...it, qty: Math.max(0, it.qty + delta) } : it))\n    .filter((it) => it.qty > 0);\n  commitItems(nextList);\n}\n\nfunction removeItem(id) {\n  commitItems(items.value.filter((it) => it.id !== id));\n}\n\nfunction undo() {\n  if (past.value.length === 0) return;\n  const prev = past.value[past.value.length - 1];\n  batch(() => {\n    future.value = [items.value, ...future.value];\n    past.value = past.value.slice(0, -1);\n    items.value = prev;\n  });\n}\n\nfunction redo() {\n  if (future.value.length === 0) return;\n  const next = future.value[0];\n  batch(() => {\n    past.value = [...past.value, items.value];\n    future.value = future.value.slice(1);\n    items.value = next;\n  });\n}\n:::\n<Card title=\"可撤销重做购物方案编辑器\">\n  <Stack gap=\"md\">\n    <Row justify=\"between\">\n      <Metric label=\"当前方案小计\" value={totalAmount.value} format=\"currency_cny\" />\n      <Row gap=\"xs\">\n        <Button variant=\"secondary\" disabled={!canUndo.value} onClick={undo}>撤销</Button>\n        <Button variant=\"secondary\" disabled={!canRedo.value} onClick={redo}>重做</Button>\n      </Row>\n    </Row>\n    <Row gap=\"sm\">\n      <Input label=\"新增商品名称\" placeholder=\"如：每日坚果\" bind={draftName} />\n      <Input label=\"单价(元)\" type=\"number\" bind={draftPrice} />\n      <Button variant=\"primary\" onClick={addItem}>添加</Button>\n    </Row>\n    <Divider />\n    <Stack gap=\"xs\">\n      {items.value.map((it) => (\n        <Row key={it.id} justify=\"between\" align=\"center\">\n          <Text>{it.name}（¥{it.price} × {it.qty}）</Text>\n          <Row gap=\"xs\">\n            <Button size=\"sm\" onClick={() => adjustQty(it.id, -1)}>-</Button>\n            <Button size=\"sm\" onClick={() => adjustQty(it.id, 1)}>+</Button>\n            <Button size=\"sm\" variant=\"danger\" onClick={() => removeItem(it.id)}>删除</Button>\n          </Row>\n        </Row>\n      ))}\n    </Stack>\n  </Stack>\n</Card>",
+      "stateAndScopeSummary": "单块 block:ui-1；6 个 state() 槽位（items/past/future/draftName/draftPrice/nextSeq）+ 3 个纯 derived() + batch() 原子多状态提交。",
+      "expectedInteractionSemantics": "增删改均压入 past 栈并清空 future 栈；点击撤销/重做通过 batch() 原子回放完整列表状态与总价，列表节点通过稳定 key={it.id} 维持身份。",
+      "streamingCommitBoundaries": [
+        "JS 历史栈逻辑块闭合后提交，随后控制栏按钮与输入区先预览，动态列表闭合后整卡 COMMITTED。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Row", "Metric", "Button", "Input", "Divider", "Text"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1,
+        "stateNames": ["items", "past", "future", "draftName", "draftPrice", "nextSeq"],
+        "derivedNames": ["totalAmount", "canUndo", "canRedo"],
+        "distinctBlockScopeCount": 1
+      }
+    },
+    {
+      "id": "EX05",
+      "title": "满减、折扣封顶与运费门槛非线性模拟器（完整 H03 算法）",
+      "userPrompt": "模拟校园大促优惠：券A满300减65，券B满200打85折且最高减35；折后不满120收6元运费，满120包邮。拖动商品原价并自动选最优方案。",
+      "source": "使用下方滑块调节商品原价总额，系统实时比较 **券A（满300减65）** 与 **券B（满200打85折封顶35）** 并叠加运费门槛（折后满120包邮，否则+6元）：\n\n:::js\nconst subtotal = state(220);\n\nfunction evalPlanA(raw) {\n  const discount = raw >= 300 ? 65 : 0;\n  const after = Math.max(0, raw - discount);\n  const ship = after > 0 && after < 120 ? 6 : 0;\n  return { name: \"券A 满300减65\", discount, ship, payable: Number((after + ship).toFixed(2)) };\n}\n\nfunction evalPlanB(raw) {\n  const discount = raw >= 200 ? Math.min(35, Number((raw * 0.15).toFixed(2))) : 0;\n  const after = Math.max(0, raw - discount);\n  const ship = after > 0 && after < 120 ? 6 : 0;\n  return { name: \"券B 满200享85折封顶35\", discount, ship, payable: Number((after + ship).toFixed(2)) };\n}\n\nconst planA = derived(() => evalPlanA(subtotal.value));\nconst planB = derived(() => evalPlanB(subtotal.value));\nconst bestPlan = derived(() => (planA.value.payable <= planB.value.payable ? planA.value : planB.value));\nconst chartSeries = derived(() => [\n  { plan: \"原价+运费\", amount: subtotal.value + (subtotal.value < 120 ? 6 : 0) },\n  { plan: \"券A\", amount: planA.value.payable },\n  { plan: \"券B\", amount: planB.value.payable }\n]);\n:::\n<Card title=\"大促满减与运费悬崖模拟器\">\n  <Stack gap=\"md\">\n    <Slider label=\"商品原价总额\" min={50} max={400} step={5} bind={subtotal} unit=\"元\" />\n    <Row gap=\"md\">\n      <Metric label=\"最优实付\" value={bestPlan.value.payable} format=\"currency_cny\" tone=\"success\" delta={bestPlan.value.name} />\n      <Metric label=\"券A实付\" value={planA.value.payable} format=\"currency_cny\" />\n      <Metric label=\"券B实付\" value={planB.value.payable} format=\"currency_cny\" />\n    </Row>\n    <Chart type=\"bar\" title=\"各方案实付对比\" data={chartSeries.value} xKey=\"plan\" yKeys={[\"amount\"]} />\n  </Stack>\n</Card>",
+      "stateAndScopeSummary": "单块 block:ui-1；1 个 state(subtotal) + 2 个纯函数 evalPlanA/evalPlanB + 4 个分层 derived() 形成无环计算 DAG。",
+      "expectedInteractionSemantics": "220->券B 187.00；300->券A 235.00；100->均无折扣加6元运费得 106.00；图表与三个指标同步重算。",
+      "streamingCommitBoundaries": [
+        "纯分段函数与派生 DAG 位于 :::js 中先闭合，随后 Slider、Metrics、Chart 渐进预览并提交。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Slider", "Row", "Metric", "Chart"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1,
+        "stateNames": ["subtotal"],
+        "derivedNames": ["planA", "planB", "bestPlan", "chartSeries"],
+        "distinctBlockScopeCount": 1
+      }
+    },
+    {
+      "id": "EX06",
+      "title": "价格与蛋白质多指标动态权重排名（完整 C04 算法）",
+      "userPrompt": "按低价权重和高蛋白权重（统一整包装蛋白质克数口径）动态计算 4 款商品综合评分并实时重排榜单。",
+      "source": "以下榜单采用统一的**整包装蛋白质含量（g/包或提）**口径，调节两项权重即可实时重算综合评分并重排 4 款商品：\n\n:::js\nconst catalogItems = [\n  { skuId: \"sku_water_550\", title: \"农夫山泉 550ml\", price: 2.0, proteinPerPkgG: 0 },\n  { skuId: \"sku_oolong_500\", title: \"东方树叶乌龙茶 500ml\", price: 5.5, proteinPerPkgG: 0 },\n  { skuId: \"sku_milk_250x6\", title: \"伊利纯牛奶六连包\", price: 18.9, proteinPerPkgG: 48 },\n  { skuId: \"sku_jerky_100\", title: \"手撕牛肉干 100g\", price: 22.5, proteinPerPkgG: 36 }\n];\nconst priceWeight = state(60);\nconst proteinWeight = state(40);\n\nconst rankedRows = derived(() => {\n  const maxPrice = 22.5;\n  const maxProtein = 48;\n  const wSum = Math.max(1, priceWeight.value + proteinWeight.value);\n  const scored = catalogItems.map((it) => {\n    const priceScore = ((maxPrice - it.price) / maxPrice) * 100;\n    const proteinScore = (it.proteinPerPkgG / maxProtein) * 100;\n    const score = Number((((priceScore * priceWeight.value) + (proteinScore * proteinWeight.value)) / wSum).toFixed(1));\n    return { ...it, score };\n  });\n  return [...scored].sort((a, b) => b.score - a.score || a.price - b.price).map((it, idx) => ({\n    rank: idx + 1,\n    title: it.title,\n    price: `¥${it.price.toFixed(2)}`,\n    protein: `${it.proteinPerPkgG}g/包装`,\n    score: it.score\n  }));\n});\n:::\n<Card title=\"多指标动态权重排名\">\n  <Stack gap=\"md\">\n    <Row gap=\"md\">\n      <Slider label=\"低价权重\" min={0} max={100} step={5} bind={priceWeight} />\n      <Slider label=\"高蛋白权重（g/包装）\" min={0} max={100} step={5} bind={proteinWeight} />\n    </Row>\n    <Table caption=\"4款商品实时综合评分榜\" columns={[{ key: \"rank\", label: \"排名\" }, { key: \"title\", label: \"商品\" }, { key: \"price\", label: \"价格\" }, { key: \"protein\", label: \"蛋白(整包装)\" }, { key: \"score\", label: \"综合分\" }]} rows={rankedRows.value} />\n  </Stack>\n</Card>",
+      "stateAndScopeSummary": "单块 block:ui-1；2 个权重 state + 纯非变异派生排序 `[...scored].sort(...)`（不修改原数组，满足 IUI-E305 纯度要求）。",
+      "expectedInteractionSemantics": "低价=100,蛋白=0 -> 农夫山泉(2.0)第一；低价=0,蛋白=100 -> 伊利纯牛奶(48g/包装)第一；4/4 候选完整无遗漏无重复。",
+      "streamingCommitBoundaries": [
+        "derived 排序逻辑在 :::js 闭合后提交；两个权重 Slider 与 Table 逐节点渲染。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Row", "Slider", "Table"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1,
+        "stateNames": ["priceWeight", "proteinWeight"],
+        "derivedNames": ["rankedRows"],
+        "distinctBlockScopeCount": 1
+      }
+    },
+    {
+      "id": "EX07",
+      "title": "动态增删重排商品并绑定只读权威快照与受控加购意图",
+      "userPrompt": "基于当前锁定的宿舍商品快照，允许我增减数量、调整顺序、移除商品，并汇总到本地参考栏，最后通过权威确认栏核对下单。",
+      "source": "以下清单中的商品价格与库存均来自**只读权威快照**，本地调序与数量调整仅影响草稿方案，点击底部按钮后仍将由 Java/MySQL 实时复验：\n\n:::js\nconst snap = resource(\"catalog.snapshot\", { snapshotId: \"drf_phase00_campus_12sku_v1\" });\nconst skuWater = resource(\"catalog.sku\", { skuId: \"sku_water_550\" });\nconst skuOolong = resource(\"catalog.sku\", { skuId: \"sku_oolong_500\" });\nconst skuMilk = resource(\"catalog.sku\", { skuId: \"sku_milk_250x6\" });\n\nconst plan = state([\n  { skuId: \"sku_water_550\", qty: 2 },\n  { skuId: \"sku_oolong_500\", qty: 2 },\n  { skuId: \"sku_milk_250x6\", qty: 1 }\n]);\n\nconst itemCount = derived(() => plan.value.reduce((s, x) => s + x.qty, 0));\n\nfunction moveRow(index, delta) {\n  const target = index + delta;\n  if (target < 0 || target >= plan.value.length) return;\n  const next = [...plan.value];\n  const tmp = next[index];\n  next[index] = next[target];\n  next[target] = tmp;\n  plan.value = next;\n}\n\nfunction setQty(skuId, qty) {\n  plan.value = plan.value.map((x) => (x.skuId === skuId ? { ...x, qty: Math.max(0, qty) } : x)).filter((x) => x.qty > 0);\n}\n\nfunction resolveRef(skuId) {\n  if (skuId === \"sku_water_550\") return skuWater;\n  if (skuId === \"sku_oolong_500\") return skuOolong;\n  return skuMilk;\n}\n:::\n<Card title=\"权威商品草稿编辑器\">\n  <Stack gap=\"sm\">\n    <Metric label=\"本地已选件数\" value={itemCount.value} unit=\"件\" />\n    {plan.value.map((row, idx) => (\n      <Row key={row.skuId} justify=\"between\" align=\"center\">\n        <AuthoritativeItem skuRef={resolveRef(row.skuId)} quantity={row.qty} onQuantityChange={(q) => setQty(row.skuId, q)} />\n        <Row gap=\"xs\">\n          <Button size=\"sm\" onClick={() => moveRow(idx, -1)}>上移</Button>\n          <Button size=\"sm\" onClick={() => moveRow(idx, 1)}>下移</Button>\n          <Button size=\"sm\" variant=\"danger\" onClick={() => setQty(row.skuId, 0)}>移除</Button>\n        </Row>\n      </Row>\n    ))}\n    <CommerceIntentBar proposalRef={snap} items={plan.value} />\n  </Stack>\n</Card>",
+      "stateAndScopeSummary": "4 个只读权威 resource() 句柄（服务端在 :::js 闭合时即可识别并提前预取）+ 1 个本地可重排 plan 状态；零直接交易写入。",
+      "expectedInteractionSemantics": "用户可在前端重排、增删 SKU 数量；价格/库存从只读权威快照渲染；CommerceIntentBar 仅向宿主传递用户勾选的 {skuId, qty} 意图，最终成交价与库存 100% 由 Java/MySQL 复验。",
+      "streamingCommitBoundaries": [
+        ":::js 闭合瞬间，resourcePrefetchPlan 即产出 4 条 readyForPrefetch=true 的预取描述符，不等 JSX 完成。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Metric", "Row", "AuthoritativeItem", "Button", "CommerceIntentBar"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1,
+        "stateNames": ["plan"],
+        "derivedNames": ["itemCount"],
+        "resourceKinds": ["catalog.snapshot", "catalog.sku"],
+        "distinctBlockScopeCount": 1
+      }
+    },
+    {
+      "id": "EX08",
+      "title": "多个独立计算器使用相同变量名但状态严格隔离（完整 H02 场景）",
+      "userPrompt": "请分两节做宿舍预算：第一节桶装水周订计算器，第二节夜宵AA计算器，两节各自独立计算且即使变量同名也不串用。",
+      "source": "### 第一节：日常桶装水周订\n\n桶装水按 ¥14/桶计费，可选加收一次性空桶押金 ¥30：\n\n:::js\nconst count = state(2);\nconst factor = state(4);\nconst extraFee = state(true);\nconst total = derived(() => count.value * factor.value * 14 + (extraFee.value ? 30 : 0));\n:::\n<Card title=\"桶装水周订计算器\">\n  <Stack gap=\"sm\">\n    <Slider label=\"每周桶数\" min={1} max={10} bind={count} unit=\"桶\" />\n    <Slider label=\"订阅周数\" min={1} max={16} bind={factor} unit=\"周\" />\n    <Checkbox label=\"借用空桶押金 (+¥30)\" bind={extraFee} />\n    <Metric label=\"桶装水总费用\" value={total.value} format=\"currency_cny\" />\n  </Stack>\n</Card>\n\n### 第二节：期末夜宵拼单\n\n夜宵每份 ¥18，可选夜间配送费 ¥8：\n\n:::js\nconst count = state(4);\nconst factor = state(1);\nconst extraFee = state(true);\nconst total = derived(() => count.value * factor.value * 18 + (extraFee.value ? 8 : 0));\nconst perPerson = derived(() => Number((total.value / Math.max(1, count.value)).toFixed(2)));\n:::\n<Card title=\"夜宵拼单 AA 计算器\">\n  <Stack gap=\"sm\">\n    <Slider label=\"参与人数\" min={1} max={6} bind={count} unit=\"人\" />\n    <Slider label=\"人均份数\" min={1} max={5} bind={factor} unit=\"份\" />\n    <Checkbox label=\"夜间配送费 (+¥8)\" bind={extraFee} />\n    <Row gap=\"md\">\n      <Metric label=\"夜宵整单\" value={total.value} format=\"currency_cny\" />\n      <Metric label=\"人均 AA\" value={perPerson.value} format=\"currency_cny\" />\n    </Row>\n  </Stack>\n</Card>",
+      "stateAndScopeSummary": "block:ui-1 与 block:ui-2 同时声明同名变量 count/factor/extraFee/total；由于各自位于独立 UI Block 作用域，状态 ID 分别为 state::block:ui-1::count 与 state::block:ui-2::count，零冲突零串用。",
+      "expectedInteractionSemantics": "操作桶装水计算器（count=3, factor=6, extraFee=false -> ¥252）时，夜宵计算器严格保持 ¥80 / 人均 ¥20 不变。",
+      "streamingCommitBoundaries": [
+        "Block 1 在第二节 Markdown 出现前完成提交并立即可交互，Block 2 随后独立声明隔离作用域。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Slider", "Checkbox", "Metric", "Row"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 2,
+        "jsBlockCount": 2,
+        "markdownCount": 2,
+        "stateNames": ["count", "factor", "extraFee"],
+        "derivedNames": ["total", "perPerson"],
+        "distinctBlockScopeCount": 2
+      }
+    },
+    {
+      "id": "EX09",
+      "title": "多个 UI Block 显式共享回答级状态（scope=\"document\"）",
+      "userPrompt": "在回答顶部设置一个全局宿舍总预算，上半部分设置预算滑块，中间写选购说明，下半部分放独立支出汇总仪表盘实时联动顶部预算。",
+      "source": ":::js scope=\"document\"\nconst sharedBudget = state(200);\nconst sharedSpent = state(68);\nconst sharedRemaining = derived(() => sharedBudget.value - sharedSpent.value);\n:::\n\n### 步骤一：设定全宿舍总预算\n\n拖动滑块调整全轮共享的总预算上限：\n\n<Card title=\"全局预算控制\">\n  <Stack gap=\"sm\">\n    <Slider label=\"总预算上限\" min={80} max={400} step={10} bind={sharedBudget} unit=\"元\" />\n    <Row gap=\"xs\">\n      <Button onClick={() => { sharedSpent.value = sharedSpent.value + 15; }}>模拟追加 ¥15</Button>\n      <Button variant=\"ghost\" onClick={() => { sharedSpent.value = 68; }}>重置已花</Button>\n    </Row>\n  </Stack>\n</Card>\n\n### 步骤二：剩余额度实时看板\n\n下方为独立 UI 块，显式读取文档级共享状态 `sharedBudget` 与 `sharedRemaining`：\n\n<Card title=\"共享预算余量看板\">\n  <Row gap=\"md\">\n    <Metric label=\"共享总预算\" value={sharedBudget.value} format=\"currency_cny\" />\n    <Metric label=\"已支出\" value={sharedSpent.value} format=\"currency_cny\" />\n    <Metric label=\"剩余额度\" value={sharedRemaining.value} format=\"currency_cny\" tone={sharedRemaining.value >= 0 ? \"success\" : \"danger\"} />\n  </Row>\n</Card>",
+      "stateAndScopeSummary": "Document 级作用域（scope: doc）显式声明 sharedBudget/sharedSpent/sharedRemaining；两个被 Markdown 隔开的 UI Block（block:ui-1 与 block:ui-2）通过词法父作用域合法共享读写。",
+      "expectedInteractionSemantics": "在 Block 1 拖动 sharedBudget 或点击追加按钮，Block 2 的共享总预算与剩余额度指标同步变化，且负余额自动切换 danger 色调。",
+      "streamingCommitBoundaries": [
+        ":::js scope=\"document\" 率先提交，确立文档级共享状态表；随后 Block 1 与 Block 2 依次流式提交。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Slider", "Row", "Button", "Metric"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 2,
+        "jsBlockCount": 1,
+        "markdownCount": 2,
+        "stateNames": ["sharedBudget", "sharedSpent"],
+        "derivedNames": ["sharedRemaining"],
+        "distinctBlockScopeCount": 2,
+        "documentScopeSymbols": ["sharedBudget", "sharedSpent", "sharedRemaining"]
+      }
+    },
+    {
+      "id": "EX10",
+      "title": "流式生成途中首个工具已可交互、第二个工具仍在生成（流式前缀演示）",
+      "userPrompt": "先给一个可立即点击的饮水计数器，再紧接着生成第二段说明与仍在输出中的营养对比卡。",
+      "source": "第一步先确认饮水瓶数：\n\n:::js\nconst qty = state(2);\n:::\n<Card title=\"饮水快选\">\n  <Row justify=\"between\">\n    <Text>当前瓶数：{qty.value}</Text>\n    <Button onClick={() => { qty.value = qty.value + 1; }}>+1 瓶</Button>\n  </Row>\n</Card>\n\n第二步正在整理营养数据：\n\n<Card title=\"营养对比\">\n  <Text>蛋白质含",
+      "streamTermination": "STREAMING",
+      "stateAndScopeSummary": "Block 1（:::js + Card）已 100% COMMITTED 且 executionEligibility=ELIGIBLE；Markdown 2 已 COMMITTED；Block 2 的 <Card><Text> 处于 PREVIEWABLE 且 syntheticAutoClosed=true，稳定 nodeId 已分配。",
+      "expectedInteractionSemantics": "用户在流尚未结束时即可直接点击 Block 1 的 +1 按钮修改 qty；后续 Block 2 补全闭合标签到达时，Block 1 状态与 Block 2 节点身份 100% 保持不变。",
+      "streamingCommitBoundaries": [
+        "committedNodeIds 包含 doc/md:0、block:ui-1/js:1、block:ui-1/Card:2、doc/md:3。",
+        "pendingTailKind = JSX_UNCLOSED_ELEMENT，位于第二个 <Card> 起始处。"
+      ],
+      "involvedComponents": ["Card", "Row", "Text", "Button"],
+      "expectedAssertions": {
+        "status": "PREVIEWABLE",
+        "uiBlockCount": 2,
+        "jsBlockCount": 1,
+        "markdownCount": 2,
+        "stateNames": ["qty"],
+        "derivedNames": [],
+        "hasSyntheticAutoClose": true,
+        "distinctBlockScopeCount": 2
+      }
+    },
+    {
+      "id": "EX11",
+      "title": "Markdown 代码示例中包含 JSX 与 :::js 标记（严禁误识别为真实 UI）",
+      "userPrompt": "教我如何编写一个包含 :::js 和 <Button> 的 IUI 混合回答代码片段，只展示教程代码不要渲染控件。",
+      "source": "下面是一个标准示例，演示如何在文档中编写状态逻辑块与按钮组件：\n\n```tsx\n:::js\nconst count = state(0);\n:::\n<Card title=\"演示\">\n  <Button onClick={() => count.value++}>点击 {count.value}</Button>\n</Card>\n```\n\n也可以使用波浪线围栏展示片段：\n\n~~~\n<Stack><Slider min={0} max={100} /></Stack>\n~~~\n\n行内代码如 `<Button onClick={() => {}}>示例</Button>` 或转义写法 \\:::js 与 \\<Card> 同样只作为纯文本展示。",
+      "stateAndScopeSummary": "纯 Markdown 文档（scope: doc）；containsFencedCode=true、containsInlineCode=true；零 JavaScriptBlock、零 JSXElement。",
+      "expectedInteractionSemantics": "所有围栏代码、行内代码与转义标记全部按字面文本展示，绝不触发真实 JS 编译或 UI 组件挂载。",
+      "streamingCommitBoundaries": [
+        "整个教程文档作为单个 Markdown 节点流式展示并在 EOF_NORMAL 提交。"
+      ],
+      "involvedComponents": [],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1,
+        "stateNames": [],
+        "derivedNames": [],
+        "distinctBlockScopeCount": 0
+      }
+    },
+    {
+      "id": "EX12",
+      "title": "非商城通用交互工具：物理抛物线弹道参数演示器（SVG + 实时物理计算）",
+      "userPrompt": "做一个物理斜抛运动交互演示器：可调初速度、发射角和重力加速度，实时计算飞行时间、最大高度与水平射程，并用 SVG 绘出抛物线轨迹。",
+      "source": "调节初速度 $v_0$、发射角 $\\theta$ 与重力加速度 $g$，实时观察斜抛轨迹与关键运动学参数：\n\n:::js\nconst velocity = state(22);\nconst angleDeg = state(45);\nconst gravity = state(9.8);\n\nconst physics = derived(() => {\n  const rad = (angleDeg.value * Math.PI) / 180;\n  const vx = velocity.value * Math.cos(rad);\n  const vy = velocity.value * Math.sin(rad);\n  const flightTime = (2 * vy) / gravity.value;\n  const maxHeight = (vy * vy) / (2 * gravity.value);\n  const range = vx * flightTime;\n  const pts = [];\n  const steps = 24;\n  const scaleX = 300 / Math.max(range, 1);\n  const scaleY = 140 / Math.max(maxHeight, 1);\n  for (let i = 0; i <= steps; i++) {\n    const t = (flightTime * i) / steps;\n    const x = 30 + vx * t * scaleX;\n    const y = 180 - (vy * t - 0.5 * gravity.value * t * t) * scaleY;\n    pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);\n  }\n  return {\n    flightTime: Number(flightTime.toFixed(2)),\n    maxHeight: Number(maxHeight.toFixed(2)),\n    range: Number(range.toFixed(2)),\n    polyline: pts.join(\" \")\n  };\n});\n:::\n<Card title=\"斜抛运动实时轨迹演示\">\n  <Stack gap=\"md\">\n    <Row gap=\"md\">\n      <Slider label=\"初速度 v0\" min={5} max={40} step={1} bind={velocity} unit=\"m/s\" />\n      <Slider label=\"发射角 θ\" min={15} max={75} step={1} bind={angleDeg} unit=\"°\" />\n      <Slider label=\"重力加速度 g\" min={1.6} max={15} step={0.2} bind={gravity} unit=\"m/s²\" />\n    </Row>\n    <Row gap=\"md\">\n      <Metric label=\"飞行时间\" value={physics.value.flightTime} unit=\"s\" />\n      <Metric label=\"最大高度\" value={physics.value.maxHeight} unit=\"m\" />\n      <Metric label=\"水平射程\" value={physics.value.range} unit=\"m\" tone=\"brand\" />\n    </Row>\n    <Svg viewBox=\"0 0 360 200\" title=\"斜抛运动轨迹图\">\n      <Line x1={20} y1={180} x2={340} y2={180} stroke=\"#94a3b8\" strokeWidth={1} />\n      <Polyline points={physics.value.polyline} stroke=\"#2563eb\" strokeWidth={2.5} fill=\"none\" />\n      <Circle cx={30} cy={180} r={4} fill=\"#16a34a\" />\n      <Circle cx={330} cy={180} r={4} fill=\"#ef4444\" />\n    </Svg>\n  </Stack>\n</Card>",
+      "stateAndScopeSummary": "单块 block:ui-1；3 个连续物理参数 state + 1 个含三角函数与 25 点轨迹采样的纯 derived(physics)；证明语言完全脱离电商模板束缚。",
+      "expectedInteractionSemantics": "调整 v0=22, θ=45°, g=9.8 -> 飞行时间 3.17s、最大高度 12.35m、水平射程 49.39m；拖动任一滑块 SVG 抛物线与三项指标实时重绘。",
+      "streamingCommitBoundaries": [
+        "物理推导 :::js 闭合后具备执行资格；滑块、指标与参数化 SVG 依次流式闭合。"
+      ],
+      "involvedComponents": ["Card", "Stack", "Row", "Slider", "Metric", "Svg", "Line", "Polyline", "Circle"],
+      "expectedAssertions": {
+        "status": "COMMITTED",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1,
+        "stateNames": ["velocity", "angleDeg", "gravity"],
+        "derivedNames": ["physics"],
+        "distinctBlockScopeCount": 1
+      }
+    }
+  ]
+}

@@ -1,0 +1,738 @@
+{
+  "specVersion": "1.0.0",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "sourceDigest": {
+    "algorithm": "sha256",
+    "fileCount": 19,
+    "digest": "bc2ccebea8c2a23e95c3c28e7dc2684b66bc832768742399975a78c81f911f27"
+  },
+  "dependencyVersions": {
+    "node": "v22.16.0",
+    "acorn": "8.14.1",
+    "acorn-jsx": "5.3.2",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  },
+  "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_static_semantics_tests.mjs",
+  "generatedAtUtc": "2026-12-31T15:18:40.788Z",
+  "unverifiedScope": [
+    "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
+    "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",
+    "Phase 04 custom Reconciler runtime state preservation, focus/scroll preservation & live DOM diffing",
+    "Phase 05 Vue 3 / SwiftUI / Compose native atomic UI component rendering & visual themes",
+    "Phase 06-07 real LLM streaming generation & live browser early-interaction benchmarks",
+    "Phase 08 isolated HTML sandbox runtime (HtmlSandbox remains statically disabled in v1.0)",
+    "Phase 09-12 formal Campus Shopping Java/Python/MySQL production integration & end-to-end acceptance"
+  ],
+  "reportKind": "static-semantics-verification",
+  "allPassed": true,
+  "sampleCounts": {
+    "total": 51,
+    "passed": 51,
+    "failed": 0,
+    "skipped": 0,
+    "byGroup": {
+      "P01-02_indirect_side_effects": {
+        "total": 18,
+        "passed": 18,
+        "failed": 0
+      },
+      "P01-04_component_static_typing": {
+        "total": 17,
+        "passed": 17,
+        "failed": 0
+      },
+      "P01-05_ebnf_and_purity_unification": {
+        "total": 16,
+        "passed": 16,
+        "failed": 0
+      }
+    }
+  },
+  "beforeAfterComparison": {
+    "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+    "baselineGapsClosed": [
+      {
+        "id": "P01-02",
+        "sample": "derived(() => g()) where g->f->x.value++",
+        "before": "COMMITTED / ELIGIBLE (0 diags)",
+        "after": "REJECTED / BLOCKED_INVALID (IUI-E305)"
+      },
+      {
+        "id": "P01-04",
+        "sample": "<Slider min=\"abc\" max={false} />",
+        "before": "COMMITTED / ELIGIBLE (0 diags)",
+        "after": "REJECTED / BLOCKED_INVALID (IUI-E204, STATIC_INVALID)"
+      },
+      {
+        "id": "P01-05a",
+        "sample": "const x = state(0, 1);",
+        "before": "COMMITTED / ELIGIBLE (0 diags)",
+        "after": "REJECTED JSBlock (IUI-E304)"
+      },
+      {
+        "id": "P01-05b",
+        "sample": "const d = derived((v) => v);",
+        "before": "COMMITTED / ELIGIBLE (0 diags)",
+        "after": "REJECTED JSBlock (IUI-E304)"
+      },
+      {
+        "id": "P01-05c",
+        "sample": "const k = 1; k = 2;",
+        "before": "COMMITTED / ELIGIBLE (0 diags)",
+        "after": "REJECTED JSBlock (IUI-E401)"
+      },
+      {
+        "id": "P01-05d",
+        "sample": "<Text>{x.value++}</Text>",
+        "before": "COMMITTED / ELIGIBLE (0 diags)",
+        "after": "REJECTED JSXElement (IUI-E305)"
+      }
+    ]
+  },
+  "failedSamples": [],
+  "skippedSamples": [],
+  "results": [
+    {
+      "id": "SEM-P02-01",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Direct state write inside derived()",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-02",
+      "group": "P01-02_indirect_side_effects",
+      "description": "1-level indirect state write inside derived() (f -> x.value++)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-03",
+      "group": "P01-02_indirect_side_effects",
+      "description": "2-level indirect state write inside derived() (exact reviewer counterexample: g -> f -> x.value++)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-04",
+      "group": "P01-02_indirect_side_effects",
+      "description": "5-level indirect state write chain inside derived() (f5 -> f4 -> f3 -> f2 -> f1 -> x.value++)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-05",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Arrow function multi-hop indirect state write inside derived()",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-06",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Const function alias indirect state write (const alias = f)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-07",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Cross-block document-scope mutating helper called inside block derived()",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-08",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Pure multi-level helper calls inside derived() remain ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-09",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Pure mutual recursion cycle (a <-> b) terminates cleanly and stays ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-10",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Impure mutual recursion cycle (a <-> b where a writes x.value) terminates cleanly and REJECTS",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-11",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Local variable shadowing reactive state name (const x = { value: 1 }; x.value++) stays ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-12",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Local accumulator variable inside derived() stays ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-13",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Local copy sorting ([...items.value].sort and slice().sort) stays ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-14",
+      "group": "P01-02_indirect_side_effects",
+      "description": "In-place mutation of reactive state array (local alias push) is REJECTED",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-15",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Read-only access to reactive state via helper inside derived() stays ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-16",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Same-name function in different scopes: inner pure shadows outer mutating -> ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-17",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Same-name function in different scopes: inner mutating shadows outer pure -> REJECTED",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P02-18",
+      "group": "P01-02_indirect_side_effects",
+      "description": "Unprovable dynamic function call (computed array call fns[0]()) -> conservative IUI-E305",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-01",
+      "group": "P01-04_component_static_typing",
+      "description": "Reviewer counterexample: <Slider min=\"abc\" max={false} /> must be STATIC_INVALID",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204",
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-02",
+      "group": "P01-04_component_static_typing",
+      "description": "Bad boolean prop literals (<Card elevated=\"yes\" />, <Button disabled={123} />)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204",
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-03",
+      "group": "P01-04_component_static_typing",
+      "description": "Invalid enum value string and wrong enum type (number)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204",
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-04",
+      "group": "P01-04_component_static_typing",
+      "description": "Disallowed null/undefined on typed props",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204",
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-05",
+      "group": "P01-04_component_static_typing",
+      "description": "Invalid event binding (string literal / number / undeclared event)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E206"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-06",
+      "group": "P01-04_component_static_typing",
+      "description": "Invalid state binding: bind={derivedVal} rejected as IUI-E304",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E304"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-07",
+      "group": "P01-04_component_static_typing",
+      "description": "State binding type mismatch: Slider bind={stringState} rejected as IUI-E204",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-08",
+      "group": "P01-04_component_static_typing",
+      "description": "Invalid array prop (string passed to Select.options)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-09",
+      "group": "P01-04_component_static_typing",
+      "description": "Invalid resource_handle literal (number or external URL)",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E406"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-10",
+      "group": "P01-04_component_static_typing",
+      "description": "Union ternary branch with invalid branch rejected (cond ? \"primary\" : \"bogus\")",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-11",
+      "group": "P01-04_component_static_typing",
+      "description": "Union ternary with all valid branches accepted as STATIC_VALID",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-12",
+      "group": "P01-04_component_static_typing",
+      "description": "Valid numeric expressions statically verified as STATIC_VALID",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-13",
+      "group": "P01-04_component_static_typing",
+      "description": "Valid dynamic state read & helper call marked RUNTIME_VALIDATION_REQUIRED (allowed)",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-14",
+      "group": "P01-04_component_static_typing",
+      "description": "Missing required prop (<Select /> without options) rejected as IUI-E204",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "REJECTED",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-15",
+      "group": "P01-04_component_static_typing",
+      "description": "Component with all-defaulted optional props (<Slider />) allowed with zero props",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-16",
+      "group": "P01-04_component_static_typing",
+      "description": "Const string identifier passed to number prop caught statically",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P04-17",
+      "group": "P01-04_component_static_typing",
+      "description": "Embedded JSX inside .map() enforces identical registry static typing",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-01",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Reviewer counterexample: state(0, 1) extra argument rejected as IUI-E304",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E304"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-02",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "state() zero arguments rejected as IUI-E304",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E304"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-03",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Reviewer counterexample: derived((v) => v) non-zero callback param rejected as IUI-E304",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E304"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-04",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "derived(() => 1, 2) extra argument rejected as IUI-E304",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E304"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-05",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Reviewer counterexample: const k = 1; k = 2; rejected as IUI-E401",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E401"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-06",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "const k = 1; k++; update expression on const rejected as IUI-E401",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E401"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-07",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "let k = 1; k = 2; inside pure helper remains ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-08",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Reviewer counterexample: <Text>{x.value++}</Text> display expression mutation rejected as IUI-E305",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-09",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Indirect mutating helper call inside JSX display expression <Text>{g()}</Text> rejected as IUI-E305",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-10",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "State mutation inside non-event JSX attribute <Slider min={x.value++} /> rejected as IUI-E305",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-11",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Event handler direct & indirect mutation (<Button onClick={() => ...}>) remains ALLOWED",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-12",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Event handler inside .map() embedded JSX remains ALLOWED while render map body stays pure",
+      "expectedOutcome": "ALLOW",
+      "passed": true,
+      "actualStatus": "COMMITTED",
+      "actualExecutionEligibility": "ELIGIBLE",
+      "actualErrorCodes": [],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-13",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "Top-level reactive mutation during initialization rejected as IUI-E304",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E304"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-14",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "batch() invalid arity / non-zero-param callback rejected as IUI-E304",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E304"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-15",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "batch() called inside derived() rejected as IUI-E305",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E305",
+        "IUI-E305"
+      ],
+      "errors": []
+    },
+    {
+      "id": "SEM-P05-16",
+      "group": "P01-05_ebnf_and_purity_unification",
+      "description": "resource() extra 3rd argument rejected as IUI-E406",
+      "expectedOutcome": "REJECT",
+      "passed": true,
+      "actualStatus": "RECOVERABLE",
+      "actualExecutionEligibility": "BLOCKED_INVALID",
+      "actualErrorCodes": [
+        "IUI-E406"
+      ],
+      "errors": []
+    }
+  ]
+}

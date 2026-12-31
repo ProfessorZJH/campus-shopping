@@ -1,0 +1,83 @@
+{
+  "specVersion": "1.0.0",
+  "r1ReviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "r2ReviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "reviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "generatedAtUtc": "2026-12-31T15:20:18.948044+00:00",
+  "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification (R2 Remediated)",
+  "offlineOnly": true,
+  "executesModelJs": false,
+  "allPassed": true,
+  "steps": [
+    {
+      "name": "node_reference_validator",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "exhaustive_valid_prefix_suite",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "static_semantics_and_grammar_suite",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "reactive_provenance_suite_r2",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "python_cross_language_verifier",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "mutation_test_suite_45",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "capability_matrix_13phase_gate",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "e2e_verify_all_mutation_proof",
+      "exitCode": 0,
+      "passed": true
+    }
+  ],
+  "summary": {
+    "examplesPassed": "12/12",
+    "exampleChunkVariantsChecked": 60,
+    "goldenPrefixStepsPassed": "14/14",
+    "corpusValidComplete": 63,
+    "corpusInvalidComplete": 33,
+    "corpusStreamingPrefix": 30,
+    "corpusPassedBaseCases": "126/126",
+    "corpusChunkVariantsChecked": 630,
+    "corpusContinuationStitchedRuns": 30,
+    "chunkInvarianceFailures": 0,
+    "assertionNormativeFieldsTotal": 39,
+    "assertionUnconsumedNormativeCount": 0,
+    "exhaustivePrefixesTotalABC": 95319,
+    "exhaustiveExamples12PrematureErrorsBeforeAfter": "425 -> 0",
+    "exhaustiveNegativeControlsPassed": "18/18",
+    "staticSemanticsPassed": "51/51",
+    "reactiveProvenanceR2Passed": "47/47 (26/26 scenarios)",
+    "grammarConformanceMatrixPassed": "17/17",
+    "pythonIndependentAstsValidated": 168,
+    "pythonIndependentContinuationChecks": 30,
+    "pythonIndependentRecoveryModeChecks": 126,
+    "pythonCoverageTags": "34/34",
+    "pythonDeduplicationStructuralDups": 0,
+    "ebnfProductions": 112,
+    "ebnfValid": true,
+    "mutationTestsKilled": "45/45",
+    "e2eVerifyAllMutationProofsPassed": "3/3"
+  },
+  "failedStepDetails": []
+}

@@ -1,0 +1,714 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-shopping.local/schemas/iui/v1.0/ast.schema.json",
+  "title": "IUI Language Specification v1.0 — Platform-Agnostic AST Schema",
+  "description": "Platform-independent, serializable AST schema for Markdown + JSX + JavaScript mixed responses. Strictly excludes DOM, Vue, React, host functions, closures, and user credentials.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "specVersion",
+    "astSchemaVersion",
+    "sourceMeta",
+    "sourceSpan",
+    "completionStatus",
+    "executionEligibility",
+    "synthetic",
+    "scope",
+    "identity",
+    "commitBoundary",
+    "children",
+    "diagnostics",
+    "diagnosticRefs"
+  ],
+  "properties": {
+    "type": { "const": "Document" },
+    "specVersion": { "const": "1.0.0" },
+    "astSchemaVersion": { "const": "1.0.0" },
+    "sourceMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "totalBytes",
+        "hasBom",
+        "lineEndingStyle",
+        "streamTermination"
+      ],
+      "properties": {
+        "totalBytes": { "type": "integer", "minimum": 0 },
+        "hasBom": { "type": "boolean" },
+        "lineEndingStyle": {
+          "type": "string",
+          "enum": ["none", "lf", "crlf", "mixed"]
+        },
+        "streamTermination": {
+          "type": "string",
+          "enum": [
+            "STREAMING",
+            "EOF_NORMAL",
+            "EOF_TRUNCATED_TOKEN_LIMIT",
+            "EOF_ABORTED_NETWORK"
+          ]
+        }
+      }
+    },
+    "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+    "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+    "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+    "synthetic": { "type": "boolean" },
+    "scope": { "$ref": "#/$defs/ScopeInfo" },
+    "identity": { "$ref": "#/$defs/IdentityInfo" },
+    "commitBoundary": { "$ref": "#/$defs/CommitBoundary" },
+    "children": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/TopLevelNode" }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": { "$ref": "diagnostic.schema.json" }
+    },
+    "diagnosticRefs": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 0 }
+    },
+    "resourcePrefetchPlan": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/ResourcePrefetchEntry" }
+    },
+    "extensions": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "CompletionStatus": {
+      "type": "string",
+      "enum": ["PENDING", "PREVIEWABLE", "COMMITTED", "RECOVERABLE", "REJECTED"]
+    },
+    "ExecutionEligibility": {
+      "type": "string",
+      "enum": [
+        "NOT_APPLICABLE",
+        "DEFERRED_INCOMPLETE",
+        "ELIGIBLE",
+        "BLOCKED_INVALID"
+      ]
+    },
+    "SourceSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startByte",
+        "endByte",
+        "startLine",
+        "startColumn",
+        "endLine",
+        "endColumn"
+      ],
+      "properties": {
+        "startByte": { "type": "integer", "minimum": 0 },
+        "endByte": { "type": "integer", "minimum": 0 },
+        "startLine": { "type": "integer", "minimum": 1 },
+        "startColumn": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "endColumn": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ScopeInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scopeKind", "scopeId", "parentScopeId"],
+      "properties": {
+        "scopeKind": {
+          "type": "string",
+          "enum": ["document", "block", "jsx_local", "function_local"]
+        },
+        "scopeId": { "type": "string", "minLength": 1 },
+        "parentScopeId": { "type": ["string", "null"] },
+        "declaredSymbols": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "referencedSymbols": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "IdentityInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "nodeId",
+        "blockId",
+        "parentScopePath",
+        "localKey",
+        "componentType",
+        "stateDeclarationId"
+      ],
+      "properties": {
+        "nodeId": { "type": "string", "minLength": 1 },
+        "blockId": { "type": ["string", "null"] },
+        "parentScopePath": { "type": "string" },
+        "localKey": { "type": ["string", "null"] },
+        "componentType": { "type": ["string", "null"] },
+        "stateDeclarationId": { "type": ["string", "null"] },
+        "stateIdentityTemplate": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["instanceId", "stateNamespaceSuffix"],
+          "properties": {
+            "instanceId": { "type": "string", "minLength": 1 },
+            "stateNamespaceSuffix": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "CommitBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "committedByteOffset",
+        "committedNodeIds",
+        "pendingTailStartByte",
+        "pendingTailKind"
+      ],
+      "properties": {
+        "committedByteOffset": { "type": "integer", "minimum": 0 },
+        "committedNodeIds": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "pendingTailStartByte": { "type": "integer", "minimum": 0 },
+        "pendingTailKind": {
+          "type": "string",
+          "enum": [
+            "NONE",
+            "UTF8_INCOMPLETE_SEQUENCE",
+            "DELIMITER_PREFIX",
+            "MARKDOWN_UNCLOSED_FENCE",
+            "MARKDOWN_INLINE",
+            "JS_UNCLOSED_BLOCK",
+            "JS_UNCLOSED_STRING",
+            "JS_UNCLOSED_TEMPLATE",
+            "JS_UNCLOSED_COMMENT",
+            "JSX_UNCLOSED_OPEN_TAG",
+            "JSX_UNCLOSED_ATTR_STRING",
+            "JSX_UNCLOSED_EXPRESSION",
+            "JSX_UNCLOSED_ELEMENT"
+          ]
+        }
+      }
+    },
+    "ResourcePrefetchEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["declarationId", "resourceKind", "params", "blockId", "readyForPrefetch"],
+      "properties": {
+        "declarationId": { "type": "string", "minLength": 1 },
+        "resourceKind": {
+          "type": "string",
+          "enum": ["catalog.sku", "catalog.snapshot", "media.product_image", "merchant.hours"]
+        },
+        "params": { "type": "object" },
+        "blockId": { "type": "string", "minLength": 1 },
+        "readyForPrefetch": { "type": "boolean" }
+      }
+    },
+    "TopLevelNode": {
+      "oneOf": [
+        { "$ref": "#/$defs/MarkdownNode" },
+        { "$ref": "#/$defs/JavaScriptBlockNode" },
+        { "$ref": "#/$defs/JSXElementNode" },
+        { "$ref": "#/$defs/JSXFragmentNode" },
+        { "$ref": "#/$defs/ErrorNode" },
+        { "$ref": "#/$defs/PendingNode" }
+      ]
+    },
+    "JSXChildNode": {
+      "oneOf": [
+        { "$ref": "#/$defs/JSXElementNode" },
+        { "$ref": "#/$defs/JSXFragmentNode" },
+        { "$ref": "#/$defs/TextNode" },
+        { "$ref": "#/$defs/ExpressionNode" },
+        { "$ref": "#/$defs/ErrorNode" },
+        { "$ref": "#/$defs/PendingNode" }
+      ]
+    },
+    "MarkdownNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs",
+        "raw",
+        "containsFencedCode",
+        "containsInlineCode",
+        "escapedRawHtmlCount"
+      ],
+      "properties": {
+        "type": { "const": "Markdown" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "const": "NOT_APPLICABLE" },
+        "synthetic": { "type": "boolean" },
+        "syntheticAutoClosed": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "raw": { "type": "string" },
+        "containsFencedCode": { "type": "boolean" },
+        "containsInlineCode": { "type": "boolean" },
+        "escapedRawHtmlCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "JavaScriptBlockNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs",
+        "blockScopeMode",
+        "closed",
+        "rawCode",
+        "declarations",
+        "stateDeclarations",
+        "derivedDeclarations",
+        "resourceReferences",
+        "helperFunctions"
+      ],
+      "properties": {
+        "type": { "const": "JavaScriptBlock" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "blockScopeMode": { "type": "string", "enum": ["block", "document"] },
+        "explicitBlockName": { "type": ["string", "null"] },
+        "closed": { "type": "boolean" },
+        "rawCode": { "type": "string" },
+        "declarations": { "type": "array", "items": { "type": "string" } },
+        "stateDeclarations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/StateDeclarationNode" }
+        },
+        "derivedDeclarations": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/DerivedDeclarationNode" }
+        },
+        "resourceReferences": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ResourceReferenceNode" }
+        },
+        "helperFunctions": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "StateDeclarationNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs",
+        "initializerRaw",
+        "initializerKind",
+        "serializable"
+      ],
+      "properties": {
+        "type": { "const": "StateDeclaration" },
+        "name": { "type": "string", "minLength": 1 },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "initializerRaw": { "type": "string" },
+        "initializerKind": {
+          "type": "string",
+          "enum": ["literal", "array", "object", "expression"]
+        },
+        "serializable": { "type": "boolean" }
+      }
+    },
+    "DerivedDeclarationNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs",
+        "expressionRaw",
+        "dependencies",
+        "pure"
+      ],
+      "properties": {
+        "type": { "const": "DerivedDeclaration" },
+        "name": { "type": "string", "minLength": 1 },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "expressionRaw": { "type": "string" },
+        "dependencies": { "type": "array", "items": { "type": "string" } },
+        "pure": { "type": "boolean" }
+      }
+    },
+    "ResourceReferenceNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name",
+        "resourceKind",
+        "params",
+        "readOnly",
+        "authoritative",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs"
+      ],
+      "properties": {
+        "type": { "const": "ResourceReference" },
+        "name": { "type": "string", "minLength": 1 },
+        "resourceKind": {
+          "type": "string",
+          "enum": ["catalog.sku", "catalog.snapshot", "media.product_image", "merchant.hours"]
+        },
+        "params": { "type": "object" },
+        "readOnly": { "const": true },
+        "authoritative": { "type": "boolean" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "JSXElementNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "componentName",
+        "selfClosing",
+        "syntheticAutoClosed",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs",
+        "attributes",
+        "events",
+        "children"
+      ],
+      "properties": {
+        "type": { "const": "JSXElement" },
+        "componentName": { "type": "string", "minLength": 1 },
+        "selfClosing": { "type": "boolean" },
+        "syntheticAutoClosed": { "type": "boolean" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "attributes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/AttributeNode" }
+        },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EventBindingNode" }
+        },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/JSXChildNode" }
+        }
+      }
+    },
+    "JSXFragmentNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "syntheticAutoClosed",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs",
+        "children"
+      ],
+      "properties": {
+        "type": { "const": "JSXFragment" },
+        "syntheticAutoClosed": { "type": "boolean" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/JSXChildNode" }
+        }
+      }
+    },
+    "AttributeNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name",
+        "valueKind",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs"
+      ],
+      "properties": {
+        "type": { "const": "Attribute" },
+        "name": { "type": "string", "minLength": 1 },
+        "valueKind": {
+          "type": "string",
+          "enum": ["string", "boolean_shorthand", "expression", "pending"]
+        },
+        "staticTypeStatus": {
+          "type": "string",
+          "enum": ["STATIC_VALID", "STATIC_INVALID", "RUNTIME_VALIDATION_REQUIRED", "NOT_APPLICABLE"]
+        },
+        "literalValue": { "type": ["string", "number", "boolean", "null"] },
+        "expression": { "$ref": "#/$defs/ExpressionNode" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "EventBindingNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "eventName",
+        "handlerKind",
+        "expression",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs"
+      ],
+      "properties": {
+        "type": { "const": "EventBinding" },
+        "eventName": { "type": "string", "pattern": "^on[A-Z][A-Za-z0-9]*$" },
+        "handlerKind": {
+          "type": "string",
+          "enum": ["arrow_function", "function_reference", "pending", "invalid"]
+        },
+        "expression": { "$ref": "#/$defs/ExpressionNode" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "ExpressionNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "raw",
+        "estreeKind",
+        "referencedIdentifiers",
+        "containsJsx",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs"
+      ],
+      "properties": {
+        "type": { "const": "Expression" },
+        "raw": { "type": "string" },
+        "estreeKind": { "type": "string", "minLength": 1 },
+        "referencedIdentifiers": { "type": "array", "items": { "type": "string" } },
+        "containsJsx": { "type": "boolean" },
+        "nestedJsxElements": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/JSXElementNode" }
+        },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "$ref": "#/$defs/ExecutionEligibility" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "TextNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "value",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs"
+      ],
+      "properties": {
+        "type": { "const": "Text" },
+        "value": { "type": "string" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "$ref": "#/$defs/CompletionStatus" },
+        "executionEligibility": { "const": "NOT_APPLICABLE" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "ErrorNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "errorCode",
+        "recoveryAction",
+        "rawSnippetRedacted",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs"
+      ],
+      "properties": {
+        "type": { "const": "ErrorNode" },
+        "errorCode": { "type": "string", "pattern": "^IUI-E[0-9]{3}$" },
+        "recoveryAction": { "type": "string" },
+        "rawSnippetRedacted": { "type": "string" },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "enum": ["RECOVERABLE", "REJECTED"] },
+        "executionEligibility": { "const": "BLOCKED_INVALID" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    },
+    "PendingNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "pendingKind",
+        "sourceSpan",
+        "completionStatus",
+        "executionEligibility",
+        "synthetic",
+        "scope",
+        "identity",
+        "diagnosticRefs"
+      ],
+      "properties": {
+        "type": { "const": "PendingNode" },
+        "pendingKind": {
+          "type": "string",
+          "enum": [
+            "UTF8_INCOMPLETE_SEQUENCE",
+            "DELIMITER_PREFIX",
+            "JS_UNCLOSED_BLOCK",
+            "JSX_UNCLOSED_OPEN_TAG",
+            "JSX_UNCLOSED_ATTR_STRING",
+            "JSX_UNCLOSED_EXPRESSION"
+          ]
+        },
+        "lexicalBoundaryState": {
+          "type": "string",
+          "enum": [
+            "IDENTIFIER_IN_PROGRESS",
+            "ATTRIBUTE_NAME_IN_PROGRESS",
+            "ATTRIBUTE_VALUE_IN_PROGRESS",
+            "PENDING_SELF_CLOSE",
+            "PENDING_CLOSING_TAG",
+            "PENDING_BLOCK_HEADER",
+            "PENDING_SCOPE_VALUE",
+            "PENDING_DELIMITER",
+            "UTF8_INCOMPLETE_SEQUENCE"
+          ]
+        },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+        "completionStatus": { "const": "PENDING" },
+        "executionEligibility": { "const": "DEFERRED_INCOMPLETE" },
+        "synthetic": { "type": "boolean" },
+        "scope": { "$ref": "#/$defs/ScopeInfo" },
+        "identity": { "$ref": "#/$defs/IdentityInfo" },
+        "diagnosticRefs": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
+      }
+    }
+  }
+}

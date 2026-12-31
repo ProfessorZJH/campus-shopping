@@ -1,0 +1,54 @@
+{
+  "specId": "campus-iui-mdx",
+  "specName": "IUI Language Specification v1.0",
+  "specVersion": "1.0.0",
+  "protocolIdentifier": "iui-lang/1.0",
+  "mediaType": "text/x-iui-mdx; version=1.0",
+  "astSchemaVersion": "1.0.0",
+  "componentSchemaVersion": "1.0.0",
+  "diagnosticSchemaVersion": "1.0.0",
+  "corpusSchemaVersion": "1.0.0",
+  "frozenAtPhase": "Phase 01",
+  "parentPhase00Head": "d5b14c069c8e88b2fb800fc4fbacc3d290fff04b",
+  "normativeStandards": {
+    "markdown": {
+      "standard": "CommonMark 0.31.2 + GitHub Flavored Markdown (GFM) 0.29-gfm",
+      "rawHtmlExecutionPolicy": "FORBIDDEN (active tags rejected IUI-E405; benign tags escaped with IUI-W101)"
+    },
+    "javascript": {
+      "standard": "ECMAScript 2022 (ECMA-262 13th Edition, strict mode) safe bounded subset",
+      "operatorPrecedenceAuthority": "ECMA-262 13th Edition Sections 13-15",
+      "executionInPhase01": "FORBIDDEN (parse and static-analyze only; zero eval/Function/VM execution)"
+    },
+    "jsx": {
+      "standard": "Facebook JSX Specification (Draft 2022) restricted to PascalCase registered atomic primitives and JSXFragment",
+      "spreadAttributes": "FORBIDDEN (IUI-E204)"
+    },
+    "sourceSpan": {
+      "encoding": "UTF-8",
+      "intervalConvention": "half-open [startByte, endByte)",
+      "lineIndexing": "1-based (LF or CRLF normalized logical lines)",
+      "columnIndexing": "1-based Unicode scalar code points"
+    }
+  },
+  "defaultResourceLimits": {
+    "maxDocumentBytes": 262144,
+    "maxJsxDepth": 32,
+    "maxAstNodes": 2000,
+    "maxTopLevelBlocks": 64,
+    "maxJsBlockBytes": 32768,
+    "maxPropsPerElement": 32,
+    "maxStateDeclarationsPerBlock": 64
+  },
+  "compatibilityPolicy": {
+    "semverRules": {
+      "major": "Breaking grammar changes, removal of normative AST fields, or tightening of valid syntax",
+      "minor": "Backward-compatible new atomic components, optional AST metadata fields, or new diagnostic codes",
+      "patch": "Editorial clarifications and additional conformance corpus cases without altering normative acceptance"
+    },
+    "unknownFieldPolicy": {
+      "astSchema": "Strict closed schema for core nodes (additionalProperties: false); forward-compatible extensions allowed only inside explicit 'extensions' map when present",
+      "componentProps": "Unknown props rejected at static validation (IUI-E204)"
+    }
+  }
+}

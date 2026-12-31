@@ -1,0 +1,4773 @@
+{
+  "specVersion": "1.0.0",
+  "corpusSchemaVersion": "1.0.0",
+  "description": "Phase 01 Conformance Corpus for IUI Language Specification v1.0 (126 semantically distinct base cases, each verified across 5 UTF-8 byte chunking strategies).",
+  "summary": {
+    "total": 126,
+    "valid_complete": 63,
+    "invalid_complete": 33,
+    "streaming_prefix": 30
+  },
+  "cases": [
+    {
+      "id": "IUI-C001",
+      "category": "valid_complete",
+      "coverageTags": [
+        "pure_markdown",
+        "utf8_chinese"
+      ],
+      "description": "Pure Chinese Markdown prose without any UI or JS blocks",
+      "input": "东区生活超市营业时间为 07:30-23:00，自提核销截至 22:45。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 75,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C002",
+      "category": "valid_complete",
+      "coverageTags": [
+        "pure_markdown",
+        "utf8_chinese"
+      ],
+      "description": "GFM Markdown with headings, bullet list, blockquote, and pipe table",
+      "input": "# 单位价格说明\n\n> 单位价格 = 总价 ÷ 净含量\n\n- 农夫山泉：¥2.00 / 550ml\n- 东方树叶：¥5.50 / 500ml\n\n| 商品 | 规格 |\n|---|---|\n| 水 | 550ml |",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 170,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C003",
+      "category": "valid_complete",
+      "coverageTags": [
+        "pure_markdown",
+        "delimiter_conflict"
+      ],
+      "description": "Markdown autolinks and mathematical less-than inequalities do not trigger JSX",
+      "input": "详情见 <https://campus.example.edu/hours> 或联系 <mailto:help@campus.edu>；当 price < 100 且 a < b 时免基础费。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 126,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C004",
+      "category": "valid_complete",
+      "coverageTags": [
+        "pure_markdown",
+        "markdown_fenced_code",
+        "delimiter_conflict"
+      ],
+      "description": "Backtick fenced code block containing :::js and <Card> remains pure Markdown",
+      "input": "代码示例：\n\n```jsx\n:::js\nconst n = state(0);\n:::\n<Card><Button onClick={() => n.value++}>+1</Button></Card>\n```\n\n以上代码不渲染。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 142,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C005",
+      "category": "valid_complete",
+      "coverageTags": [
+        "pure_markdown",
+        "markdown_fenced_code",
+        "markdown_inline_code",
+        "delimiter_conflict"
+      ],
+      "description": "Tilde fenced code block and double-backtick inline code containing JSX/JS delimiters",
+      "input": "~~~\n:::js\nconst fake = state(1);\n:::\n<Slider />\n~~~\n\n行内写法 ``<Card title=\"demo\">`` 与 `:::js` 均为普通文本。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 123,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C006",
+      "category": "valid_complete",
+      "coverageTags": [
+        "pure_markdown",
+        "escape_chars",
+        "delimiter_conflict"
+      ],
+      "description": "Backslash-escaped \\:::js, \\:::, \\<Card>, and \\<> remain literal Markdown prose",
+      "input": "如需按字面显示分隔符，请使用转义：\\:::js 开头、\\::: 结束、\\<Card> 标签以及 \\<> 片段。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "jsBlockCount": 0,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 115,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C007",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui"
+      ],
+      "description": "Pure self-closing atomic JSX element with zero props (default styling)",
+      "input": "<Divider />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 0,
+        "markdownCount": 0,
+        "componentNames": [
+          "Divider"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 11,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C008",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "jsx_nesting"
+      ],
+      "description": "Pure nested JSX Card with Stack, Heading, and Text using strong defaults",
+      "input": "<Card title=\"今日推荐\"><Stack><Heading>无糖专区</Heading><Text>零糖低脂饮品</Text></Stack></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 0,
+        "markdownCount": 0,
+        "componentNames": [
+          "Card",
+          "Stack",
+          "Heading",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 111,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C009",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "markdown_ui_interleaving"
+      ],
+      "description": "Markdown followed by single JSX UI block followed by concluding Markdown",
+      "input": "先看概览：\n\n<Alert tone=\"info\" title=\"提示\">满 120 元包邮。</Alert>\n\n如需调整请告诉我。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "JSXElement",
+          "Markdown"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 0,
+        "markdownCount": 2,
+        "componentNames": [
+          "Alert"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 108,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 3,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C010",
+      "category": "valid_complete",
+      "coverageTags": [
+        "multi_ui",
+        "markdown_ui_interleaving"
+      ],
+      "description": "Two independent UI blocks interleaved between three Markdown sections (P00-01 resolution)",
+      "input": "开头文字\n\n<Card><Text>A</Text></Card>\n\n中间文字\n\n<Card><Text>B</Text></Card>\n\n结尾文字",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "JSXElement",
+          "Markdown",
+          "JSXElement",
+          "Markdown"
+        ],
+        "uiBlockCount": 2,
+        "jsBlockCount": 0,
+        "markdownCount": 3,
+        "distinctBlockScopeCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 98,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 5,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C011",
+      "category": "valid_complete",
+      "coverageTags": [
+        "multi_ui",
+        "markdown_ui_interleaving",
+        "js_jsx_interleaving"
+      ],
+      "description": "Three interleaved interactive UI blocks with distinct Markdown narrative sections",
+      "input": "一、水\n:::js\nconst a = state(1);\n:::\n<Button onClick={() => a.value++}>水:{a.value}</Button>\n\n二、茶\n:::js\nconst b = state(2);\n:::\n<Button onClick={() => b.value++}>茶:{b.value}</Button>\n\n三、奶\n:::js\nconst c = state(3);\n:::\n<Button onClick={() => c.value++}>奶:{c.value}</Button>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 3,
+        "jsBlockCount": 3,
+        "markdownCount": 3,
+        "distinctBlockScopeCount": 3,
+        "stateNames": [
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 292,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 9,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C012",
+      "category": "valid_complete",
+      "coverageTags": [
+        "multi_ui"
+      ],
+      "description": "Two adjacent top-level UI blocks separated only by blank lines emit zero spurious Markdown nodes",
+      "input": "<Card title=\"甲\"><Text>一</Text></Card>\n\n<Card title=\"乙\"><Text>二</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JSXElement",
+          "JSXElement"
+        ],
+        "uiBlockCount": 2,
+        "jsBlockCount": 0,
+        "markdownCount": 0
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 84,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C013",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "jsx_nesting"
+      ],
+      "description": "Top-level JSXFragment grouping multiple sibling atomic elements",
+      "input": "<><Heading level={2}>清单</Heading><Text>农夫山泉</Text><Divider /></>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JSXFragment"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 0,
+        "markdownCount": 0,
+        "componentNames": [
+          "Heading",
+          "Text",
+          "Divider"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 76,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C014",
+      "category": "valid_complete",
+      "coverageTags": [
+        "zero_newline",
+        "js_jsx_interleaving",
+        "markdown_ui_interleaving"
+      ],
+      "description": "Zero-newline continuous stream interleaving Markdown, :::js, JSX, Markdown, JSX",
+      "input": "开始:::js const n = state(1); :::<Button onClick={() => n.value++}>{n.value}</Button>后续<Badge tone=\"success\">完成</Badge>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "JavaScriptBlock",
+          "JSXElement",
+          "Markdown",
+          "JSXElement"
+        ],
+        "uiBlockCount": 2,
+        "jsBlockCount": 1,
+        "markdownCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 129,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 5,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C015",
+      "category": "valid_complete",
+      "coverageTags": [
+        "utf8_chinese"
+      ],
+      "description": "UTF-8 BOM at byte 0 is recognized and stripped from leading token parsing",
+      "input": "﻿<Badge tone=\"brand\">含BOM文档</Badge>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Badge"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 43,
+        "hasBom": true,
+        "lineEndingStyle": "none",
+        "firstNodeStartByte": 3
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C016",
+      "category": "valid_complete",
+      "coverageTags": [
+        "crlf",
+        "js_jsx_interleaving"
+      ],
+      "description": "Pure CRLF (\\r\\n) line endings across Markdown, :::js, and JSX",
+      "input": "标题\r\n\r\n:::js\r\nconst qty = state(2);\r\n:::\r\n<Metric label=\"数量\" value={qty.value} />\r\n",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "JavaScriptBlock",
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 90,
+        "hasBom": false,
+        "lineEndingStyle": "crlf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 3,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C017",
+      "category": "valid_complete",
+      "coverageTags": [
+        "crlf",
+        "pure_markdown"
+      ],
+      "description": "Mixed LF and CRLF line endings recorded accurately in sourceMeta",
+      "input": "第一行\r\n第二行\n第三行",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 30,
+        "hasBom": false,
+        "lineEndingStyle": "mixed"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C018",
+      "category": "valid_complete",
+      "coverageTags": [
+        "emoji",
+        "utf8_chinese",
+        "utf8_cross_byte_split"
+      ],
+      "description": "Multibyte Chinese, 4-byte Emoji, and ZWJ family emoji inside Markdown, JS string, and JSX",
+      "input": "宿舍补给 🚀\n\n:::js\nconst tag = state(\"👨‍👩‍👧‍👦 聚餐 🥤\");\n:::\n<Card title=\"补给清单 🛒\"><Text>{tag.value}</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "JavaScriptBlock",
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "tag"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 152,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 3,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C019",
+      "category": "valid_complete",
+      "coverageTags": [
+        "delimiter_conflict",
+        "escape_chars",
+        "nested_quotes"
+      ],
+      "description": "JS string literals containing \":::\" and escaped quotes do NOT prematurely close :::js block",
+      "input": ":::js\nconst sep = \"::: not end \\\":::\\\"\";\nconst single = 'also ::: safe';\n:::\n<Text>{sep + \" / \" + single}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JavaScriptBlock",
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "allJsExecutionEligibility": [
+          "ELIGIBLE"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 112,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C020",
+      "category": "valid_complete",
+      "coverageTags": [
+        "template_literal",
+        "delimiter_conflict"
+      ],
+      "description": "JS template literal containing \":::\" and nested ${...} interpolation",
+      "input": ":::js\nconst n = state(5);\nconst label = derived(() => `分隔符:::共 ${n.value * 2} 件`);\n:::\n<Text>{label.value}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "n"
+        ],
+        "derivedNames": [
+          "label"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 123,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C021",
+      "category": "valid_complete",
+      "coverageTags": [
+        "comments",
+        "delimiter_conflict"
+      ],
+      "description": "JS line/block comments containing \":::\" and forbidden words like eval/window are NOT false positives",
+      "input": ":::js\n// ::: eval(\"not executed\") window.fetch\n/* block comment ::: Function() */\nconst safeNote = \"eval and window in string literal\";\n:::\n<Text>{safeNote}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "allJsExecutionEligibility": [
+          "ELIGIBLE"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 163,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C022",
+      "category": "valid_complete",
+      "coverageTags": [
+        "comments",
+        "nested_quotes",
+        "attr_expression"
+      ],
+      "description": "JSX comments {/* ... */} and nested single/double quotes in attributes",
+      "input": "<Card title='提示：\"无糖\"专区'>{/* 内部注释不影响节点 */}<Text>{\"含单引号 'OK'\"}</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 114,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C023",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "attr_expression"
+      ],
+      "description": "Arithmetic, exponentiation, comparison, logical, ternary, nullish coalescing, optional chaining",
+      "input": ":::js\nconst cfg = { rate: 0.15, extra: null };\nconst base = state(100);\nconst res = derived(() => {\n  const bonus = cfg?.extra ?? 5;\n  return base.value > 50 ? Math.round(base.value * (1 - cfg.rate) + bonus ** 2) : base.value;\n});\n:::\n<Metric label=\"试算\" value={res.value} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "base"
+        ],
+        "derivedNames": [
+          "res"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 278,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C024",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "Array destructuring and array spread syntax in helper function",
+      "input": ":::js\nconst nums = state([10, 20, 30]);\nconst headSum = derived(() => {\n  const [first, second] = nums.value;\n  return first + second;\n});\nfunction appendForty() {\n  nums.value = [...nums.value, 40];\n}\n:::\n<Row><Metric label=\"前两项和\" value={headSum.value} /><Button onClick={appendForty}>追加40</Button></Row>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "nums"
+        ],
+        "derivedNames": [
+          "headSum"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 317,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C025",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "Object destructuring with defaults and object spread update",
+      "input": ":::js\nconst profile = state({ members: 4, limit: 120 });\nconst perHead = derived(() => {\n  const { members, limit, currency = \"CNY\" } = profile.value;\n  return `${currency} ${(limit / members).toFixed(1)}`;\n});\nfunction addMember() {\n  profile.value = { ...profile.value, members: profile.value.members + 1 };\n}\n:::\n<Row><Text>{perHead.value}</Text><Button onClick={addMember}>+1人</Button></Row>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "profile"
+        ],
+        "derivedNames": [
+          "perHead"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 397,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C026",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "derived_state"
+      ],
+      "description": "Higher-order array pipeline: filter, map, and reduce inside derived()",
+      "input": ":::js\nconst list = state([{ name: \"A\", price: 4, ok: true }, { name: \"B\", price: 9, ok: false }, { name: \"C\", price: 6, ok: true }]);\nconst eligibleSum = derived(() => list.value.filter((x) => x.ok).map((x) => x.price).reduce((a, b) => a + b, 0));\n:::\n<Metric label=\"筛选合计\" value={eligibleSum.value} format=\"currency_cny\" />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "list"
+        ],
+        "derivedNames": [
+          "eligibleSum"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 331,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C027",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "derived_state"
+      ],
+      "description": "Array find, some, every, and includes in derived evaluation",
+      "input": ":::js\nconst tags = state([\"无糖\", \"低脂\"]);\nconst items = [{ id: \"1\", tag: \"无糖\" }, { id: \"2\", tag: \"含糖\" }];\nconst match = derived(() => items.find((i) => tags.value.includes(i.tag))?.id ?? \"none\");\nconst allNonEmpty = derived(() => tags.value.every((t) => t.length > 0) && tags.value.some((t) => t === \"无糖\"));\n:::\n<Text>{match.value} / {allNonEmpty.value ? \"Y\" : \"N\"}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "tags"
+        ],
+        "derivedNames": [
+          "match",
+          "allNonEmpty"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 390,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C028",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "derived_state"
+      ],
+      "description": "Pure non-mutating copy-and-sort inside derived() does NOT trigger IUI-E305",
+      "input": ":::js\nconst asc = state(true);\nconst rows = [{ n: \"茶\", p: 5.5 }, { n: \"水\", p: 2.0 }, { n: \"奶\", p: 18.9 }];\nconst sorted = derived(() => [...rows].sort((a, b) => (asc.value ? a.p - b.p : b.p - a.p)));\n:::\n<Stack><Button onClick={() => { asc.value = !asc.value; }}>切换排序</Button><Text>{sorted.value[0].n}</Text></Stack>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "asc"
+        ],
+        "derivedNames": [
+          "sorted"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 330,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C029",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "Bounded for and for-of loops inside pure helper function",
+      "input": ":::js\nconst n = state(5);\nfunction triangular(k) {\n  let total = 0;\n  for (let i = 1; i <= k; i++) total += i;\n  const steps = [1, 2];\n  for (const s of steps) total += s;\n  return total;\n}\nconst val = derived(() => triangular(n.value));\n:::\n<Metric label=\"累和\" value={val.value} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "n"
+        ],
+        "derivedNames": [
+          "val"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 285,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C030",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "While loop and switch/case branching inside pure calculation function",
+      "input": ":::js\nconst tier = state(\"gold\");\nfunction discountFor(t) {\n  let bonus = 0;\n  let step = 0;\n  while (step < 2) { bonus += 5; step++; }\n  switch (t) {\n    case \"gold\": return 20 + bonus;\n    case \"silver\": return 10 + bonus;\n    default: return bonus;\n  }\n}\nconst off = derived(() => discountFor(tier.value));\n:::\n<Metric label=\"减免\" value={off.value} unit=\"元\" />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "tier"
+        ],
+        "derivedNames": [
+          "off"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 368,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C031",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "Local try/catch/finally around JSON.parse inside pure helper",
+      "input": ":::js\nconst raw = state(\"{\\\"a\\\":42}\");\nconst parsedVal = derived(() => {\n  try {\n    const obj = JSON.parse(raw.value);\n    return obj.a ?? 0;\n  } catch (err) {\n    return err ? -1 : -2;\n  }\n});\n:::\n<Metric label=\"解析值\" value={parsedVal.value} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "raw"
+        ],
+        "derivedNames": [
+          "parsedVal"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 251,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C032",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "event_callback"
+      ],
+      "description": "Closures, default parameters, rest parameters, and arrow helper stored in const",
+      "input": ":::js\nconst score = state(0);\nconst sumAll = (base = 0, ...xs) => xs.reduce((a, b) => a + b, base);\nconst makeAdder = (step) => () => { score.value = sumAll(score.value, step, 1); };\nconst addFive = makeAdder(4);\n:::\n<Row><Text>{score.value}</Text><Button onClick={() => addFive()}>+5</Button></Row>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "score"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 299,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C033",
+      "category": "valid_complete",
+      "coverageTags": [
+        "state_init",
+        "derived_state"
+      ],
+      "description": "Multi-level acyclic derived dependency chain (A -> B -> C)",
+      "input": ":::js\nconst unit = state(5.5);\nconst qty = state(4);\nconst sub = derived(() => unit.value * qty.value);\nconst tax = derived(() => Number((sub.value * 0.1).toFixed(2)));\nconst grand = derived(() => sub.value + tax.value);\n:::\n<Metric label=\"含税总额\" value={grand.value} format=\"currency_cny\" />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "unit",
+          "qty"
+        ],
+        "derivedNames": [
+          "sub",
+          "tax",
+          "grand"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 298,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C034",
+      "category": "valid_complete",
+      "coverageTags": [
+        "state_init",
+        "event_callback"
+      ],
+      "description": "Atomic batch() transaction updating multiple state signals together",
+      "input": ":::js\nconst a = state(10);\nconst b = state(20);\nfunction swap() {\n  batch(() => {\n    const tmp = a.value;\n    a.value = b.value;\n    b.value = tmp;\n  });\n}\n:::\n<Row><Text>{a.value}-{b.value}</Text><Button onClick={swap}>交换</Button></Row>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "a",
+          "b"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 242,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C035",
+      "category": "valid_complete",
+      "coverageTags": [
+        "state_init",
+        "attr_expression"
+      ],
+      "description": "Two-way bind={sig} state binding across Slider, Input, Checkbox, and Select",
+      "input": ":::js\nconst budget = state(100);\nconst note = state(\"少冰\");\nconst sugarFree = state(true);\nconst pickup = state(\"east\");\n:::\n<Stack>\n  <Slider label=\"预算\" min={20} max={200} bind={budget} />\n  <Input label=\"备注\" bind={note} />\n  <Checkbox label=\"只要无糖\" bind={sugarFree} />\n  <Select label=\"自提点\" options={[{ label: \"东区\", value: \"east\" }, { label: \"西区\", value: \"west\" }]} bind={pickup} />\n</Stack>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "budget",
+          "note",
+          "sugarFree",
+          "pickup"
+        ],
+        "componentNames": [
+          "Stack",
+          "Slider",
+          "Input",
+          "Checkbox",
+          "Select"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 425,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C036",
+      "category": "valid_complete",
+      "coverageTags": [
+        "event_callback"
+      ],
+      "description": "Const arrow function bound directly as event reference onClick={handleReset}",
+      "input": ":::js\nconst count = state(7);\nconst handleReset = () => { count.value = 0; };\n:::\n<Button onClick={handleReset}>归零({count.value})</Button>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "count"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 142,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C037",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "multi_scope"
+      ],
+      "description": "Two consecutive :::js blocks before one JSX root share the same UI block scope",
+      "input": ":::js\nconst rate = 0.85;\n:::\n:::js\nconst raw = state(200);\nconst finalPrice = derived(() => raw.value * rate);\n:::\n<Metric label=\"折后价\" value={finalPrice.value} format=\"currency_cny\" />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JavaScriptBlock",
+          "JavaScriptBlock",
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 2,
+        "distinctBlockScopeCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 190,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 3,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C038",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "multi_scope"
+      ],
+      "description": "Named block=\"cart\" links two :::js blocks across separated JSX roots in the same named scope",
+      "input": ":::js block=\"cart\"\nconst qty = state(2);\n:::\n<Button onClick={() => qty.value++}>+1</Button>\n\n说明段落\n\n:::js block=\"cart\"\nconst doubled = derived(() => qty.value * 2);\n:::\n<Metric label=\"两倍数量\" value={doubled.value} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 2,
+        "jsBlockCount": 2,
+        "markdownCount": 1,
+        "distinctBlockScopeCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 230,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 5,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C039",
+      "category": "valid_complete",
+      "coverageTags": [
+        "same_var_isolation",
+        "multi_ui",
+        "multi_scope"
+      ],
+      "description": "Two independent UI blocks declaring identical variable name \"count\" stay strictly isolated",
+      "input": "计算器A：\n:::js\nconst count = state(1);\n:::\n<Button onClick={() => count.value++}>A:{count.value}</Button>\n\n计算器B：\n:::js\nconst count = state(10);\n:::\n<Button onClick={() => count.value++}>B:{count.value}</Button>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 2,
+        "jsBlockCount": 2,
+        "markdownCount": 2,
+        "distinctBlockScopeCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 223,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 6,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C040",
+      "category": "valid_complete",
+      "coverageTags": [
+        "same_var_isolation",
+        "multi_ui",
+        "multi_scope"
+      ],
+      "description": "Two adjacent :::js + JSX pairs with NO Markdown between them still isolate same-named state",
+      "input": ":::js\nconst count = state(1);\n:::\n<Button onClick={() => count.value++}>1:{count.value}</Button>\n:::js\nconst count = state(2);\n:::\n<Button onClick={() => count.value++}>2:{count.value}</Button>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JavaScriptBlock",
+          "JSXElement",
+          "JavaScriptBlock",
+          "JSXElement"
+        ],
+        "uiBlockCount": 2,
+        "jsBlockCount": 2,
+        "markdownCount": 0,
+        "distinctBlockScopeCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 193,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 4,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C041",
+      "category": "valid_complete",
+      "coverageTags": [
+        "multi_scope",
+        "multi_ui",
+        "state_init"
+      ],
+      "description": "Explicit document-scope shared state (:::js scope=\"document\") read & mutated across two UI blocks",
+      "input": ":::js scope=\"document\"\nconst sharedLimit = state(150);\n:::\n第一区：\n<Slider label=\"共享上限\" min={50} max={300} bind={sharedLimit} />\n\n第二区：\n<Metric label=\"当前共享上限\" value={sharedLimit.value} format=\"currency_cny\" />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 2,
+        "jsBlockCount": 1,
+        "markdownCount": 2,
+        "documentScopeSymbols": [
+          "sharedLimit"
+        ],
+        "distinctBlockScopeCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 241,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 5,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C042",
+      "category": "valid_complete",
+      "coverageTags": [
+        "dynamic_list_key",
+        "same_var_isolation",
+        "jsx_nesting"
+      ],
+      "description": "Identical local key=\"sku_water_550\" under two DIFFERENT parent Cards is valid and isolated (D04)",
+      "input": "<Stack>\n  <Card key=\"card-east\" title=\"东区超市\"><Row key=\"sku_water_550\"><Text>东区水</Text></Row></Card>\n  <Card key=\"card-west\" title=\"西区超市\"><Row key=\"sku_water_550\"><Text>西区水</Text></Row></Card>\n</Stack>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Stack",
+          "Card",
+          "Row",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 228,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C043",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "jsx_nesting"
+      ],
+      "description": "Card with named header and footer slots plus Badge and Button",
+      "input": "<Card title=\"拼单卡\">\n  <Badge slot=\"header\" tone=\"brand\">进行中</Badge>\n  <Text>宿舍 402 采购草稿</Text>\n  <Row slot=\"footer\" justify=\"end\"><Button variant=\"primary\" onClick={() => {}}>刷新</Button></Row>\n</Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Badge",
+          "Text",
+          "Row",
+          "Button"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 227,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C044",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "event_callback"
+      ],
+      "description": "Tabs component with items array, state binding, and conditional panel",
+      "input": ":::js\nconst activeTab = state(\"drink\");\n:::\n<Tabs items={[{ id: \"drink\", label: \"饮品\" }, { id: \"snack\", label: \"零食\" }]} value={activeTab.value} onChange={(id) => { activeTab.value = id; }}>\n  <Text slot=\"panel\">{activeTab.value === \"drink\" ? \"无糖茶饮\" : \"高蛋白零食\"}</Text>\n</Tabs>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "componentNames": [
+          "Tabs",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 299,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C045",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "event_callback"
+      ],
+      "description": "Sortable Table component with typed onSort event handler",
+      "input": ":::js\nconst sortDir = state(\"asc\");\nconst rows = derived(() => (sortDir.value === \"asc\" ? [{ name: \"水\", price: 2 }, { name: \"茶\", price: 5.5 }] : [{ name: \"茶\", price: 5.5 }, { name: \"水\", price: 2 }]));\n:::\n<Table caption=\"饮品价格\" sortable columns={[{ key: \"name\", label: \"名称\" }, { key: \"price\", label: \"单价\" }]} rows={rows.value} onSort={(ev) => { sortDir.value = ev.direction; }} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "componentNames": [
+          "Table"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 403,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C046",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "attr_expression"
+      ],
+      "description": "Declarative Chart visualization (line chart) driven by derived series",
+      "input": ":::js\nconst scale = state(1);\nconst series = derived(() => [{ h: \"0h\", mg: 145 * scale.value }, { h: \"5h\", mg: 72.5 * scale.value }]);\n:::\n<Chart type=\"line\" title=\"咖啡因代谢曲线\" data={series.value} xKey=\"h\" yKeys={[\"mg\"]} height={220} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "componentNames": [
+          "Chart"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 247,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C047",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "event_callback"
+      ],
+      "description": "Input component supporting both onChange and onSubmit events",
+      "input": ":::js\nconst query = state(\"\");\nconst submitted = state(\"\");\n:::\n<Stack><Input label=\"搜索关键词\" value={query.value} onChange={(v) => { query.value = v; }} onSubmit={(v) => { submitted.value = v; }} /><Text>{submitted.value}</Text></Stack>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "componentNames": [
+          "Stack",
+          "Input",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 244,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C048",
+      "category": "valid_complete",
+      "coverageTags": [
+        "dynamic_list_key",
+        "attr_expression",
+        "event_callback"
+      ],
+      "description": "Dynamic list rendered via .map() with embedded JSX and stable expression key={item.id}",
+      "input": ":::js\nconst items = state([{ id: \"a\", label: \"矿泉水\" }, { id: \"b\", label: \"乌龙茶\" }]);\nfunction drop(id) { items.value = items.value.filter((x) => x.id !== id); }\n:::\n<Stack>{items.value.map((item) => (<Row key={item.id}><Text>{item.label}</Text><Button onClick={() => drop(item.id)}>移除</Button></Row>))}</Stack>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "items"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 324,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C049",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "jsx_nesting"
+      ],
+      "description": "Declarative vector graphics Svg with G, Rect, Line, Path, Polyline, Circle, and SvgText",
+      "input": "<Svg viewBox=\"0 0 200 100\" title=\"柱状示意\">\n  <G opacity={0.9}>\n    <Rect x={10} y={20} width={30} height={60} fill=\"#3b82f6\" />\n    <Line x1={0} y1={80} x2={200} y2={80} stroke=\"#64748b\" />\n    <Path d=\"M10 80 L100 30\" stroke=\"#2563eb\" />\n    <Polyline points=\"10,80 60,40 120,25\" stroke=\"#10b981\" />\n    <Circle cx={120} cy={25} r={4} fill=\"#ef4444\" />\n    <SvgText x={15} y={95} anchor=\"start\">对比</SvgText>\n  </G>\n</Svg>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Svg",
+          "G",
+          "Rect",
+          "Line",
+          "Path",
+          "Polyline",
+          "Circle",
+          "SvgText"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 432,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C050",
+      "category": "valid_complete",
+      "coverageTags": [
+        "resource_declaration",
+        "authority_boundary"
+      ],
+      "description": "Read-only catalog.sku and media.product_image resource() declarations bound to ResourceView",
+      "input": ":::js\nconst img = resource(\"media.product_image\", { skuId: \"sku_oolong_500\" });\nconst hours = resource(\"merchant.hours\", { merchantId: \"m_campus_east\" });\n:::\n<Card title=\"商品预览\"><ResourceView resource={img} aspectRatio=\"4:3\" alt=\"东方树叶\" /><ResourceView resource={hours} fallbackText=\"营业时间加载中\" /></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "resourceKinds": [
+          "media.product_image",
+          "merchant.hours"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 331,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C051",
+      "category": "valid_complete",
+      "coverageTags": [
+        "resource_declaration",
+        "authority_boundary",
+        "event_callback"
+      ],
+      "description": "AuthoritativeItem + CommerceIntentBar bound strictly to read-only Java snapshot resource",
+      "input": ":::js\nconst snap = resource(\"catalog.snapshot\", { snapshotId: \"drf_phase00_campus_12sku_v1\" });\nconst sku = resource(\"catalog.sku\", { skuId: \"sku_water_550\" });\nconst qty = state(2);\n:::\n<Stack><AuthoritativeItem skuRef={sku} quantity={qty.value} onQuantityChange={(n) => { qty.value = n; }} /><CommerceIntentBar proposalRef={snap} items={[{ skuId: \"sku_water_550\", quantity: qty.value }]} /></Stack>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "resourceKinds": [
+          "catalog.snapshot",
+          "catalog.sku"
+        ],
+        "componentNames": [
+          "Stack",
+          "AuthoritativeItem",
+          "CommerceIntentBar"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 400,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C052",
+      "category": "valid_complete",
+      "coverageTags": [
+        "pure_markdown",
+        "error_recovery"
+      ],
+      "description": "Benign inline raw HTML tag <span> in Markdown is escaped as text with warning IUI-W101 (never executed)",
+      "input": "普通段落包含 <span>良性标签</span> 与换行 <br> 均被转义。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-W101",
+          "severity": "warning",
+          "recoverable": true,
+          "minCount": 2
+        }
+      ],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 75,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "escape_raw_html"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C053",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "Ordinary object keys named fetch/window/open are NOT falsely flagged by AST security analyzer",
+      "input": ":::js\nconst meta = { fetch: \"东区窗口\", window: \"2号窗\", open: true };\n:::\n<Text>{meta.fetch}-{meta.window}-{meta.open ? \"营业中\" : \"已打烊\"}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "allJsExecutionEligibility": [
+          "ELIGIBLE"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 160,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C054",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "Safe built-in Math, Intl.NumberFormat, Map, and Set inside pure helper function",
+      "input": ":::js\nconst vals = state([2, 2, 5.5, 4]);\nconst uniqueCount = derived(() => new Set(vals.value).size);\nconst maxVal = derived(() => Math.max(...vals.value));\n:::\n<Row><Metric label=\"去重种类\" value={uniqueCount.value} /><Metric label=\"最高价\" value={maxVal.value} /></Row>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "vals"
+        ],
+        "derivedNames": [
+          "uniqueCount",
+          "maxVal"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 279,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C055",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving"
+      ],
+      "description": "Local function scope parameter shadowing outer plain constant without colliding with doc state",
+      "input": ":::js\nconst rate = 10;\nfunction calc(rate) { return rate * 2; }\nconst ans = derived(() => calc(3) + rate);\n:::\n<Metric label=\"结果\" value={ans.value} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "derivedNames": [
+          "ans"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 154,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C056",
+      "category": "valid_complete",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "multi_scope"
+      ],
+      "description": "JS logic block precedes JSX AND follows an earlier JSX block in two separate UI units",
+      "input": "先给结论：<Badge tone=\"success\">已核验</Badge>\n\n再给互动工具：\n:::js\nconst people = state(6);\nconst per = derived(() => Number((120 / people.value).toFixed(2)));\n:::\n<Card><Slider label=\"人数\" min={1} max={10} bind={people} /><Metric label=\"人均\" value={per.value} format=\"currency_cny\" /></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 2,
+        "jsBlockCount": 1,
+        "markdownCount": 2,
+        "distinctBlockScopeCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 315,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 5,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C057",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "attr_expression"
+      ],
+      "description": "Boolean shorthand attribute (elevated, compact, disabled) alongside explicit expressions",
+      "input": "<Card elevated padding=\"sm\"><Button disabled onClick={() => {}}>已禁用</Button></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Button"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 89,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C058",
+      "category": "valid_complete",
+      "coverageTags": [
+        "single_ui",
+        "attr_expression"
+      ],
+      "description": "Comparison operator \">\" inside JSX expression attribute does NOT prematurely terminate opening tag (fixes Baseline A bug)",
+      "input": ":::js\nconst spent = state(140);\nconst cap = 120;\n:::\n<Alert tone={spent.value > cap ? \"danger\" : \"success\"} title=\"预算检查\">{spent.value > cap ? \"已超支\" : \"正常\"}</Alert>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "componentNames": [
+          "Alert"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 181,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C059",
+      "category": "valid_complete",
+      "coverageTags": [
+        "complex_algorithm",
+        "state_init",
+        "derived_state",
+        "event_callback"
+      ],
+      "description": "C01 algorithm: 3-slider fixed 200 CNY locked proportional budget rebalancer with clamp guard",
+      "input": ":::js\nconst TOTAL = 200;\nconst v = state([80, 70, 50]);\nconst lock = state([false, false, false]);\nconst total = derived(() => v.value[0] + v.value[1] + v.value[2]);\nfunction setSlider(i, raw) {\n  if (lock.value[i]) return;\n  const lockedSum = v.value.reduce((s, x, k) => (k !== i && lock.value[k] ? s + x : s), 0);\n  const clamped = Math.max(0, Math.min(TOTAL - lockedSum, Math.round(raw)));\n  const free = [0, 1, 2].filter((k) => k !== i && !lock.value[k]);\n  if (free.length === 0) return;\n  const rem = TOTAL - lockedSum - clamped;\n  const wSum = free.reduce((s, k) => s + v.value[k], 0);\n  const next = [...v.value];\n  next[i] = clamped;\n  let acc = 0;\n  for (let p = 0; p < free.length; p++) {\n    const k = free[p];\n    next[k] = p === free.length - 1 ? rem - acc : (wSum > 0 ? Math.round((v.value[k] / wSum) * rem) : Math.floor(rem / free.length));\n    acc += next[k];\n  }\n  v.value = next;\n}\n:::\n<Card title=\"C01\"><Metric label=\"总计\" value={total.value} /><Slider label=\"S1\" min={0} max={200} value={v.value[0]} onChange={(x) => setSlider(0, x)} /></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "v",
+          "lock"
+        ],
+        "derivedNames": [
+          "total"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 1067,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C060",
+      "category": "valid_complete",
+      "coverageTags": [
+        "complex_algorithm",
+        "derived_state"
+      ],
+      "description": "C02 algorithm: 7-person multi-category heterogeneous split calculator",
+      "input": ":::js\nconst people = [\"甲\", \"乙\", \"丙\", \"丁\", \"戊\", \"己\", \"庚\"];\nconst drinkTotal = state(70);\nconst snackTotal = state(60);\nconst drinkSet = state([0, 1, 2, 3, 4, 5, 6]);\nconst snackSet = state([0, 1, 2, 3]);\nconst shares = derived(() => people.map((name, idx) => {\n  const d = drinkSet.value.includes(idx) ? drinkTotal.value / Math.max(1, drinkSet.value.length) : 0;\n  const s = snackSet.value.includes(idx) ? snackTotal.value / Math.max(1, snackSet.value.length) : 0;\n  return { name, due: Number((d + s).toFixed(2)) };\n}));\n:::\n<Table caption=\"7人分摊\" columns={[{ key: \"name\", label: \"成员\" }, { key: \"due\", label: \"应付\" }]} rows={shares.value} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "drinkTotal",
+          "snackTotal",
+          "drinkSet",
+          "snackSet"
+        ],
+        "derivedNames": [
+          "shares"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 667,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C061",
+      "category": "valid_complete",
+      "coverageTags": [
+        "complex_algorithm",
+        "state_init",
+        "event_callback"
+      ],
+      "description": "C03 algorithm: Undo/Redo history stack plan editor",
+      "input": ":::js\nconst cur = state([\"水\"]);\nconst past = state([]);\nconst future = state([]);\nfunction push(item) {\n  batch(() => { past.value = [...past.value, cur.value]; cur.value = [...cur.value, item]; future.value = []; });\n}\nfunction undo() {\n  if (!past.value.length) return;\n  batch(() => { future.value = [cur.value, ...future.value]; cur.value = past.value[past.value.length - 1]; past.value = past.value.slice(0, -1); });\n}\nfunction redo() {\n  if (!future.value.length) return;\n  batch(() => { past.value = [...past.value, cur.value]; cur.value = future.value[0]; future.value = future.value.slice(1); });\n}\n:::\n<Row><Button onClick={() => push(\"茶\")}>加茶</Button><Button onClick={undo}>撤销</Button><Button onClick={redo}>重做</Button><Text>{cur.value.join(\",\")}</Text></Row>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "cur",
+          "past",
+          "future"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 786,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C062",
+      "category": "valid_complete",
+      "coverageTags": [
+        "complex_algorithm",
+        "derived_state"
+      ],
+      "description": "C04 algorithm: dynamic weighted ranking over 4 frozen catalog SKUs with explicit unit basis",
+      "input": ":::js\nconst skus = [{ t: \"农夫山泉\", p: 2, g: 0 }, { t: \"东方树叶\", p: 5.5, g: 0 }, { t: \"纯牛奶\", p: 18.9, g: 48 }, { t: \"牛肉干\", p: 22.5, g: 36 }];\nconst wP = state(50);\nconst wG = state(50);\nconst board = derived(() => [...skus].map((x) => ({ ...x, s: Number((((22.5 - x.p) / 22.5 * wP.value + (x.g / 48) * wG.value) / Math.max(1, wP.value + wG.value) * 100).toFixed(1)) })).sort((a, b) => b.s - a.s));\n:::\n<Table caption=\"整包装蛋白综合榜\" columns={[{ key: \"t\", label: \"商品\" }, { key: \"s\", label: \"分数\" }]} rows={board.value} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "wP",
+          "wG"
+        ],
+        "derivedNames": [
+          "board"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 561,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C063",
+      "category": "valid_complete",
+      "coverageTags": [
+        "complex_algorithm",
+        "derived_state"
+      ],
+      "description": "H03 algorithm: nonlinear piecewise promo thresholds, discount cap, and shipping cliff ArgMin",
+      "input": ":::js\nconst raw = state(220);\nconst best = derived(() => {\n  const a = raw.value - (raw.value >= 300 ? 65 : 0);\n  const b = raw.value - (raw.value >= 200 ? Math.min(35, raw.value * 0.15) : 0);\n  const payA = a + (a < 120 ? 6 : 0);\n  const payB = b + (b < 120 ? 6 : 0);\n  return Number(Math.min(payA, payB).toFixed(2));\n});\n:::\n<Card><Slider label=\"原价\" min={50} max={400} bind={raw} /><Metric label=\"最优实付\" value={best.value} format=\"currency_cny\" /></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "raw"
+        ],
+        "derivedNames": [
+          "best"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 467,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "none"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C064",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "error_recovery"
+      ],
+      "description": "Forbidden NUL byte (U+0000) in document triggers IUI-E101",
+      "input": "前置文字\u0000后续",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E101",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 19,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C065",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "delimiter_conflict",
+        "error_recovery"
+      ],
+      "description": "Stray closing \":::\" outside a JS block emits IUI-E102 while preserving surrounding Markdown",
+      "input": "合法开头\n\n:::\n\n合法结尾",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E102",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "ErrorNode",
+          "Markdown"
+        ],
+        "markdownCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 31,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 2
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C066",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "delimiter_conflict",
+        "error_recovery"
+      ],
+      "description": "Unescaped legacy :::iui / :::end delimiters rejected with IUI-E102",
+      "input": ":::iui\nroot = Col([])\n:::end",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E102",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 2
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 28,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C067",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "delimiter_conflict",
+        "multi_scope"
+      ],
+      "description": "Invalid :::js header scope value scope=\"global\" rejected with IUI-E102",
+      "input": ":::js scope=\"global\"\nconst x = state(1);\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E102",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 44,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C068",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "incomplete_jsx"
+      ],
+      "description": "Unclosed JSX element at EOF_NORMAL rejected with IUI-E201",
+      "input": "<Card title=\"未闭合\"><Text>半截",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E201",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 2
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 36,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C069",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "incomplete_jsx"
+      ],
+      "description": "Unclosed JSX opening tag attribute string at EOF_NORMAL rejected with IUI-E201",
+      "input": "<Card title=\"未闭合引号",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E201",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 28,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C070",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "jsx_nesting"
+      ],
+      "description": "JSX tag mismatch (<Card><Text>Hi</Row></Card>) rejected with IUI-E202",
+      "input": "<Card><Text>Hi</Row></Card>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E202",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 27,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C071",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "jsx_nesting"
+      ],
+      "description": "JSXFragment closed with named tag (</Card> instead of </>) rejected with IUI-E202",
+      "input": "<><Text>A</Text></Card>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E202",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 23,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C072",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "error_recovery"
+      ],
+      "description": "Unknown component <CampusSuperMagicBox /> rejected with IUI-E203",
+      "input": "<CampusSuperMagicBox />",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E203",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 23,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C073",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "error_recovery"
+      ],
+      "description": "Raw lowercase HTML <div> inside JSX rejected with IUI-E203",
+      "input": "<Card><div>raw dom</div></Card>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E203",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 31,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C074",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "jsx_nesting"
+      ],
+      "description": "Non-SVG child <Button> inside <Svg> container rejected with IUI-E203",
+      "input": "<Svg viewBox=\"0 0 100 100\"><Button onClick={() => {}}>非法</Button></Svg>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E203",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 75,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C075",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "error_recovery"
+      ],
+      "description": "Unknown component prop sparkle=\"yes\" on <Card> rejected with IUI-E204",
+      "input": "<Card sparkle=\"yes\"><Text>A</Text></Card>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E204",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 41,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C076",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "unauthorized_capability"
+      ],
+      "description": "Disallowed universal DOM/HTML props (style, className, dangerouslySetInnerHTML, javaMethod) rejected with IUI-E204",
+      "input": "<Card style=\"color:red\" className=\"hack\" dangerouslySetInnerHTML=\"<b>x</b>\" javaMethod=\"confirmOrder\"><Text>A</Text></Card>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E204",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 4
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 123,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C077",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "attr_expression"
+      ],
+      "description": "JSX spread attributes {...props} rejected with IUI-E204",
+      "input": ":::js\nconst p = { title: \"A\" };\n:::\n<Card {...p}><Text>Hi</Text></Card>",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E204",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 71,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C078",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "authority_boundary"
+      ],
+      "description": "Missing required business prop skuRef on <AuthoritativeItem> rejected with IUI-E204 (no fake default)",
+      "input": "<AuthoritativeItem quantity={2} />",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E204",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 34,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C079",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "error_recovery"
+      ],
+      "description": "Invalid static enum prop value variant=\"neon\" on <Button> rejected with IUI-E204",
+      "input": "<Button variant=\"neon\" onClick={() => {}}>点击</Button>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E204",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 57,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C080",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "error_recovery"
+      ],
+      "description": "Duplicate attribute variant on <Button> rejected with IUI-E205",
+      "input": "<Button variant=\"primary\" variant=\"ghost\" onClick={() => {}}>重复</Button>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E205",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 76,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C081",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "event_callback"
+      ],
+      "description": "Unsupported event on Card, string literal event, and non-function expression event rejected with IUI-E206",
+      "input": "<Stack><Card onClick={() => {}} /><Button onClick=\"bad()\">A</Button><Button onClick={123}>B</Button></Stack>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E206",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 3
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 108,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C082",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "dynamic_list_key"
+      ],
+      "description": "Duplicate literal sibling key=\"dup\" under the same parent <Stack> rejected with IUI-E207",
+      "input": "<Stack><Card key=\"dup\"><Text>1</Text></Card><Card key=\"dup\"><Text>2</Text></Card></Stack>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E207",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 89,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C083",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "multi_scope",
+        "attr_expression"
+      ],
+      "description": "Undeclared identifier ghostVar inside JSX expression rejected with IUI-E301",
+      "input": "<Text>{ghostVar + 1}</Text>",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E301",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 27,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C084",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "multi_scope",
+        "state_init"
+      ],
+      "description": "Duplicate declaration in same scope and shadowing document-scope state rejected with IUI-E302",
+      "input": ":::js scope=\"document\"\nconst shared = state(10);\n:::\n:::js\nconst shared = state(20);\n:::\n:::js\nconst x = 1;\nconst x = 2;\n:::",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E302",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 2
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 124,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C085",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "multi_scope",
+        "same_var_isolation"
+      ],
+      "description": "Cross-block reference to sibling block private state rejected specifically with IUI-E303",
+      "input": "一：\n:::js\nconst secretCount = state(3);\n:::\n<Text>{secretCount.value}</Text>\n\n二：\n<Text>{secretCount.value}</Text>",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E303",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 120,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 4,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 4
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C086",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "state_init",
+        "derived_state"
+      ],
+      "description": "Writing to read-only derived, non-serializable function state(), and nested state() rejected with IUI-E304",
+      "input": ":::js\nconst badFn = state(() => 1);\nconst base = state(2);\nconst ro = derived(() => base.value * 2);\nfunction oops() { ro.value = 99; const inner = state(0); return inner; }\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E304",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 3
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 177,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C087",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "derived_state"
+      ],
+      "description": "Side effect inside derived() (mutating .value or calling mutating helper) rejected with IUI-E305",
+      "input": ":::js\nconst n = state(0);\nconst arr = state([1, 2]);\nfunction bump() { n.value++; }\nconst illegal1 = derived(() => { n.value = 5; return n.value; });\nconst illegal2 = derived(() => { arr.value.push(3); bump(); return arr.value.length; });\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E305",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 3
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 242,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C088",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "derived_state"
+      ],
+      "description": "Circular derived() dependency (a -> b -> a) rejected with IUI-E306",
+      "input": ":::js\nconst a = derived(() => b.value + 1);\nconst b = derived(() => a.value + 1);\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E306",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 85,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C089",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "unauthorized_capability"
+      ],
+      "description": "Disallowed JS syntax (var, async function, class) rejected with IUI-E401",
+      "input": ":::js\nvar legacy = 1;\nasync function load() { return 2; }\nclass BoxModel {}\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E401",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 3
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 79,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C090",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "unauthorized_capability"
+      ],
+      "description": "Forbidden runtime globals (eval, Function, fetch, window, localStorage) rejected with IUI-E402",
+      "input": ":::js\nconst a = eval(\"1+1\");\nconst b = Function(\"return 2\");\nconst c = fetch(\"/api/orders\");\nconst d = window.location;\nconst e = localStorage.getItem(\"tok\");\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E402",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 5
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 162,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C091",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "unauthorized_capability"
+      ],
+      "description": "Prototype tampering & reflection (__proto__, [\"constructor\"], Proxy, Object.setPrototypeOf) rejected with IUI-E403",
+      "input": ":::js\nconst obj = { \"__proto__\": { polluted: true } };\nconst c = obj[\"constructor\"];\nconst p = new Proxy(obj, {});\nObject.setPrototypeOf(obj, null);\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E403",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 4
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 152,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C092",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "unauthorized_capability",
+        "authority_boundary"
+      ],
+      "description": "Direct transaction write (host.confirmOrder / java.checkout) and disabled <HtmlSandbox> rejected with IUI-E404",
+      "input": ":::js\nfunction hack() { host.confirmOrder(\"p1\"); java.checkout(); }\n:::\n<HtmlSandbox title=\"unapproved\" srcDoc=\"<p>hi</p>\" />",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E404",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 3
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 125,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C093",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "unauthorized_capability",
+        "error_recovery"
+      ],
+      "description": "Disallowed raw active HTML (<script>, <iframe>) in Markdown isolated with IUI-E405 while preserving valid prose",
+      "input": "安全段落\n\n<script>alert(1)</script>\n\n<iframe src=\"https://evil.test\"></iframe>\n\n结束段落",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E405",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 2
+        }
+      ],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "ErrorNode",
+          "ErrorNode",
+          "Markdown"
+        ],
+        "markdownCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 96,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 2
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C094",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "resource_declaration",
+        "authority_boundary"
+      ],
+      "description": "Invalid resource kind and arbitrary external URL inside resource() rejected with IUI-E406",
+      "input": ":::js\nconst badKind = resource(\"http.get\", { path: \"/secret\" });\nconst badUrl = resource(\"media.product_image\", { url: \"https://tracker.evil/pixel.png\" });\n:::",
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E406",
+          "severity": "error",
+          "recoverable": true,
+          "minCount": 2
+        }
+      ],
+      "expectedAstAssertions": {
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 159,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C095",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "depth_limit",
+        "error_recovery"
+      ],
+      "description": "Exceeding maxJsxDepth (Sample #67 defense) isolates offending block with IUI-E502 while preserving Block 1",
+      "input": "<Card><Text>健康块1</Text></Card>\n\n<Stack><Stack><Stack><Stack><Stack><Text>过深</Text></Stack></Stack></Stack></Stack></Stack>",
+      "resourceLimitsOverride": {
+        "maxJsxDepth": 4
+      },
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E502",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 132,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C096",
+      "category": "invalid_complete",
+      "coverageTags": [
+        "node_limit"
+      ],
+      "description": "Exceeding maxDocumentBytes triggers unrecoverable whole-document rejection IUI-E504",
+      "input": "<Card><Text>这是一段超过测试上限32字节的文档内容</Text></Card>",
+      "resourceLimitsOverride": {
+        "maxDocumentBytes": 32
+      },
+      "expectedStatus": "REJECTED",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E504",
+          "severity": "error",
+          "recoverable": false
+        }
+      ],
+      "expectedAstAssertions": {},
+      "expectedSourceSpans": {
+        "totalBytes": 79,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 0,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "whole_document_reject"
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C097",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "markdown_fenced_code",
+        "pure_markdown"
+      ],
+      "description": "Streaming unclosed Markdown fenced code block transitions from PREVIEWABLE to COMMITTED",
+      "input": "代码：\n```js\nconst a = 1;\n```\n完成。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0,
+        "jsBlockCount": 0
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 42,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "代码：\n```js\nconst a = 1;",
+      "continuation": "\n```\n完成。",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "MARKDOWN_UNCLOSED_FENCE",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "uiBlockCount": 0,
+        "jsBlockCount": 0
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C098",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "markdown_inline_code",
+        "pure_markdown"
+      ],
+      "description": "Streaming unclosed Markdown inline code span transitions cleanly to COMMITTED",
+      "input": "使用 `<Card />` 即可。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown"
+        ],
+        "uiBlockCount": 0
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 27,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "使用 `<Card",
+      "continuation": " />` 即可。",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "MARKDOWN_INLINE",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 0
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 0,
+        "jsBlockCount": 0
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C099",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "delimiter_conflict",
+        "incomplete_js"
+      ],
+      "description": "Partial JS delimiter \":::j\" at stream tail held as DELIMITER_PREFIX until completed",
+      "input": "引导文字\n\n:::js\nconst n = state(1);\n:::\n<Text>{n.value}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 66,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 3,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "引导文字\n\n:::j",
+      "continuation": "s\nconst n = state(1);\n:::\n<Text>{n.value}</Text>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "DELIMITER_PREFIX",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 1,
+        "diagnosticCodes": [
+          "IUI-I002"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C100",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "delimiter_conflict",
+        "incomplete_jsx"
+      ],
+      "description": "Partial lone \"<\" at stream tail held as DELIMITER_PREFIX until component tag arrives",
+      "input": "状态：<Badge tone=\"success\">正常</Badge>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 45,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "状态：<",
+      "continuation": "Badge tone=\"success\">正常</Badge>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "DELIMITER_PREFIX",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 1,
+        "diagnosticCodes": [
+          "IUI-I002"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 0
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C101",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx"
+      ],
+      "description": "Unclosed JSX opening tag previews Card and preserves exact nodeId upon completion",
+      "input": "<Card title=\"预算\"><Text>200元</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 47,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Card title=\"预算\"",
+      "continuation": "><Text>200元</Text></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I003"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C102",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx"
+      ],
+      "description": "Unclosed JSX attribute string omits incomplete title (zero fabrication) until closed",
+      "input": "<Card title=\"宿舍采购方案\"><Text>就绪</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 59,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Card title=\"宿舍采购",
+      "continuation": "方案\"><Text>就绪</Text></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ATTR_STRING",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I003"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C103",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx",
+        "attr_expression"
+      ],
+      "description": "Unclosed JSX attribute expression defers execution (DEFERRED_INCOMPLETE) until closing brace arrives",
+      "input": ":::js\nconst b = state(100);\n:::\n<Slider label=\"预算\" min={0} max={200} value={b.value + 10} onChange={(v) => { b.value = v; }} />",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 131,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst b = state(100);\n:::\n<Slider label=\"预算\" min={0} max={200} value={b.value + ",
+      "continuation": "10} onChange={(v) => { b.value = v; }} />",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C104",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx",
+        "event_callback"
+      ],
+      "description": "Unclosed event handler expression on <Button> is strictly DEFERRED_INCOMPLETE (never fabricated)",
+      "input": ":::js\nconst n = state(0);\n:::\n<Button onClick={() => n.value++}>加一</Button>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 79,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst n = state(0);\n:::\n<Button onClick={() => n.",
+      "continuation": "value++}>加一</Button>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C105",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx",
+        "attr_expression"
+      ],
+      "description": "Unclosed JSX child expression emits PendingNode and defers execution until closed",
+      "input": ":::js\nconst total = state(88);\n:::\n<Text>合计：{total.value}元</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 73,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst total = state(88);\n:::\n<Text>合计：{total.",
+      "continuation": "value}元</Text>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C106",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx",
+        "jsx_nesting"
+      ],
+      "description": "JSX children mid-stream: first child committed, outer Stack synthetically auto-closed with stable identity",
+      "input": "<Stack><Text>第一行</Text><Text>第二行</Text></Stack>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Stack",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 59,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Stack><Text>第一行</Text>",
+      "continuation": "<Text>第二行</Text></Stack>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I003"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C107",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx",
+        "jsx_nesting"
+      ],
+      "description": "Four nested unclosed JSX tags auto-close cleanly during streaming and preserve all identities on close",
+      "input": "<Card><Stack><Row><Badge>热销</Badge></Row></Stack></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Stack",
+          "Row",
+          "Badge"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 60,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Card><Stack><Row><Badge>热销",
+      "continuation": "</Badge></Row></Stack></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I003"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C108",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx"
+      ],
+      "description": "Unclosed JSXFragment auto-closes during streaming and settles to COMMITTED on </>",
+      "input": "<><Text>前项</Text><Text>后项</Text></>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JSXFragment"
+        ],
+        "uiBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 43,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<><Text>前项</Text>",
+      "continuation": "<Text>后项</Text></>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I003"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C109",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_js"
+      ],
+      "description": "Unclosed JS function body inside :::js is PENDING and strictly DEFERRED_INCOMPLETE",
+      "input": ":::js\nconst x = state(2);\nfunction calc(k) {\n  return k * x.value;\n}\n:::\n<Text>{calc(3)}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 95,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst x = state(2);\nfunction calc(k) {\n  return k * ",
+      "continuation": "x.value;\n}\n:::\n<Text>{calc(3)}</Text>",
+      "intermediateExpectation": {
+        "status": "PENDING",
+        "pendingTailKind": "JS_UNCLOSED_BLOCK",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C110",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_js"
+      ],
+      "description": "Unclosed JS double-quoted string inside :::js reports JS_UNCLOSED_STRING and defers execution",
+      "input": ":::js\nconst label = \"东区超市直供\";\n:::\n<Text>{label}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 66,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst label = \"东区超市",
+      "continuation": "直供\";\n:::\n<Text>{label}</Text>",
+      "intermediateExpectation": {
+        "status": "PENDING",
+        "pendingTailKind": "JS_UNCLOSED_STRING",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C111",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_js",
+        "template_literal"
+      ],
+      "description": "Unclosed JS template literal inside :::js reports JS_UNCLOSED_TEMPLATE and defers execution",
+      "input": ":::js\nconst n = state(3);\nconst msg = derived(() => `共 ${n.value} 瓶`);\n:::\n<Text>{msg.value}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 103,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst n = state(3);\nconst msg = derived(() => `共 ${n.value",
+      "continuation": "} 瓶`);\n:::\n<Text>{msg.value}</Text>",
+      "intermediateExpectation": {
+        "status": "PENDING",
+        "pendingTailKind": "JS_UNCLOSED_TEMPLATE",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C112",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_js",
+        "comments"
+      ],
+      "description": "Unclosed JS block comment inside :::js reports JS_UNCLOSED_COMMENT and defers execution",
+      "input": ":::js\n/* 正在计算预算逻辑 */\nconst b = state(50);\n:::\n<Text>{b.value}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 84,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\n/* 正在计算预算",
+      "continuation": "逻辑 */\nconst b = state(50);\n:::\n<Text>{b.value}</Text>",
+      "intermediateExpectation": {
+        "status": "PENDING",
+        "pendingTailKind": "JS_UNCLOSED_COMMENT",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C113",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "js_jsx_interleaving",
+        "incomplete_jsx"
+      ],
+      "description": "Completed :::js immediately followed by streaming unclosed <Card> commits JS early while previewing JSX",
+      "input": ":::js\nconst qty = state(2);\n:::\n<Card title=\"快选\"><Text>数量:{qty.value}</Text><Button onClick={() => qty.value++}>+1</Button></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 138,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst qty = state(2);\n:::\n<Card title=\"快选\"><Text>数量:{qty.value}</Text>",
+      "continuation": "<Button onClick={() => qty.value++}>+1</Button></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C114",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "markdown_ui_interleaving"
+      ],
+      "description": "Completed <Card> immediately followed by streaming Markdown commits UI block immediately",
+      "input": "<Card><Text>已完成工具</Text></Card>\n\n后续解释正在继续输出完整结论。",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JSXElement",
+          "Markdown"
+        ],
+        "uiBlockCount": 1,
+        "markdownCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 88,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Card><Text>已完成工具</Text></Card>\n\n后续解释正在",
+      "continuation": "继续输出完整结论。",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "NONE",
+        "jsExecutionForbidden": false,
+        "minCommittedNodes": 1
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 0
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C115",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "multi_ui",
+        "markdown_ui_interleaving",
+        "incomplete_jsx"
+      ],
+      "description": "Block 1 fully committed and interactive while Block 2 is still streaming unclosed",
+      "input": ":::js\nconst a = state(1);\n:::\n<Card><Button onClick={() => a.value++}>A:{a.value}</Button></Card>\n\n第二部分：\n<Card><Text>生成中...</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 2,
+        "jsBlockCount": 1,
+        "markdownCount": 1,
+        "distinctBlockScopeCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 153,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 4,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst a = state(1);\n:::\n<Card><Button onClick={() => a.value++}>A:{a.value}</Button></Card>\n\n第二部分：\n<Card><Text>生成中",
+      "continuation": "...</Text></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 3
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 2,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C116",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "zero_newline",
+        "incomplete_jsx",
+        "event_callback"
+      ],
+      "description": "Zero-newline continuous streaming prefix with incomplete event handler transitions cleanly to COMMITTED",
+      "input": ":::js const n = state(0); :::<Button onClick={() => n.value++}>Go:{n.value}</Button>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "JavaScriptBlock",
+          "JSXElement"
+        ],
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 84,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js const n = state(0); :::<Button onClick={() => n.",
+      "continuation": "value++}>Go:{n.value}</Button>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C117",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_jsx"
+      ],
+      "description": "Partial JSX closing tag \"</Te\" mid-stream auto-closes cleanly and finishes without mismatch error",
+      "input": "<Card><Text>完成</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 32,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Card><Text>完成</Te",
+      "continuation": "xt></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C118",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "comments",
+        "incomplete_jsx"
+      ],
+      "description": "Unclosed JSX comment {/* ... inside streaming Card resolves cleanly upon closure",
+      "input": "<Card>{/* 正在编写注释 */}<Text>正文</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 58,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Card>{/* 正在编写注释",
+      "continuation": " */}<Text>正文</Text></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C119",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "resource_declaration",
+        "incomplete_jsx"
+      ],
+      "description": "resource() inside closed :::js is ready for early server prefetch before following JSX closes",
+      "input": ":::js\nconst img = resource(\"media.product_image\", { skuId: \"sku_water_550\" });\n:::\n<Card title=\"预览\"><ResourceView resource={img} alt=\"矿泉水\" /></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "resourceKinds": [
+          "media.product_image"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 158,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst img = resource(\"media.product_image\", { skuId: \"sku_water_550\" });\n:::\n<Card title=\"预览\"><ResourceView resource={img}",
+      "continuation": " alt=\"矿泉水\" /></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C120",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "multi_scope",
+        "multi_ui",
+        "incomplete_jsx"
+      ],
+      "description": "Document-scope JS + Block 1 committed while Block 2 reading shared state is streaming",
+      "input": ":::js scope=\"document\"\nconst shared = state(100);\n:::\n<Slider label=\"共享\" min={0} max={200} bind={shared} />\n\n看板：\n<Card><Metric label=\"值\" value={shared.value} /></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 2,
+        "jsBlockCount": 1,
+        "documentScopeSymbols": [
+          "shared"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 179,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 4,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js scope=\"document\"\nconst shared = state(100);\n:::\n<Slider label=\"共享\" min={0} max={200} bind={shared} />\n\n看板：\n<Card><Metric label=\"值\" value={shared.",
+      "continuation": "value} /></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+        "jsExecutionForbidden": true,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 3
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 2,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C121",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "error_recovery",
+        "incomplete_js"
+      ],
+      "description": "Stream reaches EOF_TRUNCATED_TOKEN_LIMIT inside Block 2 JS: Block 1 preserved, Block 2 blocked with IUI-E501",
+      "input": "已提交说明\n\n<Badge tone=\"brand\">就绪</Badge>\n\n:::js\nconst broken = state(",
+      "streamTermination": "EOF_TRUNCATED_TOKEN_LIMIT",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E501",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "allJsExecutionEligibility": [
+          "BLOCKED_INVALID"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 80,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 2
+      },
+      "prefix": "已提交说明\n\n<Badge tone=\"brand\">就绪</Badge>\n\n:::js\nconst broken = state(",
+      "continuation": "",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JS_UNCLOSED_BLOCK",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 2,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "RECOVERABLE",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C122",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "error_recovery",
+        "incomplete_jsx"
+      ],
+      "description": "Stream suffers EOF_ABORTED_NETWORK inside Block 2 JSX: Block 1 preserved, Block 2 emits IUI-E501",
+      "input": "<Card><Text>块1完整</Text></Card>\n\n<Card><Text>断流半截",
+      "streamTermination": "EOF_ABORTED_NETWORK",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E501",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {
+        "uiBlockCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 62,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 1
+      },
+      "prefix": "<Card><Text>块1完整</Text></Card>\n\n<Card><Text>断流半截",
+      "continuation": "",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1
+      },
+      "finalExpectation": {
+        "status": "RECOVERABLE",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 2,
+        "jsBlockCount": 0
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C123",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "error_recovery",
+        "multi_ui"
+      ],
+      "description": "Local error in Block 2 (<GhostComp/>) stays isolated while Block 1 and Block 3 commit cleanly",
+      "input": "<Card><Text>块1健康</Text></Card>\n\n<GhostComp />\n\n<Card><Text>块3健康</Text></Card>",
+      "expectedStatus": "RECOVERABLE",
+      "expectedDiagnostics": [
+        {
+          "code": "IUI-E203",
+          "severity": "error",
+          "recoverable": true
+        }
+      ],
+      "expectedAstAssertions": {
+        "uiBlockCount": 3
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 89,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "local_block_isolation",
+        "preservedCommittedBlocksMin": 2
+      },
+      "prefix": "<Card><Text>块1健康</Text></Card>\n\n<GhostComp />\n\n<Card><Text>块3",
+      "continuation": "健康</Text></Card>",
+      "intermediateExpectation": {
+        "status": "RECOVERABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 1
+      },
+      "finalExpectation": {
+        "status": "RECOVERABLE",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "uiBlockCount": 3,
+        "jsBlockCount": 0
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C124",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "utf8_chinese",
+        "emoji",
+        "utf8_cross_byte_split"
+      ],
+      "description": "Chinese and 4-byte emoji inside streaming JSX preserves exact UTF-8 byte spans across completion",
+      "input": "<Card title=\"预算🚀\"><Text>校园采购🧋已就绪</Text></Card>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "componentNames": [
+          "Card",
+          "Text"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 70,
+        "hasBom": false,
+        "lineEndingStyle": "none"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 1,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "<Card title=\"预算🚀\"><Text>校园采购🧋",
+      "continuation": "已就绪</Text></Card>",
+      "intermediateExpectation": {
+        "status": "PREVIEWABLE",
+        "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+        "jsExecutionForbidden": false,
+        "hasSyntheticAutoClose": true,
+        "minCommittedNodes": 0
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "hasSyntheticAutoClose": false,
+        "identityPreservedForPreviewedNodes": true,
+        "uiBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C125",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "crlf",
+        "multi_ui"
+      ],
+      "description": "Streaming multi-UI document split precisely between \\r and \\n of CRLF line break",
+      "input": "段一\r\n<Badge>A</Badge>\r\n段二\r\n<Badge>B</Badge>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "topLevelTypes": [
+          "Markdown",
+          "JSXElement",
+          "Markdown",
+          "JSXElement"
+        ],
+        "uiBlockCount": 2,
+        "markdownCount": 2
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 50,
+        "hasBom": false,
+        "lineEndingStyle": "crlf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 4,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": "段一\r\n<Badge>A</Badge>\r",
+      "continuation": "\n段二\r\n<Badge>B</Badge>",
+      "intermediateExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "jsExecutionForbidden": false,
+        "minCommittedNodes": 2
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 2,
+        "jsBlockCount": 0
+      },
+      "specVersion": "1.0.0"
+    },
+    {
+      "id": "IUI-C126",
+      "category": "streaming_prefix",
+      "coverageTags": [
+        "incomplete_js",
+        "delimiter_conflict"
+      ],
+      "description": "Streaming :::js block containing \":::\" inside string literal stays JS_UNCLOSED_BLOCK until real outer \":::\" arrives",
+      "input": ":::js\nconst tricky = \"inner ::: marker\";\nconst v = state(42);\n:::\n<Text>{tricky + v.value}</Text>",
+      "expectedStatus": "COMMITTED",
+      "expectedDiagnostics": [],
+      "expectedAstAssertions": {
+        "uiBlockCount": 1,
+        "jsBlockCount": 1,
+        "stateNames": [
+          "v"
+        ]
+      },
+      "expectedSourceSpans": {
+        "totalBytes": 97,
+        "hasBom": false,
+        "lineEndingStyle": "lf"
+      },
+      "expectedCommitBoundary": {
+        "minCommittedNodes": 2,
+        "pendingTailKind": "NONE"
+      },
+      "expectedRecovery": {
+        "mode": "streaming_preview"
+      },
+      "prefix": ":::js\nconst tricky = \"inner ::: marker\";\nconst v = state(",
+      "continuation": "42);\n:::\n<Text>{tricky + v.value}</Text>",
+      "intermediateExpectation": {
+        "status": "PENDING",
+        "pendingTailKind": "JS_UNCLOSED_BLOCK",
+        "jsExecutionForbidden": true,
+        "minCommittedNodes": 0,
+        "diagnosticCodes": [
+          "IUI-I004"
+        ]
+      },
+      "finalExpectation": {
+        "status": "COMMITTED",
+        "pendingTailKind": "NONE",
+        "uiBlockCount": 1,
+        "jsBlockCount": 1
+      },
+      "specVersion": "1.0.0"
+    }
+  ]
+}

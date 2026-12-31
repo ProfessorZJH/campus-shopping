@@ -1,0 +1,583 @@
+{
+  "specVersion": "1.0.0",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "sourceDigest": {
+    "algorithm": "sha256",
+    "fileCount": 19,
+    "digest": "bc2ccebea8c2a23e95c3c28e7dc2684b66bc832768742399975a78c81f911f27"
+  },
+  "dependencyVersions": {
+    "node": "v22.16.0",
+    "acorn": "8.14.1",
+    "acorn-jsx": "5.3.2",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  },
+  "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_exhaustive_prefix_tests.mjs",
+  "generatedAtUtc": "2026-12-31T15:19:05.634Z",
+  "unverifiedScope": [
+    "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
+    "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",
+    "Phase 04 custom Reconciler runtime state preservation, focus/scroll preservation & live DOM diffing",
+    "Phase 05 Vue 3 / SwiftUI / Compose native atomic UI component rendering & visual themes",
+    "Phase 06-07 real LLM streaming generation & live browser early-interaction benchmarks",
+    "Phase 08 isolated HTML sandbox runtime (HtmlSandbox remains statically disabled in v1.0)",
+    "Phase 09-12 formal Campus Shopping Java/Python/MySQL production integration & end-to-end acceptance"
+  ],
+  "reportKind": "exhaustive-valid-prefix-tests",
+  "allPassed": true,
+  "scopeNotice": "Proves intermediate streaming prefix correctness, lexical boundary confirmation, UTF-8 byte holdback, and negative rejection on the Phase 01 offline reference recognizer ONLY. Does NOT claim Phase 02 O(delta-n) incremental compiler performance or Phase 04 browser DOM state preservation.",
+  "sampleCounts": {
+    "totalPrefixesEvaluatedAcrossABC": 95319,
+    "A_jsUtf16_examples12": 16011,
+    "A_jsUtf16_validCorpus63": 14635,
+    "B_unicodeCodePoint_examples12": 16011,
+    "B_unicodeCodePoint_validCorpus63": 14628,
+    "C_utf8RawBytes_examples12": 18244,
+    "C_utf8RawBytes_validCorpus63": 15790,
+    "D_minimalBoundaryPositives": 7,
+    "E_negativeControlChecks": 18,
+    "skipped": 0
+  },
+  "beforeAfterComparison": {
+    "examples12JsUtf16": {
+      "totalPrefixes": 16011,
+      "beforePrematureErrorPrefixes": 425,
+      "afterPrematureErrorPrefixes": 0,
+      "beforeByCode": {
+        "IUI-E203": 382,
+        "IUI-E101": 42,
+        "IUI-E102": 1
+      },
+      "beforeByCodeDiagInstances": {
+        "IUI-E203": 402,
+        "IUI-E101": 42,
+        "IUI-E102": 1
+      },
+      "afterByCode": {},
+      "perExample": {
+        "EX01": {
+          "totalPrefixes": 116,
+          "beforeErrors": 0,
+          "afterErrors": 0
+        },
+        "EX02": {
+          "totalPrefixes": 836,
+          "beforeErrors": 38,
+          "afterErrors": 0
+        },
+        "EX03": {
+          "totalPrefixes": 2052,
+          "beforeErrors": 23,
+          "afterErrors": 0
+        },
+        "EX04": {
+          "totalPrefixes": 2932,
+          "beforeErrors": 55,
+          "afterErrors": 0
+        },
+        "EX05": {
+          "totalPrefixes": 1676,
+          "beforeErrors": 38,
+          "afterErrors": 0
+        },
+        "EX06": {
+          "totalPrefixes": 1709,
+          "beforeErrors": 26,
+          "afterErrors": 0
+        },
+        "EX07": {
+          "totalPrefixes": 1877,
+          "beforeErrors": 30,
+          "afterErrors": 0
+        },
+        "EX08": {
+          "totalPrefixes": 1290,
+          "beforeErrors": 74,
+          "afterErrors": 0
+        },
+        "EX09": {
+          "totalPrefixes": 994,
+          "beforeErrors": 49,
+          "afterErrors": 0
+        },
+        "EX10": {
+          "totalPrefixes": 261,
+          "beforeErrors": 19,
+          "afterErrors": 0
+        },
+        "EX11": {
+          "totalPrefixes": 321,
+          "beforeErrors": 0,
+          "afterErrors": 0
+        },
+        "EX12": {
+          "totalPrefixes": 1947,
+          "beforeErrors": 73,
+          "afterErrors": 0
+        }
+      }
+    }
+  },
+  "streamingCredibilityDimensions": {
+    "A_finalInputEquivalence": "Verified separately in node_validation_report.json (12 examples x 5 chunkings = 60 runs + 126 corpus x 5 chunkings = 630 runs); proves byte-decoding & final canonical AST invariance ONLY.",
+    "B_intermediatePrefixSemanticCorrectness": {
+      "totalPrefixes": 95319,
+      "prematureErrorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "internalSourceLeaks": 0,
+      "passed": true
+    },
+    "C_commitBoundaryMonotonicity": {
+      "totalPrefixesChecked": 95319,
+      "commitRegressions": 0,
+      "passed": true
+    },
+    "D_confirmedIdentityStability": {
+      "totalPrefixesChecked": 95319,
+      "identityDrifts": 0,
+      "passed": true
+    },
+    "E_incompleteJsExecutionEligibility": {
+      "totalPrefixesChecked": 95319,
+      "illegalEligibleViolations": 0,
+      "passed": true
+    },
+    "F_utf8HalfCharHandling": {
+      "totalRawUtf8BytePrefixes": 34034,
+      "midMultibyteCharCutsObserved": 3395,
+      "validHoldbacksWithI001": 3395,
+      "replacementCharUfffdLeaks": 0,
+      "passed": true
+    },
+    "G_completedInvalidRejection": {
+      "totalNegativeControlRuns": 18,
+      "passedRuns": 18,
+      "failedRuns": 0,
+      "passed": true
+    }
+  },
+  "breakdown": {
+    "A_jsUtf16_examples12": {
+      "sourceCount": 12,
+      "totalPrefixes": 16011,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "errorCodeCounts": {},
+      "failedSamples": []
+    },
+    "A_jsUtf16_validCorpus63": {
+      "sourceCount": 63,
+      "totalPrefixes": 14635,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "errorCodeCounts": {},
+      "failedSamples": []
+    },
+    "B_unicodeCodePoint_examples12": {
+      "sourceCount": 12,
+      "totalPrefixes": 16011,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "errorCodeCounts": {},
+      "failedSamples": []
+    },
+    "B_unicodeCodePoint_validCorpus63": {
+      "sourceCount": 63,
+      "totalPrefixes": 14628,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "errorCodeCounts": {},
+      "failedSamples": []
+    },
+    "C_utf8RawBytes_examples12": {
+      "sourceCount": 12,
+      "totalPrefixes": 18244,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 2233,
+      "utf8HalfCharValidHoldbacks": 2233,
+      "utf8ReplacementCharViolations": 0,
+      "errorCodeCounts": {},
+      "failedSamples": []
+    },
+    "C_utf8RawBytes_validCorpus63": {
+      "sourceCount": 63,
+      "totalPrefixes": 15790,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 1162,
+      "utf8HalfCharValidHoldbacks": 1162,
+      "utf8ReplacementCharViolations": 0,
+      "errorCodeCounts": {},
+      "failedSamples": []
+    }
+  },
+  "minimalBoundaryPositives": [
+    {
+      "id": "BND-POS-01",
+      "input": "<But",
+      "expectedStatus": "PENDING",
+      "expectedPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "expectedBoundaryState": "IDENTIFIER_IN_PROGRESS",
+      "passed": true,
+      "actualStatus": "PENDING",
+      "actualPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "actualBoundaryState": "IDENTIFIER_IN_PROGRESS",
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-02",
+      "input": "<Slider min={0} /",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-03",
+      "input": ":::js scope=",
+      "expectedStatus": "PENDING",
+      "expectedPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PENDING",
+      "actualPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-04",
+      "input": ":::js sco",
+      "expectedStatus": "PENDING",
+      "expectedPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PENDING",
+      "actualPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-05",
+      "input": "<Slider min={0} ma",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-06",
+      "input": "<Card><Text>ok</Text></Ca",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-07",
+      "input": "<><Text>ok</Text></",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    }
+  ],
+  "negativeControls": [
+    {
+      "id": "NEG-01_STREAMING",
+      "description": "Completed unknown component self-closing [STREAMING]",
+      "input": "<UnknownWidget />",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-01_EOF_NORMAL",
+      "description": "Completed unknown component self-closing [EOF_NORMAL]",
+      "input": "<UnknownWidget />",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-02_STREAMING",
+      "description": "Completed unknown component delimited by whitespace while streaming [STREAMING]",
+      "input": "<UnknownWidget ",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-02_EOF_NORMAL",
+      "description": "Completed unknown component delimited by whitespace while streaming [EOF_NORMAL]",
+      "input": "<UnknownWidget ",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E201",
+        "IUI-E203"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-03_STREAMING",
+      "description": "Completed unknown property on valid component [STREAMING]",
+      "input": "<Slider unknownProperty={1} />",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-03_EOF_NORMAL",
+      "description": "Completed unknown property on valid component [EOF_NORMAL]",
+      "input": "<Slider unknownProperty={1} />",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-04_STREAMING",
+      "description": "Completed unknown property delimited by \"=\" while streaming [STREAMING]",
+      "input": "<Slider unknownProperty=",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-04_EOF_NORMAL",
+      "description": "Completed unknown property delimited by \"=\" while streaming [EOF_NORMAL]",
+      "input": "<Slider unknownProperty=",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E201",
+        "IUI-E204"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-05_STREAMING",
+      "description": "Completed invalid :::js scope attribute value [STREAMING]",
+      "input": ":::js scope=\"global\"\nconst a = 1;\n:::",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-05_EOF_NORMAL",
+      "description": "Completed invalid :::js scope attribute value [EOF_NORMAL]",
+      "input": ":::js scope=\"global\"\nconst a = 1;\n:::",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-06_STREAMING",
+      "description": "Invalid unquoted :::js scope attribute [STREAMING]",
+      "input": ":::js scope=global",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-06_EOF_NORMAL",
+      "description": "Invalid unquoted :::js scope attribute [EOF_NORMAL]",
+      "input": ":::js scope=global",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102",
+        "IUI-E401"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-07_STREAMING",
+      "description": "Completed mismatched closing tag [STREAMING]",
+      "input": "<Card><Text>hi</Text></Row>",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E202",
+      "actualErrorCodes": [
+        "IUI-E202"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-07_EOF_NORMAL",
+      "description": "Completed mismatched closing tag [EOF_NORMAL]",
+      "input": "<Card><Text>hi</Text></Row>",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E202",
+      "actualErrorCodes": [
+        "IUI-E202"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-08_STREAMING",
+      "description": "Invalid character after \"/\" in JSX open tag (not EOF) [STREAMING]",
+      "input": "<Slider min={0} /x>",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E101",
+      "actualErrorCodes": [
+        "IUI-E101",
+        "IUI-E204"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-08_EOF_NORMAL",
+      "description": "Invalid character after \"/\" in JSX open tag (not EOF) [EOF_NORMAL]",
+      "input": "<Slider min={0} /x>",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E101",
+      "actualErrorCodes": [
+        "IUI-E101",
+        "IUI-E201",
+        "IUI-E204"
+      ],
+      "actualStatus": "REJECTED",
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-09_STREAMING",
+      "description": "Valid Block 1 committed + invalid Block 2 rejected (preserves healthy Block 1) [STREAMING]",
+      "input": "<Card title=\"健康块\"><Text>ok</Text></Card>\n\n<UnknownWidget />",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "actualStatus": "RECOVERABLE",
+      "committedCount": 1,
+      "passed": true
+    },
+    {
+      "id": "NEG-09_EOF_NORMAL",
+      "description": "Valid Block 1 committed + invalid Block 2 rejected (preserves healthy Block 1) [EOF_NORMAL]",
+      "input": "<Card title=\"健康块\"><Text>ok</Text></Card>\n\n<UnknownWidget />",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "actualStatus": "RECOVERABLE",
+      "committedCount": 1,
+      "passed": true
+    }
+  ],
+  "failedSamples": [],
+  "skippedSamples": []
+}

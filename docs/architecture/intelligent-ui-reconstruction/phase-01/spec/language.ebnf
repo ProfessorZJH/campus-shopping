@@ -1,0 +1,262 @@
+(* ============================================================================
+   IUI Language Specification v1.0 (iui-lang/1.0)
+   Formal EBNF Grammar & Lexical Mode Transitions
+   Notation: ISO/IEC 14977-style EBNF with explicit lexical state annotations
+   Attribution: [PROJECT_DECISION] Campus Shopping Phase 01 normative grammar,
+                inspired by OpenAI Intelligent UI's published MDX-like design
+                ([OFFICIAL_FACT]), NOT claimed to be OpenAI internal BNF.
+   ============================================================================ *)
+
+(* ----------------------------------------------------------------------------
+   1. Lexical Modes (Streaming State Machine)
+   ----------------------------------------------------------------------------
+   MODE_MARKDOWN           : Default initial mode. Recognizes GFM prose, fenced
+                             code blocks, inline code spans, backslash escapes,
+                             JS block openers (":::js"), raw HTML tags, and
+                             PascalCase JSX openers ("<" UpperAscii | "<>").
+   MODE_MD_FENCED_CODE     : Inside ``` or ~~~ fenced block (length >= 3).
+                             ALL ":::js", "<Component>", "<>" are literal text
+                             until a matching closing fence at line start.
+   MODE_MD_INLINE_CODE     : Inside N backticks (`...`). ALL delimiters/tags
+                             are literal text until matching N backticks.
+   MODE_JS_HEADER          : Immediately after ":::js" (not followed by IdentPart).
+                             Accepts optional whitespace-separated header attrs:
+                             scope="block" | scope="document" | block="<id>".
+   MODE_JS_BODY            : Inside delimited JS logic block until unquoted,
+                             uncommented ":::". Tracks nested JS strings,
+                             template literals (`...${...}...`), line comments
+                             (//...), block comments (/*...*/), and escapes.
+   MODE_JSX_OPEN_TAG       : Inside "<TagName ...>" or "<TagName .../>".
+                             Tracks attributes, string literals, and nested
+                             "{...}" JS expressions.
+   MODE_JSX_CHILDREN       : Inside "<TagName> ... </TagName>" or "<> ... </>".
+                             Tracks nested JSX elements, fragments, "{...}"
+                             expressions, JSX comments "{/*...*/}", and JSXText.
+   MODE_JSX_EXPR           : Inside "{...}" attribute or child expression.
+                             Tracks JS tokens, nested braces, strings,
+                             templates, comments, and embedded JSX expressions.
+   ---------------------------------------------------------------------------- *)
+
+(* 2. Document Root *)
+Document                = [ UTF8_BOM ], { TopLevelItem }, EOF ;
+
+TopLevelItem            = MarkdownSegment
+                        | JavaScriptBlock
+                        | JSXElement
+                        | JSXFragment
+                        | InvalidBoundaryRecovery ;
+
+(* 3. Markdown Segment (CommonMark 0.31.2 + GFM 0.29-gfm, Raw HTML Disabled) *)
+MarkdownSegment         = MarkdownUnit, { MarkdownUnit } ;
+
+MarkdownUnit            = MarkdownFencedCode
+                        | MarkdownInlineCode
+                        | MarkdownEscape
+                        | MarkdownAutolink
+                        | MarkdownRawHtmlTag
+                        | MarkdownPlainChar ;
+
+MarkdownFencedCode      = FenceOpenBacktick, FenceInfoLine, { FenceBodyChar }, ( FenceCloseBacktick | EOF )
+                        | FenceOpenTilde, FenceInfoLine, { FenceBodyChar }, ( FenceCloseTilde | EOF ) ;
+
+FenceOpenBacktick       = LineStartOptIndent, "`", "`", "`", { "`" } ;
+FenceCloseBacktick      = LineStartOptIndent, "`", "`", "`", { "`" }, { HSpace }, ( LineBreak | EOF ) ;
+FenceOpenTilde          = LineStartOptIndent, "~", "~", "~", { "~" } ;
+FenceCloseTilde         = LineStartOptIndent, "~", "~", "~", { "~" }, { HSpace }, ( LineBreak | EOF ) ;
+FenceInfoLine           = { NonLineBreakChar }, ( LineBreak | EOF ) ;
+FenceBodyChar           = ? any UTF-8 scalar not starting matching FenceClose ? ;
+
+MarkdownInlineCode      = BacktickRun, { InlineCodeChar }, ( MatchingBacktickRun | EOF ) ;
+BacktickRun             = "`", { "`" } ;
+MatchingBacktickRun     = ? exact same count of "`" as opening BacktickRun ? ;
+InlineCodeChar          = ? any UTF-8 scalar not forming MatchingBacktickRun ? ;
+
+MarkdownEscape          = "\", ( ":::js" | ":::" | "<>" | ( "<", UpperAscii ) | "\" | "`" ) ;
+
+MarkdownAutolink        = "<", ( "https://" | "http://" | "mailto:" ), { AutolinkChar }, ">" ;
+AutolinkChar            = ? any non-whitespace UTF-8 scalar except "<" and ">" ? ;
+
+(* Raw lowercase HTML tags in Markdown are NEVER executed:
+   active tags -> diagnostic IUI-E405; benign tags -> escaped text + IUI-W101 *)
+MarkdownRawHtmlTag      = "<", [ "/" ], LowerAscii, { TagNameChar }, { RawHtmlAttrChar }, ">" ;
+RawHtmlAttrChar         = ? any UTF-8 scalar except ">" ? ;
+
+MarkdownPlainChar       = ? any UTF-8 scalar that does NOT begin a valid
+                            JavaScriptBlockOpener, TopLevelJSXOpener,
+                            MarkdownFencedCode, MarkdownInlineCode,
+                            MarkdownEscape, MarkdownAutolink,
+                            MarkdownRawHtmlTag, or stray ":::" close token ? ;
+
+(* 4. Delimited JavaScript Logic Block *)
+JavaScriptBlock         = JsBlockOpen, JsBlockHeader, JsBlockBody, ( JsBlockClose | EOF ) ;
+
+JsBlockOpen             = ":::", "j", "s", ? lookahead NOT IdentPart ? ;
+
+JsBlockHeader           = { HSpace, JsHeaderAttr }, ( LineBreak | HSpace | ? lookahead JsBlockClose ? ) ;
+
+JsHeaderAttr            = "scope", "=", DoubleQuote, ( "block" | "document" ), DoubleQuote
+                        | "block", "=", DoubleQuote, BlockIdentifier, DoubleQuote ;
+
+BlockIdentifier         = IdentStart, { IdentPart | "-" } ;
+
+JsBlockBody             = JsProgram | { JsLexicalUnit } ;
+
+JsLexicalUnit           = JsLineComment
+                        | JsBlockComment
+                        | JsSingleString
+                        | JsDoubleString
+                        | JsTemplateLiteral
+                        | JsRegularChar ;
+
+JsBlockClose            = ":::", ? lookahead NOT ":" ? ;
+
+JsRegularChar           = ? any UTF-8 scalar not starting JsBlockClose,
+                            JsLineComment, JsBlockComment, JsSingleString,
+                            JsDoubleString, or JsTemplateLiteral ? ;
+
+(* 5. JavaScript Safe Bounded Subset (ECMA-262 13th Edition Strict Subset) *)
+(* Normative operator precedence & associativity: ECMA-262 Sections 13-15.
+   Parsed by ESTree-compatible JS+JSX parser; zero execution in Phase 01. *)
+JsProgram               = { JsStatement } ;
+
+JsStatement             = StateDeclStmt
+                        | DerivedDeclStmt
+                        | ResourceDeclStmt
+                        | ConstOrLetDeclStmt
+                        | FunctionDeclStmt
+                        | ExpressionStmt
+                        | IfStmt
+                        | SwitchStmt
+                        | ForStmt
+                        | ForOfStmt
+                        | WhileStmt
+                        | DoWhileStmt
+                        | ReturnStmt
+                        | BreakStmt
+                        | ContinueStmt
+                        | TryStmt
+                        | BlockStmt
+                        | EmptyStmt ;
+
+StateDeclStmt           = "const", Ident, "=", "state", "(", JsExpr, ")", [ ";" ] ;
+DerivedDeclStmt         = "const", Ident, "=", "derived", "(", ArrowOrFnZeroArg, ")", [ ";" ] ;
+ResourceDeclStmt        = "const", Ident, "=", "resource", "(", StringLiteral, [ ",", JsObjectExpr ], ")", [ ";" ] ;
+
+ConstOrLetDeclStmt      = ( "const" | "let" ), BindingDeclList, [ ";" ] ;
+BindingDeclList         = BindingDecl, { ",", BindingDecl } ;
+BindingDecl             = BindingPattern, [ "=", JsExpr ] ;
+BindingPattern          = Ident | ArrayPattern | ObjectPattern ;
+ArrayPattern            = "[", [ BindingPattern, { ",", BindingPattern } ], "]" ;
+ObjectPattern           = "{", [ ObjectPatternProp, { ",", ObjectPatternProp } ], "}" ;
+ObjectPatternProp       = Ident, [ ":", BindingPattern ], [ "=", JsExpr ] ;
+
+FunctionDeclStmt        = "function", Ident, "(", [ ParamList ], ")", BlockStmt ;
+ArrowOrFnZeroArg        = "(", ")", "=>", ( BlockStmt | JsExpr ) ;
+ParamList               = ParamItem, { ",", ParamItem } ;
+ParamItem               = [ "..." ], BindingPattern, [ "=", JsExpr ] ;
+
+BlockStmt               = "{", { JsStatement }, "}" ;
+ExpressionStmt          = JsExpr, [ ";" ] ;
+IfStmt                  = "if", "(", JsExpr, ")", JsStatement, [ "else", JsStatement ] ;
+SwitchStmt              = "switch", "(", JsExpr, ")", "{", { SwitchCase }, "}" ;
+SwitchCase              = ( "case", JsExpr, ":" | "default", ":" ), { JsStatement } ;
+ForStmt                 = "for", "(", [ ConstOrLetDeclStmt | JsExpr ], ";", [ JsExpr ], ";", [ JsExpr ], ")", JsStatement ;
+ForOfStmt               = "for", "(", ( "const" | "let" ), BindingPattern, "of", JsExpr, ")", JsStatement ;
+WhileStmt               = "while", "(", JsExpr, ")", JsStatement ;
+DoWhileStmt             = "do", JsStatement, "while", "(", JsExpr, ")", [ ";" ] ;
+ReturnStmt              = "return", [ JsExpr ], [ ";" ] ;
+BreakStmt               = "break", [ ";" ] ;
+ContinueStmt            = "continue", [ ";" ] ;
+TryStmt                 = "try", BlockStmt, [ "catch", [ "(", Ident, ")" ], BlockStmt ], [ "finally", BlockStmt ] ;
+EmptyStmt               = ";" ;
+
+(* Forbidden JS statements/expressions (static error IUI-E401..IUI-E404):
+   var, import, export, dynamic import(), with, debugger, async/await,
+   function*/yield, eval, Function, Proxy, Reflect, WebAssembly,
+   DOM/Network/Storage globals, __proto__/prototype/constructor access. *)
+JsExpr                  = ? ECMA-262 Expression grammar (strict mode) plus
+                            embedded JSXElement/JSXFragment inside expression
+                            positions (e.g. array.map(item => <Row .../>)),
+                            subject to Static Safety Allowlist in Section 13 ? ;
+JsObjectExpr            = "{", [ ObjectProp, { ",", ObjectProp } ], [ "," ], "}" ;
+ObjectProp              = ( Ident | StringLiteral ), ":", JsExpr
+                        | Ident
+                        | "...", JsExpr ;
+
+(* 6. JSX Elements & Fragments (Platform-Agnostic Atomic Primitives) *)
+JSXElement              = JSXSelfClosingElement
+                        | JSXOpeningElement, { JSXChild }, ( JSXClosingElement | SyntheticAutoClose ) ;
+
+JSXFragment             = "<>", { JSXChild }, ( "</>" | SyntheticAutoClose ) ;
+
+JSXSelfClosingElement   = "<", ComponentName, { JSXAttribute }, [ JSXWhitespace ], "/>" ;
+JSXOpeningElement       = "<", ComponentName, { JSXAttribute }, [ JSXWhitespace ], ">" ;
+JSXClosingElement       = "</", ComponentName, [ JSXWhitespace ], ">" ;
+
+ComponentName           = UpperAscii, { IdentPart } ;
+
+JSXAttribute            = JSXWhitespace, PropName, [ "=", JSXAttributeValue ] ;
+PropName                = IdentStart, { IdentPart | "-" } ;
+
+JSXAttributeValue       = JSXDoubleString
+                        | JSXSingleString
+                        | JSXExpressionContainer ;
+
+JSXExpressionContainer  = "{", [ JSXComment | JsExpr ], "}" ;
+JSXComment              = "/*", { CommentChar }, "*/" ;
+
+JSXChild                = JSXElement
+                        | JSXFragment
+                        | JSXExpressionContainer
+                        | JSXText ;
+
+JSXText                 = ? one or more UTF-8 scalars excluding "<", ">", "{", "}" ? ;
+
+SyntheticAutoClose      = ? empty production inserted ONLY when streaming EOF
+                            is reached with open elements on the JSX stack and
+                            marks node syntheticAutoClosed=true without altering
+                            node identity ? ;
+
+(* 7. Error Recovery Sync Points *)
+InvalidBoundaryRecovery = StrayJsClose | LegacyDirectiveFence ;
+StrayJsClose            = ":::", ? outside JsBlockBody, emits IUI-E102 ? ;
+LegacyDirectiveFence    = ":::", ( "iui" | "end" ), ? emits IUI-E102 ? ;
+
+(* 8. Lexical Terminals *)
+UTF8_BOM                = ? U+FEFF (bytes EF BB BF) at byte offset 0 only ? ;
+LineBreak               = ? U+000D U+000A (CRLF) | U+000A (LF) ? ;
+HSpace                  = " " | ? U+0009 (TAB) ? ;
+JSXWhitespace           = ( HSpace | LineBreak ), { HSpace | LineBreak } ;
+LineStartOptIndent      = ? byte 0 or immediately after LineBreak, followed by 0..3 spaces ? ;
+UpperAscii              = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I"
+                        | "J" | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R"
+                        | "S" | "T" | "U" | "V" | "W" | "X" | "Y" | "Z" ;
+LowerAscii              = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i"
+                        | "j" | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r"
+                        | "s" | "t" | "u" | "v" | "w" | "x" | "y" | "z" ;
+Digit                   = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+IdentStart              = UpperAscii | LowerAscii | "_" | "$" ;
+IdentPart               = IdentStart | Digit ;
+Ident                   = IdentStart, { IdentPart } ;
+TagNameChar             = LowerAscii | UpperAscii | Digit | "-" ;
+NonLineBreakChar        = ? any UTF-8 scalar except U+000A and U+000D ? ;
+
+JsLineComment           = "//", { NonLineBreakChar }, ( LineBreak | EOF ) ;
+JsBlockComment          = "/*", { CommentChar }, ( "*/" | EOF ) ;
+CommentChar             = ? any UTF-8 scalar not forming "*/" ? ;
+JsSingleString          = SingleQuote, { EscapeSeq | SingleStrChar }, ( SingleQuote | EOF ) ;
+JsDoubleString          = DoubleQuote, { EscapeSeq | DoubleStrChar }, ( DoubleQuote | EOF ) ;
+JsTemplateLiteral       = "`", { EscapeSeq | TemplateInterpolation | TemplateChar }, ( "`" | EOF ) ;
+TemplateInterpolation   = "${", JsExpr, "}" ;
+JSXDoubleString         = DoubleQuote, { NonDoubleQuote }, DoubleQuote ;
+JSXSingleString         = SingleQuote, { NonSingleQuote }, SingleQuote ;
+StringLiteral           = JsSingleString | JsDoubleString ;
+DoubleQuote             = ? U+0022 QUOTATION MARK ? ;
+SingleQuote             = ? U+0027 APOSTROPHE ? ;
+EscapeSeq               = "\", ? any UTF-8 scalar ? ;
+SingleStrChar           = ? any UTF-8 scalar except apostrophe, backslash, or LineBreak ? ;
+DoubleStrChar           = ? any UTF-8 scalar except quotation mark, backslash, or LineBreak ? ;
+TemplateChar            = ? any UTF-8 scalar except backtick, backslash, or dollar-brace ? ;
+NonDoubleQuote          = ? any UTF-8 scalar except quotation mark ? ;
+NonSingleQuote          = ? any UTF-8 scalar except apostrophe ? ;
+EOF                     = ? end of UTF-8 byte stream ? ;

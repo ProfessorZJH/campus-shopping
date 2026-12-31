@@ -1,6 +1,6 @@
 {
   "schemaVersion": "iui-capability-matrix/2.0",
-  "frozenAtPhase": "Phase 00 (R1 Independent Review Remediation)",
+  "frozenAtPhase": "Phase 01 (Language Specification Frozen; Production Engine Unchanged)",
   "baselineCommitEvaluated": "780e390ad857f0c40560a7056b92544972003021",
   "comparisonCommits": {
     "baselineA": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
@@ -38,21 +38,23 @@
       "basisCategory": "Cat-A + Cat-B",
       "basisDetail": "OpenAI 官方明确披露采用模型已熟悉的 MDX-like 模式（自由穿插 Markdown、受控 JS 逻辑块与 JSX 组件），而非单一卡片块或陌生 JSON DSL。",
       "requirementDefinition": "单条回答必须支持任意数量与顺序的 Markdown 文本、JSX 交互界面块、JavaScript 逻辑块及图表/表单自由穿插，严禁强制 lead -> 单一 UI -> tail 三明治结构。",
-      "currentStatus": "FAILED",
+      "currentStatus": "PARTIAL",
       "legacyImplementation": "Baseline A 编译器内核 (genui-engine/compiler/session.ts) 支持多块 MDX，但上游 Python SingleStreamInterleavedSplitter 强制截断为单个 :::iui 块且前端硬编码 instanceId='iui-1'。",
-      "currentImplementation": "Baseline B (main) 与 Baseline C (PR #171) 均使用 OpenUI Lang DSL + 单向三态机 SingleStreamInterleavedSplitter，第二个 :::iui 块在确定性测试中 100% 泄露至 tail_md；真实模型实测中模型多遵守单块提示仅输出 1 块（B01 六桶已分别统计）。",
-      "targetImplementation": "Phase 01 冻结 MDX-like 多块语言规范 + Phase 02 服务端游标式多块流式编译器 + Phase 06 前端多实例消息块流。",
-      "verificationMethod": "P00-01 五种分片模式（1字符/7字符/整包/随机种子/UTF-8跨字节）及 B01..B04、H02 六桶拆分端到端验证。",
-      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/reproduce_p00_issues.py",
-      "targetPhase": "Phase 01 / Phase 06",
+      "currentImplementation": "【Phase 01 语言规范已冻结并通过离线验证；生产编译器与线上运行路径尚未实现】Phase 01 已冻结 IUI Language Specification v1.0 (iui-lang/1.0)、112 条产生式 EBNF、Draft 2020-12 AST/组件/诊断 Schema、12 组复杂示例与 126 条语义语料（5 种分片 0 漂移 + 22/22 变异拦截）；线上正式主线仍保持 Baseline B OpenUI 单块运行路径未改动，生产实现归属 Phase 02 与 Phase 06。",
+      "targetImplementation": "Phase 01 冻结 MDX-like 多块语言规范（已完成） + Phase 02 服务端游标式多块流式编译器 + Phase 06 前端多实例消息块流。",
+      "verificationMethod": "Phase 01 离线跨语言规范校验（Node Ajv + Python Draft202012 + 126 语料×5分片 + 22 变异测试）+ Phase 00 P00-01/B01-B04 基线回归。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-01/verify_all.py",
+      "targetPhase": "Phase 01 (Spec Frozen) / Phase 02 / Phase 06",
       "sourceLocations": [
+        "docs/architecture/intelligent-ui-reconstruction/phase-01/spec/language.ebnf",
+        "docs/architecture/intelligent-ui-reconstruction/phase-01/spec/ast.schema.json",
+        "docs/architecture/intelligent-ui-reconstruction/phase-01/fixtures/conformance-corpus.json",
+        "scripts/intelligent-ui-reconstruction/phase-01/verify_all.py",
         "ai-service/app/intelligent_ui.py",
-        "campus-shopping-case/src/main/java/cn/bugstack/ai/cases/shoppingai/agent/AgentTurnOrchestrator.java",
-        "frontend/src/pages/Guide.vue",
-        "frontend/src/services/guide-conversation.js"
+        "frontend/src/pages/Guide.vue"
       ],
-      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/p00_reproductions_v2.json (p00_01); results/v2/deterministic_benchmarks_v2.json (B01-B04, H02); results/v2/runs/v2-live-1400tok/summary.json (b01SixBucketBreakdown)",
-      "knownRisks": "历史持久化消息采用 leadMarkdown/tailMarkdown 三槽位结构，Phase 09 集成迁移须保持旧消息向后兼容读取。"
+      "evidence": "Phase 01: scripts/intelligent-ui-reconstruction/phase-01/results/phase01_validation_report.json (12/12 examples, 126/126 corpus x5 chunkings, 168 Python AST checks, 22/22 mutations); Phase 00 baseline preserved: scripts/intelligent-ui-reconstruction/phase-00/results/v2/p00_reproductions_v2.json; results/v3/deterministic_benchmarks_v3.json",
+      "knownRisks": "Phase 01 仅冻结语言规范且未实现生产增量编译器或前端多块渲染；历史持久化消息采用 leadMarkdown/tailMarkdown 三槽位结构，Phase 09 集成迁移须保持旧消息向后兼容读取。"
     },
     {
       "id": "IUI-ARCH-002",
@@ -60,20 +62,22 @@
       "basisCategory": "Cat-A",
       "basisDetail": "OpenAI 官方明确指出模型可针对任务现场编写自定义状态、函数、回调与计算逻辑，而非仅填写真值参数到预构建购物模板。",
       "requirementDefinition": "模型必须在受限运行时内自主编写局部变量、条件、循环、数组/对象变换、派生状态、多控件比例联动（含锁定与零权重回退）、撤销/重做栈与自定义评分算法，无需为每个新交互新增 CampusXXX 专用组件。",
-      "currentStatus": "FAILED",
+      "currentStatus": "PARTIAL",
       "legacyImplementation": "Baseline A 在 QuickJS-NG WASM 中支持完整受控 ES2020 函数、useState 与算法（R1 v2 升级后的真实 3 滑块 C01 含 S2=53/S1->200 夹紧反例、C02、C03、C04、H03 全部 L1 PASS），已在 PR #163 被删除。",
-      "currentImplementation": "Baseline B 仅支持固定 Campus* 微工具（当前实现不可用）；Baseline C 开放 Pratt 表达式与 @Sort/@Filter（L1 通过 C02/C04/H03），但实测 3 滑块 C01 拖动后总和破坏为 230!=200（Slider 无 onChange 回调）且无动态历史栈（C03）。",
-      "targetImplementation": "Phase 01 受控 JS 语言规范 + Phase 03 QuickJS-NG WASM 独立 Worker 执行 + Phase 07 真实模型生成验证。",
-      "verificationMethod": "C01（真实 3 滑块比例锁定守恒与 S2=53,S1->200 夹紧反例）、C02、C03、C04、H03 统一严格行为 Oracle（含独立参考算法）。",
-      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
-      "targetPhase": "Phase 01 / Phase 03 / Phase 07",
+      "currentImplementation": "【Phase 01 受控 JS 语言表达与静态安全规范已冻结；QuickJS-NG 隔离运行时尚未实现】Phase 01 已冻结 ES2022 安全有界子集、state()/derived()/batch() 响应式语义、静态 AST 作用域/纯度/环路/安全白名单及 EX03-EX06/EX12（C01-C04/H03/物理斜抛）离线语法语义验证；JavaScript Runtime 执行（Phase 03）与真实模型实测（Phase 07）尚未实现，线上主线仍为 Baseline B OpenUI 4 固定微工具。",
+      "targetImplementation": "Phase 01 受控 JS 语言与静态安全规范（已完成） + Phase 03 QuickJS-NG WASM 独立 Worker 执行 + Phase 07 真实模型生成验证。",
+      "verificationMethod": "Phase 01 离线 ESTree 安全/作用域/算法表达校验（verify_all.py）+ Phase 03/07 真实沙箱与 C01-C04/H03 统一严格行为 Oracle v3.0.0。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-01/verify_all.py",
+      "targetPhase": "Phase 01 (Language Spec Frozen) / Phase 03 / Phase 07",
       "sourceLocations": [
-        "frontend/src/genui/openui/reactIsland.ts",
-        "frontend/src/genui/openui/campusMicroTools.ts",
-        "ai-service/app/intelligent_ui.py"
+        "docs/architecture/intelligent-ui-reconstruction/phase-01/06-javascript-subset.md",
+        "docs/architecture/intelligent-ui-reconstruction/phase-01/07-state-scope-and-events.md",
+        "docs/architecture/intelligent-ui-reconstruction/phase-01/13-security-model.md",
+        "docs/architecture/intelligent-ui-reconstruction/phase-01/examples/complex-examples.json",
+        "frontend/src/genui/openui/reactIsland.ts"
       ],
-      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/deterministic_benchmarks_v2.json (C01-C04, H03); results/v2/runs/v2-sensitivity-3000tok/summary.json",
-      "knownRisks": "1400 Token 截断显著影响冗长 MDX+JS 的完成率（3000 Token 敏感性实验已量化分离语言开销与引擎能力）。"
+      "evidence": "Phase 01: scripts/intelligent-ui-reconstruction/phase-01/results/phase01_validation_report.json (EX03-EX06/EX12 & IUI-C059-C063 & IUI-C086-C092 static safety PASS, zero JS execution); Phase 00 baseline preserved: results/v3/deterministic_benchmarks_v3.json; results/v3/runs/v3-sensitivity-3000tok/summary.json",
+      "knownRisks": "语法合法不等于执行安全，静态 AST 白名单无法替代 Phase 03 隔离沙箱；state()/derived() vs useState() 在真实商用模型上的一次通过率差异为待验假设 HYP-01（Phase 07 实测）。"
     },
     {
       "id": "IUI-ARCH-003",

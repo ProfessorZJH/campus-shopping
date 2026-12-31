@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-shopping.local/schemas/iui/v1.0/diagnostic.schema.json",
+  "title": "IUI Language Specification v1.0 — Diagnostic Schema",
+  "description": "Machine-readable schema for structured lexical, syntactic, semantic, security, streaming, and recovery diagnostics.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "severity",
+    "category",
+    "sourceSpan",
+    "message",
+    "recoveryAction",
+    "affectedBlock",
+    "recoverable"
+  ],
+  "properties": {
+    "code": {
+      "type": "string",
+      "enum": [
+        "IUI-I001",
+        "IUI-I002",
+        "IUI-I003",
+        "IUI-I004",
+        "IUI-W101",
+        "IUI-W102",
+        "IUI-E101",
+        "IUI-E102",
+        "IUI-E201",
+        "IUI-E202",
+        "IUI-E203",
+        "IUI-E204",
+        "IUI-E205",
+        "IUI-E206",
+        "IUI-E207",
+        "IUI-E301",
+        "IUI-E302",
+        "IUI-E303",
+        "IUI-E304",
+        "IUI-E305",
+        "IUI-E306",
+        "IUI-E401",
+        "IUI-E402",
+        "IUI-E403",
+        "IUI-E404",
+        "IUI-E405",
+        "IUI-E406",
+        "IUI-E501",
+        "IUI-E502",
+        "IUI-E503",
+        "IUI-E504"
+      ]
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["info", "warning", "error"]
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "streaming",
+        "lexical",
+        "syntax",
+        "component",
+        "scope",
+        "state",
+        "security",
+        "resource",
+        "limits",
+        "recovery"
+      ]
+    },
+    "sourceSpan": {
+      "$ref": "#/$defs/SourceSpan"
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "recoveryAction": {
+      "type": "string",
+      "enum": [
+        "none",
+        "hold_pending",
+        "auto_close_preview",
+        "defer_execution",
+        "escape_as_text",
+        "drop_prop",
+        "disable_event",
+        "isolate_node",
+        "isolate_block",
+        "reject_block",
+        "reject_document"
+      ]
+    },
+    "affectedBlock": {
+      "type": ["string", "null"]
+    },
+    "recoverable": {
+      "type": "boolean"
+    },
+    "detail": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "SourceSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startByte",
+        "endByte",
+        "startLine",
+        "startColumn",
+        "endLine",
+        "endColumn"
+      ],
+      "properties": {
+        "startByte": { "type": "integer", "minimum": 0 },
+        "endByte": { "type": "integer", "minimum": 0 },
+        "startLine": { "type": "integer", "minimum": 1 },
+        "startColumn": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "endColumn": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "specVersion": "1.0.0",
+  "description": "Step-by-step streaming prefix golden progressions proving exact completionStatus, executionEligibility, syntheticAutoClosed, node identity stability, and commitBoundary transitions as tokens arrive.",
+  "progressions": [
+    {
+      "id": "STR-GOLD-01",
+      "title": "JS-before-JSX + Early Interactive Block 1 + Streaming Block 2 (Zero Remount Identity Stability)",
+      "fullSource": "预算概览：\n\n:::js\nconst budget = state(120);\n:::\n<Card title=\"预算调节\">\n  <Slider label=\"预算\" min={50} max={300} bind={budget} />\n</Card>\n\n补充说明：\n\n<Card title=\"摘要\">\n  <Text>总额：120元</Text>\n</Card>",
+      "steps": [
+        {
+          "step": 1,
+          "label": "Markdown 段落输入途中",
+          "prefix": "预算概览：",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "NOT_APPLICABLE",
+          "expectedPendingTailKind": "NONE",
+          "expectedCommittedNodeCount": 0,
+          "expectedTopLevelTypes": ["Markdown"]
+        },
+        {
+          "step": 2,
+          "label": "JS 块分隔符仅收到部分字符 (:::j)",
+          "prefix": "预算概览：\n\n:::j",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "NOT_APPLICABLE",
+          "expectedPendingTailKind": "DELIMITER_PREFIX",
+          "expectedCommittedNodeCount": 1,
+          "expectedTopLevelTypes": ["Markdown", "PendingNode"]
+        },
+        {
+          "step": 3,
+          "label": "JS 逻辑块未闭合 — 严禁赋予执行资格",
+          "prefix": "预算概览：\n\n:::js\nconst budget = state(120);",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "expectedPendingTailKind": "JS_UNCLOSED_BLOCK",
+          "expectedCommittedNodeCount": 1,
+          "expectedTopLevelTypes": ["Markdown", "JavaScriptBlock"],
+          "assertJsBlockExecutionEligibility": "DEFERRED_INCOMPLETE"
+        },
+        {
+          "step": 4,
+          "label": "JS 块闭合 + Card 标题属性未闭合（零伪造属性值）",
+          "prefix": "预算概览：\n\n:::js\nconst budget = state(120);\n:::\n<Card title=\"预算",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "expectedPendingTailKind": "JSX_UNCLOSED_ATTR_STRING",
+          "expectedCommittedNodeCount": 2,
+          "expectedTopLevelTypes": ["Markdown", "JavaScriptBlock", "JSXElement"],
+          "assertJsBlockExecutionEligibility": "ELIGIBLE",
+          "assertNodeIdAtTopIndex": { "index": 2, "nodeId": "block:ui-1/Card:2", "syntheticAutoClosed": true }
+        },
+        {
+          "step": 5,
+          "label": "Block 1 Slider 已闭合但外层 Card 尚未闭合（合成闭合保持同一 nodeId）",
+          "prefix": "预算概览：\n\n:::js\nconst budget = state(120);\n:::\n<Card title=\"预算调节\">\n  <Slider label=\"预算\" min={50} max={300} bind={budget} />",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "ELIGIBLE",
+          "expectedPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+          "expectedCommittedNodeCount": 2,
+          "expectedTopLevelTypes": ["Markdown", "JavaScriptBlock", "JSXElement"],
+          "assertNodeIdAtTopIndex": { "index": 2, "nodeId": "block:ui-1/Card:2", "syntheticAutoClosed": true }
+        },
+        {
+          "step": 6,
+          "label": "Block 1 完整闭合（已可提前交互），Block 2 正在流式生成",
+          "prefix": "预算概览：\n\n:::js\nconst budget = state(120);\n:::\n<Card title=\"预算调节\">\n  <Slider label=\"预算\" min={50} max={300} bind={budget} />\n</Card>\n\n补充说明：\n\n<Card title=\"摘要\">\n  <Text>总额：120",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "ELIGIBLE",
+          "expectedPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+          "expectedCommittedNodeCount": 4,
+          "expectedTopLevelTypes": ["Markdown", "JavaScriptBlock", "JSXElement", "Markdown", "JSXElement"],
+          "assertNodeIdAtTopIndex": { "index": 2, "nodeId": "block:ui-1/Card:2", "syntheticAutoClosed": false }
+        },
+        {
+          "step": 7,
+          "label": "完整文档正常结束（EOF_NORMAL）— Block 1 与 Block 2 全部 COMMITTED 且身份稳定",
+          "prefix": "预算概览：\n\n:::js\nconst budget = state(120);\n:::\n<Card title=\"预算调节\">\n  <Slider label=\"预算\" min={50} max={300} bind={budget} />\n</Card>\n\n补充说明：\n\n<Card title=\"摘要\">\n  <Text>总额：120元</Text>\n</Card>",
+          "streamTermination": "EOF_NORMAL",
+          "expectedDocumentStatus": "COMMITTED",
+          "expectedExecutionEligibility": "ELIGIBLE",
+          "expectedPendingTailKind": "NONE",
+          "expectedCommittedNodeCount": 5,
+          "expectedTopLevelTypes": ["Markdown", "JavaScriptBlock", "JSXElement", "Markdown", "JSXElement"],
+          "assertNodeIdAtTopIndex": { "index": 2, "nodeId": "block:ui-1/Card:2", "syntheticAutoClosed": false }
+        }
+      ]
+    },
+    {
+      "id": "STR-GOLD-02",
+      "title": "Zero-Newline Continuous Token Progression + Incomplete Event Expression Deferred",
+      "fullSource": ":::js const n = state(0); :::<Button onClick={() => n.value++}>点击:{n.value}</Button>",
+      "steps": [
+        {
+          "step": 1,
+          "label": "无换行未闭合 JS 块（严禁执行）",
+          "prefix": ":::js const n = state(0);",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PENDING",
+          "expectedExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "expectedPendingTailKind": "JS_UNCLOSED_BLOCK",
+          "expectedCommittedNodeCount": 0,
+          "expectedTopLevelTypes": ["JavaScriptBlock"]
+        },
+        {
+          "step": 2,
+          "label": "无换行 JS 已闭合 + Button 事件表达式未闭合（暂缓执行）",
+          "prefix": ":::js const n = state(0); :::<Button onClick={() => n.",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "expectedPendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+          "expectedCommittedNodeCount": 1,
+          "expectedTopLevelTypes": ["JavaScriptBlock", "JSXElement"]
+        },
+        {
+          "step": 3,
+          "label": "无换行事件表达式已闭合 + 子表达式未闭合",
+          "prefix": ":::js const n = state(0); :::<Button onClick={() => n.value++}>点击:{n.",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "expectedPendingTailKind": "JSX_UNCLOSED_EXPRESSION",
+          "expectedCommittedNodeCount": 1,
+          "expectedTopLevelTypes": ["JavaScriptBlock", "JSXElement"]
+        },
+        {
+          "step": 4,
+          "label": "无换行完整闭合（EOF_NORMAL）",
+          "prefix": ":::js const n = state(0); :::<Button onClick={() => n.value++}>点击:{n.value}</Button>",
+          "streamTermination": "EOF_NORMAL",
+          "expectedDocumentStatus": "COMMITTED",
+          "expectedExecutionEligibility": "ELIGIBLE",
+          "expectedPendingTailKind": "NONE",
+          "expectedCommittedNodeCount": 2,
+          "expectedTopLevelTypes": ["JavaScriptBlock", "JSXElement"]
+        }
+      ]
+    },
+    {
+      "id": "STR-GOLD-03",
+      "title": "UTF-8 Multi-Byte Boundary Split (3-byte CJK & 4-byte Emoji Mid-Sequence Holdback)",
+      "fullSource": "预算🚀",
+      "byteSplitSteps": [
+        {
+          "step": 1,
+          "label": "仅收到 '预' 的前 2 字节 (E9 A2)，无 U+FFFD 乱码",
+          "hexBytes": "e9a2",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PENDING",
+          "expectedPendingTailKind": "UTF8_INCOMPLETE_SEQUENCE",
+          "expectedDiagnosticCodes": ["IUI-I001"]
+        },
+        {
+          "step": 2,
+          "label": "'预算' 完成 + '🚀' 的前 2 字节 (F0 9F)",
+          "hexBytes": "e9a284e7ae97f09f",
+          "streamTermination": "STREAMING",
+          "expectedDocumentStatus": "PREVIEWABLE",
+          "expectedPendingTailKind": "UTF8_INCOMPLETE_SEQUENCE",
+          "expectedDiagnosticCodes": ["IUI-I001"]
+        },
+        {
+          "step": 3,
+          "label": "完整 10 字节 '预算🚀' 正常结束",
+          "hexBytes": "e9a284e7ae97f09f9a80",
+          "streamTermination": "EOF_NORMAL",
+          "expectedDocumentStatus": "COMMITTED",
+          "expectedPendingTailKind": "NONE",
+          "expectedTotalBytes": 10
+        }
+      ]
+    }
+  ]
+}

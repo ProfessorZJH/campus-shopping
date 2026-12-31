@@ -1,0 +1,46 @@
+{
+  "specVersion": "1.0.0",
+  "r1ReviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "r2ReviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "reviewBaselineCommit": "b398224a4fe4785846a1df3518ed4963e65dff15",
+  "generatedAtUtc": "2026-12-31T15:18:41.941453+00:00",
+  "validatorRuntime": "python 3.11.9 (jsonschema Draft202012Validator)",
+  "ebnfVerification": {
+    "productionCount": 112,
+    "hasDocumentRoot": true,
+    "undefinedReferences": [],
+    "unreachableProductions": [],
+    "valid": true
+  },
+  "componentRegistryValid": true,
+  "componentCount": 29,
+  "corpusCounts": {
+    "valid_complete": 63,
+    "invalid_complete": 33,
+    "streaming_prefix": 30,
+    "total": 126
+  },
+  "deduplication": {
+    "exactDuplicates": 0,
+    "structuralDuplicates": 0,
+    "uniqueStructuralFingerprints": 126
+  },
+  "coverage": {
+    "mandatoryTagCount": 34,
+    "coveredMandatoryTagCount": 34,
+    "missingTags": []
+  },
+  "independentAstChecks": {
+    "totalAstsValidatedByPython": 168,
+    "astSchemaFailures": 0,
+    "utf8SpanAndInvariantFailures": 0,
+    "independentMarkdownCrossChecked": 8,
+    "independentContinuationChecksPassed": 30,
+    "independentRecoveryModeChecksPassed": 126
+  },
+  "hygiene": {
+    "absolutePathLeaks": []
+  },
+  "allPassed": true,
+  "errors": []
+}
