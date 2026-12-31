@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "phase00-run-manifest/2.0",
+  "runId": "v2-live-1400tok",
+  "pipelineVersion": "2.0.0",
+  "stage": "evaluate",
+  "createdAtUtc": "2026-12-31T08:45:39.083024+00:00",
+  "baselineCommits": {
+    "baseline-a": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+    "baseline-b": "780e390ad857f0c40560a7056b92544972003021",
+    "baseline-c": "db568d0a3791a05e25b9e2576ae73578848a3143"
+  },
+  "taskIds": [
+    "A02",
+    "A04",
+    "B01",
+    "C01",
+    "C04",
+    "D01",
+    "E01",
+    "H03"
+  ],
+  "repetitions": [
+    1,
+    2,
+    3
+  ],
+  "taskHash": "312fa00dc9323daf19ff1e8cf352f735bea560ff9e82936e59b8b05ca0b03d1d",
+  "fixtureHash": "f27721deb84bf6aea328400b59556e59ae59ff326e9c063deb30f910706835e3",
+  "promptHash": "d54f814d998edd4df10dfca78d0cd33cce3240ab2df0fb3a21315604c95508b5",
+  "provider": "openai",
+  "requestedModel": "gpt-4.1",
+  "actualModel": "gpt-4.1-2025-04-14",
+  "samplingConfig": {
+    "temperature": 0.2,
+    "max_tokens": 1400,
+    "stream": true
+  },
+  "captureFile": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/v2_full_72_1400tok.jsonl",
+  "rawResponseHash": "061fa195f36fef8382be79e81e1412f840dbc79f7a52108e091e880d7be87b82",
+  "rawCaptureCount": 72,
+  "browserHarnessVersion": "2.0.0",
+  "harnessSha256": "7e2331d3aa98fd632241901821b9e072798f8a6e37bc9d31185c131198243059",
+  "runnerSha256": "4a2499336d46120d834ce164896b40755b55f4a20becbd427c5ebc5f0a020626",
+  "oracleVersion": "2.1.0",
+  "oracleSha256": "6fdea1e4a88dc74eefe4c4ee059cf7a0c7285556d4c83170f5b27c0bc26d8885",
+  "benchmarkScriptCommit": "308166c000f4771641fb02492158382703b09f12",
+  "runtimeVersion": {
+    "python": "3.11.9",
+    "node": "v22.16.0",
+    "playwright": "1.52.0",
+    "os": "Windows 10"
+  },
+  "evaluatedAtUtc": "2026-12-31T08:48:38.561722+00:00"
+}

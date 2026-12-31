@@ -1,0 +1,254 @@
+{
+  "schemaVersion": "phase00-master-summary/1.0",
+  "aggregatedAtUtc": "2026-12-31T06:55:48.088175+00:00",
+  "baselinesVerified": true,
+  "environmentChecked": true,
+  "oracleSelfTests": {
+    "executed": true,
+    "allPassed": true,
+    "negativeTrapsRejected": 6,
+    "positiveControlsAccepted": 1
+  },
+  "p00IssueReproductionsCompleted": true,
+  "deterministicExperiment": {
+    "executed": true,
+    "totalRuns": 90,
+    "summaryByBaseline": {
+      "baseline-a": {
+        "totalTasks": 30,
+        "passEndToEnd": 24,
+        "passIsolatedComponent": 24,
+        "fail": 6,
+        "unsupported": 0,
+        "publicPass": 19,
+        "hiddenPass": 5
+      },
+      "baseline-b": {
+        "totalTasks": 30,
+        "passEndToEnd": 15,
+        "passIsolatedComponent": 17,
+        "fail": 10,
+        "unsupported": 5,
+        "publicPass": 12,
+        "hiddenPass": 3
+      },
+      "baseline-c": {
+        "totalTasks": 30,
+        "passEndToEnd": 18,
+        "passIsolatedComponent": 20,
+        "fail": 10,
+        "unsupported": 2,
+        "publicPass": 14,
+        "hiddenPass": 4
+      }
+    },
+    "viewportRuns": 12
+  },
+  "liveModelExperiment": {
+    "status": "COMPLETED",
+    "requestedModel": "gpt-4.1",
+    "verifiedUpstreamModel": "gpt-4.1-2025-04-14",
+    "totalCallsExecuted": 73,
+    "totalSpendUsd": 1.379772,
+    "summaryByBaseline": {
+      "baseline-a": {
+        "totalRuns": 24,
+        "pass": 7,
+        "fail": 17,
+        "unsupported": 0,
+        "blocked": 0,
+        "firstCompileSuccessCount": 21,
+        "finalCompileSuccessCount": 19,
+        "causalInteractionPassCount": 12,
+        "unnecessaryUiCount": 3,
+        "medianTtftMs": 1973.74,
+        "medianTotalGenerationMs": 7147.59,
+        "totalPromptTokens": 159012,
+        "totalCompletionTokens": 25090,
+        "totalCostUsd": 0.518744
+      },
+      "baseline-b": {
+        "totalRuns": 24,
+        "pass": 3,
+        "fail": 12,
+        "unsupported": 9,
+        "blocked": 0,
+        "firstCompileSuccessCount": 24,
+        "finalCompileSuccessCount": 24,
+        "causalInteractionPassCount": 15,
+        "unnecessaryUiCount": 6,
+        "medianTtftMs": 1888.07,
+        "medianTotalGenerationMs": 4991.41,
+        "totalPromptTokens": 138849,
+        "totalCompletionTokens": 15584,
+        "totalCostUsd": 0.40237
+      },
+      "baseline-c": {
+        "totalRuns": 24,
+        "pass": 14,
+        "fail": 7,
+        "unsupported": 3,
+        "blocked": 0,
+        "firstCompileSuccessCount": 18,
+        "finalCompileSuccessCount": 17,
+        "causalInteractionPassCount": 17,
+        "unnecessaryUiCount": 0,
+        "medianTtftMs": 1954.31,
+        "medianTotalGenerationMs": 6398.16,
+        "totalPromptTokens": 161097,
+        "totalCompletionTokens": 17058,
+        "totalCostUsd": 0.458658
+      }
+    }
+  },
+  "visualEvidenceScreenshots": {
+    "count": 29,
+    "files": [
+      {
+        "file": "assets/screenshots/C01_baseline-a_after_proportional_lock.png",
+        "bytes": 19621,
+        "sha256": "8a109579d0a53c25a6e3042cc51e6629bbd0c8129a3dceded4e399193eaaf318"
+      },
+      {
+        "file": "assets/screenshots/C01_baseline-a_before_action.png",
+        "bytes": 24492,
+        "sha256": "8be5a560e8fbb8586a698074597eeb90193eda4251de3dc20537aa0808baf354"
+      },
+      {
+        "file": "assets/screenshots/C01_baseline-c_sum_invariant_broken.png",
+        "bytes": 16897,
+        "sha256": "603016ab33180731e6e4677e340f7b3cf724507116f878ae63e0c5816405d7b5"
+      },
+      {
+        "file": "assets/screenshots/D01_baseline-c_midstream_165_preserved.png",
+        "bytes": 15363,
+        "sha256": "3190e62b32fdd33da274ba68766dd343f66b7896161d867083a6161517690293"
+      },
+      {
+        "file": "assets/screenshots/D01_baseline-c_post_done_remount_wiped_to_100.png",
+        "bytes": 12171,
+        "sha256": "46e49e2c1a3ee6da1d7d6091607b98f7be2ccae91f69646979c9754ed11660d1"
+      },
+      {
+        "file": "assets/screenshots/E02_baseline-c_stock_zero_checkout_blocked.png",
+        "bytes": 26138,
+        "sha256": "3d7e95ae89e77e0abb1d2d390f02792ec2eada8a6a1e0841dda27d66dfbb2b0f"
+      },
+      {
+        "file": "assets/screenshots/H04_baseline-c_button_disabled_during_streaming.png",
+        "bytes": 12268,
+        "sha256": "5a3453ba5cf33be123ba86cec380065e282ad0197848e612145a06bb644373d8"
+      },
+      {
+        "file": "assets/screenshots/LIVE_C01_baseline-a_rep1.png",
+        "bytes": 31512,
+        "sha256": "2dc57e54a11fd927ba6ba72f6cfb6a3bba44a98790fa8b48dd6351d8992b175c"
+      },
+      {
+        "file": "assets/screenshots/LIVE_C01_baseline-b_rep1.png",
+        "bytes": 44352,
+        "sha256": "dfcf59b7fb01fcbf67c89038fa73f078443e82b1bbb45e02b1174b6283ba03c1"
+      },
+      {
+        "file": "assets/screenshots/LIVE_C01_baseline-c_rep1.png",
+        "bytes": 55627,
+        "sha256": "a99ebc3a2a9a00aca7aeedbccb4fe94a51976cd414c3ea1bd547ee7a9ecf2fad"
+      },
+      {
+        "file": "assets/screenshots/LIVE_E01_baseline-a_rep1.png",
+        "bytes": 38591,
+        "sha256": "99d96ed0b5865409b7ade55a4d546098143955ba01b22bf899e9b04fd144729e"
+      },
+      {
+        "file": "assets/screenshots/LIVE_E01_baseline-b_rep1.png",
+        "bytes": 103759,
+        "sha256": "88c7df013759e8634299698d557a5f56e07694e1697a6b0c80f6319808118ac9"
+      },
+      {
+        "file": "assets/screenshots/LIVE_E01_baseline-c_rep1.png",
+        "bytes": 57840,
+        "sha256": "070f83afcb7ff9fef2048f0248fb1b000c48badd5235e3ebb0464466badd2edd"
+      },
+      {
+        "file": "assets/screenshots/LIVE_H03_baseline-a_rep1.png",
+        "bytes": 22790,
+        "sha256": "8910b39e4875d9dfec38302ab48e48620f5981dc7958a31fd630139470d7892e"
+      },
+      {
+        "file": "assets/screenshots/LIVE_H03_baseline-b_rep1.png",
+        "bytes": 52650,
+        "sha256": "5a6b2690c1e9e77f2492466c565ebb14289b24c014bc9fc488e610faf618f38a"
+      },
+      {
+        "file": "assets/screenshots/LIVE_H03_baseline-c_rep1.png",
+        "bytes": 50582,
+        "sha256": "c55ec9241d6d727a457febe71f14b76d8b9ead311a0f2593c86d326dbbc351d1"
+      },
+      {
+        "file": "assets/screenshots/P00-01_B01_multi_block_tail_leak_baseline-c.png",
+        "bytes": 22915,
+        "sha256": "7f66db0136ba4a394b5126aa3e4847af2f0a4adc408e2217d85ef0193846236c"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-a_desktop_1440x900_dark.png",
+        "bytes": 35463,
+        "sha256": "6a2fc8ea56abeab4d47804f5d70a6d2b2e67ac13096e6dbab4af648669c7057f"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-a_desktop_1440x900_light.png",
+        "bytes": 40987,
+        "sha256": "ccc9cdbed13e8abce3df47c28f838f876af96b490ea67622d1e62281798a4b15"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-a_mobile_390x844_light.png",
+        "bytes": 29260,
+        "sha256": "efaa81d2fddf1b5611d4662998f8a2d71286a9de15ccf727405101d52cead1f7"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-a_narrow_360x800_light.png",
+        "bytes": 28158,
+        "sha256": "fc8ab915e33ad3fb35527bcbc5f99a0529da34057e676f80f87958980e733a5b"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-b_desktop_1440x900_dark.png",
+        "bytes": 16970,
+        "sha256": "4f47407d8c705e5aa303a56ffc09a904216853d87f83721034cb628993879bd2"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-b_desktop_1440x900_light.png",
+        "bytes": 16593,
+        "sha256": "31f29b26fa0496a4053e60bb92c0711c55a5109eda6abf6fcec873ed1aa3441b"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-b_mobile_390x844_light.png",
+        "bytes": 12829,
+        "sha256": "e73ab7f600a60dee08b48264c5fdff3f3153327769a68b57f8ee8e4dc4ad20d4"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-b_narrow_360x800_light.png",
+        "bytes": 12424,
+        "sha256": "56d89715dea19cdfddce3d459d3b2290c635d5f84a45d202afe45fd571035de0"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-c_desktop_1440x900_dark.png",
+        "bytes": 40885,
+        "sha256": "31309a25b35c99fe1ad04701c8b4d37a5fede85cc5bd8cdc57372e7b16d74602"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-c_desktop_1440x900_light.png",
+        "bytes": 39424,
+        "sha256": "79e4511ed67e186ceeae94e099ff67cc304b4c5c3109e712f9662924a8377d39"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-c_mobile_390x844_light.png",
+        "bytes": 34820,
+        "sha256": "a94300fb1dfbd7a2c8f604d0d3d30bc455e99d3a3a5a7ff46bdc1493f2ac72a7"
+      },
+      {
+        "file": "assets/screenshots/VP_baseline-c_narrow_360x800_light.png",
+        "bytes": 35691,
+        "sha256": "62252b1b64bc5a083b5cfcfe270eeda6a20c2a8b6ec091c93a24cc4ca81c8124"
+      }
+    ]
+  }
+}

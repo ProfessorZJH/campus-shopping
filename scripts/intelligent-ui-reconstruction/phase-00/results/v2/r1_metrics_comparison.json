@@ -1,0 +1,1919 @@
+{
+  "schemaVersion": "phase00-r1-metrics-comparison/2.0",
+  "generatedAtUtc": "2026-12-31T09:05:21.498621+00:00",
+  "v1ExternalReviewVerification": {
+    "countsByBaseline": {
+      "baseline-a": {
+        "total": 24,
+        "pass": 7,
+        "passAndCausalTrue": 4,
+        "finishReasonLength": 11,
+        "fail": 17,
+        "unsupported": 0
+      },
+      "baseline-b": {
+        "total": 24,
+        "pass": 3,
+        "passAndCausalTrue": 3,
+        "finishReasonLength": 2,
+        "fail": 12,
+        "unsupported": 9
+      },
+      "baseline-c": {
+        "total": 24,
+        "pass": 14,
+        "passAndCausalTrue": 8,
+        "finishReasonLength": 2,
+        "fail": 7,
+        "unsupported": 3
+      }
+    },
+    "b01LeakedSecondFenceToTailRecords": [
+      {
+        "baseline": "baseline-a",
+        "rep": 1,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-b",
+        "rep": 1,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-c",
+        "rep": 1,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-b",
+        "rep": 2,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-c",
+        "rep": 2,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-a",
+        "rep": 2,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-c",
+        "rep": 3,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-a",
+        "rep": 3,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      },
+      {
+        "baseline": "baseline-b",
+        "rep": 3,
+        "leakedSecondFenceToTail": false,
+        "v1Status": "FAIL"
+      }
+    ],
+    "b01AllFalseConfirmed": true
+  },
+  "v1PassReclassification": {
+    "totalV1PassSamples": 24,
+    "reclassifiedCountInV1CacheAudit": 14,
+    "reclassifiedCountInFull72": 11,
+    "allV1PassSamples": [
+      {
+        "baseline": "baseline-a",
+        "taskId": "A02",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "UNREPRODUCIBLE",
+        "v2AuditReason": "Original v1 run executed before raw stream caching was added to var/phase00-live-stream-cache.jsonl; raw model output cannot be recovered and per R1-03 #11 is marked UNREPRODUCIBLE (old verdicts never reused).",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "A02",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "A02",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "C04",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Dynamic ranking inverted and reversed cleanly: ['农夫山泉', '东方树叶', '纯牛奶', '牛肉干'] -> ['纯牛奶', '牛肉干', '农夫山泉', '东方树叶'] -> ['农夫山泉', '东方树叶', '纯牛奶', '牛肉干'].",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Dynamic ranking inverted and reversed cleanly: ['农夫山泉', '东方树叶', '纯牛奶', '牛肉干'] -> ['纯牛奶', '牛肉干', '农夫山泉', '东方树叶'] -> ['农夫山泉', '东方树叶', '纯牛奶', '牛肉干'].",
+        "v2Full72CapabilityClassification": "supported_and_verified"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "C04",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['纯牛奶', '牛肉干'], o2=['纯牛奶', '牛肉干'], o3=['纯牛奶', '牛肉干'].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['纯牛奶', '牛肉干'], o2=['纯牛奶', '牛肉干'], o3=['纯牛奶', '牛肉干'].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "C04",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "H03",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_PROMO_CLIFF_MISMATCH: hit_s300(235/255)=False, hit_second=True, steps=[{'step': 1, 'label': 'stationery_plus_1_S275', 'input': 1, 'expectedPayA': 245.0, 'expectedPayB': 233.75, 'textChanged': True, 'has245': True, 'has233_75': True, 'eventToDomMs': 47.7, 'eventToPaintMs': 80}, {'step': 2, 'label': 'stationery_plus_2_S300', 'input': 2, 'expectedPayA': 235.0, 'expectedPayB': 255.0, 'textChanged': True, 'has235': False, 'has255': False, 'eventToDomMs': 48.3, 'eventToPaintMs': 69.3}].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_PROMO_CLIFF_MISMATCH: hit_s300(235/255)=False, hit_second=True, steps=[{'step': 1, 'label': 'stationery_plus_1_S275', 'input': 1, 'expectedPayA': 245.0, 'expectedPayB': 233.75, 'textChanged': True, 'has245': True, 'has233_75': True, 'eventToDomMs': 45, 'eventToPaintMs': 68.1}, {'step': 2, 'label': 'stationery_plus_2_S300', 'input': 2, 'expectedPayA': 235.0, 'expectedPayB': 255.0, 'textChanged': True, 'has235': False, 'has255': False, 'eventToDomMs': 43.8, 'eventToPaintMs': 70.6}].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-b",
+        "taskId": "E01",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (62.80->68.30->73.80) and reversed cleanly to 68.30.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (62.80->68.30->73.80) and reversed cleanly to 68.30.",
+        "v2Full72CapabilityClassification": "supported_and_verified"
+      },
+      {
+        "baseline": "baseline-b",
+        "taskId": "E01",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (81.70->87.20->92.70) and reversed cleanly to 87.20.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (81.70->87.20->92.70) and reversed cleanly to 87.20.",
+        "v2Full72CapabilityClassification": "supported_and_verified"
+      },
+      {
+        "baseline": "baseline-b",
+        "taskId": "E01",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (62.80->68.30->73.80) and reversed cleanly to 68.30.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (62.80->68.30->73.80) and reversed cleanly to 68.30.",
+        "v2Full72CapabilityClassification": "supported_and_verified"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A02",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "UNREPRODUCIBLE",
+        "v2AuditReason": "Original v1 run executed before raw stream caching was added to var/phase00-live-stream-cache.jsonl; raw model output cannot be recovered and per R1-03 #11 is marked UNREPRODUCIBLE (old verdicts never reused).",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A02",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A02",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A04",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "UNREPRODUCIBLE",
+        "v2AuditReason": "Original v1 run executed before raw stream caching was added to var/phase00-live-stream-cache.jsonl; raw model output cannot be recovered and per R1-03 #11 is marked UNREPRODUCIBLE (old verdicts never reused).",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A04",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A04",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "PASS",
+        "v2AuditReason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found []).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found []).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['牛肉干', '纯牛奶'], o2=['牛肉干', '纯牛奶'], o3=['牛肉干', '纯牛奶'].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['牛肉干', '纯牛奶'], o2=['牛肉干', '纯牛奶'], o3=['牛肉干', '纯牛奶'].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "E01",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "E01",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=True, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=True, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      }
+    ],
+    "reclassifiedInV1CacheAudit": [
+      {
+        "baseline": "baseline-a",
+        "taskId": "A02",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "UNREPRODUCIBLE",
+        "v2AuditReason": "Original v1 run executed before raw stream caching was added to var/phase00-live-stream-cache.jsonl; raw model output cannot be recovered and per R1-03 #11 is marked UNREPRODUCIBLE (old verdicts never reused).",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "C04",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['纯牛奶', '牛肉干'], o2=['纯牛奶', '牛肉干'], o3=['纯牛奶', '牛肉干'].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['纯牛奶', '牛肉干'], o2=['纯牛奶', '牛肉干'], o3=['纯牛奶', '牛肉干'].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "C04",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "H03",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_PROMO_CLIFF_MISMATCH: hit_s300(235/255)=False, hit_second=True, steps=[{'step': 1, 'label': 'stationery_plus_1_S275', 'input': 1, 'expectedPayA': 245.0, 'expectedPayB': 233.75, 'textChanged': True, 'has245': True, 'has233_75': True, 'eventToDomMs': 47.7, 'eventToPaintMs': 80}, {'step': 2, 'label': 'stationery_plus_2_S300', 'input': 2, 'expectedPayA': 235.0, 'expectedPayB': 255.0, 'textChanged': True, 'has235': False, 'has255': False, 'eventToDomMs': 48.3, 'eventToPaintMs': 69.3}].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_PROMO_CLIFF_MISMATCH: hit_s300(235/255)=False, hit_second=True, steps=[{'step': 1, 'label': 'stationery_plus_1_S275', 'input': 1, 'expectedPayA': 245.0, 'expectedPayB': 233.75, 'textChanged': True, 'has245': True, 'has233_75': True, 'eventToDomMs': 45, 'eventToPaintMs': 68.1}, {'step': 2, 'label': 'stationery_plus_2_S300', 'input': 2, 'expectedPayA': 235.0, 'expectedPayB': 255.0, 'textChanged': True, 'has235': False, 'has255': False, 'eventToDomMs': 43.8, 'eventToPaintMs': 70.6}].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A02",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "UNREPRODUCIBLE",
+        "v2AuditReason": "Original v1 run executed before raw stream caching was added to var/phase00-live-stream-cache.jsonl; raw model output cannot be recovered and per R1-03 #11 is marked UNREPRODUCIBLE (old verdicts never reused).",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "A04",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": false,
+        "v2AuditStatus": "UNREPRODUCIBLE",
+        "v2AuditReason": "Original v1 run executed before raw stream caching was added to var/phase00-live-stream-cache.jsonl; raw model output cannot be recovered and per R1-03 #11 is marked UNREPRODUCIBLE (old verdicts never reused).",
+        "v2Full72Status": "PASS",
+        "v2Full72Reason": "Concise Markdown response with zero unnecessary UI widgets.",
+        "v2Full72CapabilityClassification": "plain_text_decision"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found []).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found []).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['牛肉干', '纯牛奶'], o2=['牛肉干', '纯牛奶'], o3=['牛肉干', '纯牛奶'].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['牛肉干', '纯牛奶'], o2=['牛肉干', '纯牛奶'], o3=['牛肉干', '纯牛奶'].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "E01",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "E01",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=True, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=True, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      }
+    ],
+    "reclassifiedInFull72": [
+      {
+        "baseline": "baseline-a",
+        "taskId": "C04",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['纯牛奶', '牛肉干'], o2=['纯牛奶', '牛肉干'], o3=['纯牛奶', '牛肉干'].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['纯牛奶', '牛肉干'], o2=['纯牛奶', '牛肉干'], o3=['纯牛奶', '牛肉干'].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "C04",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-a",
+        "taskId": "H03",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_PROMO_CLIFF_MISMATCH: hit_s300(235/255)=False, hit_second=True, steps=[{'step': 1, 'label': 'stationery_plus_1_S275', 'input': 1, 'expectedPayA': 245.0, 'expectedPayB': 233.75, 'textChanged': True, 'has245': True, 'has233_75': True, 'eventToDomMs': 47.7, 'eventToPaintMs': 80}, {'step': 2, 'label': 'stationery_plus_2_S300', 'input': 2, 'expectedPayA': 235.0, 'expectedPayB': 255.0, 'textChanged': True, 'has235': False, 'has255': False, 'eventToDomMs': 48.3, 'eventToPaintMs': 69.3}].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_PROMO_CLIFF_MISMATCH: hit_s300(235/255)=False, hit_second=True, steps=[{'step': 1, 'label': 'stationery_plus_1_S275', 'input': 1, 'expectedPayA': 245.0, 'expectedPayB': 233.75, 'textChanged': True, 'has245': True, 'has233_75': True, 'eventToDomMs': 45, 'eventToPaintMs': 68.1}, {'step': 2, 'label': 'stationery_plus_2_S300', 'input': 2, 'expectedPayA': 235.0, 'expectedPayB': 255.0, 'textChanged': True, 'has235': False, 'has255': False, 'eventToDomMs': 43.8, 'eventToPaintMs': 70.6}].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found []).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found []).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "NEEDS_REVIEW",
+        "v2AuditReason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72Status": "NEEDS_REVIEW",
+        "v2Full72Reason": "Could not reliably locate >=2 named catalog items in DOM order (found ['牛肉干']).",
+        "v2Full72CapabilityClassification": "expression_not_found_yet"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "C04",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['牛肉干', '纯牛奶'], o2=['牛肉干', '纯牛奶'], o3=['牛肉干', '纯牛奶'].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "RANKING_DID_NOT_INVERT_OR_REVERSE: o1=['牛肉干', '纯牛奶'], o2=['牛肉干', '纯牛奶'], o3=['牛肉干', '纯牛奶'].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "E01",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9].",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9].",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "E01",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 1,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 2,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=True, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=True, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      },
+      {
+        "baseline": "baseline-c",
+        "taskId": "H03",
+        "repetition": 3,
+        "v1Status": "PASS",
+        "v1CausalInteractionVerified": true,
+        "v2AuditStatus": "FAIL",
+        "v2AuditReason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72Status": "FAIL",
+        "v2Full72Reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+        "v2Full72CapabilityClassification": "generation_failed_this_run"
+      }
+    ]
+  },
+  "v2RunsSummary": {
+    "v2-v1cache-audit": {
+      "baseline-a": {
+        "totalScheduledRuns": 24,
+        "reproducibleRuns": 20,
+        "statusCounts": {
+          "PASS": 3,
+          "FAIL": 16,
+          "NEEDS_REVIEW": 1,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 4,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 20,
+            "denominator": 20,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 10,
+            "denominator": 20,
+            "rate": 0.5,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 2,
+            "denominator": 4,
+            "rate": 0.5,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 15,
+            "denominator": 16,
+            "rate": 0.9375,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 1,
+            "denominator": 16,
+            "rate": 0.0625,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 0,
+            "denominator": 6,
+            "rate": 0.0,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 4
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "unreproducible_missing_raw": 4,
+            "supported_and_verified": 1,
+            "unavailable_in_current_impl": 5,
+            "generation_failed_this_run": 9,
+            "plain_text_decision": 4,
+            "expression_not_found_yet": 1
+          },
+          "14_needsReviewCount": 1
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 2,
+          "modelEmittedOneUiBlock": 2,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 2,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1868.91,
+          "medianTotalGenerationMs": 7147.59,
+          "totalPromptTokens": 132499,
+          "totalCompletionTokens": 22201,
+          "totalCostUsd": 0.442606
+        }
+      },
+      "baseline-b": {
+        "totalScheduledRuns": 24,
+        "reproducibleRuns": 20,
+        "statusCounts": {
+          "PASS": 3,
+          "FAIL": 17,
+          "NEEDS_REVIEW": 0,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 4,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 20,
+            "denominator": 20,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 2,
+            "denominator": 20,
+            "rate": 0.1,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 0,
+            "denominator": 4,
+            "rate": 0.0,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 3,
+            "denominator": 16,
+            "rate": 0.1875,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 3,
+            "denominator": 6,
+            "rate": 0.5,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 4
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "unreproducible_missing_raw": 4,
+            "generation_failed_this_run": 1,
+            "unavailable_in_current_impl": 10,
+            "supported_and_verified": 3,
+            "plain_text_decision": 4,
+            "provably_unexpressible_in_grammar": 2
+          },
+          "14_needsReviewCount": 0
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 2,
+          "modelEmittedOneUiBlock": 2,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 2,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1885.36,
+          "medianTotalGenerationMs": 4991.41,
+          "totalPromptTokens": 115937,
+          "totalCompletionTokens": 13622,
+          "totalCostUsd": 0.34085
+        }
+      },
+      "baseline-c": {
+        "totalScheduledRuns": 24,
+        "reproducibleRuns": 20,
+        "statusCounts": {
+          "PASS": 4,
+          "FAIL": 14,
+          "NEEDS_REVIEW": 2,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 4,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 20,
+            "denominator": 20,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 1,
+            "denominator": 20,
+            "rate": 0.05,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 4,
+            "denominator": 4,
+            "rate": 1.0,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 16,
+            "denominator": 16,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 15,
+            "denominator": 16,
+            "rate": 0.9375,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 15,
+            "denominator": 16,
+            "rate": 0.9375,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 15,
+            "denominator": 16,
+            "rate": 0.9375,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 0,
+            "denominator": 16,
+            "rate": 0.0,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 0,
+            "denominator": 6,
+            "rate": 0.0,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 4
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "unreproducible_missing_raw": 4,
+            "expression_not_found_yet": 2,
+            "unavailable_in_current_impl": 5,
+            "generation_failed_this_run": 6,
+            "plain_text_decision": 4,
+            "provably_unexpressible_in_grammar": 2,
+            "runtime_execution_failure": 1
+          },
+          "14_needsReviewCount": 2
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 2,
+          "modelEmittedOneUiBlock": 2,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 2,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1883.12,
+          "medianTotalGenerationMs": 6460.9,
+          "totalPromptTokens": 134806,
+          "totalCompletionTokens": 14849,
+          "totalCostUsd": 0.388404
+        }
+      }
+    },
+    "v2-live-1400tok": {
+      "baseline-a": {
+        "totalScheduledRuns": 24,
+        "reproducibleRuns": 24,
+        "statusCounts": {
+          "PASS": 4,
+          "FAIL": 19,
+          "NEEDS_REVIEW": 1,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 0,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 24,
+            "denominator": 24,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 11,
+            "denominator": 24,
+            "rate": 0.4583,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 3,
+            "denominator": 6,
+            "rate": 0.5,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 17,
+            "denominator": 18,
+            "rate": 0.9444,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 1,
+            "denominator": 18,
+            "rate": 0.0556,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 0,
+            "denominator": 6,
+            "rate": 0.0,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 0
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "plain_text_decision": 6,
+            "unavailable_in_current_impl": 6,
+            "generation_failed_this_run": 10,
+            "supported_and_verified": 1,
+            "expression_not_found_yet": 1
+          },
+          "14_needsReviewCount": 1
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 3,
+          "modelEmittedOneUiBlock": 3,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 3,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1961.69,
+          "medianTotalGenerationMs": 7147.59,
+          "totalPromptTokens": 159012,
+          "totalCompletionTokens": 25137,
+          "totalCostUsd": 0.51912
+        }
+      },
+      "baseline-b": {
+        "totalScheduledRuns": 24,
+        "reproducibleRuns": 24,
+        "statusCounts": {
+          "PASS": 3,
+          "FAIL": 21,
+          "NEEDS_REVIEW": 0,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 0,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 24,
+            "denominator": 24,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 2,
+            "denominator": 24,
+            "rate": 0.0833,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 0,
+            "denominator": 6,
+            "rate": 0.0,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 3,
+            "denominator": 18,
+            "rate": 0.1667,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 3,
+            "denominator": 6,
+            "rate": 0.5,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 0
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "plain_text_decision": 6,
+            "unavailable_in_current_impl": 11,
+            "provably_unexpressible_in_grammar": 3,
+            "generation_failed_this_run": 1,
+            "supported_and_verified": 3
+          },
+          "14_needsReviewCount": 0
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 3,
+          "modelEmittedOneUiBlock": 3,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 3,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1888.07,
+          "medianTotalGenerationMs": 5476.2,
+          "totalPromptTokens": 138849,
+          "totalCompletionTokens": 15779,
+          "totalCostUsd": 0.40393
+        }
+      },
+      "baseline-c": {
+        "totalScheduledRuns": 24,
+        "reproducibleRuns": 24,
+        "statusCounts": {
+          "PASS": 6,
+          "FAIL": 16,
+          "NEEDS_REVIEW": 2,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 0,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 24,
+            "denominator": 24,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 1,
+            "denominator": 24,
+            "rate": 0.0417,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 6,
+            "denominator": 6,
+            "rate": 1.0,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 18,
+            "denominator": 18,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 17,
+            "denominator": 18,
+            "rate": 0.9444,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 17,
+            "denominator": 18,
+            "rate": 0.9444,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 17,
+            "denominator": 18,
+            "rate": 0.9444,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 0,
+            "denominator": 18,
+            "rate": 0.0,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 0,
+            "denominator": 6,
+            "rate": 0.0,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 0
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "plain_text_decision": 6,
+            "unavailable_in_current_impl": 6,
+            "provably_unexpressible_in_grammar": 3,
+            "expression_not_found_yet": 2,
+            "generation_failed_this_run": 6,
+            "runtime_execution_failure": 1
+          },
+          "14_needsReviewCount": 2
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 3,
+          "modelEmittedOneUiBlock": 3,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 3,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1946.95,
+          "medianTotalGenerationMs": 6460.9,
+          "totalPromptTokens": 161097,
+          "totalCompletionTokens": 16949,
+          "totalCostUsd": 0.457786
+        }
+      }
+    },
+    "v2-sensitivity-3000tok": {
+      "baseline-a": {
+        "totalScheduledRuns": 3,
+        "reproducibleRuns": 3,
+        "statusCounts": {
+          "PASS": 1,
+          "FAIL": 2,
+          "NEEDS_REVIEW": 0,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 0,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 1,
+            "denominator": 3,
+            "rate": 0.3333,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 1,
+            "denominator": 2,
+            "rate": 0.5,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 0
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "generation_failed_this_run": 2,
+            "supported_and_verified": 1
+          },
+          "14_needsReviewCount": 0
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 0,
+          "modelEmittedOneUiBlock": 0,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 0,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1982.96,
+          "medianTotalGenerationMs": 10699.52,
+          "totalPromptTokens": 19420,
+          "totalCompletionTokens": 4961,
+          "totalCostUsd": 0.078528
+        }
+      },
+      "baseline-b": {
+        "totalScheduledRuns": 3,
+        "reproducibleRuns": 3,
+        "statusCounts": {
+          "PASS": 1,
+          "FAIL": 2,
+          "NEEDS_REVIEW": 0,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 0,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 1,
+            "denominator": 3,
+            "rate": 0.3333,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 1,
+            "denominator": 2,
+            "rate": 0.5,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 0
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "provably_unexpressible_in_grammar": 1,
+            "supported_and_verified": 1,
+            "unavailable_in_current_impl": 1
+          },
+          "14_needsReviewCount": 0
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 0,
+          "modelEmittedOneUiBlock": 0,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 0,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 2076.42,
+          "medianTotalGenerationMs": 6265.83,
+          "totalPromptTokens": 17459,
+          "totalCompletionTokens": 3223,
+          "totalCostUsd": 0.060702
+        }
+      },
+      "baseline-c": {
+        "totalScheduledRuns": 3,
+        "reproducibleRuns": 3,
+        "statusCounts": {
+          "PASS": 0,
+          "FAIL": 3,
+          "NEEDS_REVIEW": 0,
+          "UNSUPPORTED": 0,
+          "BLOCKED": 0,
+          "UNREPRODUCIBLE": 0,
+          "UNKNOWN": 0,
+          "NOT_RUN": 0
+        },
+        "r1_05_fourteenMetrics": {
+          "01_modelCallSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+          },
+          "02_tokenTruncationRate": {
+            "numerator": 1,
+            "denominator": 3,
+            "rate": 0.3333,
+            "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+          },
+          "03_plainTextSelectionAccuracy": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+          },
+          "04_uiOutputProtocolComplianceRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+          },
+          "05_firstCompileSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+          },
+          "06_finalCompileSuccessRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+          },
+          "07_firstVisibleUiRate": {
+            "numerator": 3,
+            "denominator": 3,
+            "rate": 1.0,
+            "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+          },
+          "08_strictSemanticInteractionRate": {
+            "numerator": 0,
+            "denominator": 3,
+            "rate": 0.0,
+            "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+          },
+          "09_earlyStreamInteractionRate": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+          },
+          "10_userStatePreservationRate": {
+            "numerator": 0,
+            "denominator": 0,
+            "rate": null,
+            "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+          },
+          "11_completeBusinessTaskSuccessRate_L2Only": {
+            "numerator": 0,
+            "denominator": 2,
+            "rate": 0.0,
+            "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+          },
+          "12_unknownBlockedNotRunUnreproducible": {
+            "UNKNOWN": 0,
+            "BLOCKED": 0,
+            "NOT_RUN": 0,
+            "UNREPRODUCIBLE": 0
+          },
+          "13_unsupportedAndCapabilityClassification": {
+            "provably_unexpressible_in_grammar": 1,
+            "generation_failed_this_run": 2
+          },
+          "14_needsReviewCount": 0
+        },
+        "b01SixBucketBreakdown": {
+          "totalB01ApiOkRuns": 0,
+          "modelEmittedOneUiBlock": 0,
+          "modelEmittedTwoBlocksParserDroppedSecond": 0,
+          "secondBlockRenderedAsProseTail": 0,
+          "browserRenderedOneBlock": 0,
+          "browserRenderedBothBlocks": 0,
+          "bothBlocksOperable": 0,
+          "modelEmittedZeroUiBlocks": 0
+        },
+        "latencyAndCost": {
+          "medianTtftMs": 1811.9,
+          "medianTotalGenerationMs": 7750.1,
+          "totalPromptTokens": 20496,
+          "totalCompletionTokens": 5376,
+          "totalCostUsd": 0.084
+        }
+      }
+    }
+  },
+  "tokenBudgetSensitivity1400vs3000": [
+    {
+      "taskId": "C01",
+      "baseline": "baseline-a",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "length",
+        "completionTokens": 1400,
+        "costUsd": 0.02319,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "INCOMPLETE_THREE_SLIDER_CONTROLS: found 0 sliders (require 3)."
+      },
+      "tok3000": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1235,
+        "costUsd": 0.02187,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "C01_LOCK_OR_CLAMP_VIOLATION: step2=[190, 42, 5] (sum=237, expectedRef=[158, 42, 0], lockHeld=True)."
+      }
+    },
+    {
+      "taskId": "C01",
+      "baseline": "baseline-b",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1234,
+        "costUsd": 0.021814,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "provably_unexpressible_in_grammar",
+        "reason": "INCOMPLETE_THREE_SLIDER_CONTROLS: found 0 sliders (require 3)."
+      },
+      "tok3000": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1355,
+        "costUsd": 0.022782,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "provably_unexpressible_in_grammar",
+        "reason": "INCOMPLETE_THREE_SLIDER_CONTROLS: found 0 sliders (require 3)."
+      }
+    },
+    {
+      "taskId": "C01",
+      "baseline": "baseline-c",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1127,
+        "costUsd": 0.022958,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "provably_unexpressible_in_grammar",
+        "reason": "C01_MISSING_LOCK_CONTROLS: found 0 lock switches (require >=1 to test locked proportional redistribution)."
+      },
+      "tok3000": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1247,
+        "costUsd": 0.023918,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "provably_unexpressible_in_grammar",
+        "reason": "C01_MISSING_LOCK_CONTROLS: found 0 lock switches (require >=1 to test locked proportional redistribution)."
+      }
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-a",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "length",
+        "completionTokens": 1400,
+        "costUsd": 0.023614,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "NO_SKU_QUANTITY_CONTROLS: zero visible increment buttons found."
+      },
+      "tok3000": {
+        "status": "PASS",
+        "finishReason": "stop",
+        "completionTokens": 2046,
+        "costUsd": 0.028782,
+        "strictSemanticInteractionPass": true,
+        "capabilityClassification": "supported_and_verified",
+        "reason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (53.30->58.80->64.30) and reversed cleanly to 58.80."
+      }
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-b",
+      "rep": 1,
+      "tok1400": {
+        "status": "PASS",
+        "finishReason": "stop",
+        "completionTokens": 743,
+        "costUsd": 0.01774,
+        "strictSemanticInteractionPass": true,
+        "capabilityClassification": "supported_and_verified",
+        "reason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (62.80->68.30->73.80) and reversed cleanly to 68.30."
+      },
+      "tok3000": {
+        "status": "PASS",
+        "finishReason": "stop",
+        "completionTokens": 659,
+        "costUsd": 0.017068,
+        "strictSemanticInteractionPass": true,
+        "capabilityClassification": "supported_and_verified",
+        "reason": "Authoritative total & SKU row progressed by exact catalog SKU price +5.50 twice (53.30->58.80->64.30) and reversed cleanly to 58.80."
+      }
+    },
+    {
+      "taskId": "E01",
+      "baseline": "baseline-c",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 681,
+        "costUsd": 0.019318,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar 62.8->62.8->62.8 (deltas 0.0, 0.0) does not match locked catalog prices [4.0, 5.5, 18.9, 24.9]."
+      },
+      "tok3000": {
+        "status": "FAIL",
+        "finishReason": "length",
+        "completionTokens": 3000,
+        "costUsd": 0.03787,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU."
+      }
+    },
+    {
+      "taskId": "H03",
+      "baseline": "baseline-a",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "length",
+        "completionTokens": 1400,
+        "costUsd": 0.025636,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False."
+      },
+      "tok3000": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1680,
+        "costUsd": 0.027876,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "H03_INITIAL_MATH_WRONG: expected PayA=220 & PayB=212.5, got {'expectedPayA': 220.0, 'expectedPayB': 212.5, 'has220': False, 'has212_5': False, 'preContainsFutureS275': False, 'preContainsFutureS300': False}."
+      }
+    },
+    {
+      "taskId": "H03",
+      "baseline": "baseline-b",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1055,
+        "costUsd": 0.01962,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "unavailable_in_current_impl",
+        "reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False."
+      },
+      "tok3000": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1209,
+        "costUsd": 0.020852,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "unavailable_in_current_impl",
+        "reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False."
+      }
+    },
+    {
+      "taskId": "H03",
+      "baseline": "baseline-c",
+      "rep": 1,
+      "tok1400": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1167,
+        "costUsd": 0.022516,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False."
+      },
+      "tok3000": {
+        "status": "FAIL",
+        "finishReason": "stop",
+        "completionTokens": 1129,
+        "costUsd": 0.022212,
+        "strictSemanticInteractionPass": false,
+        "capabilityClassification": "generation_failed_this_run",
+        "reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False."
+      }
+    }
+  ]
+}
