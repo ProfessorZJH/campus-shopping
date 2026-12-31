@@ -15,7 +15,7 @@
 
 ---
 
-## 2. Phase 00 十九份核心交付文档导航（含 R1 整改回应总账）
+## 2. Phase 00 二十份核心交付文档导航（含 R1 & R2 整改回应总账）
 
 | 序号 | 文档链接 | 核心内容与包含的强制架构图（Section 18） |
 | :---: | :--- | :--- |
@@ -37,19 +37,21 @@
 | **15** | `[15-independent-review.md](15-independent-review.md)` | Agent H 独立反证审查：盲测集 SHA-256 核验、10 大预设判断证伪、R1-09 七项独立反证攻击与 17 项验收条件核查 |
 | **16** | `[16-known-limitations.md](16-known-limitations.md)` | OpenAI 闭源未披露边界（`[UNKNOWN]`）、L0–L4 分层边界、小样本统计口径、时钟误差与盲测集单次生命周期说明 |
 | **17** | `[17-phase-01-entry-criteria.md](17-phase-01-entry-criteria.md)` | Phase 01（Markdown + JSX + JS 语言规范）准入前置门禁（G01-01..06） |
-| **18** | `[18-r1-review-response.md](18-r1-review-response.md)` | **独立审查整改 R1（`R1-01`–`R1-09`）逐项回应、v1/v2 判分差异、11 条降级原 PASS 明细、撤回结论清单与可独立重跑命令** |
+| **18** | `[18-r1-review-response.md](18-r1-review-response.md)` | 独立审查整改 R1（`R1-01`–`R1-09`）逐项回应、v1/v2 判分差异、降级原 PASS 明细与撤回结论清单 |
+| **19** | `[19-r2-review-response.md](19-r2-review-response.md)` | **独立审查整改 R2（`R2-01`–`R2-08`）逐项回应：Oracle v3.0.0 整数分 SKU/结构化榜单反例、内容重算摘要防篡改、四层 `F02/F03` 归因、动画稳定审计、Sample `#67` 检查点与 v1/v2/v3 对比** |
 
 ---
 
-## 3. 可执行复现脚本与机器可读证据目录（v1 完整保留 + v2 独立目录）
+## 3. 可执行复现脚本与机器可读证据目录（v1 & v2 完整保留 + v3 最新独立目录）
 
 全部复现脚本与脱敏 JSON/JSONL/CSV 实验输出位于：
 - 脚本说明与一键复现命令：`[../../../../scripts/intelligent-ui-reconstruction/phase-00/README.md](../../../../scripts/intelligent-ui-reconstruction/phase-00/README.md)`
 - **预审原始归档（不可变只读）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v1/`（10 份原始文件完整保留）
-- **R1 整改独立结果集**：`scripts/intelligent-ui-reconstruction/phase-00/results/v2/`
-  - `oracle_negative_tests_v2.json`（23 负向 + 2 正向）、`pipeline_cache_tests.json`（8/8 缓存隔离）
-  - `p00_reproductions_v2.json`（op-count + 回环 TCP 字节）、`deterministic_benchmarks_v2.{json,csv}`
-  - `sample67_reproduction.json`、`formal_guide_d01.json`、`l3_realtime_streaming.json`、`l4_java_mysql_e02_e03.json`
-  - `raw_captures/{v1_recovered_60,v2_full_72_1400tok,v2_sensitivity_3000tok}.jsonl` & `sample67_raw.json`
-  - `runs/{v2-v1cache-audit,v2-live-1400tok,v2-sensitivity-3000tok}/`（各自独立 `manifest.json`, `replay_traces.jsonl`, `evaluations.jsonl`, `summary.{json,csv}`）
-  - `r1_metrics_comparison.json` & `phase00_master_summary_v2.json`
+- **R1 整改归档（不可变只读）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v2/`（含全部脱敏 `raw_captures/`、L4 正式 `Guide.vue` 与真库交易证据）
+- **R2 整改最新独立结果集**：`scripts/intelligent-ui-reconstruction/phase-00/results/v3/`
+  - `oracle_negative_tests_v3.json`（45 负向 + 5 正向）、`pipeline_cache_tests_v3.json`（15/15 内容完整性与防篡改）
+  - `deterministic_benchmarks_v3.{json,csv}`（90 次运行，含 `F02/F03` 四层归因 `NOT_IMPLEMENTED` 与全 4 SKU `C04`/整数分 `E01`）
+  - `sample67_reproduction_v3.json`（同步 `fsync` 分阶段检查点）、`animation_stability_audit.json`（Baseline B `E01` 动画收敛审计）
+  - `l3_v2_compatibility_audit.json`（历史 v2 轨迹 `INSUFFICIENT_TRACE` 兼容审计）& `l3_realtime_streaming_v3.json`（6 次定向实时流补测）
+  - `runs/{v3-v1cache-audit,v3-live-1400tok,v3-sensitivity-3000tok}/`（各自独立 `manifest.json` 含 `replayTracesSha256`、`replay_traces.jsonl`, `evaluations.jsonl`, `summary.{json,csv}`）
+  - `r2_metrics_comparison.json` & `phase00_master_summary_v3.json`

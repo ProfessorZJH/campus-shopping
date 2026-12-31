@@ -1,9 +1,9 @@
 # 08 — 全链路性能指标（`T0`–`T12`）、渐进复杂度与交互延迟实测分析
 
-> **原始指标数据源（R1 v2 升级版，v1 归档保留于 `results/v1/`）**：
+> **原始指标数据源（R2 v3 最新权威口径，v1/v2 归档均完整保留）**：
 > - `scripts/intelligent-ui-reconstruction/phase-00/results/v2/p00_reproductions_v2.json`（`1KB–256KB` 精确 op-count、对数斜率、实测回环 HTTP/TCP 字节与序列化 JSON 体积区分）
-> - `scripts/intelligent-ui-reconstruction/phase-00/results/v2/deterministic_benchmarks_v2.json`（L1 零 sleep 真实 `First Interactive UI` 与 `Event-to-Paint`）
-> - `scripts/intelligent-ui-reconstruction/phase-00/results/v2/runs/{v2-live-1400tok,v2-sensitivity-3000tok}/summary.json`、`l3_realtime_streaming.json`、`sample67_reproduction.json`（`[Cat-D]`）
+> - `scripts/intelligent-ui-reconstruction/phase-00/results/v3/deterministic_benchmarks_v3.json`（L1 v3 零 sleep 真实 `First Interactive UI` 与 `Event-to-Paint`，含 `F02`/`F03` 四层归因）
+> - `scripts/intelligent-ui-reconstruction/phase-00/results/v3/runs/{v3-live-1400tok,v3-sensitivity-3000tok}/summary.json`、`animation_stability_audit.json`、`l3_realtime_streaming_v3.json`、`sample67_reproduction_v3.json`（`[Cat-D]`）
 
 ---
 
@@ -33,16 +33,17 @@
 
 | 指标维度 | Baseline A (`e8d8f772`, 旧自研引擎) | Baseline B (`780e390a`, 当前 `main`) | Baseline C (`db568d0a`, `PR #171`) |
 | :--- | :---: | :---: | :---: |
-| **L1 确定性实验通过率 ($N=30$, v2)** | **`24 / 30` (80.0%)** | `15 / 30` (50.0%) | `19 / 30` (63.3%) |
-| **L1 `firstInteractiveMeasuredCount` / `medianEventToPaintMs`** | **`24 / 24`** / `277.7 ms` | `18 / 24` / `42.5 ms` | `22 / 24` / `276.0 ms` |
-| **L2 实模 `1400` Token 严格语义交互率（仅 6 交互题，不含纯文本）** | `1 / 18` (5.56% — `11/24` 截断) | **`3 / 18` (16.67%)** | **`0 / 18` (0.00%, `2 NEEDS_REVIEW`)** |
-| **L2 实模 `3000` Token 敏感性（`C01, E01, H03`，Oracle v2.1.0）** | **`1 / 3`**（`0/3` 截断，`E01 PASS`；`C01` 锁定越界破和 `sum=237` 被严捕） | `1 / 3` (`E01 PASS`) | `0 / 3` (`E01` 3000tok 仍截断) |
+| **L1 确定性实验通过率 ($N=30$, v3 扣除宿主 `F02/F03`)** | **`22 / 30` (73.3%, `notImpl=2`)** | `13 / 30` (43.3%, `notImpl=2`) | `17 / 30` (56.7%, `notImpl=2`) |
+| **L1 `firstInteractiveMeasuredCount` / `medianEventToPaintMs`** | **`23 / 24`** / `278.2 ms` | `17 / 24` / `33.1 ms` | `21 / 24` / `39.7 ms` |
+| **L2 实模 `1400` Token 严格语义交互率（仅 6 交互题，Oracle v3.0.0）** | `1 / 18` (5.56% — `11/24` 截断) | **`3 / 18` (16.67%)** | **`2 / 18` (11.11%, `3 NEEDS_REVIEW`)** |
+| **L2 实模 `3000` Token 敏感性（`C01, E01, H03`，Oracle v3.0.0）** | **`1 / 3`**（`0/3` 截断，`E01 PASS`；`C01` 锁定越界破和 `sum=237` 被严捕） | `1 / 3` (`E01 PASS`) | `0 / 3` (`E01` 3000tok 仍截断) |
 | **L2 实模首次 / 最终编译成功率（已执行 UI 样本）** | `18/18` / `17/18` | `18/18` / `18/18` | `17/18` / `17/18` *(样本 `#67` 记 `null`)* |
+| **L2 Baseline B `E01` 动画收敛三指标（`R2-06`）** | 无渐进动画 | `Event-to-DOM 41.9–46.4ms` / `Event-to-Paint 67.6–72.4ms` / **`Animation Settled 324.1–329.6ms`**（12/12 稳定后整数分全等） | 无渐进动画 |
 | **L2 简单查询纯文本克制率（`A02+A04`, 6 次）** | `3 / 6` (50.0%) | **`0 / 6` (0.0%)** | **`6 / 6` (100.0%)** |
 | **L4 未修改正式 `Guide.vue` `D01` `done` 后保持率** | 不适用 *(早于 SSE v3)* | **`0 / 1` (实测 `165->100` 清零)** | **`0 / 1` (实测 `165->100` 清零)** |
 | **L2 实模中位 TTFT (`T3`) / 中位总生成耗时 (`T10`)** | `1,961.7 ms` / `7,147.6 ms` | `1,888.1 ms` / **`5,476.2 ms`** | `1,947.0 ms` / `6,460.9 ms` |
 | **L2 总输入 / 输出 Token 与真实费用 (`1400tok`, 72 条)** | `159,012 + 25,137` (`$0.5191`) | **`138,849 + 15,779`** (`$0.4039`) | `161,097 + 16,949` (`$0.4578`) |
-| **极端退化隔离韧性（样本 `#67` 250 层 `Box`）** | JS 在 Web Worker 隔离；但服务端编译器 64KB 触 `12s` 安全中止，Worker 超时永久墓碑化 | 主线程求值；L1 `D04` 双同 `skuId` 触发 React 死循环冻结 | `@openuidev/lang-core` 解析仅 `8.77ms/1.43ms`；**但无 `maxDepth` 与 Worker 隔离，独立 Chromium `67A/67B/67D` 全部触 `20s` OS watchdog `BROWSER_TIMEOUT` (`peakRss ~95MB`)** |
+| **极端退化隔离韧性（样本 `#67` 250 层 `Box`，`R2-07`）** | JS 在 Web Worker 隔离；但服务端编译器 64KB 触 `12s` 安全中止，Worker 超时永久墓碑化 | 主线程求值；L1 `D04` 双同 `skuId` 触发渲染死循环冻结 | `67C` Node `lang-core` 解析 `43.15ms/7.76ms`；**独立 Chromium `67A(frame_14)/67B(waiting_raf_paint)/67D(collecting_metrics_call)` 全部触 `20s` OS watchdog `BROWSER_TIMEOUT`（证实浏览器执行路径在载荷注入后超时，内部细拆待独立 Profiler 定位）** |
 
 ---
 

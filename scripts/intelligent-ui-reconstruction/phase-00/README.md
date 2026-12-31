@@ -26,16 +26,16 @@
 - `catalog_fixture.json`：三套基线共用的 12 款校园真实商品、规格、无糖/辣度属性与库存锁定快照（`drf_phase00_campus_12sku_v1`）。
 - `frozen_hidden_tasks.json`：由独立评审角色（Agent H）在实验前盲态设计并做 SHA-256 冻结的 6 项隐藏测试任务（`H01`–`H06`）与 4 项负向 Oracle 规范（Canonical Payload SHA-256: `eb9761f88f281fe5ac5721bfb639bcb3440a698f91f3a6b30c258c32d4c77cf1`）。
 - `measure_js_parsers.mjs` + `reproduce_p00_issues.py`：`P00-01`–`P00-07` 可重复实验（含 R1 新增 `exactScannerCharVisits` 操作计数斜率证明与 `1KB/4KB/16KB` 真实回环 HTTP/TCP 字节测量），输出 `results/v2/p00_reproductions_v2.json`。
-- `oracle.py` + `test_oracle_negative.py`：统一严格行为 Oracle v2.1.0（直接接入所有真实实验入口）及真实 Chromium `23` 负向陷阱（含 9 项经真实 `verify_live_output_in_browser()` 回归的外部与独立反证攻击 `EXT-01`–`EXT-09`）+ `2` 正向对照，输出 `results/v2/oracle_negative_tests_v2.json`。
+- `oracle.py` + `test_oracle_negative.py`：统一严格行为 Oracle **v3.0.0**（整数分 SKU 绑定、结构化榜单解析、纯 `rAF` 动画收敛监测、`TRACE_SCHEMA_VERSION = "3.0.0"` 兼容守卫）及真实 Chromium **`45` 负向陷阱**（含 R1/R2 全部外部审查反例与独立反证加固）+ **`5` 正向对照**，输出 `results/v3/oracle_negative_tests_v3.json`。
 - `start_baseline_vite_servers.mjs`：将三套固定基线 `IntelligentUiBlock.vue` 构建为隔离临时生产包并按操作系统临时空闲端口挂载本地回环测试服务。
-- `run_deterministic_benchmarks.py`：**L1 确定性运行时与真实浏览器套件 v2**——30 题 × 3 基线（含真三滑块 `C01` + `S2=53, S1->200` 夹紧、真 HTTP SSE 断线重连 `F02`、背压有界队列 `F03` 及零 sleep `First Interactive` / `Event-to-Paint`），输出 `results/v2/deterministic_benchmarks_v2.{json,csv}`。
-- `run_live_model_benchmarks.py` + `live_stage_runner.py` + `test_pipeline_cache_isolation.py`：**L2 三阶段解耦流水线（`Capture -> Browser Replay -> Semantic Evaluation`）**——支持 `--stage {capture,replay,evaluate,all}`、`--fresh`、`--resume`、`--run-id`、`--capture-file`、`--max-tokens`；每轮输出 15 字段 `manifest.json`（含 `oracleSha256`/`harnessSha256`/`runnerSha256`），严禁静默复用旧判分；输出 `results/v2/runs/<run-id>/` 及 8 项缓存隔离自测 `results/v2/pipeline_cache_tests.json`。
-- `reproduce_sample67_isolated.py`：**样本 `#67` 独立 OS Watchdog 隔离复现**——4 阶段（原料/流式守卫/终帧热修补/浏览器载荷）词法统计 + 独立子进程 `67A/67B/67C/67D` 对照，输出 `results/v2/sample67_reproduction.json`。
-- `verify_formal_guide_d01.py`：**L4 未修改正式 `Guide.vue` (`/#/ai`) `D01` 生命周期测试**——记录全部 9 项强制字段与 4 张真实页面截图，输出 `results/v2/formal_guide_d01.json`。
-- `verify_l3_realtime_stream.py`：**L3 实模实时流并发操作对照**——实时 SSE token 流与浏览器并发拖拽交互（`B01, D01, E01` × A/B/C），输出 `results/v2/l3_realtime_streaming.json`。
-- `verify_l4_e02_e03_transaction.py`：**L4 隔离 MySQL 8.0 + 未修改 `campus-shopping-app.jar` 真实 `E02` / `E03` 交易验证**（含 Maven 集成测试与自动清理隔离库），输出 `results/v2/l4_java_mysql_e02_e03.json`。
+- `run_deterministic_benchmarks.py`：**L1 确定性运行时与真实浏览器套件 v3**——30 题 × 3 基线（含真三滑块 `C01`、全 4 SKU 结构化 `C04`、整数分 `E01`、`F02/F03` 四层能力归因与原始乱序/重复直喂及 Baseline A `BlockDeltaAssembler` 独立 Node `.mts` 探针），输出 `results/v3/deterministic_benchmarks_v3.{json,csv}`。
+- `run_live_model_benchmarks.py` + `live_stage_runner.py` + `test_pipeline_cache_isolation.py`：**L2 三阶段解耦流水线 v3.0.0**——每次读取均从原始文本、流式分片顺序/时间与 Guard 输出重算内容摘要（篡改即抛 `INTEGRITY_MISMATCH`），Stage 2 绑定 `replayTracesSha256`，Stage 3 强制要求 `manifest.json`（缺失即抛 `MISSING_MANIFEST`）；输出 `results/v3/runs/<run-id>/` 及 15 项缓存与防篡改自测 `results/v3/pipeline_cache_tests_v3.json`。
+- `reproduce_sample67_isolated.py`：**样本 `#67` 独立 OS Watchdog 隔离复现 v3**——4 阶段词法统计 + 同步 `os.fsync()` 分阶段检查点，输出 `results/v3/sample67_reproduction_v3.json`。
+- `verify_formal_guide_d01.py`：**L4 未修改正式 `Guide.vue` (`/#/ai`) `D01` 生命周期测试**，输出 `results/v2/formal_guide_d01.json`。
+- `verify_l3_realtime_stream.py`：**L3 历史 v2 轨迹兼容审计（`--audit-v2-compat` -> `results/v3/l3_v2_compatibility_audit.json`）与 v3.0.0 实模实时流并发操作（`results/v3/l3_realtime_streaming_v3.json`）**。
+- `verify_l4_e02_e03_transaction.py`：**L4 隔离 MySQL 8.0 + 未修改 `campus-shopping-app.jar` 真实 `E02` / `E03` 交易验证**，输出 `results/v2/l4_java_mysql_e02_e03.json`。
 - `verify_capability_matrix.py`：校验 `CAPABILITY-MATRIX.json/.md` 的 16 项能力 ID、**精确 13 阶段路线（`Phase 00`–`Phase 12`）**、禁 Phase 05 切流与禁 `IUI-ARCH-016 == VERIFIED`。
-- `aggregate_results.py`：保留 `results/v1/` 原封不动，汇总生成 `results/v2/r1_metrics_comparison.json` 与 `results/v2/phase00_master_summary_v2.json`，并执行脱敏、无本机绝对路径与无虚构浏览器遥测校验。
+- `aggregate_results.py`：完整保留 `results/v1/` 与 `results/v2/` 不变，汇总生成 `results/v3/{animation_stability_audit,r2_metrics_comparison,phase00_master_summary_v3}.json`，并执行脱敏与无虚构浏览器遥测校验。
 
 ---
 
@@ -51,28 +51,29 @@ python scripts/intelligent-ui-reconstruction/phase-00/check_environment.py
 # 2. 校验 13 阶段架构治理与能力矩阵门禁
 python scripts/intelligent-ui-reconstruction/phase-00/verify_capability_matrix.py
 
-# 3. 执行统一严格语义 Oracle v2.1.0 23 负向 + 2 正向自测与 8 项缓存隔离测试（$0 API）
+# 3. 执行统一严格语义 Oracle v3.0.0 45 负向 + 5 正向自测与 15 项缓存防篡改测试（$0 API）
 python scripts/intelligent-ui-reconstruction/phase-00/test_oracle_negative.py
 python scripts/intelligent-ui-reconstruction/phase-00/test_pipeline_cache_isolation.py
 
-# 4. 执行样本 #67 独立 OS Watchdog 隔离复现（$0 API）
+# 4. 执行样本 #67 独立 OS Watchdog 分阶段检查点隔离复现（$0 API）
 python scripts/intelligent-ui-reconstruction/phase-00/reproduce_sample67_isolated.py --timeout-sec 20
 
-# 5. 执行 L0 P00-01..07（含 Theta(N^3) op-count 与回环 TCP 实测字节）与 L1 30 题确定性套件 v2
+# 5. 执行 L0 P00-01..07 与 L1 30 题确定性套件 v3（含 F02/F03 四层归因）
 python scripts/intelligent-ui-reconstruction/phase-00/reproduce_p00_issues.py
 python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py
 
-# 6. 执行 L2 离线浏览器回放 + 语义评估（从已提交脱敏原始捕获重跑，零付费 API 调用）
-python scripts/intelligent-ui-reconstruction/phase-00/run_live_model_benchmarks.py --stage replay --run-id v2-live-1400tok --capture-file scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/v2_full_72_1400tok.jsonl --fresh
-python scripts/intelligent-ui-reconstruction/phase-00/run_live_model_benchmarks.py --stage evaluate --run-id v2-live-1400tok
+# 6. 执行 L2 离线浏览器回放 + Stage 3 语义评估（从已提交脱敏原始捕获重跑，零付费 API 调用）
+python scripts/intelligent-ui-reconstruction/phase-00/run_live_model_benchmarks.py --stage replay --run-id v3-live-1400tok --capture-file scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/v2_full_72_1400tok.jsonl --fresh --no-screenshots
+python scripts/intelligent-ui-reconstruction/phase-00/run_live_model_benchmarks.py --stage evaluate --run-id v3-live-1400tok --capture-file scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/v2_full_72_1400tok.jsonl
 
-# 7. 执行 L4 未修改正式 Guide.vue D01 与隔离 MySQL 8.0 + 未修改 Spring Boot E02/E03 真交易验证
+# 7. 执行 L3 历史 v2 轨迹离线兼容审计（$0 API）及可选 L3 v3 实时流补测（6 次 API，约 $0.12）
+python scripts/intelligent-ui-reconstruction/phase-00/verify_l3_realtime_stream.py --audit-v2-compat
+python scripts/intelligent-ui-reconstruction/phase-00/verify_l3_realtime_stream.py --tasks D01,E01
+
+# 8. 执行 L4 未修改正式 Guide.vue D01 与隔离 MySQL 8.0 + 未修改 Spring Boot E02/E03 真交易验证
 python scripts/intelligent-ui-reconstruction/phase-00/verify_formal_guide_d01.py
 python scripts/intelligent-ui-reconstruction/phase-00/verify_l4_e02_e03_transaction.py
 
-# 8. （可选付费）执行 L3 实时流并发操作（9 次 OpenAI API，约 $0.18）
-python scripts/intelligent-ui-reconstruction/phase-00/verify_l3_realtime_stream.py
-
-# 9. 汇总 v1/v2 全部指标对照并执行脱敏与无虚构遥测卫生扫描
+# 9. 汇总 v1/v2/v3 指标对照、动画稳定性审计并执行脱敏与无虚构遥测卫生扫描
 python scripts/intelligent-ui-reconstruction/phase-00/aggregate_results.py
 ```

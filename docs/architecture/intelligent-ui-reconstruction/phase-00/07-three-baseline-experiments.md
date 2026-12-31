@@ -1,16 +1,17 @@
 # 07 — 三套固定基线同条件对照实验报告（L1 确定性 / L2 实模回放 / L3 实时并发流 / L4 正式页面与真库交易）
 
-> **R1 整改与机器可读原始数据说明**：
+> **R1 & R2 整改与机器可读原始数据说明**：
 > - **原始 Phase 00 v1 预审结果完整归档（只读保留）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v1/`
-> - **R1 整改后独立结果目录（v2 权威口径）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v2/`
->   - L1 统一严格 Oracle v2.1.0 23+2 自检：`results/v2/oracle_negative_tests_v2.json`
->   - L1 三阶段缓存与哈希隔离 8 项测试：`results/v2/pipeline_cache_tests.json`
->   - L1 确定性浏览器 30 题（90 次）：`results/v2/deterministic_benchmarks_v2.json` & `.csv`
->   - L2 实模浏览器回放三组运行与 v1/v2 判分对照：`results/v2/runs/{v2-v1cache-audit,v2-live-1400tok,v2-sensitivity-3000tok}/` & `results/v2/r1_metrics_comparison.json`
->   - L2 样本 `#67` 独立 OS Watchdog 隔离复现：`results/v2/sample67_reproduction.json` & `results/v2/raw_captures/sample67_raw.json`
->   - L3 实模实时流式生成 + 浏览器并发操作：`results/v2/l3_realtime_streaming.json`
->   - L4 未修改正式 `Guide.vue` 生命周期 & 隔离库真 Spring Boot/MySQL 8.0 交易：`results/v2/formal_guide_d01.json`、`results/v2/l4_java_mysql_e02_e03.json`
->   - R1 逐项回应与撤回结论清单：`[18-r1-review-response.md](18-r1-review-response.md)`（`[Cat-D]`）
+> - **R1 整改归档（只读保留）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v2/`（含脱敏 `raw_captures/`、L0 `p00_reproductions_v2.json`、L4 `formal_guide_d01.json` 与 `l4_java_mysql_e02_e03.json`）
+> - **R2 整改最新独立结果目录（v3 权威口径）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v3/`
+>   - L1 统一严格 Oracle **v3.0.0** **`45+5`** 自检（含 R2-01/R2-02 外部反例及独立反证加固回归）：`results/v3/oracle_negative_tests_v3.json`
+>   - L1 三阶段内容摘要防篡改与缺失 Manifest 拦截 **15 项** 测试：`results/v3/pipeline_cache_tests_v3.json`
+>   - L1 确定性浏览器 30 题 v3（90 次，含 `F02`/`F03` 四层归因 `NOT_IMPLEMENTED` 与全 4 SKU `C04`/整数分 `E01`）：`results/v3/deterministic_benchmarks_v3.{json,csv}`
+>   - L2 实模浏览器回放三组运行与 v1/v2/v3 判分对照：`results/v3/runs/{v3-v1cache-audit,v3-live-1400tok,v3-sensitivity-3000tok}/` & `results/v3/r2_metrics_comparison.json`
+>   - L2 Baseline B `E01` 动画稳定性审计（`R2-06`）：`results/v3/animation_stability_audit.json`
+>   - L2 样本 `#67` 同步 `fsync` 分阶段检查点隔离复现（`R2-07`）：`results/v3/sample67_reproduction_v3.json`
+>   - L3 历史 v2 兼容审计（`INSUFFICIENT_TRACE`）与 v3 定向实时流并发补测（`R2-05`）：`results/v3/l3_v2_compatibility_audit.json`、`results/v3/l3_realtime_streaming_v3.json`
+>   - R1 & R2 逐项回应：`[18-r1-review-response.md](18-r1-review-response.md)` · `[19-r2-review-response.md](19-r2-review-response.md)`（`[Cat-D]`）
 
 ---
 
@@ -65,9 +66,9 @@ R1 全面修复了 30 题中的语义偏差与测量缺陷：
 | **C. 自主写程序 (`C01–C04`)** | 4 | **4 / 4** | `0 / 4` | **2 / 4** (`C02,C04`) | A 真三滑块 `C01` 通过含 `S2=53,S1->200` 夹紧；B/C `C01,C03` 失败 |
 | **D. 提前交互与状态 (`D01–D04`)** | 4 | **4 / 4** | `0 / 4` | **`1 / 4` (`D04 PASS`)** | **真实 DOM 检查揭露两项重要事实**：Baseline B 双同 `skuId` 触发 **`DUPLICATE_SKUID_REACT_RENDER_LOOP_FREEZE`** 死循环；Baseline C 两个 `QtyStepper` 绑定 `$qA/$qB` 实测隔离（更正 v1 硬编码 FAIL 为 `PASS`） |
 | **E. 业务组件层 (`E01–E04`, L1)** | 4 | **4 / 4** | **4 / 4** | **4 / 4** | 严格限于 `L1_COMPONENT_ONLY`；真实 Java+MySQL 交易拒单见第 5 节 L4 |
-| **F. 故障与恢复 (`F01–F04`)** | 4 | **3 / 4** (`F04 FAIL`) | **4 / 4** | **4 / 4** | 真 HTTP SSE `F02` 与背压队列 `F03` 三基线验证通过；A `F04` 超时仍墓碑化 |
+| **F. 故障与恢复 (`F01–F04`)** | 4 | **1 / 4** (`F01 PASS`, `F02/F03 NOT_IMPLEMENTED`, `F04 FAIL`) | **2 / 4** (`F01,F04 PASS`, `F02/F03 NOT_IMPLEMENTED`) | **2 / 4** (`F01,F04 PASS`, `F02/F03 NOT_IMPLEMENTED`) | **R2-04 诚实四层归因**：剥离测试宿主 SSE/队列逻辑（不再计入基线通过率）；原始乱序/重复事件直喂实证三基线运行时均损坏；Baseline A `BlockDeltaAssembler` 仅作为未接入 `REFERENCE_IMPLEMENTATION` 单独实测 |
 | **H. 冻结盲测集 (`H01–H06`)** | 6 | **5 / 6** (`H02 FAIL`) | **3 / 6** | **4 / 6** | 盲测 SHA-256 100% 不可变核验 |
-| **L1 端到端总计** | **30** | **`24 / 30` (80.0%)**<br/>`firstInter=24/24` | **`15 / 30` (50.0%)**<br/>`firstInter=18/24` | **`19 / 30` (63.3%)**<br/>`firstInter=22/24` | A 仍是唯一通过真三滑块 `C01` 与 Undo/Redo `C03` 的引擎 |
+| **L1 端到端总计（v3 权威口径）** | **30** | **`22 / 30` (73.3%)**<br/>`fail=6, notImpl=2` | **`13 / 30` (43.3%)**<br/>`fail=15, notImpl=2` | **`17 / 30` (56.7%)**<br/>`fail=11, notImpl=2` | 较 v2（`24/15/19`）各诚实扣除 2 项宿主归因 `F02/F03`；`C04`（全 4 SKU）与 `E01`（整数分 SKU 绑定）全面对齐 Oracle v3.0.0 |
 
 ---
 
@@ -91,10 +92,10 @@ R1 全面修复了 30 题中的语义偏差与测量缺陷：
 | **04. UI 输出协议符合率（排除 `A02/A04`）** | `18/18 (100%)` | `18/18 (100%)` | `18/18 (100%)` |
 | **05 / 06. 首次 / 最终编译成功率（已执行 UI 样本）** | `18/18` / `17/18` | `18/18` / `18/18` | `17/18` / `17/18` *(样本 `#67` 超时记 `null`)* |
 | **07. 首次有效 UI 展示率 (`painted=True`)** | `18/18 (100%)` | `18/18 (100%)` | `17/18 (94.44%)` |
-| **08. 严格语义交互正确率（仅 6 道交互题，不含纯文本！）** | **`1/18 (5.56%)`** (`C04 rep=1`) | **`3/18 (16.67%)`** (`E01 3/3`) | **`0/18 (0.00%)`** *(原 8 条 v1 交互 PASS 全部失效或转 `NEEDS_REVIEW`!)* |
+| **08. 严格语义交互正确率（仅 6 道交互题，Oracle v3.0.0！）** | **`1/18 (5.56%)`** (`C04 rep=1`) | **`3/18 (16.67%)`** (`E01 3/3`, 动画收敛整数分一致) | **`2/18 (11.11%)`** (`E01 rep=1,2` 按 SKU 行精确绑定通过; `3 NEEDS_REVIEW`) |
 | **09 / 10. `D01` 提前交互 / 模拟重挂载后状态保持** | `0/3` / `0/3` | `0/3` / `0/3` | `3/3` / `0/3` |
-| **11. 完整业务任务成功率（仅 L2 浏览器层 `E01, H03`）** | `0/6 (0.0%)` | `3/6 (50.0%)` | `0/6 (0.0%)` *(暴露 `E01` 权威底栏 `62.8` 脱钩!)* |
-| **12 / 14. `UNKNOWN/BLOCKED/NOT_RUN/UNREP` · `NEEDS_REVIEW`** | `0/0/0/0` · **`1`** | `0/0/0/0` · `0` | `0/0/0/0` · **`2`** (`C04 rep=1,2`) |
+| **11. 完整业务任务成功率（仅 L2 浏览器层 `E01, H03`）** | `0/6 (0.0%)` | `3/6 (50.0%)` | `2/6 (33.3%)` (`E01 rep=1,2 PASS`, `rep=3 #67 TIMEOUT`) |
+| **12 / 14. `UNKNOWN/BLOCKED/NOT_RUN/UNREP/INSUF` · `NEEDS_REVIEW`** | `0/0/0/0/0` · **`2`** | `0/0/0/0/0` · **`1`** | `0/0/0/0/0` · **`3`** (`C04 rep=1,2,3`) |
 | **B01 6 桶统计**（单块输出 / 解析丢弃 / 泄露正文 / 单块渲染 / 双块渲染 / 双块可操作） | `3 / 0 / 0 / 3 / 0 / 0` | `3 / 0 / 0 / 3 / 0 / 0` | `3 / 0 / 0 / 3 / 0 / 0` |
 
 ### 3.3 Token 预算敏感性对照（`1400` vs `3000` Token，`C01, E01, H03`，`rep=1`，Oracle v2.1.0 严格重审）
@@ -103,12 +104,12 @@ R1 全面修复了 30 题中的语义偏差与测量缺陷：
   - **Baseline B** 保持 **`1 / 3`**（仅 `E01` 通过权威底栏 + SKU 行数量同步 + `-` 逆向；`C01`/`H03` 受限于固定微工具）；
   - **Baseline C** 仍为 **`0 / 3`**（`C01` 缺锁开关与语法不可表达、`H03` 缺满减语义、`E01` 在 3000 Token 再次撞 `length` 截断且无合法 SKU 绑定）。
 
-### 3.4 样本 `#67`（`[baseline-c][rep=3][E01]`）独立 OS Watchdog 隔离复现（`R1-02`）
-已正式撤回 v1 中未经浏览器实测的 `>12m hang`、`pageErrorCount=1` 与误标字节数结论。经 `reproduce_sample67_isolated.py` 在独立子进程 + `20.0s` 外部 OS watchdog 下四阶段实测：
+### 3.4 样本 `#67`（`[baseline-c][rep=3][E01]`）独立 OS Watchdog 分阶段检查点隔离复现（`R1-02` & `R2-07`）
+已正式撤回 v1 中未经浏览器实测的 `>12m hang`、`pageErrorCount=1` 与误标字节数结论。经 `reproduce_sample67_isolated.py` v3（增加同步 `os.fsync()` 落盘的分阶段检查点）在独立子进程 + `20.0s` 外部 OS watchdog 下四阶段实测（`results/v3/sample67_reproduction_v3.json`）：
 - `Stage 1` 原始模型输出：`64,746` 字符 / `64,883` UTF-8 字节 / `62,833` 空格 / 词法真实组件嵌套深度 **`250`**（`Col -> Box × 250`）；
 - `Stage 2` 流式守卫输出 `rawUi`：`64,669` 字符 / **`64,734` UTF-8 字节** / 未闭合深度 `250`；
 - `Stage 3` 终帧热修补输出 `finalUi`：`2,379` 字符 / `2,444` UTF-8 字节 / 真实组件嵌套深度仍为 `250`（未闭合数 `0`）；
-- **精确根因定位**：`67C`（纯 Node `@openuidev/lang-core`）解析 `rawUi` 仅 **`8.77 ms` (`ok=True`)**、`finalUi` 仅 **`1.43 ms` (`ok=True`)**；但独立 Chromium 子进程中 **`67A`（流式+终帧）`20,243.63 ms`、`67B`（仅未闭合）`20,383.88 ms`、`67D`（仅 250 层热修补）`20,313.85 ms` 全部触发 `BROWSER_TIMEOUT`（峰值 RSS `94.38–96.03 MB`）**——铁证定位瓶颈在 Baseline C 浏览器主线程 `@openuidev/react-lang` 挂载 250 层递归 `Box`，而非 `@openuidev/lang-core` 语法解析。
+- **R2-07 分阶段检查点与保守根因结论**：`67C`（纯 Node `@openuidev/lang-core`）解析 `rawUi` 仅 **`43.15 ms` (`ok=True`)**、`finalUi` 仅 **`7.76 ms` (`ok=True`)**；独立 Chromium 子进程中全部三组均完成 `01_browser_launched -> 02_page_loaded -> 03_host_ready -> 04_raw_payload_received` 并在载荷注入后触及 `20s` OS watchdog **`BROWSER_TIMEOUT`**：`67A`（`20,220.5ms`）停于 `05_parse_and_render_push_started_frame_14`，`67B`（`20,304.3ms`）完成 `08_finalize_completed` 后停于 `waiting_raf_paint`，`67D`（`20,448.4ms`）完成 `09_raf_paint_completed` 后停于 `collecting_metrics_call`。**保守表述**：现有证据证实瓶颈发生在 Baseline C 浏览器执行路径（载荷注入之后），而非独立 `lang-core` 语法解析；但浏览器内部 `@openuidev/react-lang` 协调、React Fiber 构建与 Chromium DOM/布局的具体耗时占比在不修改冻结 Baseline C 源码的前提下尚待独立 Profiler 定位。
 
 ---
 
