@@ -1,0 +1,412 @@
+{
+  "generatedAt": "2026-12-31T19:02:43.359Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_prefix_regression.mjs",
+  "gitHeadSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "bf9502e2eb02691a8e0c34462ef5201412167681c86f40a922fe5ed10e7afe34",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "allPassed": true,
+  "summary": {
+    "totalPrefixesEvaluated": 95319,
+    "prematureErrorPrefixes": 0,
+    "uncaughtExceptions": 0,
+    "incompleteJsExecViolations": 0,
+    "sourceLeakViolations": 0,
+    "commitMonotonicityViolations": 0,
+    "identityStabilityViolations": 0,
+    "utf8HalfCharCuts": 3395,
+    "utf8HalfCharValidHoldbacks": 3395,
+    "utf8ReplacementCharViolations": 0,
+    "consumerReplayChecks": 64673,
+    "consumerReplayFailures": 0,
+    "minimalBoundaryPositivesTotal": 7,
+    "minimalBoundaryPositivesPassed": 7,
+    "negativeControlsTotal": 18,
+    "negativeControlsPassed": 18
+  },
+  "buckets": {
+    "exUtf16": {
+      "totalPrefixes": 16011,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "consumerReplayChecks": 0,
+      "consumerReplayFailures": 0,
+      "failedSamples": []
+    },
+    "corpusUtf16": {
+      "totalPrefixes": 14635,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "consumerReplayChecks": 0,
+      "consumerReplayFailures": 0,
+      "failedSamples": []
+    },
+    "exUnicode": {
+      "totalPrefixes": 16011,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "consumerReplayChecks": 16011,
+      "consumerReplayFailures": 0,
+      "failedSamples": []
+    },
+    "corpusUnicode": {
+      "totalPrefixes": 14628,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 0,
+      "utf8HalfCharValidHoldbacks": 0,
+      "utf8ReplacementCharViolations": 0,
+      "consumerReplayChecks": 14628,
+      "consumerReplayFailures": 0,
+      "failedSamples": []
+    },
+    "exUtf8": {
+      "totalPrefixes": 18244,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 2233,
+      "utf8HalfCharValidHoldbacks": 2233,
+      "utf8ReplacementCharViolations": 0,
+      "consumerReplayChecks": 18244,
+      "consumerReplayFailures": 0,
+      "failedSamples": []
+    },
+    "corpusUtf8": {
+      "totalPrefixes": 15790,
+      "errorPrefixes": 0,
+      "uncaughtExceptions": 0,
+      "incompleteJsExecViolations": 0,
+      "sourceLeakViolations": 0,
+      "commitMonotonicityViolations": 0,
+      "identityStabilityViolations": 0,
+      "utf8HalfCharCuts": 1162,
+      "utf8HalfCharValidHoldbacks": 1162,
+      "utf8ReplacementCharViolations": 0,
+      "consumerReplayChecks": 15790,
+      "consumerReplayFailures": 0,
+      "failedSamples": []
+    }
+  },
+  "minimalBoundaryPositives": [
+    {
+      "id": "BND-POS-01",
+      "input": "<But",
+      "expectedStatus": "PENDING",
+      "expectedPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "expectedBoundaryState": "IDENTIFIER_IN_PROGRESS",
+      "passed": true,
+      "actualStatus": "PENDING",
+      "actualPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "actualBoundaryState": "IDENTIFIER_IN_PROGRESS",
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-02",
+      "input": "<Slider min={0} /",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-03",
+      "input": ":::js scope=",
+      "expectedStatus": "PENDING",
+      "expectedPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PENDING",
+      "actualPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-04",
+      "input": ":::js sco",
+      "expectedStatus": "PENDING",
+      "expectedPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PENDING",
+      "actualPendingTailKind": "JS_UNCLOSED_BLOCK",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-05",
+      "input": "<Slider min={0} ma",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_OPEN_TAG",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-06",
+      "input": "<Card><Text>ok</Text></Ca",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    },
+    {
+      "id": "BND-POS-07",
+      "input": "<><Text>ok</Text></",
+      "expectedStatus": "PREVIEWABLE",
+      "expectedPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "expectedBoundaryState": null,
+      "passed": true,
+      "actualStatus": "PREVIEWABLE",
+      "actualPendingTailKind": "JSX_UNCLOSED_ELEMENT",
+      "actualBoundaryState": null,
+      "actualErrorCodes": []
+    }
+  ],
+  "negativeControls": [
+    {
+      "id": "NEG-01_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-01_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-02_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-02_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203",
+        "IUI-E201"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-03_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-03_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-04_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E204"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-04_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E204",
+      "actualErrorCodes": [
+        "IUI-E204",
+        "IUI-E201"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-05_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-05_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-06_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-06_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E102",
+      "actualErrorCodes": [
+        "IUI-E102",
+        "IUI-E401"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-07_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E202",
+      "actualErrorCodes": [
+        "IUI-E202"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-07_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E202",
+      "actualErrorCodes": [
+        "IUI-E202"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-08_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E101",
+      "actualErrorCodes": [
+        "IUI-E101",
+        "IUI-E204"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-08_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E101",
+      "actualErrorCodes": [
+        "IUI-E101",
+        "IUI-E204",
+        "IUI-E201"
+      ],
+      "committedCount": 0,
+      "passed": true
+    },
+    {
+      "id": "NEG-09_STREAMING",
+      "streamTermination": "STREAMING",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "committedCount": 1,
+      "passed": true
+    },
+    {
+      "id": "NEG-09_EOF_NORMAL",
+      "streamTermination": "EOF_NORMAL",
+      "expectedCode": "IUI-E203",
+      "actualErrorCodes": [
+        "IUI-E203"
+      ],
+      "committedCount": 1,
+      "passed": true
+    }
+  ]
+}

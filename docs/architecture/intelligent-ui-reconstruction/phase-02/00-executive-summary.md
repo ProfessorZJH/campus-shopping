@@ -1,0 +1,38 @@
+# Phase 02 执行摘要 — 服务端真增量编译器、渐进式程序生成与增量传输协议
+
+## 1. 阶段定位与边界
+
+- **所属阶段**：`Phase 02 — 服务端增量编译器`（13 阶段治理路线 `Phase 00`–`Phase 12` 第 3 阶段）。
+- **前置基线**：已通过独立技术审查的 Phase 01 HEAD `fe95887eeef174129641e46cd8d4a50bcbd5853c`（PR #173）。
+- **覆盖能力矩阵 ID**：
+  - `IUI-ARCH-003`（`FAILED` → `IMPLEMENTED`）：服务端真增量编译器（任意 UTF-8 字节分片、无换行推进、亚二次方复杂度、增量补丁传输与本地 HTTP/SSE/TCP 回环验证）。
+  - `IUI-ARCH-004`（保持 `PARTIAL`，完成服务端职责）：词法感知 LIFO 安全自动闭合与编译期 4 阶段首帧候选判定（真实浏览器绘制 `FIRST_BROWSER_PAINT` 与真实用户交互 `FIRST_SUCCESSFUL_USER_INTERACTION` 显式标为未验证，留待 Phase 03–06）。
+- **严格隔离红线**：
+  - 零执行模型生成的 JavaScript（无 `eval`、`new Function`、`node:vm`）。
+  - 未提前实现 QuickJS-NG WASM Runtime（Phase 03）、生产自定义 Reconciler（Phase 04）或正式 Vue 3 组件库（Phase 05）。
+  - 未修改正式商城 `Guide.vue`、`ai-service` 默认 OpenUI 路径、Java/MySQL 交易逻辑或 PR #171/#172/#173。
+  - Phase 01 全部冻结规范、语料、Schema 与离线 Oracle 原封不动保留作为独立差分参照。
+
+## 2. 核心工程交付物
+
+1. **独立生产级编译器包**：[`packages/intelligent-ui-compiler`](../../../../packages/intelligent-ui-compiler/README.md)
+   - 分页 `Int32Array` 增量 UTF-8 解码器（[`incrementalDecoder.ts`](../../../../packages/intelligent-ui-compiler/src/utf8/incrementalDecoder.ts)）。
+   - 18 模态可恢复持久化词法/语法状态机与 LIFO 自动闭合引擎（[`persistentLexer.ts`](../../../../packages/intelligent-ui-compiler/src/lexer/persistentLexer.ts)）。
+   - 完整继承 Phase 01 R1/R2 的增量静态语义与状态来源/别名/参数副作用分析器（[`incrementalAnalyzer.ts`](../../../../packages/intelligent-ui-compiler/src/semantics/incrementalAnalyzer.ts)、[`provenance.ts`](../../../../packages/intelligent-ui-compiler/src/semantics/provenance.ts)、[`callGraph.ts`](../../../../packages/intelligent-ui-compiler/src/semantics/callGraph.ts)）。
+   - 平台无关版本化受控 ES2022 程序生成器 `iui-program/1.0`（[`programGenerator.ts`](../../../../packages/intelligent-ui-compiler/src/codegen/programGenerator.ts)）。
+   - 单调哈希链 `BlockPatchEnvelope` `iui-patch/1.0` 协议发射器与零解析器平台无关消费者（[`patchEmitter.ts`](../../../../packages/intelligent-ui-compiler/src/patch/patchEmitter.ts)、[`blockPatchConsumer.ts`](../../../../packages/intelligent-ui-compiler/src/consumer/blockPatchConsumer.ts)）。
+   - 编译期首帧 6 阶段里程碑判定器（[`firstFrameJudge.ts`](../../../../packages/intelligent-ui-compiler/src/firstFrame/firstFrameJudge.ts)）与常驻本地 HTTP/SSE/TCP 回环适配服务（[`loopbackServer.ts`](../../../../packages/intelligent-ui-compiler/src/server/loopbackServer.ts)）。
+2. **独立验证与基准套件**：[`scripts/intelligent-ui-reconstruction/phase-02/verify_all.py`](../../../../scripts/intelligent-ui-reconstruction/phase-02/verify_all.py)
+3. **Phase 03 真实编译交接样本（8 份）**：[`handover-samples/`](handover-samples/01-simple-counter.json)
+
+## 3. 关键硬门槛实测结果总览
+
+| 验收维度 | 实测结果 | 证据文件 |
+| :--- | :--- | :--- |
+| **主性能冻结门槛**（`256KiB` 未闭合大 `<Stack>`，`1KiB` 分片，10 预热 + 35 重复） | **`p50 = 37.8913 ms < 60.0 ms`**（达标） | [`complexity-and-memory-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/complexity-and-memory-report.json) |
+| **词法扫描复杂度**（`16KiB → 64KiB → 256KiB`） | 扫描字节拟合指数 **`1.0000`**，`256KiB` 历史重访仅 **`2 B`**，`fullDocumentReparseCount = 0` | [`complexity-and-memory-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/complexity-and-memory-report.json) |
+| **Phase 01 差分一致性**（5 种分片模式 + 消费者回放） | `12/12` 复杂示例（`60/60`）、`126/126` 语料（`630/630` + `30/30` 续传）、`14/14` 黄金前缀、`51/51` 静态语义、`47/47` 状态来源 | [`differential-and-conformance-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/differential-and-conformance-report.json) |
+| **穷举流式前缀回归** | **`95,319 / 95,319`** 合法前缀 0 提前报错、0 未闭合 JS 可执行、0 源码泄漏；`64,673 / 64,673` 实时补丁回放一致 | [`prefix-regression-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/prefix-regression-report.json) |
+| **真实本地 HTTP/SSE/TCP 回环** | `256KiB` 客户端 TCP 实测读取 `3,243,857 B`（拟合指数 `0.4184`）；`32B` 步进流在第 `6/39` 分片提前收到交互程序 | [`loopback-transport-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/loopback-transport-report.json) |
+| **多会话并发隔离与内存趋势** | 100 并发跨租户会话 **0 串扰**；120 轮 `64KiB` 编译销毁后段平台期堆增量仅 **`+46,240 B`** | [`complexity-and-memory-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/complexity-and-memory-report.json) |
+| **防作弊与故障注入变异** | **`22 / 22`** Phase 02 新增变异 + **`45 / 45`** Phase 01 冻结变异 100% 击杀 | [`mutation-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/mutation-report.json) |

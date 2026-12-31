@@ -1,0 +1,647 @@
+{
+  "generatedAt": "2026-12-31T19:02:44.329Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_streaming_demos.mjs",
+  "gitHeadSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "bf9502e2eb02691a8e0c34462ef5201412167681c86f40a922fe5ed10e7afe34",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "allPassed": true,
+  "demoA_zeroNewlineEarlyAdvancement": {
+    "passed": true,
+    "totalBytes": 470,
+    "chunkSize": 14,
+    "totalChunks": 34,
+    "ui1PreviewChunk": 8,
+    "ui1EventCommittedChunk": 13,
+    "ui2StartedChunk": 25,
+    "incompleteJsDeliveredCount": 0,
+    "sourceLeakDetected": false,
+    "firstFrameMilestones": {
+      "FIRST_PARSEABLE_NODE": {
+        "reached": true,
+        "relMs": 2.9087,
+        "pushIndex": 1,
+        "byteOffset": 14,
+        "triggerNodeId": "doc/md:0",
+        "verificationScope": "COMPILER_PROVEN"
+      },
+      "FIRST_PREVIEWABLE_STRUCTURE": {
+        "reached": true,
+        "relMs": 2.9087,
+        "pushIndex": 1,
+        "byteOffset": 14,
+        "triggerNodeId": "doc/md:0",
+        "verificationScope": "COMPILER_PROVEN"
+      },
+      "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+        "reached": true,
+        "relMs": 2.9087,
+        "pushIndex": 1,
+        "byteOffset": 14,
+        "triggerNodeId": "doc/md:0",
+        "verificationScope": "COMPILER_PROVEN"
+      },
+      "FIRST_INTERACTIVE_PROGRAM_READY": {
+        "reached": true,
+        "relMs": 31.503,
+        "pushIndex": 14,
+        "byteOffset": 196,
+        "triggerNodeId": "block:ui-1/Button:btn-water",
+        "verificationScope": "COMPILER_PROVEN"
+      },
+      "FIRST_BROWSER_PAINT": {
+        "reached": false,
+        "relMs": null,
+        "pushIndex": null,
+        "byteOffset": null,
+        "triggerNodeId": null,
+        "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+      },
+      "FIRST_SUCCESSFUL_USER_INTERACTION": {
+        "reached": false,
+        "relMs": null,
+        "pushIndex": null,
+        "byteOffset": null,
+        "triggerNodeId": null,
+        "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+      },
+      "STREAM_FINISHED": {
+        "reached": true,
+        "relMs": 41.0255,
+        "reason": "EOF_NORMAL"
+      }
+    },
+    "traceSample": [
+      {
+        "chunkIndex": 0,
+        "bytesFed": 14,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "NOT_APPLICABLE",
+        "committedTopNodes": 0,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 1,
+        "bytesFed": 28,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "NOT_APPLICABLE",
+        "committedTopNodes": 0,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 2,
+        "bytesFed": 42,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 1,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 3,
+        "bytesFed": 56,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 1,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 4,
+        "bytesFed": 70,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 1,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 5,
+        "bytesFed": 84,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 1,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 6,
+        "bytesFed": 98,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 1,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 7,
+        "bytesFed": 112,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 1,
+        "committedFragments": 0,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 8,
+        "bytesFed": 126,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 2,
+        "committedFragments": 1,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 9,
+        "bytesFed": 140,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 2,
+        "committedFragments": 1,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 10,
+        "bytesFed": 154,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 2,
+        "committedFragments": 1,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 11,
+        "bytesFed": 168,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 2,
+        "committedFragments": 1,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 12,
+        "bytesFed": 182,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 2,
+        "committedFragments": 1,
+        "committedEvents": 0
+      },
+      {
+        "chunkIndex": 13,
+        "bytesFed": 196,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 2,
+        "committedFragments": 2,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 14,
+        "bytesFed": 210,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 2,
+        "committedFragments": 2,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 15,
+        "bytesFed": 224,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 2,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 16,
+        "bytesFed": 238,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 3,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 17,
+        "bytesFed": 252,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 3,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 18,
+        "bytesFed": 266,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 3,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 19,
+        "bytesFed": 280,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 3,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 20,
+        "bytesFed": 294,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 3,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 21,
+        "bytesFed": 308,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 3,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 22,
+        "bytesFed": 322,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 4,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 23,
+        "bytesFed": 336,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 4,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 24,
+        "bytesFed": 350,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 4,
+        "committedFragments": 3,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 25,
+        "bytesFed": 364,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 26,
+        "bytesFed": 378,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 27,
+        "bytesFed": 392,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 28,
+        "bytesFed": 406,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 29,
+        "bytesFed": 420,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 30,
+        "bytesFed": 434,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 31,
+        "bytesFed": 448,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "DEFERRED_INCOMPLETE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 32,
+        "bytesFed": 462,
+        "docStatus": "PREVIEWABLE",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 5,
+        "committedFragments": 4,
+        "committedEvents": 1
+      },
+      {
+        "chunkIndex": 33,
+        "bytesFed": 470,
+        "docStatus": "COMMITTED",
+        "execEligibility": "ELIGIBLE",
+        "committedTopNodes": 6,
+        "committedFragments": 6,
+        "committedEvents": 1
+      }
+    ]
+  },
+  "demoB_unclosedLargeRootStack": {
+    "allScalesPassed": true,
+    "scales": [
+      {
+        "scale": "1KiB",
+        "totalBytes": 1024,
+        "chunkSize": 128,
+        "chunkCount": 8,
+        "cardCount": 10,
+        "rootNodeId": "block:ui-1/Stack:0",
+        "earlyCommittedChildCountMidStream": 6,
+        "rootLifecycle": {
+          "exists": true,
+          "creationCount": 1,
+          "deletionCount": 0
+        },
+        "lexicalBytesVisited": 1024,
+        "historicalBytesRevisited": 0,
+        "fullDocumentReparseCount": 0,
+        "patchPayloadBytes": 91622,
+        "patchToInputRatio": 89.475,
+        "totalWallMs": 3.369,
+        "passed": true
+      },
+      {
+        "scale": "4KiB",
+        "totalBytes": 4096,
+        "chunkSize": 512,
+        "chunkCount": 8,
+        "cardCount": 42,
+        "rootNodeId": "block:ui-1/Stack:0",
+        "earlyCommittedChildCountMidStream": 26,
+        "rootLifecycle": {
+          "exists": true,
+          "creationCount": 1,
+          "deletionCount": 0
+        },
+        "lexicalBytesVisited": 4096,
+        "historicalBytesRevisited": 0,
+        "fullDocumentReparseCount": 0,
+        "patchPayloadBytes": 270365,
+        "patchToInputRatio": 66.007,
+        "totalWallMs": 10.1834,
+        "passed": true
+      },
+      {
+        "scale": "16KiB",
+        "totalBytes": 16384,
+        "chunkSize": 1024,
+        "chunkCount": 16,
+        "cardCount": 170,
+        "rootNodeId": "block:ui-1/Stack:0",
+        "earlyCommittedChildCountMidStream": 95,
+        "rootLifecycle": {
+          "exists": true,
+          "creationCount": 1,
+          "deletionCount": 0
+        },
+        "lexicalBytesVisited": 16384,
+        "historicalBytesRevisited": 0,
+        "fullDocumentReparseCount": 0,
+        "patchPayloadBytes": 1014351,
+        "patchToInputRatio": 61.911,
+        "totalWallMs": 22.9985,
+        "passed": true
+      },
+      {
+        "scale": "64KiB",
+        "totalBytes": 65536,
+        "chunkSize": 1024,
+        "chunkCount": 64,
+        "cardCount": 350,
+        "rootNodeId": "block:ui-1/Stack:0",
+        "earlyCommittedChildCountMidStream": 180,
+        "rootLifecycle": {
+          "exists": true,
+          "creationCount": 1,
+          "deletionCount": 0
+        },
+        "lexicalBytesVisited": 65540,
+        "historicalBytesRevisited": 4,
+        "fullDocumentReparseCount": 0,
+        "patchPayloadBytes": 2258724,
+        "patchToInputRatio": 34.465,
+        "totalWallMs": 47.1581,
+        "passed": true
+      },
+      {
+        "scale": "256KiB",
+        "totalBytes": 262144,
+        "chunkSize": 1024,
+        "chunkCount": 256,
+        "cardCount": 350,
+        "rootNodeId": "block:ui-1/Stack:0",
+        "earlyCommittedChildCountMidStream": 176,
+        "rootLifecycle": {
+          "exists": true,
+          "creationCount": 1,
+          "deletionCount": 0
+        },
+        "lexicalBytesVisited": 262146,
+        "historicalBytesRevisited": 2,
+        "fullDocumentReparseCount": 0,
+        "patchPayloadBytes": 3228489,
+        "patchToInputRatio": 12.316,
+        "totalWallMs": 69.9958,
+        "passed": true
+      }
+    ]
+  },
+  "demoC_complexAlgorithms": {
+    "allAlgorithmsPassed": true,
+    "algorithms": [
+      {
+        "exampleId": "EX03",
+        "algoTag": "C01_three_slider_proportional_budget",
+        "title": "三个滑块固定总预算 200 元锁定按比例重分配（完整 C01 算法）",
+        "chunkCount": 225,
+        "envelopeCount": 226,
+        "stateCount": 2,
+        "derivedCount": 1,
+        "eventHandlerCount": 2,
+        "fragmentCount": 3,
+        "componentInstructionCount": 9,
+        "dependencyEdgeCount": 5,
+        "allFragmentsPureEs2022Verified": true,
+        "runtimeExecutionClaimedInPhase02": false,
+        "passed": true
+      },
+      {
+        "exampleId": "EX04",
+        "algoTag": "C03_undo_redo_shopping_editor",
+        "title": "支持增删改、撤销、重做的动态购物方案编辑器（完整 C03 算法）",
+        "chunkCount": 304,
+        "envelopeCount": 305,
+        "stateCount": 6,
+        "derivedCount": 3,
+        "eventHandlerCount": 4,
+        "fragmentCount": 8,
+        "componentInstructionCount": 18,
+        "dependencyEdgeCount": 12,
+        "allFragmentsPureEs2022Verified": true,
+        "runtimeExecutionClaimedInPhase02": false,
+        "passed": true
+      },
+      {
+        "exampleId": "EX05",
+        "algoTag": "H03_nonlinear_promotion_cliff",
+        "title": "满减、折扣封顶与运费门槛非线性模拟器（完整 H03 算法）",
+        "chunkCount": 211,
+        "envelopeCount": 212,
+        "stateCount": 1,
+        "derivedCount": 4,
+        "eventHandlerCount": 0,
+        "fragmentCount": 10,
+        "componentInstructionCount": 9,
+        "dependencyEdgeCount": 13,
+        "allFragmentsPureEs2022Verified": true,
+        "runtimeExecutionClaimedInPhase02": false,
+        "passed": true
+      },
+      {
+        "exampleId": "EX06",
+        "algoTag": "C04_multi_metric_product_ranking",
+        "title": "价格与蛋白质多指标动态权重排名（完整 C04 算法）",
+        "chunkCount": 231,
+        "envelopeCount": 232,
+        "stateCount": 2,
+        "derivedCount": 1,
+        "eventHandlerCount": 0,
+        "fragmentCount": 9,
+        "componentInstructionCount": 7,
+        "dependencyEdgeCount": 5,
+        "allFragmentsPureEs2022Verified": true,
+        "runtimeExecutionClaimedInPhase02": false,
+        "passed": true
+      }
+    ]
+  },
+  "phase03HandoverSamples": [
+    {
+      "file": "01-simple-counter.json",
+      "streamTermination": "EOF_NORMAL",
+      "docStatus": "COMMITTED",
+      "execEligibility": "ELIGIBLE",
+      "fragmentCount": 4,
+      "envelopeCount": 6
+    },
+    {
+      "file": "02-three-slider-linkage.json",
+      "streamTermination": "EOF_NORMAL",
+      "docStatus": "COMMITTED",
+      "execEligibility": "ELIGIBLE",
+      "fragmentCount": 3,
+      "envelopeCount": 36
+    },
+    {
+      "file": "03-product-budget-simulation.json",
+      "streamTermination": "EOF_NORMAL",
+      "docStatus": "COMMITTED",
+      "execEligibility": "ELIGIBLE",
+      "fragmentCount": 4,
+      "envelopeCount": 33
+    },
+    {
+      "file": "04-undo-redo-editor.json",
+      "streamTermination": "EOF_NORMAL",
+      "docStatus": "COMMITTED",
+      "execEligibility": "ELIGIBLE",
+      "fragmentCount": 8,
+      "envelopeCount": 50
+    },
+    {
+      "file": "05-multi-ui-block.json",
+      "streamTermination": "EOF_NORMAL",
+      "docStatus": "COMMITTED",
+      "execEligibility": "ELIGIBLE",
+      "fragmentCount": 10,
+      "envelopeCount": 20
+    },
+    {
+      "file": "06-complex-ranking.json",
+      "streamTermination": "EOF_NORMAL",
+      "docStatus": "COMMITTED",
+      "execEligibility": "ELIGIBLE",
+      "fragmentCount": 9,
+      "envelopeCount": 32
+    },
+    {
+      "file": "07-partial-incomplete-streaming.json",
+      "streamTermination": "STREAMING",
+      "docStatus": "PREVIEWABLE",
+      "execEligibility": "DEFERRED_INCOMPLETE",
+      "fragmentCount": 3,
+      "envelopeCount": 5
+    },
+    {
+      "file": "08-local-failure-recovery.json",
+      "streamTermination": "EOF_NORMAL",
+      "docStatus": "RECOVERABLE",
+      "execEligibility": "BLOCKED_INVALID",
+      "fragmentCount": 4,
+      "envelopeCount": 8
+    }
+  ]
+}

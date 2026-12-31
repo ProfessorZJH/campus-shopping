@@ -1,0 +1,81 @@
+/**
+ * @campus-shopping/intelligent-ui-compiler — Public Package Entrypoint.
+ *
+ * Phase 02 Production Server-Side Incremental Compiler Core for Intelligent UI Reconstruction.
+ */
+
+export * from './types/ast.js';
+export * from './types/program.js';
+export * from './types/patch.js';
+export * from './types/session.js';
+
+export {
+  type StateIdentity,
+  isValidIdentitySegment,
+  createStateIdentity,
+  isolateKeyOf,
+  isSameStateIdentity,
+  computeDeterministicHash,
+  buildHierarchicalNodeId,
+  buildStateDeclarationId,
+  buildDerivedDeclarationId,
+  buildResourceDeclarationId,
+} from './identity/stateIdentity.js';
+
+export {
+  type PropContract,
+  type EventContract,
+  type ComponentContract,
+  type LoadedComponentRegistry,
+  resolveDefaultPhase01SpecDir,
+  getRegistryDiskLoadCount,
+  loadFrozenComponentRegistry,
+} from './registry/componentRegistry.js';
+
+export {
+  type DecodeChunkResult,
+  type InvalidUtf8Sequence,
+  IncrementalUtf8Decoder,
+} from './utf8/incrementalDecoder.js';
+
+export {
+  verifyPureEs2022Syntax,
+  IncrementalProgramGenerator,
+} from './codegen/programGenerator.js';
+
+export {
+  createInitialFirstFrameMilestones,
+  findVisibleContentCandidateInJsx,
+  findInteractiveProgramCandidateInJsx,
+  FirstFrameTracker,
+} from './firstFrame/firstFrameJudge.js';
+
+export {
+  IncrementalDiagnosticTable,
+  computeEnvelopeHash,
+  BlockPatchStepCollector,
+  PatchEnvelopeEmitter,
+} from './patch/patchEmitter.js';
+
+export {
+  type CompilerLifecycleErrorCode,
+  CompilerLifecycleError,
+  createCompilerSession,
+} from './session/compilerSession.js';
+
+export {
+  type PatchConsumerErrorCode,
+  type PatchApplyResult,
+  type BlockPatchConsumerOptions,
+  PatchConsumerError,
+  BlockPatchConsumer,
+} from './consumer/blockPatchConsumer.js';
+
+export {
+  type LoopbackServerOptions,
+  type LoopbackServerHandle,
+  type ChunkDeliveryTimelineEntry,
+  type LoopbackStreamRunResult,
+  startCompilerLoopbackServer,
+  runStreamingSseLoopbackClient,
+} from './server/loopbackServer.js';

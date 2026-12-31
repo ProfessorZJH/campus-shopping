@@ -1,0 +1,540 @@
+/**
+ * Paged Typed-Array RFC 3629 Incremental UTF-8 Decoder & O(1) SourceSpan Mapper.
+ *
+ * Strictly satisfies Phase 02 Section 7 & Section 9:
+ * - Accepts raw `Uint8Array` chunks directly (0-byte heartbeat, 1-byte, multi-KiB, arbitrary token cuts).
+ * - Decodes ONLY newly arrived bytes in O(Δn); NEVER re-encodes or re-joins historical full string.
+ * - Stores Unicode scalar code points and exact UTF-8 `[startByte, endByte)` + 1-based `(line, scalarColumn)`
+ *   in fixed 4096-scalar typed pages (`Int32Array`) for O(1) random lookup and zero GC object churn.
+ * - Correctly handles ASCII, 3-byte CJK, 4-byte Emoji (surrogate pairs in UTF-16 mapped to 1 scalar column),
+ *   ZWJ/combining sequences, CRLF split across chunks, UTF-8 BOM (`EF BB BF` at byte 0),
+ *   incomplete trailing multibyte sequences (`IUI-I001`), invalid UTF-8 lead/continuation/overlong/surrogate
+ *   bytes (`IUI-E101`), and NUL `0x00` (`IUI-E101`).
+ * - Supports immediate hard byte-cap cutoff (`stopAllocationAboveBytes`) so oversized inputs never cause
+ *   unbounded memory growth while still tracking exact stream `totalBytes` and `lineEndingStyle`.
+ */
+
+import type { LineEndingStyle, SourceSpan, StreamTermination } from '../types/ast.js';
+
+const PAGE_SHIFT = 12; // 2^12 = 4096 scalars per page
+const PAGE_SIZE = 1 << PAGE_SHIFT;
+const PAGE_MASK = PAGE_SIZE - 1;
+
+interface ScalarPage {
+  readonly cp: Int32Array;
+  readonly startByte: Int32Array;
+  readonly endByte: Int32Array;
+  readonly line: Int32Array;
+  readonly col: Int32Array;
+  readonly chars: string[];
+}
+
+export interface InvalidUtf8Sequence {
+  readonly startByte: number;
+  readonly endByte: number;
+  readonly reason: string;
+}
+
+export interface DecodeChunkResult {
+  readonly rawBytesAdded: number;
+  readonly decodedBytesAdded: number;
+  readonly prevScalarCount: number;
+  readonly newScalarCount: number;
+  readonly newInvalidSequences: readonly InvalidUtf8Sequence[];
+  readonly hitByteCapInThisChunk: boolean;
+}
+
+export class IncrementalUtf8Decoder {
+  private pages: ScalarPage[] = [];
+  private scalarCount = 0;
+
+  private rawBytesTotal = 0;
+  private decodedBytesTotal = 0;
+  private pendingBytes: number[] = [];
+  private pendingStartByte = 0;
+
+  private allInvalidSequences: InvalidUtf8Sequence[] = [];
+
+  private curLine = 1;
+  private curCol = 1;
+  private prevWasCr = false;
+  private lfCount = 0;
+  private crlfCount = 0;
+  private crOnlyCount = 0;
+  private bomDetected = false;
+
+  private readonly maxRetainedBytes: number;
+  private byteCapExceeded = false;
+
+  constructor(maxRetainedBytes = 262144) {
+    this.maxRetainedBytes = maxRetainedBytes;
+  }
+
+  get totalBytes(): number {
+    return this.rawBytesTotal;
+  }
+
+  get decodedBytes(): number {
+    return this.decodedBytesTotal;
+  }
+
+  get length(): number {
+    return this.scalarCount;
+  }
+
+  get hasBom(): boolean {
+    return this.bomDetected;
+  }
+
+  get isByteCapExceeded(): boolean {
+    return this.byteCapExceeded;
+  }
+
+  get hasIncompleteTail(): boolean {
+    return this.pendingBytes.length > 0;
+  }
+
+  get incompleteTailStartByte(): number {
+    return this.pendingBytes.length > 0 ? this.pendingStartByte : this.rawBytesTotal;
+  }
+
+  get pendingByteCount(): number {
+    return this.pendingBytes.length;
+  }
+
+  get invalidSequences(): readonly InvalidUtf8Sequence[] {
+    return this.allInvalidSequences;
+  }
+
+  get retainedMemoryBytesEstimate(): number {
+    // 5 Int32Arrays * 4B * 4096 = 81920B + ~16KB string refs per allocated 4096-scalar page
+    return this.pages.length * (PAGE_SIZE * 20 + PAGE_SIZE * 4);
+  }
+
+  private expectedUtf8Len(b0: number): number {
+    if (b0 <= 0x7f) return 1;
+    if (b0 >= 0xc2 && b0 <= 0xdf) return 2;
+    if (b0 >= 0xe0 && b0 <= 0xef) return 3;
+    if (b0 >= 0xf0 && b0 <= 0xf4) return 4;
+    return 0;
+  }
+
+  private validateAndDecode(bytes: readonly number[]): number {
+    const len = bytes.length;
+    if (len === 1) return bytes[0];
+    if (len === 2) {
+      const b0 = bytes[0];
+      const b1 = bytes[1];
+      if ((b1 & 0xc0) !== 0x80) return -1;
+      return ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+    }
+    if (len === 3) {
+      const b0 = bytes[0];
+      const b1 = bytes[1];
+      const b2 = bytes[2];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return -1;
+      if (b0 === 0xe0 && b1 < 0xa0) return -1; // overlong 3-byte
+      if (b0 === 0xed && b1 >= 0xa0) return -1; // UTF-16 surrogate half
+      return ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+    }
+    if (len === 4) {
+      const b0 = bytes[0];
+      const b1 = bytes[1];
+      const b2 = bytes[2];
+      const b3 = bytes[3];
+      if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) return -1;
+      if (b0 === 0xf0 && b1 < 0x90) return -1; // overlong 4-byte
+      if (b0 === 0xf4 && b1 > 0x8f) return -1; // > U+10FFFF
+      return ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+    }
+    return -1;
+  }
+
+  private emitScalar(cp: number, startByte: number, endByte: number, chunkInvalids: InvalidUtf8Sequence[]): void {
+    if (cp === 0x0000) {
+      const inv: InvalidUtf8Sequence = {
+        startByte,
+        endByte,
+        reason: 'NUL control byte (U+0000) is forbidden',
+      };
+      this.allInvalidSequences.push(inv);
+      chunkInvalids.push(inv);
+    }
+
+    if (startByte === 0 && cp === 0xfeff) {
+      this.bomDetected = true;
+    }
+
+    // Resolve deferred standalone CR before anchoring this scalar's (line, col)
+    if (this.prevWasCr && cp !== 0x0a) {
+      this.crOnlyCount += 1;
+      this.prevWasCr = false;
+      this.curLine += 1;
+      this.curCol = 1;
+    }
+
+    const sLine = this.curLine;
+    const sCol = this.curCol;
+
+    if (!this.byteCapExceeded) {
+      const idx = this.scalarCount;
+      const pageIdx = idx >>> PAGE_SHIFT;
+      const slot = idx & PAGE_MASK;
+      if (pageIdx >= this.pages.length) {
+        this.pages.push({
+          cp: new Int32Array(PAGE_SIZE),
+          startByte: new Int32Array(PAGE_SIZE),
+          endByte: new Int32Array(PAGE_SIZE),
+          line: new Int32Array(PAGE_SIZE),
+          col: new Int32Array(PAGE_SIZE),
+          chars: new Array<string>(PAGE_SIZE),
+        });
+      }
+      const page = this.pages[pageIdx];
+      page.cp[slot] = cp;
+      page.startByte[slot] = startByte;
+      page.endByte[slot] = endByte;
+      page.line[slot] = sLine;
+      page.col[slot] = sCol;
+      page.chars[slot] = String.fromCodePoint(cp);
+      this.scalarCount += 1;
+    }
+
+    if (cp === 0x0d) {
+      this.prevWasCr = true;
+      this.curCol += 1;
+    } else if (cp === 0x0a) {
+      if (this.prevWasCr) {
+        this.crlfCount += 1;
+        this.prevWasCr = false;
+      } else {
+        this.lfCount += 1;
+      }
+      this.curLine += 1;
+      this.curCol = 1;
+    } else {
+      this.curCol += 1;
+    }
+  }
+
+  push(chunk: Uint8Array): DecodeChunkResult {
+    const prevScalarCount = this.scalarCount;
+    const prevDecodedBytes = this.decodedBytesTotal;
+    const newInvalids: InvalidUtf8Sequence[] = [];
+    let hitCapNow = false;
+
+    for (let i = 0; i < chunk.length; i += 1) {
+      const b = chunk[i];
+      const bytePos = this.rawBytesTotal;
+      this.rawBytesTotal += 1;
+
+      if (!this.byteCapExceeded && this.rawBytesTotal > this.maxRetainedBytes) {
+        this.byteCapExceeded = true;
+        hitCapNow = true;
+      }
+
+      if (this.pendingBytes.length === 0) {
+        const exp = this.expectedUtf8Len(b);
+        if (exp === 1) {
+          this.decodedBytesTotal += 1;
+          this.emitScalar(b, bytePos, bytePos + 1, newInvalids);
+        } else if (exp > 1) {
+          this.pendingBytes = [b];
+          this.pendingStartByte = bytePos;
+        } else {
+          this.decodedBytesTotal += 1;
+          const inv: InvalidUtf8Sequence = {
+            startByte: bytePos,
+            endByte: bytePos + 1,
+            reason: `Invalid UTF-8 lead byte 0x${b.toString(16).padStart(2, '0')}`,
+          };
+          this.allInvalidSequences.push(inv);
+          newInvalids.push(inv);
+        }
+      } else {
+        if ((b & 0xc0) !== 0x80) {
+          this.decodedBytesTotal += this.pendingBytes.length;
+          const inv: InvalidUtf8Sequence = {
+            startByte: this.pendingStartByte,
+            endByte: bytePos,
+            reason: 'Truncated or malformed UTF-8 multibyte sequence',
+          };
+          this.allInvalidSequences.push(inv);
+          newInvalids.push(inv);
+          this.pendingBytes = [];
+          // Reprocess current byte as new lead byte
+          this.rawBytesTotal -= 1;
+          i -= 1;
+          continue;
+        }
+        this.pendingBytes.push(b);
+        const exp = this.expectedUtf8Len(this.pendingBytes[0]);
+        if (this.pendingBytes.length === exp) {
+          const cp = this.validateAndDecode(this.pendingBytes);
+          const endByte = bytePos + 1;
+          this.decodedBytesTotal += exp;
+          if (cp >= 0) {
+            this.emitScalar(cp, this.pendingStartByte, endByte, newInvalids);
+          } else {
+            const inv: InvalidUtf8Sequence = {
+              startByte: this.pendingStartByte,
+              endByte,
+              reason: 'Overlong or surrogate UTF-8 byte sequence',
+            };
+            this.allInvalidSequences.push(inv);
+            newInvalids.push(inv);
+          }
+          this.pendingBytes = [];
+        }
+      }
+    }
+
+    return {
+      rawBytesAdded: chunk.length,
+      decodedBytesAdded: this.decodedBytesTotal - prevDecodedBytes,
+      prevScalarCount,
+      newScalarCount: this.scalarCount,
+      newInvalidSequences: newInvalids,
+      hitByteCapInThisChunk: hitCapNow,
+    };
+  }
+
+  finalizeStream(reason: StreamTermination): readonly InvalidUtf8Sequence[] {
+    if (reason === 'STREAMING') return [];
+    const newInvalids: InvalidUtf8Sequence[] = [];
+    if (this.pendingBytes.length > 0) {
+      this.decodedBytesTotal += this.pendingBytes.length;
+      const inv: InvalidUtf8Sequence = {
+        startByte: this.pendingStartByte,
+        endByte: this.rawBytesTotal,
+        reason: 'Incomplete UTF-8 byte sequence at end of stream',
+      };
+      this.allInvalidSequences.push(inv);
+      newInvalids.push(inv);
+      this.pendingBytes = [];
+    }
+    if (this.prevWasCr) {
+      this.crOnlyCount += 1;
+      this.prevWasCr = false;
+      this.curLine += 1;
+      this.curCol = 1;
+    }
+    return newInvalids;
+  }
+
+  getLineEndingStyle(isStreaming: boolean): LineEndingStyle {
+    const hasLf = this.lfCount > 0;
+    const hasCrlf = this.crlfCount > 0;
+    const hasCr = this.crOnlyCount > 0 || (!isStreaming && this.prevWasCr);
+    if ((hasLf && hasCrlf) || (hasCr && (hasLf || hasCrlf))) return 'mixed';
+    if (hasCrlf) return 'crlf';
+    if (hasLf) return 'lf';
+    if (hasCr) return 'mixed';
+    return 'none';
+  }
+
+  charAt(idx: number): string {
+    if (idx < 0 || idx >= this.scalarCount) return '';
+    return this.pages[idx >>> PAGE_SHIFT].chars[idx & PAGE_MASK];
+  }
+
+  codePointAt(idx: number): number {
+    if (idx < 0 || idx >= this.scalarCount) return -1;
+    return this.pages[idx >>> PAGE_SHIFT].cp[idx & PAGE_MASK];
+  }
+
+  startByteOf(idx: number): number {
+    if (this.scalarCount === 0) return 0;
+    if (idx <= 0) return this.pages[0].startByte[0];
+    if (idx >= this.scalarCount) {
+      const last = this.scalarCount - 1;
+      return this.pages[last >>> PAGE_SHIFT].endByte[last & PAGE_MASK];
+    }
+    return this.pages[idx >>> PAGE_SHIFT].startByte[idx & PAGE_MASK];
+  }
+
+  endByteOf(idx: number): number {
+    if (this.scalarCount === 0) return 0;
+    if (idx <= 0) return this.pages[0].startByte[0];
+    const target = Math.min(this.scalarCount, idx) - 1;
+    return this.pages[target >>> PAGE_SHIFT].endByte[target & PAGE_MASK];
+  }
+
+  matchStr(idx: number, literal: string): boolean {
+    if (idx < 0 || idx + literal.length > this.scalarCount) return false;
+    for (let k = 0; k < literal.length; k += 1) {
+      const pos = idx + k;
+      if (this.pages[pos >>> PAGE_SHIFT].chars[pos & PAGE_MASK] !== literal[k]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  sliceText(startIdx: number, endIdx: number): string {
+    const lo = Math.max(0, startIdx);
+    const hi = Math.min(this.scalarCount, endIdx);
+    if (hi <= lo) return '';
+    const startPage = lo >>> PAGE_SHIFT;
+    const endPage = (hi - 1) >>> PAGE_SHIFT;
+    if (startPage === endPage) {
+      return this.pages[startPage].chars.slice(lo & PAGE_MASK, ((hi - 1) & PAGE_MASK) + 1).join('');
+    }
+    const parts: string[] = [];
+    parts.push(this.pages[startPage].chars.slice(lo & PAGE_MASK).join(''));
+    for (let p = startPage + 1; p < endPage; p += 1) {
+      parts.push(this.pages[p].chars.join(''));
+    }
+    parts.push(this.pages[endPage].chars.slice(0, ((hi - 1) & PAGE_MASK) + 1).join(''));
+    return parts.join('');
+  }
+
+  /**
+   * Builds UTF-16 code-unit -> UTF-8 byte offset table ONLY for a bounded closed JS/JSX expression slice.
+   */
+  buildUtf16ToByteMap(startIdx: number, endIdx: number): Int32Array {
+    const lo = Math.max(0, startIdx);
+    const hi = Math.min(this.scalarCount, endIdx);
+    let utf16Len = 0;
+    for (let i = lo; i < hi; i += 1) {
+      const cp = this.pages[i >>> PAGE_SHIFT].cp[i & PAGE_MASK];
+      utf16Len += cp > 0xffff ? 2 : 1;
+    }
+    const map = new Int32Array(utf16Len + 1);
+    let cursor = 0;
+    for (let i = lo; i < hi; i += 1) {
+      const page = this.pages[i >>> PAGE_SHIFT];
+      const slot = i & PAGE_MASK;
+      const sb = page.startByte[slot];
+      const units = page.cp[slot] > 0xffff ? 2 : 1;
+      for (let u = 0; u < units; u += 1) {
+        map[cursor] = sb;
+        cursor += 1;
+      }
+    }
+    map[cursor] = hi > lo ? this.endByteOf(hi) : this.startByteOf(lo);
+    return map;
+  }
+
+  lineColAtByte(byteOffset: number): { line: number; col: number } {
+    if (this.scalarCount === 0 || byteOffset <= 0) {
+      return { line: 1, col: 1 };
+    }
+    const lastIdx = this.scalarCount - 1;
+    const lastEndByte = this.pages[lastIdx >>> PAGE_SHIFT].endByte[lastIdx & PAGE_MASK];
+    if (byteOffset >= lastEndByte) {
+      return { line: this.curLine, col: this.curCol };
+    }
+    let lo = 0;
+    let hi = lastIdx;
+    while (lo <= hi) {
+      const mid = (lo + hi) >>> 1;
+      const p = this.pages[mid >>> PAGE_SHIFT];
+      const s = mid & PAGE_MASK;
+      const sb = p.startByte[s];
+      const eb = p.endByte[s];
+      if (byteOffset < sb) {
+        hi = mid - 1;
+      } else if (byteOffset >= eb) {
+        lo = mid + 1;
+      } else {
+        return { line: p.line[s], col: p.col[s] };
+      }
+    }
+    if (lo < this.scalarCount) {
+      const p = this.pages[lo >>> PAGE_SHIFT];
+      const s = lo & PAGE_MASK;
+      return { line: p.line[s], col: p.col[s] };
+    }
+    return { line: this.curLine, col: this.curCol };
+  }
+
+  spanFromBytes(startByte: number, endByte: number): SourceSpan {
+    const s = Math.max(0, Math.min(startByte, this.rawBytesTotal));
+    const e = Math.max(s, Math.min(endByte, this.rawBytesTotal));
+    const startLC = this.lineColAtByte(s);
+    const endLC = this.lineColAtByte(e);
+    return {
+      startByte: s,
+      endByte: e,
+      startLine: startLC.line,
+      startColumn: startLC.col,
+      endLine: endLC.line,
+      endColumn: endLC.col,
+    };
+  }
+
+  /**
+   * O(1) direct index SourceSpan lookup without binary search whenever scalar indices are known!
+   */
+  spanFromIndices(startIdx: number, endIdx: number): SourceSpan {
+    if (this.scalarCount === 0) {
+      return { startByte: 0, endByte: 0, startLine: 1, startColumn: 1, endLine: 1, endColumn: 1 };
+    }
+    const clampedStart = Math.max(0, Math.min(startIdx, this.scalarCount));
+    const clampedEnd = Math.max(clampedStart, Math.min(endIdx, this.scalarCount));
+
+    let sByte: number;
+    let sLine: number;
+    let sCol: number;
+    if (clampedStart < this.scalarCount) {
+      const p = this.pages[clampedStart >>> PAGE_SHIFT];
+      const s = clampedStart & PAGE_MASK;
+      sByte = p.startByte[s];
+      sLine = p.line[s];
+      sCol = p.col[s];
+    } else {
+      const last = this.scalarCount - 1;
+      sByte = this.pages[last >>> PAGE_SHIFT].endByte[last & PAGE_MASK];
+      sLine = this.curLine;
+      sCol = this.curCol;
+    }
+
+    if (clampedEnd === clampedStart) {
+      return {
+        startByte: sByte,
+        endByte: sByte,
+        startLine: sLine,
+        startColumn: sCol,
+        endLine: sLine,
+        endColumn: sCol,
+      };
+    }
+
+    const lastInSpan = clampedEnd - 1;
+    const eByte = this.pages[lastInSpan >>> PAGE_SHIFT].endByte[lastInSpan & PAGE_MASK];
+    let eLine: number;
+    let eCol: number;
+    if (clampedEnd < this.scalarCount) {
+      const ep = this.pages[clampedEnd >>> PAGE_SHIFT];
+      const es = clampedEnd & PAGE_MASK;
+      eLine = ep.line[es];
+      eCol = ep.col[es];
+      // Note: if lastInSpan was CR followed by LF at clampedEnd, eByte == ep.startByte[es] so ep.line/col IS exact!
+      if (ep.startByte[es] !== eByte) {
+        const lc = this.lineColAtByte(eByte);
+        eLine = lc.line;
+        eCol = lc.col;
+      }
+    } else {
+      eLine = this.curLine;
+      eCol = this.curCol;
+    }
+
+    return {
+      startByte: sByte,
+      endByte: eByte,
+      startLine: sLine,
+      startColumn: sCol,
+      endLine: eLine,
+      endColumn: eCol,
+    };
+  }
+
+  dispose(): void {
+    this.pages = [];
+    this.allInvalidSequences = [];
+    this.pendingBytes = [];
+    this.scalarCount = 0;
+  }
+}

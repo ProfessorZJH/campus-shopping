@@ -1,0 +1,5031 @@
+{
+  "generatedAt": "2026-12-31T19:08:58.023Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_complexity_and_memory.mjs --mode=all",
+  "gitHeadSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "bf9502e2eb02691a8e0c34462ef5201412167681c86f40a922fe5ed10e7afe34",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "mode": "all",
+  "allPassed": true,
+  "complexityBenchmarks": {
+    "passed": true,
+    "primaryFrozenTargetGate": {
+      "targetDefinition": "256KiB (262,144B) valid unclosed large JSX root (<Stack>...</Stack>), 1KiB (1024B) fixed streaming chunks, real closing tag + finish(EOF_NORMAL), full UTF-8 + lexer + AST + static semantics + codegen + patch build, warmup=10, repetitions=35, p50 < 60.0ms (PROJECT_DECISION benchmark gate)",
+      "targetThresholdMs": 60,
+      "actualP50Ms": 37.8913,
+      "actualP95Ms": 252.2917,
+      "actualP99Ms": 267.1536,
+      "actualCpuP50Ms": 16,
+      "passed": true
+    },
+    "allValid256KiBWorkloadsCommittedWithoutLimitRejection": true,
+    "fittedComplexityAnalysis": {
+      "lexicalBytesVisitedExponent": 1,
+      "wallTimeP50Exponent": 0.5233,
+      "serializedBytesExponent": 0.4163,
+      "peakRetainedBytesExponent": 0.9997,
+      "growthMultipliers": {
+        "lexical_64K_over_16K": 4.0002,
+        "lexical_256K_over_64K": 3.9998,
+        "wallP50_64K_over_16K": 2.462,
+        "wallP50_256K_over_64K": 1.733,
+        "serialized_64K_over_16K": 2.225,
+        "serialized_256K_over_64K": 1.425
+      }
+    },
+    "scaleSweepWorkloadB": [
+      {
+        "label": "Primary_WorkloadB_1KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 1024,
+        "chunkMode": "1024B",
+        "chunkCount": 1,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 1.0858,
+          "p95": 2.19,
+          "p99": 2.655,
+          "min": 0.6804,
+          "max": 2.7324,
+          "rawSamplesMs": [
+            0.6804,
+            0.6813,
+            0.7121,
+            0.7244,
+            0.7289,
+            0.7435,
+            0.744,
+            0.7935,
+            0.8026,
+            0.8388,
+            0.9397,
+            0.9448,
+            0.9588,
+            0.9728,
+            1.0807,
+            1.0909,
+            1.1118,
+            1.1707,
+            1.189,
+            1.1915,
+            1.2023,
+            1.3309,
+            1.3537,
+            1.3951,
+            1.4269,
+            1.5957,
+            1.6196,
+            1.8534,
+            2.4654,
+            2.7324
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 0,
+          "p95": 0,
+          "p99": 0
+        },
+        "singlePushMs": {
+          "p50": 1.0411,
+          "p95": 1.0411,
+          "p99": 1.0411,
+          "max": 2.0919
+        },
+        "finishMs": {
+          "p50": 0.0427,
+          "p95": 0.1535
+        },
+        "counters": {
+          "inputBytes": 1024,
+          "decodedBytes": 1024,
+          "lexicalBytesVisited": 1024,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 31,
+          "astNodesUpdated": 21,
+          "astNodesReused": 1,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 59973,
+          "patchPayloadBytes": 59973,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 98624,
+          "emittedPatchCount": 2
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 0.0237,
+          "lexicalScanMs": 0.278,
+          "syntaxProcessMs": 0.0057,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.1203,
+          "programCodegenMs": 0.0252,
+          "patchBuildMs": 0.2396,
+          "serializationMs": 0.3445,
+          "adapterIpcMs": 0,
+          "finishMs": 0.0437,
+          "totalWallMs": 0.9346,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.3054,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.3054,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.3054,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 0.9097,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "Primary_WorkloadB_4KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 4096,
+        "chunkMode": "1024B",
+        "chunkCount": 4,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 3.2203,
+          "p95": 4.7608,
+          "p99": 5.2574,
+          "min": 2.1814,
+          "max": 5.2931,
+          "rawSamplesMs": [
+            2.1814,
+            2.1937,
+            2.5437,
+            2.8019,
+            2.8122,
+            2.827,
+            2.8296,
+            2.8296,
+            2.8436,
+            2.8823,
+            2.8914,
+            2.901,
+            2.9468,
+            3.1487,
+            3.2,
+            3.2407,
+            3.2652,
+            3.2713,
+            3.2809,
+            3.3848,
+            3.3992,
+            3.4071,
+            3.4256,
+            3.4363,
+            3.479,
+            3.7739,
+            3.9459,
+            4.2606,
+            5.1701,
+            5.2931
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 0,
+          "p95": 8.25,
+          "p99": 15.71
+        },
+        "singlePushMs": {
+          "p50": 0.7346,
+          "p95": 0.9086,
+          "p99": 0.9246,
+          "max": 1.6993
+        },
+        "finishMs": {
+          "p50": 0.0552,
+          "p95": 0.1094
+        },
+        "counters": {
+          "inputBytes": 4096,
+          "decodedBytes": 4096,
+          "lexicalBytesVisited": 4096,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 127,
+          "astNodesUpdated": 89,
+          "astNodesReused": 63,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 251900,
+          "patchPayloadBytes": 251900,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 98624,
+          "emittedPatchCount": 5
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 0.0758,
+          "lexicalScanMs": 1.0625,
+          "syntaxProcessMs": 0.0709,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.4977,
+          "programCodegenMs": 0.0939,
+          "patchBuildMs": 1.0744,
+          "serializationMs": 0.7458,
+          "adapterIpcMs": 0,
+          "finishMs": 0.0655,
+          "totalWallMs": 3.1696,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.3899,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.3899,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.3899,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 3.1746,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "Primary_WorkloadB_16KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 16384,
+        "chunkMode": "1024B",
+        "chunkCount": 16,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 8.88,
+          "p95": 11.2864,
+          "p99": 11.8616,
+          "min": 7.9427,
+          "max": 11.9474,
+          "rawSamplesMs": [
+            7.9427,
+            8.0639,
+            8.0652,
+            8.2234,
+            8.2331,
+            8.438,
+            8.4683,
+            8.5149,
+            8.5155,
+            8.5826,
+            8.6137,
+            8.6518,
+            8.8099,
+            8.8471,
+            8.8636,
+            8.8963,
+            9.1572,
+            9.1625,
+            9.1785,
+            9.2712,
+            9.4573,
+            9.5232,
+            9.6678,
+            9.7617,
+            10.0111,
+            10.4167,
+            10.4377,
+            10.8402,
+            11.6515,
+            11.9474
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 0,
+          "p95": 16,
+          "p99": 16
+        },
+        "singlePushMs": {
+          "p50": 0.4914,
+          "p95": 0.7847,
+          "p99": 0.9382,
+          "max": 1.3693
+        },
+        "finishMs": {
+          "p50": 0.0838,
+          "p95": 0.137
+        },
+        "counters": {
+          "inputBytes": 16384,
+          "decodedBytes": 16384,
+          "lexicalBytesVisited": 16384,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 511,
+          "astNodesUpdated": 357,
+          "astNodesReused": 1271,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 1013532,
+          "patchPayloadBytes": 1013532,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 393536,
+          "emittedPatchCount": 17
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 0.2699,
+          "lexicalScanMs": 1.5036,
+          "syntaxProcessMs": 0.1162,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.4753,
+          "programCodegenMs": 0.1654,
+          "patchBuildMs": 3.8196,
+          "serializationMs": 2.5973,
+          "adapterIpcMs": 0,
+          "finishMs": 0.0511,
+          "totalWallMs": 8.5214,
+          "totalCpuUserMs": 16,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.2157,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.2157,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.2157,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 8.5615,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "Primary_WorkloadB_64KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 21.8608,
+          "p95": 23.36,
+          "p99": 23.6208,
+          "min": 20.8822,
+          "max": 23.6961,
+          "rawSamplesMs": [
+            20.8822,
+            20.9278,
+            21.013,
+            21.0614,
+            21.148,
+            21.245,
+            21.2546,
+            21.2763,
+            21.3661,
+            21.4414,
+            21.4659,
+            21.5935,
+            21.7225,
+            21.8052,
+            21.8253,
+            21.8963,
+            21.9399,
+            21.9714,
+            22.0108,
+            22.2074,
+            22.2494,
+            22.3623,
+            22.3881,
+            22.395,
+            22.6333,
+            22.6337,
+            22.8241,
+            23.2663,
+            23.4366,
+            23.6961
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 7.5,
+          "p95": 16,
+          "p99": 26.65
+        },
+        "singlePushMs": {
+          "p50": 0.3108,
+          "p95": 0.4527,
+          "p99": 0.9023,
+          "max": 1.7748
+        },
+        "finishMs": {
+          "p50": 0.109,
+          "p95": 0.1661
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65540,
+          "historicalBytesRevisited": 4,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 764,
+          "astNodesReused": 11005,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 2255606,
+          "patchPayloadBytes": 2255606,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 1.0417,
+          "lexicalScanMs": 3.6766,
+          "syntaxProcessMs": 0.5129,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.923,
+          "programCodegenMs": 0.4037,
+          "patchBuildMs": 8.285,
+          "serializationMs": 6.623,
+          "adapterIpcMs": 0,
+          "finishMs": 0.1196,
+          "totalWallMs": 20.7891,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 16
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.1192,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.1192,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.1192,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 20.9892,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "Primary_WorkloadB_256KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 10,
+        "measuredRuns": 35,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 37.8913,
+          "p95": 252.2917,
+          "p99": 267.1536,
+          "min": 35.8231,
+          "max": 272.3852,
+          "rawSamplesMs": [
+            35.8231,
+            35.9995,
+            36.1279,
+            36.6528,
+            36.7183,
+            36.8775,
+            36.9597,
+            37.0725,
+            37.1108,
+            37.1115,
+            37.1309,
+            37.1707,
+            37.2175,
+            37.4968,
+            37.8231,
+            37.8879,
+            37.8899,
+            37.8913,
+            38.3971,
+            38.6706,
+            38.8705,
+            38.9324,
+            39.1082,
+            39.7766,
+            43.3433,
+            43.5518,
+            44.4167,
+            44.6675,
+            48.0441,
+            241.837,
+            245.5874,
+            249.9115,
+            250.2747,
+            256.998,
+            272.3852
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 16,
+          "p95": 78.3,
+          "p99": 88.9
+        },
+        "singlePushMs": {
+          "p50": 0.1314,
+          "p95": 0.1992,
+          "p99": 0.6933,
+          "max": 7.1348
+        },
+        "finishMs": {
+          "p50": 0.0951,
+          "p95": 0.2882
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262146,
+          "historicalBytesRevisited": 2,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 959,
+          "astNodesReused": 44506,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 3214629,
+          "patchPayloadBytes": 3214629,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 6291776,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 6.6215,
+          "lexicalScanMs": 6.9729,
+          "syntaxProcessMs": 1.31,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.8978,
+          "programCodegenMs": 0.4582,
+          "patchBuildMs": 11.6691,
+          "serializationMs": 8.6422,
+          "adapterIpcMs": 0,
+          "finishMs": 0.0718,
+          "totalWallMs": 36.5831,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.0943,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.0943,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.0943,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 37.1067,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      }
+    ],
+    "workloadMatrix64KiB": [
+      {
+        "label": "A_long_markdown_64KiB_1024B",
+        "workloadFamily": "A_long_markdown",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "NOT_APPLICABLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 26.8155,
+          "p95": 32.6661,
+          "p99": 32.8729,
+          "min": 21.096,
+          "max": 32.8823,
+          "rawSamplesMs": [
+            21.096,
+            22.3329,
+            23.3729,
+            23.9372,
+            24.0904,
+            24.2157,
+            24.234,
+            24.4264,
+            24.8666,
+            25.0078,
+            25.3061,
+            25.3193,
+            25.3467,
+            26.5287,
+            26.5954,
+            27.0356,
+            27.3255,
+            27.5422,
+            28.8346,
+            29.1935,
+            29.2155,
+            29.7037,
+            30.0918,
+            30.1177,
+            30.383,
+            30.949,
+            31.109,
+            32.4415,
+            32.8499,
+            32.8823
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 15,
+          "p95": 40.25,
+          "p99": 58.36
+        },
+        "singlePushMs": {
+          "p50": 0.3372,
+          "p95": 0.5239,
+          "p99": 0.9248,
+          "max": 4.0336
+        },
+        "finishMs": {
+          "p50": 1.902,
+          "p95": 2.6811
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65536,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1,
+          "astNodesUpdated": 64,
+          "astNodesReused": 0,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 174940,
+          "patchPayloadBytes": 174940,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 688448,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 4.4036,
+          "lexicalScanMs": 8.0719,
+          "syntaxProcessMs": 3.9364,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 1.7491,
+          "programCodegenMs": 0.0102,
+          "patchBuildMs": 3.347,
+          "serializationMs": 2.7629,
+          "adapterIpcMs": 0,
+          "finishMs": 1.918,
+          "totalWallMs": 24.2858,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.2869,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.2869,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.2869,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 25.1666,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "B_unclosed_jsx_root_64KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 137.8275,
+          "p95": 152.3094,
+          "p99": 156.6632,
+          "min": 120.3468,
+          "max": 156.7799,
+          "rawSamplesMs": [
+            120.3468,
+            126.9271,
+            132.0741,
+            132.3167,
+            132.7248,
+            133.1045,
+            134.9367,
+            135.2531,
+            136.0761,
+            136.3301,
+            136.7417,
+            136.7563,
+            136.9071,
+            137.1108,
+            137.7522,
+            137.9028,
+            138.3618,
+            138.542,
+            138.7641,
+            139.6262,
+            139.7583,
+            140.2294,
+            140.6571,
+            141.2887,
+            143.0234,
+            144.6704,
+            145.3615,
+            147.3374,
+            156.3774,
+            156.7799
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 31.5,
+          "p95": 70.8,
+          "p99": 89.36
+        },
+        "singlePushMs": {
+          "p50": 2.0058,
+          "p95": 2.8226,
+          "p99": 4.2438,
+          "max": 8.1104
+        },
+        "finishMs": {
+          "p50": 0.309,
+          "p95": 0.4307
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65540,
+          "historicalBytesRevisited": 4,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 764,
+          "astNodesReused": 11005,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 2255603,
+          "patchPayloadBytes": 2255603,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 6.0491,
+          "lexicalScanMs": 25.2683,
+          "syntaxProcessMs": 1.5768,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 5.988,
+          "programCodegenMs": 2.1978,
+          "patchBuildMs": 55.014,
+          "serializationMs": 40.1909,
+          "adapterIpcMs": 0,
+          "finishMs": 0.2566,
+          "totalWallMs": 130.786,
+          "totalCpuUserMs": 32,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.6417,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.6417,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.6417,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 132.2049,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "C_multi_ui_block_mixed_64KiB_1024B",
+        "workloadFamily": "C_multi_ui_block_mixed",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 81.3981,
+          "p95": 100.9841,
+          "p99": 105.1082,
+          "min": 62.7551,
+          "max": 106.148,
+          "rawSamplesMs": [
+            62.7551,
+            74.6299,
+            75.6101,
+            76.8714,
+            76.8898,
+            76.9561,
+            77.1582,
+            77.5597,
+            77.6344,
+            78.6648,
+            78.9977,
+            79.2477,
+            79.5399,
+            81.1323,
+            81.1516,
+            81.6446,
+            86.5034,
+            86.5232,
+            86.6869,
+            88.135,
+            90.6443,
+            90.6812,
+            91.2335,
+            91.7931,
+            93.5156,
+            93.8582,
+            95.5177,
+            99.0548,
+            102.5626,
+            106.148
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 31.5,
+          "p95": 102.25,
+          "p99": 109.71
+        },
+        "singlePushMs": {
+          "p50": 0.4137,
+          "p95": 9.7282,
+          "p99": 12.8576,
+          "max": 19.7398
+        },
+        "finishMs": {
+          "p50": 2.1373,
+          "p95": 2.9953
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65538,
+          "historicalBytesRevisited": 2,
+          "parserInputBytes": 1853,
+          "semanticNodesVisited": 294,
+          "astNodesCreated": 99,
+          "astNodesUpdated": 91,
+          "astNodesReused": 2624,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 84,
+          "unitCloseAnalysisBytes": 1853,
+          "codegenBytes": 17278,
+          "serializedBytes": 527620,
+          "patchPayloadBytes": 527620,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1603902,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 4.3235,
+          "lexicalScanMs": 33.1053,
+          "syntaxProcessMs": 3.1446,
+          "estreeParseMs": 3.641,
+          "staticSemanticsMs": 2.8776,
+          "dependencyGraphMs": 0.2291,
+          "astBuildUpdateMs": 18.4619,
+          "programCodegenMs": 18.1683,
+          "patchBuildMs": 11.653,
+          "serializationMs": 8.3173,
+          "adapterIpcMs": 0,
+          "finishMs": 2.073,
+          "totalWallMs": 62.0316,
+          "totalCpuUserMs": 47,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 6.6917,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 6.6917,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 6.6917,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": true,
+            "relMs": 6.6917,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Card:mix-0/Slider:sl-0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 62.5881,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "D_many_small_components_64KiB_1024B",
+        "workloadFamily": "D_many_small_components",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 117.9243,
+          "p95": 131.8183,
+          "p99": 132.3885,
+          "min": 105.762,
+          "max": 132.4308,
+          "rawSamplesMs": [
+            105.762,
+            109.9021,
+            110.0624,
+            110.1021,
+            110.8284,
+            113.0588,
+            113.1631,
+            113.217,
+            113.8321,
+            114.3906,
+            114.7738,
+            114.8937,
+            117.0456,
+            117.1038,
+            117.9211,
+            117.9274,
+            118.7723,
+            119.1713,
+            119.2068,
+            119.3657,
+            120.0992,
+            120.1743,
+            121.0636,
+            123.7575,
+            125.6563,
+            126.3096,
+            130.1876,
+            131.248,
+            132.2849,
+            132.4308
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 31,
+          "p95": 63,
+          "p99": 73.65
+        },
+        "singlePushMs": {
+          "p50": 1.7041,
+          "p95": 2.3564,
+          "p99": 3.75,
+          "max": 5.893
+        },
+        "finishMs": {
+          "p50": 0.374,
+          "p95": 0.6092
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65536,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1641,
+          "astNodesUpdated": 885,
+          "astNodesReused": 25827,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 2394174,
+          "patchPayloadBytes": 2394174,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 6.2644,
+          "lexicalScanMs": 35.3618,
+          "syntaxProcessMs": 1.3732,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 8.4308,
+          "programCodegenMs": 5.9983,
+          "patchBuildMs": 47.0623,
+          "serializationMs": 25.4459,
+          "adapterIpcMs": 0,
+          "finishMs": 0.4265,
+          "totalWallMs": 118.5684,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.6423,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Badge:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.6423,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Badge:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.6423,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Badge:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 120.0246,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "E_long_attribute_string_64KiB_1024B",
+        "workloadFamily": "E_long_attribute_string",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 26.3932,
+          "p95": 32.7061,
+          "p99": 35.7297,
+          "min": 19.6346,
+          "max": 36.5067,
+          "rawSamplesMs": [
+            19.6346,
+            22.1458,
+            23.3656,
+            24.0047,
+            24.0339,
+            24.504,
+            24.8241,
+            24.9543,
+            25.0957,
+            25.5507,
+            25.5997,
+            25.6598,
+            25.7877,
+            25.9215,
+            26.1309,
+            26.6555,
+            26.6595,
+            27.467,
+            27.829,
+            27.8319,
+            27.9889,
+            28.1523,
+            28.5158,
+            29.4652,
+            29.4703,
+            29.5312,
+            31.2159,
+            31.3357,
+            33.8274,
+            36.5067
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 0,
+          "p95": 16,
+          "p99": 16
+        },
+        "singlePushMs": {
+          "p50": 0.3093,
+          "p95": 0.538,
+          "p99": 2.3961,
+          "max": 7.076
+        },
+        "finishMs": {
+          "p50": 0.1621,
+          "p95": 0.2897
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65536,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 4,
+          "astNodesUpdated": 4,
+          "astNodesReused": 1,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 428570,
+          "patchPayloadBytes": 428570,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 688448,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 7.3032,
+          "lexicalScanMs": 5.318,
+          "syntaxProcessMs": 1.1006,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.1441,
+          "programCodegenMs": 0.0124,
+          "patchBuildMs": 8.2719,
+          "serializationMs": 5.1681,
+          "adapterIpcMs": 0,
+          "finishMs": 0.1744,
+          "totalWallMs": 28.4365,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.283,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:long-attr",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.283,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:long-attr",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 27.1338,
+            "pushIndex": 64,
+            "byteOffset": 65536,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:long-attr",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 29.3947,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "F_long_js_functions_nested_expr_64KiB_1024B",
+        "workloadFamily": "F_long_js_functions_nested_expr",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 179.8223,
+          "p95": 200.6154,
+          "p99": 210.5896,
+          "min": 162.0232,
+          "max": 212.3019,
+          "rawSamplesMs": [
+            162.0232,
+            168.3515,
+            169.9814,
+            170.9096,
+            172.1311,
+            172.7726,
+            173.803,
+            174.0183,
+            174.1952,
+            175.7571,
+            176.918,
+            177.1171,
+            178.01,
+            178.8857,
+            179.4503,
+            180.1943,
+            180.3589,
+            180.6717,
+            181.8639,
+            181.871,
+            182.2583,
+            184.1598,
+            185.2218,
+            185.6611,
+            186.881,
+            187.7795,
+            190.4561,
+            193.5487,
+            206.3973,
+            212.3019
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 70.5,
+          "p95": 118.25,
+          "p99": 147.01
+        },
+        "singlePushMs": {
+          "p50": 0.3427,
+          "p95": 0.7742,
+          "p99": 52.1387,
+          "max": 64.176
+        },
+        "finishMs": {
+          "p50": 0.1644,
+          "p95": 0.2316
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65536,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 65457,
+          "semanticNodesVisited": 43371,
+          "astNodesCreated": 6,
+          "astNodesUpdated": 65,
+          "astNodesReused": 67,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 4,
+          "unitCloseAnalysisBytes": 65457,
+          "codegenBytes": 66822,
+          "serializedBytes": 279763,
+          "patchPayloadBytes": 279763,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1640966,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 7.0367,
+          "lexicalScanMs": 161.1988,
+          "syntaxProcessMs": 4.983,
+          "estreeParseMs": 28.9543,
+          "staticSemanticsMs": 87.0286,
+          "dependencyGraphMs": 0.1209,
+          "astBuildUpdateMs": 0.9109,
+          "programCodegenMs": 35.7164,
+          "patchBuildMs": 6.0681,
+          "serializationMs": 3.3084,
+          "adapterIpcMs": 0,
+          "finishMs": 0.141,
+          "totalWallMs": 184.1698,
+          "totalCpuUserMs": 31,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.6088,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/js:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 183.3694,
+            "pushIndex": 64,
+            "byteOffset": 65536,
+            "triggerNodeId": "block:ui-1/Card:3",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 183.3694,
+            "pushIndex": 64,
+            "byteOffset": 65536,
+            "triggerNodeId": "block:ui-1/Card:3",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 185.121,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "G_cjk_emoji_mixed_utf8_64KiB_1024B",
+        "workloadFamily": "G_cjk_emoji_mixed_utf8",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 88.7368,
+          "p95": 100.2795,
+          "p99": 102.6566,
+          "min": 75.8436,
+          "max": 103.5387,
+          "rawSamplesMs": [
+            75.8436,
+            78.5678,
+            80.7599,
+            81.845,
+            82.3068,
+            83.404,
+            83.4601,
+            83.5088,
+            83.5935,
+            84.068,
+            86.4118,
+            86.4942,
+            87.2638,
+            88.4059,
+            88.6215,
+            88.852,
+            90.8265,
+            90.9724,
+            91.7628,
+            93.2534,
+            93.4996,
+            94.1906,
+            94.2547,
+            95.0019,
+            95.2137,
+            98.6289,
+            99.9705,
+            100.0135,
+            100.4971,
+            103.5387
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 32,
+          "p95": 63,
+          "p99": 73.65
+        },
+        "singlePushMs": {
+          "p50": 1.2904,
+          "p95": 2.3132,
+          "p99": 3.6622,
+          "max": 6.6984
+        },
+        "finishMs": {
+          "p50": 0.151,
+          "p95": 0.1871
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65536,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 4,
+          "astNodesUpdated": 66,
+          "astNodesReused": 1,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 296509,
+          "patchPayloadBytes": 296509,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 590144,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 9.9304,
+          "lexicalScanMs": 9.0479,
+          "syntaxProcessMs": 3.2002,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.0763,
+          "programCodegenMs": 0.0162,
+          "patchBuildMs": 6.8427,
+          "serializationMs": 5.4747,
+          "adapterIpcMs": 0,
+          "finishMs": 0.1402,
+          "totalWallMs": 93.877,
+          "totalCpuUserMs": 31,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.4763,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.4763,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.4763,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 95.0753,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "H_incomplete_eof_truncated_64KiB_1024B",
+        "workloadFamily": "H_incomplete_eof_truncated",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "RECOVERABLE",
+        "finalExecEligibility": "BLOCKED_INVALID",
+        "finalErrorCodes": [
+          "IUI-E501"
+        ],
+        "wallTimeMs": {
+          "p50": 144.6086,
+          "p95": 179.1199,
+          "p99": 184.2802,
+          "min": 83.6397,
+          "max": 185.7752,
+          "rawSamplesMs": [
+            83.6397,
+            118.7857,
+            134.693,
+            134.8233,
+            136.3493,
+            137.4559,
+            139.1983,
+            140.2447,
+            140.4631,
+            140.989,
+            142.7855,
+            142.9742,
+            143.4641,
+            144.4999,
+            144.5867,
+            144.6306,
+            146.1822,
+            147.4995,
+            148.6322,
+            148.6506,
+            152.5938,
+            157.691,
+            164.8666,
+            165.832,
+            170.4286,
+            171.6227,
+            173.7048,
+            177.2865,
+            180.62,
+            185.7752
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 39,
+          "p95": 86.8,
+          "p99": 94
+        },
+        "singlePushMs": {
+          "p50": 2.0914,
+          "p95": 3.0405,
+          "p99": 4.4557,
+          "max": 8.2461
+        },
+        "finishMs": {
+          "p50": 0.4442,
+          "p95": 0.7385
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65541,
+          "historicalBytesRevisited": 5,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1052,
+          "astNodesUpdated": 764,
+          "astNodesReused": 11008,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 2257166,
+          "patchPayloadBytes": 2257166,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573504,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 5.4622,
+          "lexicalScanMs": 31.1653,
+          "syntaxProcessMs": 1.8671,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 8.6503,
+          "programCodegenMs": 2.2755,
+          "patchBuildMs": 50.4126,
+          "serializationMs": 41.9904,
+          "adapterIpcMs": 0,
+          "finishMs": 0.3263,
+          "totalWallMs": 133.4665,
+          "totalCpuUserMs": 31,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.6758,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.6758,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.6758,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 134.6756,
+            "reason": "EOF_TRUNCATED_TOKEN_LIMIT"
+          }
+        }
+      },
+      {
+        "label": "I_invalid_tail_local_error_64KiB_1024B",
+        "workloadFamily": "I_invalid_tail_local_error",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "RECOVERABLE",
+        "finalExecEligibility": "BLOCKED_INVALID",
+        "finalErrorCodes": [
+          "IUI-E305",
+          "IUI-E203"
+        ],
+        "wallTimeMs": {
+          "p50": 142.105,
+          "p95": 174.7556,
+          "p99": 181.2801,
+          "min": 93.0556,
+          "max": 181.4793,
+          "rawSamplesMs": [
+            93.0556,
+            97.9714,
+            135.8749,
+            136.2071,
+            138.0425,
+            138.1522,
+            139.2003,
+            139.8764,
+            140.0478,
+            140.7177,
+            141.0184,
+            141.2724,
+            141.29,
+            141.6991,
+            141.8447,
+            142.3654,
+            144.4153,
+            145.7535,
+            148.7737,
+            149.1302,
+            151.6382,
+            151.8848,
+            152.2452,
+            155.5423,
+            156.1313,
+            156.584,
+            158.685,
+            167.3772,
+            180.7925,
+            181.4793
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 32,
+          "p95": 63,
+          "p99": 73.65
+        },
+        "singlePushMs": {
+          "p50": 2.088,
+          "p95": 3.0212,
+          "p99": 4.5252,
+          "max": 8.5574
+        },
+        "finishMs": {
+          "p50": 0.3954,
+          "p95": 0.554
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65540,
+          "historicalBytesRevisited": 4,
+          "parserInputBytes": 78,
+          "semanticNodesVisited": 9,
+          "astNodesCreated": 1053,
+          "astNodesUpdated": 767,
+          "astNodesReused": 11024,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 1,
+          "unitCloseAnalysisBytes": 78,
+          "codegenBytes": 0,
+          "serializedBytes": 2264647,
+          "patchPayloadBytes": 2264647,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573824,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 6.126,
+          "lexicalScanMs": 32.1575,
+          "syntaxProcessMs": 1.7371,
+          "estreeParseMs": 0.2442,
+          "staticSemanticsMs": 0.222,
+          "dependencyGraphMs": 0.015,
+          "astBuildUpdateMs": 8.844,
+          "programCodegenMs": 2.2825,
+          "patchBuildMs": 54.5194,
+          "serializationMs": 41.1071,
+          "adapterIpcMs": 0,
+          "finishMs": 0.3705,
+          "totalWallMs": 138.5758,
+          "totalCpuUserMs": 31,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.7387,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.7387,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.7387,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 139.9144,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      }
+    ],
+    "workloadMatrix256KiB": [
+      {
+        "label": "A_long_markdown_256KiB_1024B",
+        "workloadFamily": "A_long_markdown",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "NOT_APPLICABLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 116.4304,
+          "p95": 122.9406,
+          "p99": 128.1001,
+          "min": 104.4246,
+          "max": 130.0809,
+          "rawSamplesMs": [
+            104.4246,
+            109.3057,
+            110.0748,
+            110.0848,
+            110.2518,
+            110.3118,
+            110.3191,
+            110.7962,
+            112.25,
+            112.512,
+            112.7162,
+            114.5323,
+            114.6989,
+            115.3386,
+            116.163,
+            116.6979,
+            117.1734,
+            117.6241,
+            117.77,
+            118.5918,
+            119.1627,
+            119.2009,
+            119.4348,
+            120.1347,
+            120.9977,
+            121.4873,
+            122.2241,
+            122.5615,
+            123.2507,
+            130.0809
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 47,
+          "p95": 78.55,
+          "p99": 89.65
+        },
+        "singlePushMs": {
+          "p50": 0.3093,
+          "p95": 0.5399,
+          "p99": 0.7861,
+          "max": 13.5403
+        },
+        "finishMs": {
+          "p50": 7.4811,
+          "p95": 18.6097
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262144,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1,
+          "astNodesUpdated": 256,
+          "astNodesReused": 0,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 692895,
+          "patchPayloadBytes": 692895,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 2556224,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 39.9243,
+          "lexicalScanMs": 28.5281,
+          "syntaxProcessMs": 12.9397,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 6.3658,
+          "programCodegenMs": 0.0046,
+          "patchBuildMs": 12.7923,
+          "serializationMs": 10.7606,
+          "adapterIpcMs": 0,
+          "finishMs": 6.5762,
+          "totalWallMs": 108.7375,
+          "totalCpuUserMs": 47,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.5163,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.5163,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.5163,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 112.0651,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "Primary_WorkloadB_256KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 10,
+        "measuredRuns": 35,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 37.8913,
+          "p95": 252.2917,
+          "p99": 267.1536,
+          "min": 35.8231,
+          "max": 272.3852,
+          "rawSamplesMs": [
+            35.8231,
+            35.9995,
+            36.1279,
+            36.6528,
+            36.7183,
+            36.8775,
+            36.9597,
+            37.0725,
+            37.1108,
+            37.1115,
+            37.1309,
+            37.1707,
+            37.2175,
+            37.4968,
+            37.8231,
+            37.8879,
+            37.8899,
+            37.8913,
+            38.3971,
+            38.6706,
+            38.8705,
+            38.9324,
+            39.1082,
+            39.7766,
+            43.3433,
+            43.5518,
+            44.4167,
+            44.6675,
+            48.0441,
+            241.837,
+            245.5874,
+            249.9115,
+            250.2747,
+            256.998,
+            272.3852
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 16,
+          "p95": 78.3,
+          "p99": 88.9
+        },
+        "singlePushMs": {
+          "p50": 0.1314,
+          "p95": 0.1992,
+          "p99": 0.6933,
+          "max": 7.1348
+        },
+        "finishMs": {
+          "p50": 0.0951,
+          "p95": 0.2882
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262146,
+          "historicalBytesRevisited": 2,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 959,
+          "astNodesReused": 44506,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 3214629,
+          "patchPayloadBytes": 3214629,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 6291776,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 6.6215,
+          "lexicalScanMs": 6.9729,
+          "syntaxProcessMs": 1.31,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.8978,
+          "programCodegenMs": 0.4582,
+          "patchBuildMs": 11.6691,
+          "serializationMs": 8.6422,
+          "adapterIpcMs": 0,
+          "finishMs": 0.0718,
+          "totalWallMs": 36.5831,
+          "totalCpuUserMs": 0,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.0943,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.0943,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.0943,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 37.1067,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "C_multi_ui_block_mixed_256KiB_1024B",
+        "workloadFamily": "C_multi_ui_block_mixed",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 163.2004,
+          "p95": 186.686,
+          "p99": 194.8203,
+          "min": 141.1289,
+          "max": 197.7422,
+          "rawSamplesMs": [
+            141.1289,
+            141.3698,
+            144.0402,
+            145.7356,
+            152.755,
+            153.6476,
+            153.8774,
+            155.6299,
+            155.8663,
+            157.1267,
+            158.4478,
+            160.6426,
+            160.8042,
+            160.8055,
+            162.3938,
+            164.0071,
+            164.1893,
+            164.4849,
+            167.6721,
+            168.3697,
+            169.1752,
+            169.395,
+            170.3136,
+            172.4995,
+            172.6727,
+            176.9028,
+            177.5828,
+            185.4876,
+            187.6666,
+            197.7422
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 63,
+          "p95": 176.15,
+          "p99": 274.09
+        },
+        "singlePushMs": {
+          "p50": 0.3994,
+          "p95": 0.616,
+          "p99": 9.2477,
+          "max": 14.1536
+        },
+        "finishMs": {
+          "p50": 8.6186,
+          "p95": 11.3344
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262146,
+          "historicalBytesRevisited": 2,
+          "parserInputBytes": 1853,
+          "semanticNodesVisited": 294,
+          "astNodesCreated": 99,
+          "astNodesUpdated": 283,
+          "astNodesReused": 10688,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 84,
+          "unitCloseAnalysisBytes": 1853,
+          "codegenBytes": 17278,
+          "serializedBytes": 1045992,
+          "patchPayloadBytes": 1045992,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 6322494,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 21.6934,
+          "lexicalScanMs": 66.5426,
+          "syntaxProcessMs": 14.8461,
+          "estreeParseMs": 3.5218,
+          "staticSemanticsMs": 2.5741,
+          "dependencyGraphMs": 0.1771,
+          "astBuildUpdateMs": 20.5359,
+          "programCodegenMs": 16.0819,
+          "patchBuildMs": 21.117,
+          "serializationMs": 13.1675,
+          "adapterIpcMs": 0,
+          "finishMs": 7.636,
+          "totalWallMs": 140.7476,
+          "totalCpuUserMs": 93,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 6.7088,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 6.7088,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 6.7088,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "doc/md:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": true,
+            "relMs": 6.7088,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Card:mix-0/Slider:sl-0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 143.9117,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "D_many_small_components_256KiB_1024B",
+        "workloadFamily": "D_many_small_components",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 212.2448,
+          "p95": 230.6249,
+          "p99": 238.5446,
+          "min": 146.9058,
+          "max": 241.7789,
+          "rawSamplesMs": [
+            146.9058,
+            191.5994,
+            192.9756,
+            196.2171,
+            196.3229,
+            200.055,
+            200.9385,
+            201.6527,
+            202.9761,
+            203.333,
+            205.9934,
+            206.4309,
+            209.1076,
+            209.8388,
+            210.2986,
+            214.191,
+            214.2432,
+            214.4558,
+            214.6658,
+            217.7229,
+            218.4193,
+            220.4506,
+            221.1698,
+            225.5695,
+            225.9563,
+            227.3047,
+            230.542,
+            230.6234,
+            230.6262,
+            241.7789
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 62,
+          "p95": 93.55,
+          "p99": 116.01
+        },
+        "singlePushMs": {
+          "p50": 0.745,
+          "p95": 1.1271,
+          "p99": 1.8913,
+          "max": 7.5911
+        },
+        "finishMs": {
+          "p50": 0.322,
+          "p95": 1.0919
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262145,
+          "historicalBytesRevisited": 1,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1641,
+          "astNodesUpdated": 1074,
+          "astNodesReused": 104509,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 3157656,
+          "patchPayloadBytes": 3157656,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 6291776,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 27.8967,
+          "lexicalScanMs": 57.3248,
+          "syntaxProcessMs": 10.2428,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 4.6405,
+          "programCodegenMs": 3.0817,
+          "patchBuildMs": 57.8164,
+          "serializationMs": 32.3597,
+          "adapterIpcMs": 0,
+          "finishMs": 0.3491,
+          "totalWallMs": 192.36,
+          "totalCpuUserMs": 78,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.5156,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Badge:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.5156,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Badge:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.5156,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Badge:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 196.0654,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "E_long_attribute_string_256KiB_1024B",
+        "workloadFamily": "E_long_attribute_string",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 119.8606,
+          "p95": 135.3253,
+          "p99": 137.2146,
+          "min": 101.4729,
+          "max": 137.502,
+          "rawSamplesMs": [
+            101.4729,
+            104.0905,
+            107.1136,
+            108.5251,
+            108.6441,
+            109.4386,
+            109.6205,
+            109.7055,
+            115.118,
+            116.4648,
+            117.4899,
+            117.9638,
+            118.3965,
+            119.4945,
+            119.7869,
+            119.9343,
+            120.6711,
+            121.5736,
+            126.0448,
+            126.0732,
+            126.5864,
+            126.6718,
+            126.8294,
+            127.4265,
+            127.9732,
+            128.2535,
+            132.8985,
+            133.8759,
+            136.5111,
+            137.502
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 47,
+          "p95": 78,
+          "p99": 78
+        },
+        "singlePushMs": {
+          "p50": 0.3025,
+          "p95": 0.514,
+          "p99": 3.9478,
+          "max": 27.4746
+        },
+        "finishMs": {
+          "p50": 0.1891,
+          "p95": 0.2121
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262144,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 4,
+          "astNodesUpdated": 4,
+          "astNodesReused": 1,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 1702401,
+          "patchPayloadBytes": 1702401,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 2752832,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 39.1588,
+          "lexicalScanMs": 18.9145,
+          "syntaxProcessMs": 2.6726,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.0914,
+          "programCodegenMs": 0.0141,
+          "patchBuildMs": 31.4271,
+          "serializationMs": 19.6689,
+          "adapterIpcMs": 0,
+          "finishMs": 0.1892,
+          "totalWallMs": 116.2207,
+          "totalCpuUserMs": 47,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.3466,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:long-attr",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.3466,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:long-attr",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 109.7809,
+            "pushIndex": 256,
+            "byteOffset": 262144,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:long-attr",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 119.78,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "F_long_js_functions_nested_expr_256KiB_1024B",
+        "workloadFamily": "F_long_js_functions_nested_expr",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 716.2304,
+          "p95": 754.3945,
+          "p99": 756.9056,
+          "min": 668.0444,
+          "max": 757.4659,
+          "rawSamplesMs": [
+            668.0444,
+            691.1423,
+            692.2591,
+            698.3411,
+            699.0278,
+            701.7197,
+            707.7663,
+            708.1651,
+            708.3254,
+            710.6667,
+            712.122,
+            712.1504,
+            714.6699,
+            714.7504,
+            715.5182,
+            716.9425,
+            717.2192,
+            719.9535,
+            727.179,
+            727.644,
+            731.1068,
+            733.2638,
+            736.6585,
+            737.8764,
+            741.0115,
+            749.0202,
+            751.2701,
+            753.002,
+            755.5339,
+            757.4659
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 406,
+          "p95": 453,
+          "p99": 508.38
+        },
+        "singlePushMs": {
+          "p50": 0.3328,
+          "p95": 0.6904,
+          "p99": 64.0151,
+          "max": 101.1018
+        },
+        "finishMs": {
+          "p50": 0.1623,
+          "p95": 0.2603
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262144,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 261995,
+          "semanticNodesVisited": 173942,
+          "astNodesCreated": 13,
+          "astNodesUpdated": 257,
+          "astNodesReused": 1159,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 11,
+          "unitCloseAnalysisBytes": 261995,
+          "codegenBytes": 267028,
+          "serializedBytes": 1095997,
+          "patchPayloadBytes": 1095997,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 6562004,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 22.8304,
+          "lexicalScanMs": 658.101,
+          "syntaxProcessMs": 23.1666,
+          "estreeParseMs": 127.6177,
+          "staticSemanticsMs": 377.7695,
+          "dependencyGraphMs": 0.4285,
+          "astBuildUpdateMs": 1.2971,
+          "programCodegenMs": 116.2855,
+          "patchBuildMs": 23.6254,
+          "serializationMs": 12.9274,
+          "adapterIpcMs": 0,
+          "finishMs": 0.1329,
+          "totalWallMs": 745.0693,
+          "totalCpuUserMs": 406,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.4649,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/js:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 747.2566,
+            "pushIndex": 256,
+            "byteOffset": 262144,
+            "triggerNodeId": "block:ui-1/Card:10",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 747.2566,
+            "pushIndex": 256,
+            "byteOffset": 262144,
+            "triggerNodeId": "block:ui-1/Card:10",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 748.9174,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "G_cjk_emoji_mixed_utf8_256KiB_1024B",
+        "workloadFamily": "G_cjk_emoji_mixed_utf8",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 1047.1473,
+          "p95": 1084.5213,
+          "p99": 1103.0352,
+          "min": 931.283,
+          "max": 1110.4732,
+          "rawSamplesMs": [
+            931.283,
+            953.1756,
+            963.6523,
+            973.4107,
+            981.3389,
+            983.6672,
+            996.5682,
+            996.5835,
+            1000.1953,
+            1005.3965,
+            1017.8564,
+            1024.1985,
+            1025.6078,
+            1035.5288,
+            1046.1844,
+            1048.1102,
+            1050.3257,
+            1053.4491,
+            1053.8039,
+            1054.8014,
+            1057.6053,
+            1061.5121,
+            1064.3403,
+            1064.7409,
+            1068.0372,
+            1072.1425,
+            1076.5725,
+            1084.1503,
+            1084.8249,
+            1110.4732
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 437,
+          "p95": 578.55,
+          "p99": 678.4
+        },
+        "singlePushMs": {
+          "p50": 3.7523,
+          "p95": 8.0327,
+          "p99": 9.5691,
+          "max": 12.904
+        },
+        "finishMs": {
+          "p50": 0.1504,
+          "p95": 0.2016
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262144,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 4,
+          "astNodesUpdated": 258,
+          "astNodesReused": 1,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 1167166,
+          "patchPayloadBytes": 1167166,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 2359616,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 22.2225,
+          "lexicalScanMs": 25.3062,
+          "syntaxProcessMs": 10.5346,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 0.066,
+          "programCodegenMs": 0.0184,
+          "patchBuildMs": 30.7847,
+          "serializationMs": 20.8469,
+          "adapterIpcMs": 0,
+          "finishMs": 0.1529,
+          "totalWallMs": 924.5906,
+          "totalCpuUserMs": 703,
+          "totalCpuSystemMs": 16
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.3515,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.3515,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.3515,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 931.164,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      },
+      {
+        "label": "H_incomplete_eof_truncated_256KiB_1024B",
+        "workloadFamily": "H_incomplete_eof_truncated",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "RECOVERABLE",
+        "finalExecEligibility": "BLOCKED_INVALID",
+        "finalErrorCodes": [
+          "IUI-E501"
+        ],
+        "wallTimeMs": {
+          "p50": 276.2973,
+          "p95": 293.5604,
+          "p99": 296.5877,
+          "min": 188.8073,
+          "max": 297.1438,
+          "rawSamplesMs": [
+            188.8073,
+            234.793,
+            245.44,
+            260.3534,
+            266.3453,
+            267.9587,
+            270.273,
+            270.4987,
+            272.1799,
+            273.191,
+            273.5256,
+            273.7512,
+            275.1153,
+            275.1856,
+            275.8431,
+            276.7515,
+            278.8763,
+            280.5402,
+            281.2196,
+            282.392,
+            282.6815,
+            283.875,
+            284.0469,
+            285.5199,
+            286.0376,
+            287.3592,
+            287.4459,
+            291.5246,
+            295.2261,
+            297.1438
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 110,
+          "p95": 172,
+          "p99": 172
+        },
+        "singlePushMs": {
+          "p50": 0.9888,
+          "p95": 1.5436,
+          "p99": 2.9567,
+          "max": 9.8566
+        },
+        "finishMs": {
+          "p50": 0.3584,
+          "p95": 0.5148
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262146,
+          "historicalBytesRevisited": 2,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1052,
+          "astNodesUpdated": 960,
+          "astNodesReused": 44525,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 3211165,
+          "patchPayloadBytes": 3211165,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 6292096,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 23.629,
+          "lexicalScanMs": 71.8601,
+          "syntaxProcessMs": 10.5924,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 11.2153,
+          "programCodegenMs": 3.0977,
+          "patchBuildMs": 85.2438,
+          "serializationMs": 66.2662,
+          "adapterIpcMs": 0,
+          "finishMs": 0.3222,
+          "totalWallMs": 268.4394,
+          "totalCpuUserMs": 94,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.488,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.488,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.488,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 273.3845,
+            "reason": "EOF_TRUNCATED_TOKEN_LIMIT"
+          }
+        }
+      },
+      {
+        "label": "I_invalid_tail_local_error_256KiB_1024B",
+        "workloadFamily": "I_invalid_tail_local_error",
+        "scaleBytes": 262144,
+        "chunkMode": "1024B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "RECOVERABLE",
+        "finalExecEligibility": "BLOCKED_INVALID",
+        "finalErrorCodes": [
+          "IUI-E305",
+          "IUI-E203"
+        ],
+        "wallTimeMs": {
+          "p50": 271.8244,
+          "p95": 293.5814,
+          "p99": 299.3907,
+          "min": 241.75,
+          "max": 301.6175,
+          "rawSamplesMs": [
+            241.75,
+            245.1837,
+            255.6339,
+            256.2197,
+            257.3976,
+            259.5501,
+            260.238,
+            262.393,
+            264.7096,
+            265.926,
+            267.491,
+            269.5574,
+            269.7077,
+            269.8846,
+            271.8208,
+            271.8281,
+            273.7245,
+            274.1754,
+            275.7533,
+            277.4704,
+            277.6999,
+            279.2883,
+            280.6178,
+            283.0476,
+            285.3355,
+            285.7096,
+            285.7819,
+            293.1444,
+            293.9389,
+            301.6175
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 109.5,
+          "p95": 180.8,
+          "p99": 188
+        },
+        "singlePushMs": {
+          "p50": 0.966,
+          "p95": 1.4889,
+          "p99": 2.9791,
+          "max": 11.8529
+        },
+        "finishMs": {
+          "p50": 0.347,
+          "p95": 0.4931
+        },
+        "counters": {
+          "inputBytes": 262144,
+          "decodedBytes": 262144,
+          "lexicalBytesVisited": 262145,
+          "historicalBytesRevisited": 1,
+          "parserInputBytes": 78,
+          "semanticNodesVisited": 9,
+          "astNodesCreated": 1053,
+          "astNodesUpdated": 960,
+          "astNodesReused": 44536,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 1,
+          "unitCloseAnalysisBytes": 78,
+          "codegenBytes": 0,
+          "serializedBytes": 3215897,
+          "patchPayloadBytes": 3215897,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 6292416,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 23.5979,
+          "lexicalScanMs": 66.3057,
+          "syntaxProcessMs": 8.1824,
+          "estreeParseMs": 0.1892,
+          "staticSemanticsMs": 0.1605,
+          "dependencyGraphMs": 0.0126,
+          "astBuildUpdateMs": 9.7791,
+          "programCodegenMs": 2.762,
+          "patchBuildMs": 83.9438,
+          "serializationMs": 61.3252,
+          "adapterIpcMs": 0,
+          "finishMs": 0.1823,
+          "totalWallMs": 252.751,
+          "totalCpuUserMs": 188,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.6523,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.6523,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.6523,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 257.3223,
+            "reason": "EOF_NORMAL"
+          }
+        }
+      }
+    ],
+    "chunkSweep64KiB": [
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_1B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "1B",
+        "chunkCount": 65536,
+        "warmupRuns": 2,
+        "measuredRuns": 7,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 10172.1056,
+          "p95": 10415.5132,
+          "p99": 10419.5898,
+          "min": 9822.0364,
+          "max": 10420.6089,
+          "rawSamplesMs": [
+            9822.0364,
+            10056.1668,
+            10165.8775,
+            10172.1056,
+            10331.6675,
+            10403.6233,
+            10420.6089
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 4250,
+          "p95": 4434.4,
+          "p99": 4449.28
+        },
+        "singlePushMs": {
+          "p50": 0.1349,
+          "p95": 0.231,
+          "p99": 0.394,
+          "max": 20.196
+        },
+        "finishMs": {
+          "p50": 0.2509,
+          "p95": 0.2908
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 69743,
+          "historicalBytesRevisited": 4207,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 49285,
+          "astNodesReused": 11447773,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 190408041,
+          "patchPayloadBytes": 190408041,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 65537
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 67.4157,
+          "lexicalScanMs": 173.7983,
+          "syntaxProcessMs": 563.3819,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 27.9744,
+          "programCodegenMs": 7.6826,
+          "patchBuildMs": 4720.747,
+          "serializationMs": 2706.665,
+          "adapterIpcMs": 0,
+          "finishMs": 0.2277,
+          "totalWallMs": 9522.5708,
+          "totalCpuUserMs": 3750,
+          "totalCpuSystemMs": 218
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 3.4327,
+            "pushIndex": 7,
+            "byteOffset": 7,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 3.4327,
+            "pushIndex": 7,
+            "byteOffset": 7,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 9.5145,
+            "pushIndex": 44,
+            "byteOffset": 44,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 10420.5293,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "high_cost_uncoalesced_65536_pushes_per_run_warmup2_measured7_raw_preserved"
+      },
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_16B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "16B",
+        "chunkCount": 4096,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 840.3999,
+          "p95": 880.2161,
+          "p99": 902.0053,
+          "min": 692.373,
+          "max": 909.1064,
+          "rawSamplesMs": [
+            692.373,
+            812.2411,
+            815.4482,
+            821.5943,
+            822.1012,
+            822.1885,
+            822.926,
+            823.3302,
+            825.6486,
+            826.2696,
+            827.9266,
+            835.127,
+            835.5064,
+            837.52,
+            838.8049,
+            841.9949,
+            842.2918,
+            842.9387,
+            845.4678,
+            848.4549,
+            849.4659,
+            852.5992,
+            856.0973,
+            856.8532,
+            860.5282,
+            861.6439,
+            871.6695,
+            874.8336,
+            884.6199,
+            909.1064
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 343.5,
+          "p95": 437.55,
+          "p99": 438.71
+        },
+        "singlePushMs": {
+          "p50": 0.1511,
+          "p95": 0.4053,
+          "p99": 0.5748,
+          "max": 9.2703
+        },
+        "finishMs": {
+          "p50": 0.2703,
+          "p95": 0.3672
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65786,
+          "historicalBytesRevisited": 250,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 4592,
+          "astNodesReused": 715329,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 14912827,
+          "patchPayloadBytes": 14912827,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 4097
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 11.3625,
+          "lexicalScanMs": 51.3334,
+          "syntaxProcessMs": 45.662,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 15.2551,
+          "programCodegenMs": 4.0749,
+          "patchBuildMs": 378.326,
+          "serializationMs": 228.1838,
+          "adapterIpcMs": 0,
+          "finishMs": 0.2367,
+          "totalWallMs": 794.7836,
+          "totalCpuUserMs": 391,
+          "totalCpuSystemMs": 16
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.1464,
+            "pushIndex": 1,
+            "byteOffset": 16,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.1464,
+            "pushIndex": 1,
+            "byteOffset": 16,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.6366,
+            "pushIndex": 3,
+            "byteOffset": 48,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 848.3544,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "standard_warmup5_measured30_raw_preserved"
+      },
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_64B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "64B",
+        "chunkCount": 1024,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 347.4202,
+          "p95": 364.7889,
+          "p99": 370.2144,
+          "min": 312.6824,
+          "max": 372.2127,
+          "rawSamplesMs": [
+            312.6824,
+            329.7331,
+            332.6815,
+            334.7178,
+            334.7848,
+            336.6693,
+            337.1528,
+            338.9976,
+            340.7911,
+            343.2914,
+            343.3747,
+            343.4168,
+            343.5646,
+            345.5808,
+            346.1818,
+            348.6587,
+            350.2893,
+            351.3457,
+            352.2269,
+            353.3302,
+            353.8238,
+            356.1969,
+            356.2371,
+            356.4346,
+            359.825,
+            360.1787,
+            362.6842,
+            364.1374,
+            365.322,
+            372.2127
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 125,
+          "p95": 196.25,
+          "p99": 225.72
+        },
+        "singlePushMs": {
+          "p50": 0.3132,
+          "p95": 0.6399,
+          "p99": 0.8637,
+          "max": 7.3935
+        },
+        "finishMs": {
+          "p50": 0.2754,
+          "p95": 0.3641
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65600,
+          "historicalBytesRevisited": 64,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 1765,
+          "astNodesReused": 178703,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 5594512,
+          "patchPayloadBytes": 5594512,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 1025
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 7.9566,
+          "lexicalScanMs": 37.9338,
+          "syntaxProcessMs": 16.9425,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 11.1921,
+          "programCodegenMs": 3.1906,
+          "patchBuildMs": 150.5246,
+          "serializationMs": 101.3727,
+          "adapterIpcMs": 0,
+          "finishMs": 0.227,
+          "totalWallMs": 339.0312,
+          "totalCpuUserMs": 78,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.1881,
+            "pushIndex": 1,
+            "byteOffset": 64,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.1881,
+            "pushIndex": 1,
+            "byteOffset": 64,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.1881,
+            "pushIndex": 1,
+            "byteOffset": 64,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 353.2343,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "standard_warmup5_measured30_raw_preserved"
+      },
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_256B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "256B",
+        "chunkCount": 256,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 201.6533,
+          "p95": 216.2243,
+          "p99": 223.2595,
+          "min": 169.0121,
+          "max": 225.3313,
+          "rawSamplesMs": [
+            169.0121,
+            169.6593,
+            175.1301,
+            186.4711,
+            189.7786,
+            189.7903,
+            191.6586,
+            195.2898,
+            197.7837,
+            198.115,
+            198.2815,
+            200.2424,
+            201.4529,
+            201.4968,
+            201.6531,
+            201.6535,
+            202.2468,
+            203.3246,
+            205.6364,
+            205.6365,
+            206.8577,
+            207.3495,
+            207.8225,
+            210.1498,
+            211.5498,
+            211.7585,
+            213.7072,
+            213.8254,
+            218.1871,
+            225.3313
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 70.5,
+          "p95": 109,
+          "p99": 109.71
+        },
+        "singlePushMs": {
+          "p50": 0.73,
+          "p95": 1.1322,
+          "p99": 1.6215,
+          "max": 6.0524
+        },
+        "finishMs": {
+          "p50": 0.3122,
+          "p95": 0.5959
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65551,
+          "historicalBytesRevisited": 15,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 959,
+          "astNodesReused": 44545,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 3001005,
+          "patchPayloadBytes": 3001005,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 257
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 7.6083,
+          "lexicalScanMs": 37.4477,
+          "syntaxProcessMs": 6.5047,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 11.2389,
+          "programCodegenMs": 2.9598,
+          "patchBuildMs": 86.9979,
+          "serializationMs": 60.757,
+          "adapterIpcMs": 0,
+          "finishMs": 0.3116,
+          "totalWallMs": 207.1143,
+          "totalCpuUserMs": 32,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.4638,
+            "pushIndex": 1,
+            "byteOffset": 256,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.4638,
+            "pushIndex": 1,
+            "byteOffset": 256,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.4638,
+            "pushIndex": 1,
+            "byteOffset": 256,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 211.4469,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "standard_warmup5_measured30_raw_preserved"
+      },
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_1024B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "1024B",
+        "chunkCount": 64,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 142.4597,
+          "p95": 159.1724,
+          "p99": 162.5359,
+          "min": 127.2873,
+          "max": 162.9014,
+          "rawSamplesMs": [
+            127.2873,
+            127.5574,
+            127.8236,
+            131.3443,
+            133.4465,
+            134.6197,
+            134.7792,
+            134.9503,
+            135.1315,
+            136.2291,
+            139.1765,
+            140.9327,
+            141.4803,
+            141.4882,
+            142.3787,
+            142.5406,
+            143.6729,
+            143.8258,
+            144.7917,
+            145.3049,
+            145.3353,
+            147.0583,
+            149.6952,
+            151.2191,
+            152.5001,
+            153.0837,
+            155.2782,
+            156.155,
+            161.6412,
+            162.9014
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 62,
+          "p95": 118.25,
+          "p99": 125
+        },
+        "singlePushMs": {
+          "p50": 2.1139,
+          "p95": 2.9417,
+          "p99": 4.0892,
+          "max": 8.1677
+        },
+        "finishMs": {
+          "p50": 0.3143,
+          "p95": 0.4734
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65540,
+          "historicalBytesRevisited": 4,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 764,
+          "astNodesReused": 11005,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 2255605,
+          "patchPayloadBytes": 2255605,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 65
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 6.3744,
+          "lexicalScanMs": 34.3996,
+          "syntaxProcessMs": 1.6664,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 9.3641,
+          "programCodegenMs": 2.3235,
+          "patchBuildMs": 51.898,
+          "serializationMs": 46.2654,
+          "adapterIpcMs": 0,
+          "finishMs": 0.2795,
+          "totalWallMs": 143.6966,
+          "totalCpuUserMs": 94,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.5783,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.5783,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 0.5783,
+            "pushIndex": 1,
+            "byteOffset": 1024,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 145.2148,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "standard_warmup5_measured30_raw_preserved"
+      },
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_4096B",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "4096B",
+        "chunkCount": 16,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 136.5315,
+          "p95": 149.0719,
+          "p99": 150.3199,
+          "min": 114.8514,
+          "max": 150.4813,
+          "rawSamplesMs": [
+            114.8514,
+            119.7809,
+            123.9121,
+            124.3439,
+            127.247,
+            131.2801,
+            131.7961,
+            132.5319,
+            133.0509,
+            133.8664,
+            134.0654,
+            134.1304,
+            134.5227,
+            135.0792,
+            136.1468,
+            136.9162,
+            137.4181,
+            137.7891,
+            139.0911,
+            139.5999,
+            139.6003,
+            142.1011,
+            142.7723,
+            143.1566,
+            143.2702,
+            145.1843,
+            146.6743,
+            148.0294,
+            149.9248,
+            150.4813
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 47,
+          "p95": 94.1,
+          "p99": 104.94
+        },
+        "singlePushMs": {
+          "p50": 8.1392,
+          "p95": 10.3224,
+          "p99": 11.4512,
+          "max": 16.813
+        },
+        "finishMs": {
+          "p50": 0.5043,
+          "p95": 6.6529
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 65536,
+          "historicalBytesRevisited": 0,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 719,
+          "astNodesReused": 2621,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 2072125,
+          "patchPayloadBytes": 2072125,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 17
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 5.9951,
+          "lexicalScanMs": 38.1871,
+          "syntaxProcessMs": 0.7358,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 14.8736,
+          "programCodegenMs": 2.0521,
+          "patchBuildMs": 50.8269,
+          "serializationMs": 41.5648,
+          "adapterIpcMs": 0,
+          "finishMs": 0.4307,
+          "totalWallMs": 139.0609,
+          "totalCpuUserMs": 62,
+          "totalCpuSystemMs": 0
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 2.8915,
+            "pushIndex": 1,
+            "byteOffset": 4096,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 2.8915,
+            "pushIndex": 1,
+            "byteOffset": 4096,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 2.8915,
+            "pushIndex": 1,
+            "byteOffset": 4096,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0/Text:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 139.4599,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "standard_warmup5_measured30_raw_preserved"
+      },
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_realistic_token_stream",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "realistic_token_stream",
+        "chunkCount": 11600,
+        "warmupRuns": 3,
+        "measuredRuns": 15,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 2015.615,
+          "p95": 2086.4032,
+          "p99": 2099.0479,
+          "min": 1958.5967,
+          "max": 2102.2091,
+          "rawSamplesMs": [
+            1958.5967,
+            1966.8913,
+            1981.3795,
+            1999.2442,
+            2005.0045,
+            2009.5492,
+            2012.3651,
+            2015.615,
+            2038.2202,
+            2043.7775,
+            2048.6735,
+            2052.9568,
+            2073.2993,
+            2079.6292,
+            2102.2091
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 859,
+          "p95": 942.5,
+          "p99": 950.9
+        },
+        "singlePushMs": {
+          "p50": 0.1395,
+          "p95": 0.3207,
+          "p99": 0.4936,
+          "max": 11.332
+        },
+        "finishMs": {
+          "p50": 0.2569,
+          "p95": 0.3687
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 66294,
+          "historicalBytesRevisited": 758,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 10175,
+          "astNodesReused": 2035984,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 36398127,
+          "patchPayloadBytes": 36398127,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 11601
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 17.5085,
+          "lexicalScanMs": 74.1346,
+          "syntaxProcessMs": 113.8574,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 21.0589,
+          "programCodegenMs": 5.3126,
+          "patchBuildMs": 931.1776,
+          "serializationMs": 542.7239,
+          "adapterIpcMs": 0,
+          "finishMs": 0.2291,
+          "totalWallMs": 1912.8401,
+          "totalCpuUserMs": 734,
+          "totalCpuSystemMs": 15
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.6289,
+            "pushIndex": 4,
+            "byteOffset": 9,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.6289,
+            "pushIndex": 4,
+            "byteOffset": 9,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 1.6025,
+            "pushIndex": 9,
+            "byteOffset": 49,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 2073.2182,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "high_cost_uncoalesced_11600_pushes_per_run_warmup3_measured15_raw_preserved"
+      },
+      {
+        "label": "ChunkSweep_WorkloadB_64KiB_syntax_boundary_cut",
+        "workloadFamily": "B_unclosed_jsx_root",
+        "scaleBytes": 65536,
+        "chunkMode": "syntax_boundary_cut",
+        "chunkCount": 3155,
+        "warmupRuns": 5,
+        "measuredRuns": 30,
+        "seed": 20261231,
+        "finalDocStatus": "COMMITTED",
+        "finalExecEligibility": "ELIGIBLE",
+        "finalErrorCodes": [],
+        "wallTimeMs": {
+          "p50": 760.3415,
+          "p95": 781.3081,
+          "p99": 791.9015,
+          "min": 661.273,
+          "max": 795.3489,
+          "rawSamplesMs": [
+            661.273,
+            674.7994,
+            707.577,
+            720.9137,
+            728.5768,
+            736.3252,
+            736.4094,
+            744.9143,
+            748.7232,
+            748.822,
+            753.3912,
+            755.324,
+            758.3199,
+            758.6578,
+            759.9036,
+            760.7793,
+            761.545,
+            762.242,
+            763.5675,
+            764.8872,
+            766.0037,
+            768.9916,
+            769.0997,
+            770.8053,
+            771.7999,
+            771.818,
+            773.934,
+            778.6762,
+            783.4614,
+            795.3489
+          ]
+        },
+        "cpuTimeMs": {
+          "p50": 359.5,
+          "p95": 448.3,
+          "p99": 501.66
+        },
+        "singlePushMs": {
+          "p50": 0.2086,
+          "p95": 0.4113,
+          "p99": 0.5829,
+          "max": 7.3746
+        },
+        "finishMs": {
+          "p50": 0.267,
+          "p95": 0.3538
+        },
+        "counters": {
+          "inputBytes": 65536,
+          "decodedBytes": 65536,
+          "lexicalBytesVisited": 66938,
+          "historicalBytesRevisited": 1402,
+          "parserInputBytes": 0,
+          "semanticNodesVisited": 0,
+          "astNodesCreated": 1051,
+          "astNodesUpdated": 2453,
+          "astNodesReused": 551426,
+          "fullDocumentReparseCount": 0,
+          "unitCloseAnalysisCount": 0,
+          "unitCloseAnalysisBytes": 0,
+          "codegenBytes": 0,
+          "serializedBytes": 13927333,
+          "patchPayloadBytes": 13927333,
+          "pendingTailBytes": 0,
+          "peakRetainedBytes": 1573184,
+          "emittedPatchCount": 3156
+        },
+        "stageTimingsMs": {
+          "utf8DecodeMs": 10.0896,
+          "lexicalScanMs": 57.0429,
+          "syntaxProcessMs": 37.8691,
+          "estreeParseMs": 0,
+          "staticSemanticsMs": 0,
+          "dependencyGraphMs": 0,
+          "astBuildUpdateMs": 16.1757,
+          "programCodegenMs": 4.0946,
+          "patchBuildMs": 338.3742,
+          "serializationMs": 213.4733,
+          "adapterIpcMs": 0,
+          "finishMs": 0.2398,
+          "totalWallMs": 716.1397,
+          "totalCpuUserMs": 250,
+          "totalCpuSystemMs": 31
+        },
+        "firstFrameMilestones": {
+          "FIRST_PARSEABLE_NODE": {
+            "reached": true,
+            "relMs": 0.3414,
+            "pushIndex": 2,
+            "byteOffset": 11,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_PREVIEWABLE_STRUCTURE": {
+            "reached": true,
+            "relMs": 0.3414,
+            "pushIndex": 2,
+            "byteOffset": 11,
+            "triggerNodeId": "block:ui-1/Stack:0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+            "reached": true,
+            "relMs": 1.4797,
+            "pushIndex": 7,
+            "byteOffset": 45,
+            "triggerNodeId": "block:ui-1/Stack:0/Card:c0",
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_INTERACTIVE_PROGRAM_READY": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "COMPILER_PROVEN"
+          },
+          "FIRST_BROWSER_PAINT": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "FIRST_SUCCESSFUL_USER_INTERACTION": {
+            "reached": false,
+            "relMs": null,
+            "pushIndex": null,
+            "byteOffset": null,
+            "triggerNodeId": null,
+            "verificationScope": "REQUIRES_BROWSER_AND_RUNTIME"
+          },
+          "STREAM_FINISHED": {
+            "reached": true,
+            "relMs": 758.2334,
+            "reason": "EOF_NORMAL"
+          }
+        },
+        "statisticalScheme": "standard_warmup5_measured30_raw_preserved"
+      }
+    ]
+  },
+  "concurrencyAndMemory": {
+    "passed": true,
+    "concurrentInterleavedSessionsChecked": 100,
+    "isolationFailures": 0,
+    "sequential64KiBIterations": 120,
+    "initialHeapUsedBytes": 13374392,
+    "peakHeapUsedBytes": 41969744,
+    "latePlateauHeapDelta_iter40_to_120_Bytes": 46240,
+    "gcExposedInProcess": true,
+    "honestMemoryCaveat": "V8 heapUsed checkpoints reflect managed heap trend after explicit session.dispose() reference clearing; without --expose-gc deterministic finalizer sweeping, bounded plateau delta rather than single-RSS subtraction is used as evidence.",
+    "checkpoints": [
+      {
+        "iteration": 1,
+        "heapUsedBytes": 13246720,
+        "heapTotalBytes": 56766464,
+        "rssBytes": 172941312,
+        "externalBytes": 13296883
+      },
+      {
+        "iteration": 20,
+        "heapUsedBytes": 13599504,
+        "heapTotalBytes": 56766464,
+        "rssBytes": 157900800,
+        "externalBytes": 10347763
+      },
+      {
+        "iteration": 40,
+        "heapUsedBytes": 13655648,
+        "heapTotalBytes": 56766464,
+        "rssBytes": 157904896,
+        "externalBytes": 10347763
+      },
+      {
+        "iteration": 80,
+        "heapUsedBytes": 13654672,
+        "heapTotalBytes": 51261440,
+        "rssBytes": 151220224,
+        "externalBytes": 6415603
+      },
+      {
+        "iteration": 120,
+        "heapUsedBytes": 13701888,
+        "heapTotalBytes": 51523584,
+        "rssBytes": 153309184,
+        "externalBytes": 6415603
+      }
+    ]
+  }
+}

@@ -1,0 +1,358 @@
+/**
+ * Monotonic BlockPatchEnvelope v1.0 Builder & Diagnostic Delta Tracker.
+ *
+ * Guarantees:
+ * - Strict sequence monotonicity (`1, 2, 3, ...`) and causal `baseRevision -> revision` chaining.
+ * - Deterministic `envelopeHash` computed over envelope header, operations, programDelta,
+ *   diagnosticsDelta, and resourcePrefetchDelta.
+ * - Emits ONLY newly added/updated operations, fragments, diagnostics, and resource prefetches;
+ *   never retransmits historical committed AST subtrees or historical JS fragments.
+ */
+
+import { computeDeterministicHash, type StateIdentity } from '../identity/stateIdentity.js';
+import type { Diagnostic, StreamTermination } from '../types/ast.js';
+import {
+  PATCH_PROTOCOL_VERSION,
+  type BlockPatchEnvelope,
+  type DiagnosticsDelta,
+  type IndexedDiagnostic,
+  type NodeDiagnosticBinding,
+  type PatchOperation,
+  type ProgramDelta,
+  type ResourcePrefetchDeltaEntry,
+} from '../types/patch.js';
+import type {
+  ComponentInstruction,
+  DerivedDeclarationDescriptor,
+  EventFunctionDescriptor,
+  ProgramDependency,
+  ProgramFragment,
+  RuntimePropValidationRequirement,
+  SourceMapping,
+  StateDeclarationDescriptor,
+} from '../types/program.js';
+
+export class IncrementalDiagnosticTable {
+  private nextId = 1;
+  private readonly activeById = new Map<number, { diag: Diagnostic; transient: boolean }>();
+  private activeErrorCount = 0;
+  private readonly activeCountByCode = new Map<string, number>();
+  private pendingAdded: IndexedDiagnostic[] = [];
+  private readonly pendingAddedIds = new Set<number>();
+  private pendingRetired: number[] = [];
+  private pendingNodeBindings = new Map<string, readonly number[]>();
+
+  emit(diag: Diagnostic, transient = false): number {
+    const id = this.nextId;
+    this.nextId += 1;
+    this.activeById.set(id, { diag, transient });
+    if (diag.severity === 'error') {
+      this.activeErrorCount += 1;
+    }
+    this.activeCountByCode.set(diag.code, (this.activeCountByCode.get(diag.code) ?? 0) + 1);
+    this.pendingAdded.push({ id, diagnostic: diag });
+    this.pendingAddedIds.add(id);
+    return id;
+  }
+
+  get(id: number): Diagnostic | undefined {
+    return this.activeById.get(id)?.diag;
+  }
+
+  isActive(id: number): boolean {
+    return this.activeById.has(id);
+  }
+
+  retire(id: number): void {
+    const entry = this.activeById.get(id);
+    if (!entry) return;
+    this.activeById.delete(id);
+    if (entry.diag.severity === 'error') {
+      this.activeErrorCount = Math.max(0, this.activeErrorCount - 1);
+    }
+    const prevCodeCount = this.activeCountByCode.get(entry.diag.code) ?? 0;
+    if (prevCodeCount <= 1) {
+      this.activeCountByCode.delete(entry.diag.code);
+    } else {
+      this.activeCountByCode.set(entry.diag.code, prevCodeCount - 1);
+    }
+    if (this.pendingAddedIds.has(id)) {
+      this.pendingAddedIds.delete(id);
+    } else {
+      this.pendingRetired.push(id);
+    }
+  }
+
+  retireMany(ids: readonly number[]): void {
+    for (const id of ids) this.retire(id);
+  }
+
+  retireWhere(predicate: (diag: Diagnostic) => boolean): void {
+    const toRetire: number[] = [];
+    for (const [id, rec] of this.activeById.entries()) {
+      if (predicate(rec.diag)) {
+        toRetire.push(id);
+      }
+    }
+    for (const id of toRetire) {
+      this.retire(id);
+    }
+  }
+
+  bindNodeDiagnostics(nodeId: string, diagIds: readonly number[]): void {
+    this.pendingNodeBindings.set(nodeId, [...diagIds]);
+  }
+
+  flushDelta(): DiagnosticsDelta {
+    const nodeBindings: NodeDiagnosticBinding[] = [];
+    for (const [nodeId, diagnosticIds] of this.pendingNodeBindings.entries()) {
+      nodeBindings.push({
+        nodeId,
+        diagnosticIds: diagnosticIds.filter((id) => this.activeById.has(id)),
+      });
+    }
+    const delta: DiagnosticsDelta = {
+      added: this.pendingAdded
+        .filter((item) => this.activeById.has(item.id))
+        .map((item) => ({
+          id: item.id,
+          diagnostic: { ...item.diagnostic },
+        })),
+      retiredIds: [...this.pendingRetired],
+      nodeBindings,
+    };
+    this.pendingAdded = [];
+    this.pendingAddedIds.clear();
+    this.pendingRetired = [];
+    this.pendingNodeBindings.clear();
+    return delta;
+  }
+
+  /**
+   * Compacts active non-retired diagnostics into a 0-based array + ID->index map for explicit AST snapshot export.
+   */
+  exportCompacted(): { diagnostics: Diagnostic[]; idToIndex: Map<number, number> } {
+    const diagnostics: Diagnostic[] = [];
+    const idToIndex = new Map<number, number>();
+    for (const [id, rec] of this.activeById.entries()) {
+      idToIndex.set(id, diagnostics.length);
+      diagnostics.push({ ...rec.diag });
+    }
+    return { diagnostics, idToIndex };
+  }
+
+  hasAnyActiveError(): boolean {
+    return this.activeErrorCount > 0;
+  }
+
+  hasActiveCode(code: string): boolean {
+    return (this.activeCountByCode.get(code) ?? 0) > 0;
+  }
+
+  clear(): void {
+    this.activeById.clear();
+    this.activeErrorCount = 0;
+    this.activeCountByCode.clear();
+    this.pendingAdded = [];
+    this.pendingAddedIds.clear();
+    this.pendingRetired = [];
+    this.pendingNodeBindings.clear();
+  }
+}
+
+export function computeEnvelopeHash(
+  payload: Omit<BlockPatchEnvelope, 'envelopeHash' | 'metricsReference'>,
+): string {
+  return computeDeterministicHash(
+    JSON.stringify({
+      pv: payload.protocolVersion,
+      lv: payload.languageVersion,
+      mid: payload.messageId,
+      sid: payload.sessionId,
+      id: payload.stateIdentity,
+      seq: payload.sequence,
+      base: payload.baseRevision,
+      rev: payload.revision,
+      ops: payload.operations,
+      prog: payload.programDelta,
+      diag: payload.diagnosticsDelta,
+      res: payload.resourcePrefetchDelta,
+      term: payload.termination,
+    }),
+  );
+}
+
+export class BlockPatchStepCollector {
+  operations: PatchOperation[] = [];
+  commitFragments: ProgramFragment[] = [];
+  retireFragmentIds: string[] = [];
+  stateDeclarations: StateDeclarationDescriptor[] = [];
+  derivedDeclarations: DerivedDeclarationDescriptor[] = [];
+  eventDescriptors: EventFunctionDescriptor[] = [];
+  componentInstructions: ComponentInstruction[] = [];
+  private readonly componentInstIndexByNodeId = new Map<string, number>();
+  dependencies: ProgramDependency[] = [];
+  runtimeValidations: RuntimePropValidationRequirement[] = [];
+  sourceMappings: SourceMapping[] = [];
+  resourcePrefetchEntries: ResourcePrefetchDeltaEntry[] = [];
+
+  addOp(op: PatchOperation): void {
+    this.operations.push(op);
+  }
+
+  mergeProgramDelta(delta: {
+    readonly fragments: readonly ProgramFragment[];
+    readonly stateDeclarations: readonly StateDeclarationDescriptor[];
+    readonly derivedDeclarations: readonly DerivedDeclarationDescriptor[];
+    readonly eventDescriptors: readonly EventFunctionDescriptor[];
+    readonly componentInstructions: readonly ComponentInstruction[];
+    readonly dependencies: readonly ProgramDependency[];
+    readonly runtimeValidations: readonly RuntimePropValidationRequirement[];
+    readonly sourceMappings: readonly SourceMapping[];
+  }): void {
+    this.commitFragments.push(...delta.fragments);
+    this.stateDeclarations.push(...delta.stateDeclarations);
+    this.derivedDeclarations.push(...delta.derivedDeclarations);
+    this.eventDescriptors.push(...delta.eventDescriptors);
+    for (const inst of delta.componentInstructions) {
+      const existingIdx = this.componentInstIndexByNodeId.get(inst.nodeId);
+      if (existingIdx !== undefined) {
+        this.componentInstructions[existingIdx] = inst;
+      } else {
+        this.componentInstIndexByNodeId.set(inst.nodeId, this.componentInstructions.length);
+        this.componentInstructions.push(inst);
+      }
+    }
+    this.dependencies.push(...delta.dependencies);
+    this.runtimeValidations.push(...delta.runtimeValidations);
+    this.sourceMappings.push(...delta.sourceMappings);
+  }
+
+  hasMeaningfulChanges(diagDelta: DiagnosticsDelta, isFinal: boolean): boolean {
+    return (
+      isFinal ||
+      this.operations.length > 0 ||
+      this.commitFragments.length > 0 ||
+      this.resourcePrefetchEntries.length > 0 ||
+      diagDelta.added.length > 0 ||
+      diagDelta.retiredIds.length > 0
+    );
+  }
+
+  reset(): void {
+    this.operations = [];
+    this.commitFragments = [];
+    this.retireFragmentIds = [];
+    this.stateDeclarations = [];
+    this.derivedDeclarations = [];
+    this.eventDescriptors = [];
+    this.componentInstructions = [];
+    this.componentInstIndexByNodeId.clear();
+    this.dependencies = [];
+    this.runtimeValidations = [];
+    this.sourceMappings = [];
+    this.resourcePrefetchEntries = [];
+  }
+}
+
+export class PatchEnvelopeEmitter {
+  private readonly sessionId: string;
+  private readonly messageId: string;
+  private readonly stateIdentity: StateIdentity;
+  private sequence = 0;
+  private revision = 0;
+  private readonly emittedResourceIds = new Set<string>();
+
+  constructor(opts: { sessionId: string; messageId: string; stateIdentity: StateIdentity }) {
+    this.sessionId = opts.sessionId;
+    this.messageId = opts.messageId;
+    this.stateIdentity = opts.stateIdentity;
+  }
+
+  get currentRevision(): number {
+    return this.revision;
+  }
+
+  get currentSequence(): number {
+    return this.sequence;
+  }
+
+  hasEmittedResource(resourceId: string): boolean {
+    return this.emittedResourceIds.has(resourceId);
+  }
+
+  markResourceEmitted(resourceId: string): void {
+    this.emittedResourceIds.add(resourceId);
+  }
+
+  buildEnvelope(opts: {
+    collector: BlockPatchStepCollector;
+    diagnosticsDelta: DiagnosticsDelta;
+    terminationState: StreamTermination;
+    isFinal: boolean;
+    inputBytesTotal: number;
+    deltaInputBytes: number;
+    patchComputeMs: number;
+  }): BlockPatchEnvelope | null {
+    const { collector, diagnosticsDelta, isFinal } = opts;
+    if (!collector.hasMeaningfulChanges(diagnosticsDelta, isFinal)) {
+      collector.reset();
+      return null;
+    }
+
+    const baseRevision = this.revision;
+    this.sequence += 1;
+    this.revision += 1;
+
+    const programDelta: ProgramDelta = {
+      commitFragments: [...collector.commitFragments],
+      retireFragmentIds: [...collector.retireFragmentIds],
+      stateDeclarations: [...collector.stateDeclarations],
+      derivedDeclarations: [...collector.derivedDeclarations],
+      eventDescriptors: [...collector.eventDescriptors],
+      componentInstructions: [...collector.componentInstructions],
+      dependencies: [...collector.dependencies],
+      runtimeValidations: [...collector.runtimeValidations],
+      sourceMappings: [...collector.sourceMappings],
+    };
+
+    const operations = [...collector.operations];
+    const resourcePrefetchDelta = [...collector.resourcePrefetchEntries];
+    const termination = {
+      state: opts.terminationState,
+      isFinal,
+    };
+
+    const partial = {
+      protocolVersion: PATCH_PROTOCOL_VERSION,
+      languageVersion: '1.0.0' as const,
+      protocolIdentifier: 'iui-lang/1.0' as const,
+      messageId: this.messageId,
+      sessionId: this.sessionId,
+      stateIdentity: this.stateIdentity,
+      sequence: this.sequence,
+      baseRevision,
+      revision: this.revision,
+      operations,
+      programDelta,
+      diagnosticsDelta,
+      resourcePrefetchDelta,
+      termination,
+    };
+
+    const envelopeHash = computeEnvelopeHash(partial);
+    collector.reset();
+
+    return {
+      ...partial,
+      envelopeHash,
+      metricsReference: {
+        sequence: this.sequence,
+        inputBytesTotal: opts.inputBytesTotal,
+        deltaInputBytes: opts.deltaInputBytes,
+        operationCount: operations.length,
+        patchComputeMs: Number(opts.patchComputeMs.toFixed(4)),
+      },
+    };
+  }
+}

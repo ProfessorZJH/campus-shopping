@@ -1,0 +1,2414 @@
+{
+  "sampleId": "08-local-failure-recovery",
+  "title": "Local Failure Isolation: Healthy Block 1 Preserved while Impure Block 2 Derived Isolated (IUI-E305)",
+  "streamTermination": "EOF_NORMAL",
+  "rawSource": "健康模块：\n:::js\nconst safeCount = state(2);\n:::\n<Card key=\"healthy-card\" title=\"健康区\"><Button key=\"safe-btn\" onClick={() => { safeCount.value = safeCount.value + 1; }}>数量:{safeCount.value}</Button></Card>\n\n故障模块：\n:::js\nconst bad = state(0);\nconst broken = derived(() => { bad.value++; return bad.value; });\n:::\n<Card key=\"broken-card\" title=\"受影响区\"><Text>{broken.value}</Text></Card>",
+  "programManifest": {
+    "manifestVersion": "iui-program/1.0",
+    "protocolIdentifier": "iui-lang/1.0",
+    "languageVersion": "1.0.0",
+    "sessionId": "sess_handover_08",
+    "messageId": "msg_handover_08",
+    "conversationId": "conv_sess_handover_08",
+    "tenantId": null,
+    "revision": 8,
+    "documentScopeSymbols": [],
+    "blockScopeIds": [
+      "block:ui-1",
+      "block:ui-2"
+    ],
+    "topLevelNodeIds": [
+      "doc/md:0",
+      "block:ui-1/js:1",
+      "block:ui-1/Card:healthy-card",
+      "doc/md:3",
+      "block:ui-2/js:4",
+      "block:ui-2/Card:broken-card"
+    ],
+    "fragments": [
+      {
+        "fragmentId": "frag::block:ui-1/js:1",
+        "fragmentVersion": 1,
+        "kind": "scope_logic",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/js:1",
+        "executionContext": "INITIALIZATION",
+        "readOnlyWriteBarrier": false,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [
+          "safeCount"
+        ],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [],
+        "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const safeCount = __rt.ensureStateSlot(\"state::block:ui-1::safeCount\", () => (2), { initOnce: true });\n\n  __scope.exportSymbols({ safeCount });\n})",
+        "codeHash": "fnv1a64:133a5d65d9361c30",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 16,
+          "endByte": 53,
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 4
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+        "fragmentVersion": 1,
+        "kind": "event_handler",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "executionContext": "EVENT_HANDLER",
+        "readOnlyWriteBarrier": false,
+        "transactional": true,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { safeCount } = __blockScope.symbols;\n  return __rt.createEventTransaction(\"discrete_barrier\", (() => { safeCount.value = safeCount.value + 1; }));\n})",
+        "codeHash": "fnv1a64:3fc90602d6d18ddf",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 120,
+          "endByte": 178,
+          "startLine": 5,
+          "startColumn": 61,
+          "endLine": 5,
+          "endColumn": 119
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1",
+        "fragmentVersion": 1,
+        "kind": "render_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1",
+        "executionContext": "PURE_RENDER",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { safeCount } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (safeCount.value));\n})",
+        "codeHash": "fnv1a64:5e22f270c3d31c4b",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 186,
+          "endByte": 203,
+          "startLine": 5,
+          "startColumn": 123,
+          "endLine": 5,
+          "endColumn": 140
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "fragmentVersion": 1,
+        "kind": "render_expression",
+        "scopeId": "block:ui-2",
+        "blockId": "block:ui-2",
+        "targetNodeId": "block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "executionContext": "PURE_RENDER",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-2"
+        ],
+        "requiredFragmentIds": [],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { broken } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (broken.value));\n})",
+        "codeHash": "fnv1a64:9d1c73f0ec76213c",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 386,
+          "endByte": 400,
+          "startLine": 12,
+          "startColumn": 44,
+          "endLine": 12,
+          "endColumn": 58
+        }
+      }
+    ],
+    "stateDeclarations": [
+      {
+        "stateDeclarationId": "state::block:ui-1::safeCount",
+        "name": "safeCount",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "stateIdentity": {
+          "tenantId": null,
+          "conversationId": "conv_sess_handover_08",
+          "messageId": "msg_handover_08",
+          "instanceId": "block:ui-1",
+          "stateNamespace": "conv_sess_handover_08::msg_handover_08::block:ui-1"
+        },
+        "initializerKind": "literal",
+        "initializerCode": "2",
+        "staticInitType": "number",
+        "serializable": true,
+        "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 28,
+          "endByte": 48,
+          "startLine": 3,
+          "startColumn": 7,
+          "endLine": 3,
+          "endColumn": 27
+        }
+      }
+    ],
+    "derivedDeclarations": [],
+    "eventHandlers": [
+      {
+        "eventId": "block:ui-1/Card:healthy-card/Button:safe-btn:event:onClick",
+        "targetNodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "componentType": "Button",
+        "eventName": "onClick",
+        "handlerKind": "arrow_function",
+        "referencedFunctionName": null,
+        "deliveryMode": "discrete_barrier",
+        "payloadType": "void",
+        "transactional": true,
+        "rollbackOnException": true,
+        "fragmentId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+        "readyWhenFragmentIds": [
+          "frag::block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+          "frag::block:ui-1/js:1"
+        ],
+        "sourceSpan": {
+          "startByte": 120,
+          "endByte": 178,
+          "startLine": 5,
+          "startColumn": 61,
+          "endLine": 5,
+          "endColumn": 119
+        }
+      }
+    ],
+    "resources": [],
+    "componentInstructions": [
+      {
+        "nodeId": "doc/md:0",
+        "blockId": null,
+        "scopeId": "doc",
+        "parentNodeId": null,
+        "ordinalIndex": 0,
+        "instructionKind": "markdown",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 16,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 2,
+          "endColumn": 1
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:healthy-card",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": null,
+        "ordinalIndex": 2,
+        "instructionKind": "element",
+        "componentType": "Card",
+        "localKey": "healthy-card",
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "title",
+            "value": "健康区",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:healthy-card/Button:safe-btn"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 54,
+          "endByte": 219,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 156
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn/Text:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "ordinalIndex": 0,
+        "instructionKind": "text",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 179,
+          "endByte": 186,
+          "startLine": 5,
+          "startColumn": 120,
+          "endLine": 5,
+          "endColumn": 123
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:healthy-card",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Button",
+        "localKey": "safe-btn",
+        "props": [],
+        "events": [
+          {
+            "eventName": "onClick",
+            "eventId": "block:ui-1/Card:healthy-card/Button:safe-btn:event:onClick",
+            "fragmentId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+            "deliveryMode": "discrete_barrier"
+          }
+        ],
+        "childNodeIds": [
+          "block:ui-1/Card:healthy-card/Button:safe-btn/Text:0",
+          "block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 97,
+          "endByte": 212,
+          "startLine": 5,
+          "startColumn": 38,
+          "endLine": 5,
+          "endColumn": 149
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "ordinalIndex": 1,
+        "instructionKind": "expression",
+        "componentType": null,
+        "localKey": null,
+        "expressionFragmentId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1",
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 186,
+          "endByte": 203,
+          "startLine": 5,
+          "startColumn": 123,
+          "endLine": 5,
+          "endColumn": 140
+        }
+      },
+      {
+        "nodeId": "doc/md:3",
+        "blockId": null,
+        "scopeId": "doc",
+        "parentNodeId": null,
+        "ordinalIndex": 3,
+        "instructionKind": "markdown",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 219,
+          "endByte": 237,
+          "startLine": 5,
+          "startColumn": 156,
+          "endLine": 8,
+          "endColumn": 1
+        }
+      },
+      {
+        "nodeId": "block:ui-2/Card:broken-card",
+        "blockId": "block:ui-2",
+        "scopeId": "block:ui-2",
+        "parentNodeId": null,
+        "ordinalIndex": 5,
+        "instructionKind": "element",
+        "componentType": "Card",
+        "localKey": "broken-card",
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "title",
+            "value": "受影响区",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-2/Card:broken-card/Text:0"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 335,
+          "endByte": 414,
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 72
+        }
+      },
+      {
+        "nodeId": "block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "blockId": "block:ui-2",
+        "scopeId": "block:ui-2",
+        "parentNodeId": "block:ui-2/Card:broken-card/Text:0",
+        "ordinalIndex": 0,
+        "instructionKind": "expression",
+        "componentType": null,
+        "localKey": null,
+        "expressionFragmentId": "frag::block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 386,
+          "endByte": 400,
+          "startLine": 12,
+          "startColumn": 44,
+          "endLine": 12,
+          "endColumn": 58
+        }
+      },
+      {
+        "nodeId": "block:ui-2/Card:broken-card/Text:0",
+        "blockId": "block:ui-2",
+        "scopeId": "block:ui-2",
+        "parentNodeId": "block:ui-2/Card:broken-card",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Text",
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-2/Card:broken-card/Text:0/Expr:0"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 380,
+          "endByte": 407,
+          "startLine": 12,
+          "startColumn": 38,
+          "endLine": 12,
+          "endColumn": 65
+        }
+      }
+    ],
+    "dependencies": [
+      {
+        "fromId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+        "toId": "state::block:ui-1::safeCount",
+        "kind": "reads_state"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1",
+        "toId": "state::block:ui-1::safeCount",
+        "kind": "reads_state"
+      },
+      {
+        "fromId": "frag::block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "toId": "derived::block:ui-2::broken",
+        "kind": "reads_derived"
+      }
+    ],
+    "runtimeValidations": [],
+    "sourceMappings": [
+      {
+        "targetId": "state::block:ui-1::safeCount",
+        "targetKind": "state",
+        "sourceSpan": {
+          "startByte": 28,
+          "endByte": 48,
+          "startLine": 3,
+          "startColumn": 7,
+          "endLine": 3,
+          "endColumn": 27
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/js:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 16,
+          "endByte": 53,
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 4
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:healthy-card",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 54,
+          "endByte": 128,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 69
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:healthy-card/Button:safe-btn:event:onClick",
+        "targetKind": "event",
+        "sourceSpan": {
+          "startByte": 120,
+          "endByte": 178,
+          "startLine": 5,
+          "startColumn": 61,
+          "endLine": 5,
+          "endColumn": 119
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 97,
+          "endByte": 192,
+          "startLine": 5,
+          "startColumn": 38,
+          "endLine": 5,
+          "endColumn": 129
+        }
+      },
+      {
+        "targetId": "block:ui-2/Card:broken-card",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 335,
+          "endByte": 384,
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 42
+        }
+      },
+      {
+        "targetId": "block:ui-2/Card:broken-card/Text:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 380,
+          "endByte": 407,
+          "startLine": 12,
+          "startColumn": 38,
+          "endLine": 12,
+          "endColumn": 65
+        }
+      }
+    ],
+    "hostBridgeContract": {
+      "allowedCapabilities": [
+        "readonly_catalog_snapshot",
+        "readonly_resource_prefetch",
+        "commerce_draft_intent"
+      ],
+      "directNetworkEgressAllowed": false,
+      "domAccessAllowed": false,
+      "directTransactionWriteAllowed": false
+    }
+  },
+  "patchEnvelopeCount": 8,
+  "sampleEnvelopes": [
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_08",
+      "sessionId": "sess_handover_08",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_08",
+        "messageId": "msg_handover_08",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_08::msg_handover_08::doc"
+      },
+      "sequence": 1,
+      "baseRevision": 0,
+      "revision": 1,
+      "operations": [
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/md:0",
+            "nodeType": "Markdown",
+            "parentNodeId": null,
+            "index": 0,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 16,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 2,
+              "endColumn": 1
+            },
+            "initialText": "健康模块：\n",
+            "containsFencedCode": false,
+            "containsInlineCode": false,
+            "escapedRawHtmlCount": 0
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/js:1",
+            "nodeType": "JavaScriptBlock",
+            "parentNodeId": null,
+            "index": 1,
+            "blockId": "block:ui-1",
+            "scopeKind": "block",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 16,
+              "endByte": 53,
+              "startLine": 2,
+              "startColumn": 1,
+              "endLine": 4,
+              "endColumn": 4
+            },
+            "jsBlockMeta": {
+              "blockScopeMode": "block",
+              "explicitBlockName": null,
+              "closed": true,
+              "rawCode": "const safeCount = state(2);\n",
+              "declarations": [
+                "safeCount"
+              ],
+              "stateDeclarations": [
+                {
+                  "type": "StateDeclaration",
+                  "name": "safeCount",
+                  "sourceSpan": {
+                    "startByte": 28,
+                    "endByte": 48,
+                    "startLine": 3,
+                    "startColumn": 7,
+                    "endLine": 3,
+                    "endColumn": 27
+                  },
+                  "completionStatus": "COMMITTED",
+                  "executionEligibility": "ELIGIBLE",
+                  "synthetic": false,
+                  "scope": {
+                    "scopeKind": "block",
+                    "scopeId": "block:ui-1",
+                    "parentScopeId": "doc"
+                  },
+                  "identity": {
+                    "nodeId": "block:ui-1/state:safeCount",
+                    "blockId": "block:ui-1",
+                    "parentScopePath": "block:ui-1",
+                    "localKey": "safeCount",
+                    "componentType": null,
+                    "stateDeclarationId": "state::block:ui-1::safeCount"
+                  },
+                  "diagnosticRefs": [],
+                  "initializerRaw": "2",
+                  "initializerKind": "literal",
+                  "serializable": true
+                }
+              ],
+              "derivedDeclarations": [],
+              "resourceReferences": [],
+              "helperFunctions": []
+            }
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/Card:2",
+            "nodeType": "JSXElement",
+            "parentNodeId": null,
+            "index": 2,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1",
+            "localKey": null,
+            "componentName": "Card",
+            "selfClosing": false,
+            "synthetic": false,
+            "syntheticAutoClosed": true,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 60,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 7
+            },
+            "attributes": [],
+            "events": []
+          }
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Card:2",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "pending",
+              "staticTypeStatus": "NOT_APPLICABLE",
+              "sourceSpan": {
+                "startByte": 60,
+                "endByte": 64,
+                "startLine": 5,
+                "startColumn": 7,
+                "endLine": 5,
+                "endColumn": 11
+              },
+              "completionStatus": "PENDING",
+              "executionEligibility": "DEFERRED_INCOMPLETE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:2:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:2",
+                "localKey": null,
+                "componentType": "Card",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "DEFERRED_INCOMPLETE"
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 64,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 64,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 5,
+            "endColumn": 11
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 53,
+          "newlyCommittedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1"
+          ],
+          "pendingTailStartByte": 60,
+          "pendingTailKind": "JSX_UNCLOSED_OPEN_TAG"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [
+          {
+            "fragmentId": "frag::block:ui-1/js:1",
+            "fragmentVersion": 1,
+            "kind": "scope_logic",
+            "scopeId": "block:ui-1",
+            "blockId": "block:ui-1",
+            "targetNodeId": "block:ui-1/js:1",
+            "executionContext": "INITIALIZATION",
+            "readOnlyWriteBarrier": false,
+            "transactional": false,
+            "immutable": true,
+            "exportedSymbols": [
+              "safeCount"
+            ],
+            "requiredScopeIds": [
+              "doc",
+              "block:ui-1"
+            ],
+            "requiredFragmentIds": [],
+            "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const safeCount = __rt.ensureStateSlot(\"state::block:ui-1::safeCount\", () => (2), { initOnce: true });\n\n  __scope.exportSymbols({ safeCount });\n})",
+            "codeHash": "fnv1a64:133a5d65d9361c30",
+            "syntaxVerifiedEs2022": true,
+            "sourceSpan": {
+              "startByte": 16,
+              "endByte": 53,
+              "startLine": 2,
+              "startColumn": 1,
+              "endLine": 4,
+              "endColumn": 4
+            }
+          }
+        ],
+        "retireFragmentIds": [],
+        "stateDeclarations": [
+          {
+            "stateDeclarationId": "state::block:ui-1::safeCount",
+            "name": "safeCount",
+            "scopeId": "block:ui-1",
+            "blockId": "block:ui-1",
+            "stateIdentity": {
+              "tenantId": null,
+              "conversationId": "conv_sess_handover_08",
+              "messageId": "msg_handover_08",
+              "instanceId": "block:ui-1",
+              "stateNamespace": "conv_sess_handover_08::msg_handover_08::block:ui-1"
+            },
+            "initializerKind": "literal",
+            "initializerCode": "2",
+            "staticInitType": "number",
+            "serializable": true,
+            "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+            "fragmentId": "frag::block:ui-1/js:1",
+            "sourceSpan": {
+              "startByte": 28,
+              "endByte": 48,
+              "startLine": 3,
+              "startColumn": 7,
+              "endLine": 3,
+              "endColumn": 27
+            }
+          }
+        ],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [
+          {
+            "nodeId": "doc/md:0",
+            "blockId": null,
+            "scopeId": "doc",
+            "parentNodeId": null,
+            "ordinalIndex": 0,
+            "instructionKind": "markdown",
+            "componentType": null,
+            "localKey": null,
+            "props": [],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 16,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 2,
+              "endColumn": 1
+            }
+          }
+        ],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": [
+          {
+            "targetId": "state::block:ui-1::safeCount",
+            "targetKind": "state",
+            "sourceSpan": {
+              "startByte": 28,
+              "endByte": 48,
+              "startLine": 3,
+              "startColumn": 7,
+              "endLine": 3,
+              "endColumn": 27
+            }
+          },
+          {
+            "targetId": "frag::block:ui-1/js:1",
+            "targetKind": "fragment",
+            "sourceSpan": {
+              "startByte": 16,
+              "endByte": 53,
+              "startLine": 2,
+              "startColumn": 1,
+              "endLine": 4,
+              "endColumn": 4
+            }
+          }
+        ]
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 2,
+            "diagnostic": {
+              "code": "IUI-I003",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 64,
+                "endByte": 64,
+                "startLine": 5,
+                "startColumn": 11,
+                "endLine": 5,
+                "endColumn": 11
+              },
+              "message": "Synthetically auto-closed incomplete opening tag <Card> during streaming",
+              "recoveryAction": "auto_close_preview",
+              "affectedBlock": "block:ui-1",
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [],
+        "nodeBindings": [
+          {
+            "nodeId": "doc/md:0",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "block:ui-1/js:1",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "diagnosticIds": [
+              2
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:7b6bc53d3022db4a",
+      "metricsReference": {
+        "sequence": 1,
+        "inputBytesTotal": 64,
+        "deltaInputBytes": 64,
+        "operationCount": 5,
+        "patchComputeMs": 0.0028
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_08",
+      "sessionId": "sess_handover_08",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_08",
+        "messageId": "msg_handover_08",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_08::msg_handover_08::doc"
+      },
+      "sequence": 2,
+      "baseRevision": 1,
+      "revision": 2,
+      "operations": [
+        {
+          "op": "REPLACE_EPHEMERAL",
+          "targetNodeId": "block:ui-1/Card:2",
+          "replacement": {
+            "nodeId": "block:ui-1/Card:healthy-card",
+            "nodeType": "JSXElement",
+            "parentNodeId": null,
+            "index": 2,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1",
+            "localKey": "healthy-card",
+            "componentName": "Card",
+            "selfClosing": false,
+            "synthetic": false,
+            "syntheticAutoClosed": true,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 78,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 25
+            },
+            "attributes": [],
+            "events": []
+          }
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Card:healthy-card",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "string",
+              "literalValue": "healthy-card",
+              "sourceSpan": {
+                "startByte": 60,
+                "endByte": 78,
+                "startLine": 5,
+                "startColumn": 7,
+                "endLine": 5,
+                "endColumn": 25
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:healthy-card:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:healthy-card",
+                "localKey": null,
+                "componentType": "Card",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "ELIGIBLE"
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Card:healthy-card",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "string",
+              "literalValue": "healthy-card",
+              "sourceSpan": {
+                "startByte": 60,
+                "endByte": 78,
+                "startLine": 5,
+                "startColumn": 7,
+                "endLine": 5,
+                "endColumn": 25
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:healthy-card:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:healthy-card",
+                "localKey": null,
+                "componentType": "Card",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            },
+            {
+              "type": "Attribute",
+              "name": "title",
+              "valueKind": "string",
+              "literalValue": "健康区",
+              "staticTypeStatus": "STATIC_VALID",
+              "sourceSpan": {
+                "startByte": 79,
+                "endByte": 96,
+                "startLine": 5,
+                "startColumn": 26,
+                "endLine": 5,
+                "endColumn": 37
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:healthy-card:attr:title",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:healthy-card",
+                "localKey": null,
+                "componentType": "Card",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "ELIGIBLE"
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Card:healthy-card",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "string",
+              "literalValue": "healthy-card",
+              "sourceSpan": {
+                "startByte": 60,
+                "endByte": 78,
+                "startLine": 5,
+                "startColumn": 7,
+                "endLine": 5,
+                "endColumn": 25
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:healthy-card:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:healthy-card",
+                "localKey": null,
+                "componentType": "Card",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            },
+            {
+              "type": "Attribute",
+              "name": "title",
+              "valueKind": "string",
+              "literalValue": "健康区",
+              "staticTypeStatus": "STATIC_VALID",
+              "sourceSpan": {
+                "startByte": 79,
+                "endByte": 96,
+                "startLine": 5,
+                "startColumn": 26,
+                "endLine": 5,
+                "endColumn": 37
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:healthy-card:attr:title",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:healthy-card",
+                "localKey": null,
+                "componentType": "Card",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "ELIGIBLE"
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+            "nodeType": "JSXElement",
+            "parentNodeId": "block:ui-1/Card:healthy-card",
+            "index": 0,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1/Card:healthy-card",
+            "localKey": "safe-btn",
+            "componentName": "Button",
+            "selfClosing": false,
+            "synthetic": false,
+            "syntheticAutoClosed": true,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 97,
+              "endByte": 120,
+              "startLine": 5,
+              "startColumn": 38,
+              "endLine": 5,
+              "endColumn": 61
+            },
+            "attributes": [
+              {
+                "type": "Attribute",
+                "name": "key",
+                "valueKind": "string",
+                "literalValue": "safe-btn",
+                "sourceSpan": {
+                  "startByte": 105,
+                  "endByte": 119,
+                  "startLine": 5,
+                  "startColumn": 46,
+                  "endLine": 5,
+                  "endColumn": 60
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "NOT_APPLICABLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn:attr:key",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                  "localKey": null,
+                  "componentType": "Button",
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "events": []
+          }
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "string",
+              "literalValue": "safe-btn",
+              "sourceSpan": {
+                "startByte": 105,
+                "endByte": 119,
+                "startLine": 5,
+                "startColumn": 46,
+                "endLine": 5,
+                "endColumn": 60
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                "localKey": null,
+                "componentType": "Button",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [
+            {
+              "type": "EventBinding",
+              "eventName": "onClick",
+              "handlerKind": "pending",
+              "expression": {
+                "type": "Expression",
+                "raw": "",
+                "estreeKind": "Pending",
+                "referencedIdentifiers": [],
+                "containsJsx": false,
+                "sourceSpan": {
+                  "startByte": 120,
+                  "endByte": 128,
+                  "startLine": 5,
+                  "startColumn": 61,
+                  "endLine": 5,
+                  "endColumn": 69
+                },
+                "completionStatus": "PENDING",
+                "executionEligibility": "DEFERRED_INCOMPLETE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                  "localKey": null,
+                  "componentType": "Button",
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              },
+              "sourceSpan": {
+                "startByte": 120,
+                "endByte": 128,
+                "startLine": 5,
+                "startColumn": 61,
+                "endLine": 5,
+                "endColumn": 69
+              },
+              "completionStatus": "PENDING",
+              "executionEligibility": "DEFERRED_INCOMPLETE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn:event:onClick",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                "localKey": null,
+                "componentType": "Button",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "DEFERRED_INCOMPLETE"
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 128,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 128,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 5,
+            "endColumn": 69
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 53,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 120,
+          "pendingTailKind": "JSX_UNCLOSED_OPEN_TAG"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [
+          {
+            "nodeId": "block:ui-1/Card:healthy-card",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "parentNodeId": null,
+            "ordinalIndex": 2,
+            "instructionKind": "element",
+            "componentType": "Card",
+            "localKey": "healthy-card",
+            "props": [
+              {
+                "kind": "static_literal",
+                "propName": "title",
+                "value": "健康区",
+                "staticTypeStatus": "STATIC_VALID"
+              }
+            ],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": true,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 128,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 69
+            }
+          }
+        ],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": [
+          {
+            "targetId": "block:ui-1/Card:healthy-card",
+            "targetKind": "component",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 128,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 69
+            }
+          }
+        ]
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 3,
+            "diagnostic": {
+              "code": "IUI-I003",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 128,
+                "endByte": 128,
+                "startLine": 5,
+                "startColumn": 69,
+                "endLine": 5,
+                "endColumn": 69
+              },
+              "message": "Synthetically auto-closed <Card> during streaming preview",
+              "recoveryAction": "auto_close_preview",
+              "affectedBlock": "block:ui-1",
+              "recoverable": true
+            }
+          },
+          {
+            "id": 5,
+            "diagnostic": {
+              "code": "IUI-I003",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 128,
+                "endByte": 128,
+                "startLine": 5,
+                "startColumn": 69,
+                "endLine": 5,
+                "endColumn": 69
+              },
+              "message": "Synthetically auto-closed incomplete opening tag <Button> during streaming",
+              "recoveryAction": "auto_close_preview",
+              "affectedBlock": "block:ui-1",
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [
+          2
+        ],
+        "nodeBindings": [
+          {
+            "nodeId": "block:ui-1/Card:healthy-card",
+            "diagnosticIds": [
+              3
+            ]
+          },
+          {
+            "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+            "diagnosticIds": [
+              5
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:7ef8af771ef0c356",
+      "metricsReference": {
+        "sequence": 2,
+        "inputBytesTotal": 128,
+        "deltaInputBytes": 64,
+        "operationCount": 7,
+        "patchComputeMs": 0.0025
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_08",
+      "sessionId": "sess_handover_08",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_08",
+        "messageId": "msg_handover_08",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_08::msg_handover_08::doc"
+      },
+      "sequence": 8,
+      "baseRevision": 7,
+      "revision": 8,
+      "operations": [
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 414,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 414,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 12,
+            "endColumn": 72
+          },
+          "documentCompletionStatus": "RECOVERABLE",
+          "documentExecutionEligibility": "BLOCKED_INVALID",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 237,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 414,
+          "pendingTailKind": "NONE",
+          "firstFrameMilestones": {
+            "STREAM_FINISHED": {
+              "reached": true,
+              "relMs": 2.9387,
+              "reason": "EOF_NORMAL"
+            }
+          }
+        },
+        {
+          "op": "STREAM_COMPLETE",
+          "reason": "EOF_NORMAL",
+          "totalBytes": 414,
+          "finalDocumentStatus": "RECOVERABLE",
+          "finalExecutionEligibility": "BLOCKED_INVALID"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [],
+        "retiredIds": [],
+        "nodeBindings": []
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "EOF_NORMAL",
+        "isFinal": true
+      },
+      "envelopeHash": "fnv1a64:85183e3ff100dbd7",
+      "metricsReference": {
+        "sequence": 8,
+        "inputBytesTotal": 414,
+        "deltaInputBytes": 0,
+        "operationCount": 2,
+        "patchComputeMs": 0.0025
+      }
+    }
+  ],
+  "canonicalReplayedAst": {
+    "type": "Document",
+    "specVersion": "1.0.0",
+    "astSchemaVersion": "1.0.0",
+    "sourceMeta": {
+      "totalBytes": 414,
+      "hasBom": false,
+      "lineEndingStyle": "lf",
+      "streamTermination": "EOF_NORMAL"
+    },
+    "sourceSpan": {
+      "startByte": 0,
+      "endByte": 414,
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 12,
+      "endColumn": 72
+    },
+    "completionStatus": "RECOVERABLE",
+    "executionEligibility": "BLOCKED_INVALID",
+    "synthetic": false,
+    "scope": {
+      "scopeKind": "document",
+      "scopeId": "doc",
+      "parentScopeId": null,
+      "declaredSymbols": []
+    },
+    "identity": {
+      "nodeId": "doc",
+      "blockId": null,
+      "parentScopePath": "",
+      "localKey": null,
+      "componentType": null,
+      "stateDeclarationId": null
+    },
+    "commitBoundary": {
+      "committedByteOffset": 237,
+      "committedNodeIds": [
+        "doc/md:0",
+        "block:ui-1/js:1",
+        "block:ui-1/Card:healthy-card",
+        "doc/md:3",
+        "block:ui-2/Card:broken-card"
+      ],
+      "pendingTailStartByte": 414,
+      "pendingTailKind": "NONE"
+    },
+    "children": [
+      {
+        "type": "Markdown",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 16,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 2,
+          "endColumn": 1
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "document",
+          "scopeId": "doc",
+          "parentScopeId": null
+        },
+        "identity": {
+          "nodeId": "doc/md:0",
+          "blockId": null,
+          "parentScopePath": "doc",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "raw": "健康模块：\n",
+        "containsFencedCode": false,
+        "containsInlineCode": false,
+        "escapedRawHtmlCount": 0
+      },
+      {
+        "type": "JavaScriptBlock",
+        "sourceSpan": {
+          "startByte": 16,
+          "endByte": 53,
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 4
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "block",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc",
+          "declaredSymbols": [
+            "safeCount"
+          ]
+        },
+        "identity": {
+          "nodeId": "block:ui-1/js:1",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "blockScopeMode": "block",
+        "explicitBlockName": null,
+        "closed": true,
+        "rawCode": "const safeCount = state(2);\n",
+        "declarations": [
+          "safeCount"
+        ],
+        "stateDeclarations": [
+          {
+            "type": "StateDeclaration",
+            "name": "safeCount",
+            "sourceSpan": {
+              "startByte": 28,
+              "endByte": 48,
+              "startLine": 3,
+              "startColumn": 7,
+              "endLine": 3,
+              "endColumn": 27
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/state:safeCount",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "safeCount",
+              "componentType": null,
+              "stateDeclarationId": "state::block:ui-1::safeCount"
+            },
+            "diagnosticRefs": [],
+            "initializerRaw": "2",
+            "initializerKind": "literal",
+            "serializable": true
+          }
+        ],
+        "derivedDeclarations": [],
+        "resourceReferences": [],
+        "helperFunctions": []
+      },
+      {
+        "type": "JSXElement",
+        "componentName": "Card",
+        "selfClosing": false,
+        "syntheticAutoClosed": false,
+        "attributes": [
+          {
+            "type": "Attribute",
+            "name": "key",
+            "valueKind": "string",
+            "literalValue": "healthy-card",
+            "sourceSpan": {
+              "startByte": 60,
+              "endByte": 78,
+              "startLine": 5,
+              "startColumn": 7,
+              "endLine": 5,
+              "endColumn": 25
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Card:healthy-card:attr:key",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Card:healthy-card",
+              "localKey": null,
+              "componentType": "Card",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          },
+          {
+            "type": "Attribute",
+            "name": "title",
+            "valueKind": "string",
+            "literalValue": "健康区",
+            "staticTypeStatus": "STATIC_VALID",
+            "sourceSpan": {
+              "startByte": 79,
+              "endByte": 96,
+              "startLine": 5,
+              "startColumn": 26,
+              "endLine": 5,
+              "endColumn": 37
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Card:healthy-card:attr:title",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Card:healthy-card",
+              "localKey": null,
+              "componentType": "Card",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "events": [],
+        "children": [
+          {
+            "type": "JSXElement",
+            "componentName": "Button",
+            "selfClosing": false,
+            "syntheticAutoClosed": false,
+            "attributes": [
+              {
+                "type": "Attribute",
+                "name": "key",
+                "valueKind": "string",
+                "literalValue": "safe-btn",
+                "sourceSpan": {
+                  "startByte": 105,
+                  "endByte": 119,
+                  "startLine": 5,
+                  "startColumn": 46,
+                  "endLine": 5,
+                  "endColumn": 60
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "NOT_APPLICABLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn:attr:key",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                  "localKey": null,
+                  "componentType": "Button",
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "events": [
+              {
+                "type": "EventBinding",
+                "eventName": "onClick",
+                "handlerKind": "arrow_function",
+                "expression": {
+                  "type": "Expression",
+                  "raw": "() => { safeCount.value = safeCount.value + 1; }",
+                  "estreeKind": "ArrowFunctionExpression",
+                  "referencedIdentifiers": [
+                    "safeCount"
+                  ],
+                  "containsJsx": false,
+                  "sourceSpan": {
+                    "startByte": 120,
+                    "endByte": 178,
+                    "startLine": 5,
+                    "startColumn": 61,
+                    "endLine": 5,
+                    "endColumn": 119
+                  },
+                  "completionStatus": "COMMITTED",
+                  "executionEligibility": "ELIGIBLE",
+                  "synthetic": false,
+                  "scope": {
+                    "scopeKind": "jsx_local",
+                    "scopeId": "block:ui-1",
+                    "parentScopeId": "doc"
+                  },
+                  "identity": {
+                    "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+                    "blockId": "block:ui-1",
+                    "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                    "localKey": null,
+                    "componentType": null,
+                    "stateDeclarationId": null
+                  },
+                  "diagnosticRefs": []
+                },
+                "sourceSpan": {
+                  "startByte": 120,
+                  "endByte": 178,
+                  "startLine": 5,
+                  "startColumn": 61,
+                  "endLine": 5,
+                  "endColumn": 119
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn:event:onClick",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                  "localKey": null,
+                  "componentType": "Button",
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "children": [
+              {
+                "type": "Text",
+                "value": "数量:",
+                "sourceSpan": {
+                  "startByte": 179,
+                  "endByte": 186,
+                  "startLine": 5,
+                  "startColumn": 120,
+                  "endLine": 5,
+                  "endColumn": 123
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "NOT_APPLICABLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn/Text:0",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                  "localKey": null,
+                  "componentType": null,
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              },
+              {
+                "type": "Expression",
+                "raw": "safeCount.value",
+                "estreeKind": "MemberExpression",
+                "referencedIdentifiers": [
+                  "safeCount"
+                ],
+                "containsJsx": false,
+                "sourceSpan": {
+                  "startByte": 186,
+                  "endByte": 203,
+                  "startLine": 5,
+                  "startColumn": 123,
+                  "endLine": 5,
+                  "endColumn": 140
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:healthy-card/Button:safe-btn",
+                  "localKey": null,
+                  "componentType": null,
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "sourceSpan": {
+              "startByte": 97,
+              "endByte": 212,
+              "startLine": 5,
+              "startColumn": 38,
+              "endLine": 5,
+              "endColumn": 149
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Card:healthy-card",
+              "localKey": "safe-btn",
+              "componentType": "Button",
+              "stateDeclarationId": null,
+              "stateIdentityTemplate": {
+                "instanceId": "block:ui-1",
+                "stateNamespaceSuffix": "block:ui-1/Card:healthy-card/Button:safe-btn"
+              }
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "sourceSpan": {
+          "startByte": 54,
+          "endByte": 219,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 156
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "jsx_local",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc"
+        },
+        "identity": {
+          "nodeId": "block:ui-1/Card:healthy-card",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": "healthy-card",
+          "componentType": "Card",
+          "stateDeclarationId": null,
+          "stateIdentityTemplate": {
+            "instanceId": "block:ui-1",
+            "stateNamespaceSuffix": "block:ui-1/Card:healthy-card"
+          }
+        },
+        "diagnosticRefs": []
+      },
+      {
+        "type": "Markdown",
+        "sourceSpan": {
+          "startByte": 219,
+          "endByte": 237,
+          "startLine": 5,
+          "startColumn": 156,
+          "endLine": 8,
+          "endColumn": 1
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "document",
+          "scopeId": "doc",
+          "parentScopeId": null
+        },
+        "identity": {
+          "nodeId": "doc/md:3",
+          "blockId": null,
+          "parentScopePath": "doc",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "raw": "\n\n故障模块：\n",
+        "containsFencedCode": false,
+        "containsInlineCode": false,
+        "escapedRawHtmlCount": 0
+      },
+      {
+        "type": "JavaScriptBlock",
+        "sourceSpan": {
+          "startByte": 237,
+          "endByte": 334,
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 11,
+          "endColumn": 4
+        },
+        "completionStatus": "REJECTED",
+        "executionEligibility": "BLOCKED_INVALID",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "block",
+          "scopeId": "block:ui-2",
+          "parentScopeId": "doc",
+          "declaredSymbols": [
+            "bad",
+            "broken"
+          ]
+        },
+        "identity": {
+          "nodeId": "block:ui-2/js:4",
+          "blockId": "block:ui-2",
+          "parentScopePath": "block:ui-2",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [
+          0
+        ],
+        "blockScopeMode": "block",
+        "explicitBlockName": null,
+        "closed": true,
+        "rawCode": "const bad = state(0);\nconst broken = derived(() => { bad.value++; return bad.value; });\n",
+        "declarations": [
+          "bad",
+          "broken"
+        ],
+        "stateDeclarations": [
+          {
+            "type": "StateDeclaration",
+            "name": "bad",
+            "sourceSpan": {
+              "startByte": 249,
+              "endByte": 263,
+              "startLine": 9,
+              "startColumn": 7,
+              "endLine": 9,
+              "endColumn": 21
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-2",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-2/state:bad",
+              "blockId": "block:ui-2",
+              "parentScopePath": "block:ui-2",
+              "localKey": "bad",
+              "componentType": null,
+              "stateDeclarationId": "state::block:ui-2::bad"
+            },
+            "diagnosticRefs": [],
+            "initializerRaw": "0",
+            "initializerKind": "literal",
+            "serializable": true
+          }
+        ],
+        "derivedDeclarations": [
+          {
+            "type": "DerivedDeclaration",
+            "name": "broken",
+            "sourceSpan": {
+              "startByte": 271,
+              "endByte": 329,
+              "startLine": 10,
+              "startColumn": 7,
+              "endLine": 10,
+              "endColumn": 65
+            },
+            "completionStatus": "REJECTED",
+            "executionEligibility": "BLOCKED_INVALID",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-2",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-2/derived:broken",
+              "blockId": "block:ui-2",
+              "parentScopePath": "block:ui-2",
+              "localKey": "broken",
+              "componentType": null,
+              "stateDeclarationId": "derived::block:ui-2::broken"
+            },
+            "diagnosticRefs": [
+              0
+            ],
+            "expressionRaw": "() => { bad.value++; return bad.value; }",
+            "dependencies": [
+              "bad"
+            ],
+            "pure": true
+          }
+        ],
+        "resourceReferences": [],
+        "helperFunctions": []
+      },
+      {
+        "type": "JSXElement",
+        "componentName": "Card",
+        "selfClosing": false,
+        "syntheticAutoClosed": false,
+        "attributes": [
+          {
+            "type": "Attribute",
+            "name": "key",
+            "valueKind": "string",
+            "literalValue": "broken-card",
+            "sourceSpan": {
+              "startByte": 341,
+              "endByte": 358,
+              "startLine": 12,
+              "startColumn": 7,
+              "endLine": 12,
+              "endColumn": 24
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-2",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-2/Card:broken-card:attr:key",
+              "blockId": "block:ui-2",
+              "parentScopePath": "block:ui-2/Card:broken-card",
+              "localKey": null,
+              "componentType": "Card",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          },
+          {
+            "type": "Attribute",
+            "name": "title",
+            "valueKind": "string",
+            "literalValue": "受影响区",
+            "staticTypeStatus": "STATIC_VALID",
+            "sourceSpan": {
+              "startByte": 359,
+              "endByte": 379,
+              "startLine": 12,
+              "startColumn": 25,
+              "endLine": 12,
+              "endColumn": 37
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-2",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-2/Card:broken-card:attr:title",
+              "blockId": "block:ui-2",
+              "parentScopePath": "block:ui-2/Card:broken-card",
+              "localKey": null,
+              "componentType": "Card",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "events": [],
+        "children": [
+          {
+            "type": "JSXElement",
+            "componentName": "Text",
+            "selfClosing": false,
+            "syntheticAutoClosed": false,
+            "attributes": [],
+            "events": [],
+            "children": [
+              {
+                "type": "Expression",
+                "raw": "broken.value",
+                "estreeKind": "MemberExpression",
+                "referencedIdentifiers": [
+                  "broken"
+                ],
+                "containsJsx": false,
+                "sourceSpan": {
+                  "startByte": 386,
+                  "endByte": 400,
+                  "startLine": 12,
+                  "startColumn": 44,
+                  "endLine": 12,
+                  "endColumn": 58
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-2",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-2/Card:broken-card/Text:0/Expr:0",
+                  "blockId": "block:ui-2",
+                  "parentScopePath": "block:ui-2/Card:broken-card/Text:0",
+                  "localKey": null,
+                  "componentType": null,
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "sourceSpan": {
+              "startByte": 380,
+              "endByte": 407,
+              "startLine": 12,
+              "startColumn": 38,
+              "endLine": 12,
+              "endColumn": 65
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-2",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-2/Card:broken-card/Text:0",
+              "blockId": "block:ui-2",
+              "parentScopePath": "block:ui-2/Card:broken-card",
+              "localKey": null,
+              "componentType": "Text",
+              "stateDeclarationId": null,
+              "stateIdentityTemplate": {
+                "instanceId": "block:ui-2",
+                "stateNamespaceSuffix": "block:ui-2/Card:broken-card/Text:0"
+              }
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "sourceSpan": {
+          "startByte": 335,
+          "endByte": 414,
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 72
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "jsx_local",
+          "scopeId": "block:ui-2",
+          "parentScopeId": "doc"
+        },
+        "identity": {
+          "nodeId": "block:ui-2/Card:broken-card",
+          "blockId": "block:ui-2",
+          "parentScopePath": "block:ui-2",
+          "localKey": "broken-card",
+          "componentType": "Card",
+          "stateDeclarationId": null,
+          "stateIdentityTemplate": {
+            "instanceId": "block:ui-2",
+            "stateNamespaceSuffix": "block:ui-2/Card:broken-card"
+          }
+        },
+        "diagnosticRefs": []
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "IUI-E305",
+        "severity": "error",
+        "category": "state",
+        "sourceSpan": {
+          "startByte": 296,
+          "endByte": 307,
+          "startLine": 10,
+          "startColumn": 32,
+          "endLine": 10,
+          "endColumn": 43
+        },
+        "message": "Illegal reactive state mutation in PURE_DERIVED: affects state \"bad\" via direct write to handle \"bad.value\"",
+        "recoveryAction": "isolate_block",
+        "affectedBlock": "block:ui-2",
+        "recoverable": true
+      }
+    ],
+    "diagnosticRefs": [
+      0
+    ],
+    "resourcePrefetchPlan": []
+  }
+}

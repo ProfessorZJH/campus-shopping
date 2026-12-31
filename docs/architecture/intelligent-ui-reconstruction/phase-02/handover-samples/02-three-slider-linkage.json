@@ -1,0 +1,2670 @@
+{
+  "sampleId": "02-three-slider-linkage",
+  "title": "Three-Slider Proportional Budget Linkage (EX03 / C01)",
+  "streamTermination": "EOF_NORMAL",
+  "rawSource": "以下预算分配器将总预算严格恒定在 **200 元**；拖动任意未锁定滑块时，剩余未锁定项会按原权重比例重新分配，并在极端输入下自动夹紧防超支：\n\n:::js\nconst TOTAL = 200;\nconst values = state([80, 70, 50]);\nconst locks = state([false, false, false]);\nconst labels = [\"饮品\", \"零食\", \"日用品\"];\n\nconst sumBudget = derived(() => values.value.reduce((acc, v) => acc + v, 0));\n\nfunction rebalance(idx, rawNext) {\n  if (locks.value[idx]) return;\n  const cur = [...values.value];\n  const lockedSum = cur.reduce((acc, v, i) => (i !== idx && locks.value[i] ? acc + v : acc), 0);\n  const maxAllowed = Math.max(0, TOTAL - lockedSum);\n  const nextVal = Math.max(0, Math.min(maxAllowed, Math.round(rawNext)));\n  const others = [0, 1, 2].filter((i) => i !== idx && !locks.value[i]);\n  if (others.length === 0) return;\n  const remaining = TOTAL - lockedSum - nextVal;\n  const otherWeightSum = others.reduce((acc, i) => acc + cur[i], 0);\n  const next = [...cur];\n  next[idx] = nextVal;\n  let allocated = 0;\n  for (let k = 0; k < others.length; k++) {\n    const oi = others[k];\n    if (k === others.length - 1) {\n      next[oi] = Math.max(0, remaining - allocated);\n    } else {\n      const share = otherWeightSum > 0 ? Math.round((cur[oi] / otherWeightSum) * remaining) : Math.floor(remaining / others.length);\n      next[oi] = share;\n      allocated += share;\n    }\n  }\n  values.value = next;\n}\n\nfunction toggleLock(idx) {\n  const next = [...locks.value];\n  next[idx] = !next[idx];\n  locks.value = next;\n}\n:::\n<Card title=\"200 元三项比例联动预算器\">\n  <Stack gap=\"md\">\n    <Row justify=\"between\">\n      <Metric label=\"总预算恒定校验\" value={sumBudget.value} format=\"currency_cny\" tone=\"brand\" />\n      <Badge tone=\"success\">恒等 200 元</Badge>\n    </Row>\n    <Stack gap=\"sm\">\n      {labels.map((name, i) => (\n        <Row key={name} justify=\"between\" align=\"center\">\n          <Slider label={name} min={0} max={200} step={1} value={values.value[i]} disabled={locks.value[i]} onChange={(v) => rebalance(i, v)} unit=\"元\" />\n          <Checkbox label=\"锁定\" checked={locks.value[i]} onChange={() => toggleLock(i)} />\n        </Row>\n      ))}\n    </Stack>\n  </Stack>\n</Card>",
+  "programManifest": {
+    "manifestVersion": "iui-program/1.0",
+    "protocolIdentifier": "iui-lang/1.0",
+    "languageVersion": "1.0.0",
+    "sessionId": "sess_handover_02",
+    "messageId": "msg_handover_02",
+    "conversationId": "conv_sess_handover_02",
+    "tenantId": null,
+    "revision": 36,
+    "documentScopeSymbols": [],
+    "blockScopeIds": [
+      "block:ui-1"
+    ],
+    "topLevelNodeIds": [
+      "doc/md:0",
+      "block:ui-1/js:1",
+      "block:ui-1/Card:2"
+    ],
+    "fragments": [
+      {
+        "fragmentId": "frag::block:ui-1/js:1",
+        "fragmentVersion": 1,
+        "kind": "scope_logic",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/js:1",
+        "executionContext": "INITIALIZATION",
+        "readOnlyWriteBarrier": false,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [
+          "TOTAL",
+          "values",
+          "locks",
+          "labels",
+          "sumBudget",
+          "rebalance",
+          "toggleLock"
+        ],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [],
+        "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const TOTAL = 200;\nconst values = __rt.ensureStateSlot(\"state::block:ui-1::values\", () => ([80, 70, 50]), { initOnce: true });\nconst locks = __rt.ensureStateSlot(\"state::block:ui-1::locks\", () => ([false, false, false]), { initOnce: true });\nconst labels = [\"饮品\", \"零食\", \"日用品\"];\n\nconst sumBudget = __rt.defineDerivedSlot(\"derived::block:ui-1::sumBudget\", [\"state::block:ui-1::values\"], () => __rt.withReadOnlyBarrier(\"PURE_DERIVED\", () => values.value.reduce((acc, v) => acc + v, 0)));\n\nfunction rebalance(idx, rawNext) {\n  if (locks.value[idx]) return;\n  const cur = [...values.value];\n  const lockedSum = cur.reduce((acc, v, i) => (i !== idx && locks.value[i] ? acc + v : acc), 0);\n  const maxAllowed = Math.max(0, TOTAL - lockedSum);\n  const nextVal = Math.max(0, Math.min(maxAllowed, Math.round(rawNext)));\n  const others = [0, 1, 2].filter((i) => i !== idx && !locks.value[i]);\n  if (others.length === 0) return;\n  const remaining = TOTAL - lockedSum - nextVal;\n  const otherWeightSum = others.reduce((acc, i) => acc + cur[i], 0);\n  const next = [...cur];\n  next[idx] = nextVal;\n  let allocated = 0;\n  for (let k = 0; k < others.length; k++) {\n    const oi = others[k];\n    if (k === others.length - 1) {\n      next[oi] = Math.max(0, remaining - allocated);\n    } else {\n      const share = otherWeightSum > 0 ? Math.round((cur[oi] / otherWeightSum) * remaining) : Math.floor(remaining / others.length);\n      next[oi] = share;\n      allocated += share;\n    }\n  }\n  values.value = next;\n}\n\nfunction toggleLock(idx) {\n  const next = [...locks.value];\n  next[idx] = !next[idx];\n  locks.value = next;\n}\n\n  __scope.exportSymbols({ TOTAL, values, locks, labels, sumBudget, rebalance, toggleLock });\n})",
+        "codeHash": "fnv1a64:da02982c1eba59b2",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 197,
+          "endByte": 1553,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 42,
+          "endColumn": 4
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attrExpr:value",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { sumBudget } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (sumBudget.value));\n})",
+        "codeHash": "fnv1a64:214963dbdf66307b",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1695,
+          "endByte": 1718,
+          "startLine": 46,
+          "startColumn": 31,
+          "endLine": 46,
+          "endColumn": 54
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "fragmentVersion": 1,
+        "kind": "render_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "executionContext": "PURE_RENDER",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { labels, values, locks } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (labels.map((name, i) => (\n        __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1\", key: (name), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"Slider\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1/Row\", key: null, props: { \"label\": (name), \"min\": (0), \"max\": (200), \"step\": (1), \"value\": (values.value[i]), \"disabled\": (locks.value[i]), \"unit\": \"元\" }, events: { \"onChange\": __rt.createEventTransaction(\"continuous_coalesceable\", ((v) => rebalance(i, v))) } }, []), __rt.createElement(\"Checkbox\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1/Row\", key: null, props: { \"label\": \"锁定\", \"checked\": (locks.value[i]) }, events: { \"onChange\": __rt.createEventTransaction(\"discrete_barrier\", (() => toggleLock(i))) } }, [])])\n      ))));\n})",
+        "codeHash": "fnv1a64:81a92fffa4d56a06",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1846,
+          "endByte": 2205,
+          "startLine": 50,
+          "startColumn": 7,
+          "endLine": 55,
+          "endColumn": 10
+        }
+      }
+    ],
+    "stateDeclarations": [
+      {
+        "stateDeclarationId": "state::block:ui-1::values",
+        "name": "values",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "stateIdentity": {
+          "tenantId": null,
+          "conversationId": "conv_sess_handover_02",
+          "messageId": "msg_handover_02",
+          "instanceId": "block:ui-1",
+          "stateNamespace": "conv_sess_handover_02::msg_handover_02::block:ui-1"
+        },
+        "initializerKind": "array",
+        "initializerCode": "[80, 70, 50]",
+        "staticInitType": "array",
+        "serializable": true,
+        "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 228,
+          "endByte": 256,
+          "startLine": 5,
+          "startColumn": 7,
+          "endLine": 5,
+          "endColumn": 35
+        }
+      },
+      {
+        "stateDeclarationId": "state::block:ui-1::locks",
+        "name": "locks",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "stateIdentity": {
+          "tenantId": null,
+          "conversationId": "conv_sess_handover_02",
+          "messageId": "msg_handover_02",
+          "instanceId": "block:ui-1",
+          "stateNamespace": "conv_sess_handover_02::msg_handover_02::block:ui-1"
+        },
+        "initializerKind": "array",
+        "initializerCode": "[false, false, false]",
+        "staticInitType": "array",
+        "serializable": true,
+        "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 264,
+          "endByte": 300,
+          "startLine": 6,
+          "startColumn": 7,
+          "endLine": 6,
+          "endColumn": 43
+        }
+      }
+    ],
+    "derivedDeclarations": [
+      {
+        "derivedDeclarationId": "derived::block:ui-1::sumBudget",
+        "name": "sumBudget",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "expressionCode": "() => values.value.reduce((acc, v) => acc + v, 0)",
+        "dependencies": [
+          "state::block:ui-1::values"
+        ],
+        "pure": true,
+        "requiresReadOnlyBarrier": true,
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 359,
+          "endByte": 429,
+          "startLine": 9,
+          "startColumn": 7,
+          "endLine": 9,
+          "endColumn": 77
+        }
+      }
+    ],
+    "eventHandlers": [
+      {
+        "eventId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:event:onChange",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "componentType": "Slider",
+        "eventName": "onChange",
+        "handlerKind": "arrow_function",
+        "referencedFunctionName": null,
+        "deliveryMode": "continuous_coalesceable",
+        "payloadType": "number",
+        "transactional": true,
+        "rollbackOnException": true,
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "readyWhenFragmentIds": [
+          "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+          "frag::block:ui-1/js:1"
+        ],
+        "sourceSpan": {
+          "startByte": 2039,
+          "endByte": 2072,
+          "startLine": 52,
+          "startColumn": 109,
+          "endLine": 52,
+          "endColumn": 142
+        }
+      },
+      {
+        "eventId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:event:onChange",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "componentType": "Checkbox",
+        "eventName": "onChange",
+        "handlerKind": "arrow_function",
+        "referencedFunctionName": null,
+        "deliveryMode": "discrete_barrier",
+        "payloadType": "boolean",
+        "transactional": true,
+        "rollbackOnException": true,
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "readyWhenFragmentIds": [
+          "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+          "frag::block:ui-1/js:1"
+        ],
+        "sourceSpan": {
+          "startByte": 2147,
+          "endByte": 2177,
+          "startLine": 53,
+          "startColumn": 57,
+          "endLine": 53,
+          "endColumn": 87
+        }
+      }
+    ],
+    "resources": [],
+    "componentInstructions": [
+      {
+        "nodeId": "doc/md:0",
+        "blockId": null,
+        "scopeId": "doc",
+        "parentNodeId": null,
+        "ordinalIndex": 0,
+        "instructionKind": "markdown",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 197,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 1
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": null,
+        "ordinalIndex": 2,
+        "instructionKind": "element",
+        "componentType": "Card",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "title",
+            "value": "200 元三项比例联动预算器",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1554,
+          "endByte": 2237,
+          "startLine": 43,
+          "startColumn": 1,
+          "endLine": 58,
+          "endColumn": 8
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Stack",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "gap",
+            "value": "md",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0/Row:0",
+          "block:ui-1/Card:2/Stack:0/Stack:1"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1606,
+          "endByte": 2229,
+          "startLine": 44,
+          "startColumn": 3,
+          "endLine": 57,
+          "endColumn": 11
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Row",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "justify",
+            "value": "between",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+          "block:ui-1/Card:2/Stack:0/Row:0/Badge:1"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1627,
+          "endByte": 1818,
+          "startLine": 45,
+          "startColumn": 5,
+          "endLine": 48,
+          "endColumn": 11
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Metric",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "label",
+            "value": "总预算恒定校验",
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "value",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attrExpr:value",
+            "containsJsx": false,
+            "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED"
+          },
+          {
+            "kind": "static_literal",
+            "propName": "format",
+            "value": "currency_cny",
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "static_literal",
+            "propName": "tone",
+            "value": "brand",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1657,
+          "endByte": 1756,
+          "startLine": 46,
+          "startColumn": 7,
+          "endLine": 46,
+          "endColumn": 92
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "ordinalIndex": 1,
+        "instructionKind": "element",
+        "componentType": "Badge",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "tone",
+            "value": "success",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0/Row:0/Badge:1/Text:0"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1763,
+          "endByte": 1807,
+          "startLine": 47,
+          "startColumn": 7,
+          "endLine": 47,
+          "endColumn": 45
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1/Text:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1",
+        "ordinalIndex": 0,
+        "instructionKind": "text",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 1785,
+          "endByte": 1799,
+          "startLine": 47,
+          "startColumn": 29,
+          "endLine": 47,
+          "endColumn": 37
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0",
+        "ordinalIndex": 1,
+        "instructionKind": "element",
+        "componentType": "Stack",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "gap",
+            "value": "sm",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0/Stack:1/Expr:0"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1823,
+          "endByte": 2218,
+          "startLine": 49,
+          "startColumn": 5,
+          "endLine": 56,
+          "endColumn": 13
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Stack:1",
+        "ordinalIndex": 0,
+        "instructionKind": "expression",
+        "componentType": null,
+        "localKey": null,
+        "expressionFragmentId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1846,
+          "endByte": 2205,
+          "startLine": 50,
+          "startColumn": 7,
+          "endLine": 55,
+          "endColumn": 10
+        }
+      }
+    ],
+    "dependencies": [
+      {
+        "fromId": "derived::block:ui-1::sumBudget",
+        "toId": "state::block:ui-1::values",
+        "kind": "reads_state"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attrExpr:value",
+        "toId": "derived::block:ui-1::sumBudget",
+        "kind": "reads_derived"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "toId": "sym::block:ui-1::labels",
+        "kind": "uses_scope"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "toId": "state::block:ui-1::values",
+        "kind": "reads_state"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "toId": "state::block:ui-1::locks",
+        "kind": "reads_state"
+      }
+    ],
+    "runtimeValidations": [
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+        "componentType": "Metric",
+        "propName": "value",
+        "expectedValueType": "any_json",
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attrExpr:value",
+        "sourceSpan": {
+          "startByte": 1695,
+          "endByte": 1718,
+          "startLine": 46,
+          "startColumn": 31,
+          "endLine": 46,
+          "endColumn": 54
+        }
+      }
+    ],
+    "sourceMappings": [
+      {
+        "targetId": "state::block:ui-1::values",
+        "targetKind": "state",
+        "sourceSpan": {
+          "startByte": 228,
+          "endByte": 256,
+          "startLine": 5,
+          "startColumn": 7,
+          "endLine": 5,
+          "endColumn": 35
+        }
+      },
+      {
+        "targetId": "state::block:ui-1::locks",
+        "targetKind": "state",
+        "sourceSpan": {
+          "startByte": 264,
+          "endByte": 300,
+          "startLine": 6,
+          "startColumn": 7,
+          "endLine": 6,
+          "endColumn": 43
+        }
+      },
+      {
+        "targetId": "derived::block:ui-1::sumBudget",
+        "targetKind": "derived",
+        "sourceSpan": {
+          "startByte": 359,
+          "endByte": 429,
+          "startLine": 9,
+          "startColumn": 7,
+          "endLine": 9,
+          "endColumn": 77
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/js:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 197,
+          "endByte": 1553,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 42,
+          "endColumn": 4
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1554,
+          "endByte": 1664,
+          "startLine": 43,
+          "startColumn": 1,
+          "endLine": 46,
+          "endColumn": 14
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1606,
+          "endByte": 1664,
+          "startLine": 44,
+          "startColumn": 3,
+          "endLine": 46,
+          "endColumn": 14
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1627,
+          "endByte": 1664,
+          "startLine": 45,
+          "startColumn": 5,
+          "endLine": 46,
+          "endColumn": 14
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1657,
+          "endByte": 1756,
+          "startLine": 46,
+          "startColumn": 7,
+          "endLine": 46,
+          "endColumn": 92
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1763,
+          "endByte": 1792,
+          "startLine": 47,
+          "startColumn": 7,
+          "endLine": 47,
+          "endColumn": 32
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Stack:1",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1823,
+          "endByte": 1856,
+          "startLine": 49,
+          "startColumn": 5,
+          "endLine": 50,
+          "endColumn": 17
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:event:onChange",
+        "targetKind": "event",
+        "sourceSpan": {
+          "startByte": 2039,
+          "endByte": 2072,
+          "startLine": 52,
+          "startColumn": 109,
+          "endLine": 52,
+          "endColumn": 142
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:event:onChange",
+        "targetKind": "event",
+        "sourceSpan": {
+          "startByte": 2147,
+          "endByte": 2177,
+          "startLine": 53,
+          "startColumn": 57,
+          "endLine": 53,
+          "endColumn": 87
+        }
+      }
+    ],
+    "hostBridgeContract": {
+      "allowedCapabilities": [
+        "readonly_catalog_snapshot",
+        "readonly_resource_prefetch",
+        "commerce_draft_intent"
+      ],
+      "directNetworkEgressAllowed": false,
+      "domAccessAllowed": false,
+      "directTransactionWriteAllowed": false
+    }
+  },
+  "patchEnvelopeCount": 36,
+  "sampleEnvelopes": [
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_02",
+      "sessionId": "sess_handover_02",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_02",
+        "messageId": "msg_handover_02",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_02::msg_handover_02::doc"
+      },
+      "sequence": 1,
+      "baseRevision": 0,
+      "revision": 1,
+      "operations": [
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/md:0",
+            "nodeType": "Markdown",
+            "parentNodeId": null,
+            "index": 0,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 63,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 1,
+              "endColumn": 28
+            },
+            "initialText": "以下预算分配器将总预算严格恒定在 **200 元**；",
+            "containsFencedCode": false,
+            "containsInlineCode": false,
+            "escapedRawHtmlCount": 0
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/pending:1",
+            "nodeType": "PendingNode",
+            "parentNodeId": null,
+            "index": 1,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": true,
+            "completionStatus": "PENDING",
+            "executionEligibility": "DEFERRED_INCOMPLETE",
+            "sourceSpan": {
+              "startByte": 63,
+              "endByte": 64,
+              "startLine": 1,
+              "startColumn": 28,
+              "endLine": 1,
+              "endColumn": 28
+            },
+            "pendingMeta": {
+              "pendingKind": "UTF8_INCOMPLETE_SEQUENCE",
+              "lexicalBoundaryState": "UTF8_INCOMPLETE_SEQUENCE"
+            }
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 64,
+          "hasBom": false,
+          "lineEndingStyle": "none",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 64,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 1,
+            "endColumn": 28
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "NOT_APPLICABLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 0,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 63,
+          "pendingTailKind": "UTF8_INCOMPLETE_SEQUENCE",
+          "firstFrameMilestones": {
+            "FIRST_PARSEABLE_NODE": {
+              "reached": true,
+              "relMs": 0.0624,
+              "pushIndex": 1,
+              "byteOffset": 64,
+              "triggerNodeId": "doc/md:0",
+              "verificationScope": "COMPILER_PROVEN"
+            },
+            "FIRST_PREVIEWABLE_STRUCTURE": {
+              "reached": true,
+              "relMs": 0.0624,
+              "pushIndex": 1,
+              "byteOffset": 64,
+              "triggerNodeId": "doc/md:0",
+              "verificationScope": "COMPILER_PROVEN"
+            },
+            "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+              "reached": true,
+              "relMs": 0.0624,
+              "pushIndex": 1,
+              "byteOffset": 64,
+              "triggerNodeId": "doc/md:0",
+              "verificationScope": "COMPILER_PROVEN"
+            }
+          }
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 1,
+            "diagnostic": {
+              "code": "IUI-I001",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 63,
+                "endByte": 64,
+                "startLine": 1,
+                "startColumn": 28,
+                "endLine": 1,
+                "endColumn": 28
+              },
+              "message": "Trailing incomplete UTF-8 multibyte sequence held pending next byte chunk",
+              "recoveryAction": "hold_pending",
+              "affectedBlock": null,
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [],
+        "nodeBindings": [
+          {
+            "nodeId": "doc/md:0",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "doc/pending:1",
+            "diagnosticIds": [
+              1
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:cc47f737ee4aa1e7",
+      "metricsReference": {
+        "sequence": 1,
+        "inputBytesTotal": 64,
+        "deltaInputBytes": 64,
+        "operationCount": 3,
+        "patchComputeMs": 0.0036
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_02",
+      "sessionId": "sess_handover_02",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_02",
+        "messageId": "msg_handover_02",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_02::msg_handover_02::doc"
+      },
+      "sequence": 2,
+      "baseRevision": 1,
+      "revision": 2,
+      "operations": [
+        {
+          "op": "REMOVE_EPHEMERAL",
+          "nodeId": "doc/pending:1",
+          "parentNodeId": null,
+          "reason": "resolved_by_subsequent_stream_bytes"
+        },
+        {
+          "op": "APPEND_TEXT",
+          "nodeId": "doc/md:0",
+          "deltaText": "拖动任意未锁定滑块时，剩余未锁定项会按原权",
+          "sourceSpan": {
+            "startByte": 0,
+            "endByte": 126,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 1,
+            "endColumn": 49
+          },
+          "completionStatus": "PREVIEWABLE",
+          "syntheticAutoClosed": false,
+          "containsFencedCode": false,
+          "containsInlineCode": false,
+          "escapedRawHtmlCount": 0
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/pending:1",
+            "nodeType": "PendingNode",
+            "parentNodeId": null,
+            "index": 1,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": true,
+            "completionStatus": "PENDING",
+            "executionEligibility": "DEFERRED_INCOMPLETE",
+            "sourceSpan": {
+              "startByte": 126,
+              "endByte": 128,
+              "startLine": 1,
+              "startColumn": 49,
+              "endLine": 1,
+              "endColumn": 49
+            },
+            "pendingMeta": {
+              "pendingKind": "UTF8_INCOMPLETE_SEQUENCE",
+              "lexicalBoundaryState": "UTF8_INCOMPLETE_SEQUENCE"
+            }
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 128,
+          "hasBom": false,
+          "lineEndingStyle": "none",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 128,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 1,
+            "endColumn": 49
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "NOT_APPLICABLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 0,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 126,
+          "pendingTailKind": "UTF8_INCOMPLETE_SEQUENCE"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 2,
+            "diagnostic": {
+              "code": "IUI-I001",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 126,
+                "endByte": 128,
+                "startLine": 1,
+                "startColumn": 49,
+                "endLine": 1,
+                "endColumn": 49
+              },
+              "message": "Trailing incomplete UTF-8 multibyte sequence held pending next byte chunk",
+              "recoveryAction": "hold_pending",
+              "affectedBlock": null,
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [
+          1
+        ],
+        "nodeBindings": [
+          {
+            "nodeId": "doc/md:0",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "doc/pending:1",
+            "diagnosticIds": [
+              2
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:09075428d415496e",
+      "metricsReference": {
+        "sequence": 2,
+        "inputBytesTotal": 128,
+        "deltaInputBytes": 64,
+        "operationCount": 4,
+        "patchComputeMs": 0.0021
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_02",
+      "sessionId": "sess_handover_02",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_02",
+        "messageId": "msg_handover_02",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_02::msg_handover_02::doc"
+      },
+      "sequence": 36,
+      "baseRevision": 35,
+      "revision": 36,
+      "operations": [
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 2237,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 2237,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 58,
+            "endColumn": 8
+          },
+          "documentCompletionStatus": "COMMITTED",
+          "documentExecutionEligibility": "ELIGIBLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 2237,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 2237,
+          "pendingTailKind": "NONE",
+          "firstFrameMilestones": {
+            "STREAM_FINISHED": {
+              "reached": true,
+              "relMs": 7.065,
+              "reason": "EOF_NORMAL"
+            }
+          }
+        },
+        {
+          "op": "STREAM_COMPLETE",
+          "reason": "EOF_NORMAL",
+          "totalBytes": 2237,
+          "finalDocumentStatus": "COMMITTED",
+          "finalExecutionEligibility": "ELIGIBLE"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [],
+        "retiredIds": [],
+        "nodeBindings": []
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "EOF_NORMAL",
+        "isFinal": true
+      },
+      "envelopeHash": "fnv1a64:beb36c8e6cc5e27a",
+      "metricsReference": {
+        "sequence": 36,
+        "inputBytesTotal": 2237,
+        "deltaInputBytes": 0,
+        "operationCount": 2,
+        "patchComputeMs": 0.0037
+      }
+    }
+  ],
+  "canonicalReplayedAst": {
+    "type": "Document",
+    "specVersion": "1.0.0",
+    "astSchemaVersion": "1.0.0",
+    "sourceMeta": {
+      "totalBytes": 2237,
+      "hasBom": false,
+      "lineEndingStyle": "lf",
+      "streamTermination": "EOF_NORMAL"
+    },
+    "sourceSpan": {
+      "startByte": 0,
+      "endByte": 2237,
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 58,
+      "endColumn": 8
+    },
+    "completionStatus": "COMMITTED",
+    "executionEligibility": "ELIGIBLE",
+    "synthetic": false,
+    "scope": {
+      "scopeKind": "document",
+      "scopeId": "doc",
+      "parentScopeId": null,
+      "declaredSymbols": []
+    },
+    "identity": {
+      "nodeId": "doc",
+      "blockId": null,
+      "parentScopePath": "",
+      "localKey": null,
+      "componentType": null,
+      "stateDeclarationId": null
+    },
+    "commitBoundary": {
+      "committedByteOffset": 2237,
+      "committedNodeIds": [
+        "doc/md:0",
+        "block:ui-1/js:1",
+        "block:ui-1/Card:2"
+      ],
+      "pendingTailStartByte": 2237,
+      "pendingTailKind": "NONE"
+    },
+    "children": [
+      {
+        "type": "Markdown",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 197,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 1
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "document",
+          "scopeId": "doc",
+          "parentScopeId": null
+        },
+        "identity": {
+          "nodeId": "doc/md:0",
+          "blockId": null,
+          "parentScopePath": "doc",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "raw": "以下预算分配器将总预算严格恒定在 **200 元**；拖动任意未锁定滑块时，剩余未锁定项会按原权重比例重新分配，并在极端输入下自动夹紧防超支：\n\n",
+        "containsFencedCode": false,
+        "containsInlineCode": false,
+        "escapedRawHtmlCount": 0
+      },
+      {
+        "type": "JavaScriptBlock",
+        "sourceSpan": {
+          "startByte": 197,
+          "endByte": 1553,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 42,
+          "endColumn": 4
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "block",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc",
+          "declaredSymbols": [
+            "TOTAL",
+            "values",
+            "locks",
+            "labels",
+            "sumBudget",
+            "rebalance",
+            "toggleLock"
+          ]
+        },
+        "identity": {
+          "nodeId": "block:ui-1/js:1",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "blockScopeMode": "block",
+        "explicitBlockName": null,
+        "closed": true,
+        "rawCode": "const TOTAL = 200;\nconst values = state([80, 70, 50]);\nconst locks = state([false, false, false]);\nconst labels = [\"饮品\", \"零食\", \"日用品\"];\n\nconst sumBudget = derived(() => values.value.reduce((acc, v) => acc + v, 0));\n\nfunction rebalance(idx, rawNext) {\n  if (locks.value[idx]) return;\n  const cur = [...values.value];\n  const lockedSum = cur.reduce((acc, v, i) => (i !== idx && locks.value[i] ? acc + v : acc), 0);\n  const maxAllowed = Math.max(0, TOTAL - lockedSum);\n  const nextVal = Math.max(0, Math.min(maxAllowed, Math.round(rawNext)));\n  const others = [0, 1, 2].filter((i) => i !== idx && !locks.value[i]);\n  if (others.length === 0) return;\n  const remaining = TOTAL - lockedSum - nextVal;\n  const otherWeightSum = others.reduce((acc, i) => acc + cur[i], 0);\n  const next = [...cur];\n  next[idx] = nextVal;\n  let allocated = 0;\n  for (let k = 0; k < others.length; k++) {\n    const oi = others[k];\n    if (k === others.length - 1) {\n      next[oi] = Math.max(0, remaining - allocated);\n    } else {\n      const share = otherWeightSum > 0 ? Math.round((cur[oi] / otherWeightSum) * remaining) : Math.floor(remaining / others.length);\n      next[oi] = share;\n      allocated += share;\n    }\n  }\n  values.value = next;\n}\n\nfunction toggleLock(idx) {\n  const next = [...locks.value];\n  next[idx] = !next[idx];\n  locks.value = next;\n}\n",
+        "declarations": [
+          "TOTAL",
+          "values",
+          "locks",
+          "labels",
+          "sumBudget",
+          "rebalance",
+          "toggleLock"
+        ],
+        "stateDeclarations": [
+          {
+            "type": "StateDeclaration",
+            "name": "values",
+            "sourceSpan": {
+              "startByte": 228,
+              "endByte": 256,
+              "startLine": 5,
+              "startColumn": 7,
+              "endLine": 5,
+              "endColumn": 35
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/state:values",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "values",
+              "componentType": null,
+              "stateDeclarationId": "state::block:ui-1::values"
+            },
+            "diagnosticRefs": [],
+            "initializerRaw": "[80, 70, 50]",
+            "initializerKind": "array",
+            "serializable": true
+          },
+          {
+            "type": "StateDeclaration",
+            "name": "locks",
+            "sourceSpan": {
+              "startByte": 264,
+              "endByte": 300,
+              "startLine": 6,
+              "startColumn": 7,
+              "endLine": 6,
+              "endColumn": 43
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/state:locks",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "locks",
+              "componentType": null,
+              "stateDeclarationId": "state::block:ui-1::locks"
+            },
+            "diagnosticRefs": [],
+            "initializerRaw": "[false, false, false]",
+            "initializerKind": "array",
+            "serializable": true
+          }
+        ],
+        "derivedDeclarations": [
+          {
+            "type": "DerivedDeclaration",
+            "name": "sumBudget",
+            "sourceSpan": {
+              "startByte": 359,
+              "endByte": 429,
+              "startLine": 9,
+              "startColumn": 7,
+              "endLine": 9,
+              "endColumn": 77
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/derived:sumBudget",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "sumBudget",
+              "componentType": null,
+              "stateDeclarationId": "derived::block:ui-1::sumBudget"
+            },
+            "diagnosticRefs": [],
+            "expressionRaw": "() => values.value.reduce((acc, v) => acc + v, 0)",
+            "dependencies": [
+              "values"
+            ],
+            "pure": true
+          }
+        ],
+        "resourceReferences": [],
+        "helperFunctions": [
+          "rebalance",
+          "toggleLock"
+        ]
+      },
+      {
+        "type": "JSXElement",
+        "componentName": "Card",
+        "selfClosing": false,
+        "syntheticAutoClosed": false,
+        "attributes": [
+          {
+            "type": "Attribute",
+            "name": "title",
+            "valueKind": "string",
+            "literalValue": "200 元三项比例联动预算器",
+            "staticTypeStatus": "STATIC_VALID",
+            "sourceSpan": {
+              "startByte": 1560,
+              "endByte": 1602,
+              "startLine": 43,
+              "startColumn": 7,
+              "endLine": 43,
+              "endColumn": 29
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Card:2:attr:title",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Card:2",
+              "localKey": null,
+              "componentType": "Card",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "events": [],
+        "children": [
+          {
+            "type": "JSXElement",
+            "componentName": "Stack",
+            "selfClosing": false,
+            "syntheticAutoClosed": false,
+            "attributes": [
+              {
+                "type": "Attribute",
+                "name": "gap",
+                "valueKind": "string",
+                "literalValue": "md",
+                "staticTypeStatus": "STATIC_VALID",
+                "sourceSpan": {
+                  "startByte": 1613,
+                  "endByte": 1621,
+                  "startLine": 44,
+                  "startColumn": 10,
+                  "endLine": 44,
+                  "endColumn": 18
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "NOT_APPLICABLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:2/Stack:0:attr:gap",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:2/Stack:0",
+                  "localKey": null,
+                  "componentType": "Stack",
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "events": [],
+            "children": [
+              {
+                "type": "JSXElement",
+                "componentName": "Row",
+                "selfClosing": false,
+                "syntheticAutoClosed": false,
+                "attributes": [
+                  {
+                    "type": "Attribute",
+                    "name": "justify",
+                    "valueKind": "string",
+                    "literalValue": "between",
+                    "staticTypeStatus": "STATIC_VALID",
+                    "sourceSpan": {
+                      "startByte": 1632,
+                      "endByte": 1649,
+                      "startLine": 45,
+                      "startColumn": 10,
+                      "endLine": 45,
+                      "endColumn": 27
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "NOT_APPLICABLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Row:0:attr:justify",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0",
+                      "localKey": null,
+                      "componentType": "Row",
+                      "stateDeclarationId": null
+                    },
+                    "diagnosticRefs": []
+                  }
+                ],
+                "events": [],
+                "children": [
+                  {
+                    "type": "JSXElement",
+                    "componentName": "Metric",
+                    "selfClosing": true,
+                    "syntheticAutoClosed": false,
+                    "attributes": [
+                      {
+                        "type": "Attribute",
+                        "name": "label",
+                        "valueKind": "string",
+                        "literalValue": "总预算恒定校验",
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1665,
+                          "endByte": 1694,
+                          "startLine": 46,
+                          "startColumn": 15,
+                          "endLine": 46,
+                          "endColumn": 30
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "NOT_APPLICABLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attr:label",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+                          "localKey": null,
+                          "componentType": "Metric",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "value",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "sumBudget.value",
+                          "estreeKind": "MemberExpression",
+                          "referencedIdentifiers": [
+                            "sumBudget"
+                          ],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1695,
+                            "endByte": 1718,
+                            "startLine": 46,
+                            "startColumn": 31,
+                            "endLine": 46,
+                            "endColumn": 54
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attrExpr:value",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED",
+                        "sourceSpan": {
+                          "startByte": 1695,
+                          "endByte": 1718,
+                          "startLine": 46,
+                          "startColumn": 31,
+                          "endLine": 46,
+                          "endColumn": 54
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attr:value",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+                          "localKey": null,
+                          "componentType": "Metric",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "format",
+                        "valueKind": "string",
+                        "literalValue": "currency_cny",
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1719,
+                          "endByte": 1740,
+                          "startLine": 46,
+                          "startColumn": 55,
+                          "endLine": 46,
+                          "endColumn": 76
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "NOT_APPLICABLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attr:format",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+                          "localKey": null,
+                          "componentType": "Metric",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "tone",
+                        "valueKind": "string",
+                        "literalValue": "brand",
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1741,
+                          "endByte": 1753,
+                          "startLine": 46,
+                          "startColumn": 77,
+                          "endLine": 46,
+                          "endColumn": 89
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "NOT_APPLICABLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attr:tone",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+                          "localKey": null,
+                          "componentType": "Metric",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      }
+                    ],
+                    "events": [],
+                    "children": [],
+                    "sourceSpan": {
+                      "startByte": 1657,
+                      "endByte": 1756,
+                      "startLine": 46,
+                      "startColumn": 7,
+                      "endLine": 46,
+                      "endColumn": 92
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "ELIGIBLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0",
+                      "localKey": null,
+                      "componentType": "Metric",
+                      "stateDeclarationId": null,
+                      "stateIdentityTemplate": {
+                        "instanceId": "block:ui-1",
+                        "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Row:0/Metric:0"
+                      }
+                    },
+                    "diagnosticRefs": []
+                  },
+                  {
+                    "type": "JSXElement",
+                    "componentName": "Badge",
+                    "selfClosing": false,
+                    "syntheticAutoClosed": false,
+                    "attributes": [
+                      {
+                        "type": "Attribute",
+                        "name": "tone",
+                        "valueKind": "string",
+                        "literalValue": "success",
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1770,
+                          "endByte": 1784,
+                          "startLine": 47,
+                          "startColumn": 14,
+                          "endLine": 47,
+                          "endColumn": 28
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "NOT_APPLICABLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1:attr:tone",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1",
+                          "localKey": null,
+                          "componentType": "Badge",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      }
+                    ],
+                    "events": [],
+                    "children": [
+                      {
+                        "type": "Text",
+                        "value": "恒等 200 元",
+                        "sourceSpan": {
+                          "startByte": 1785,
+                          "endByte": 1799,
+                          "startLine": 47,
+                          "startColumn": 29,
+                          "endLine": 47,
+                          "endColumn": 37
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "NOT_APPLICABLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1/Text:0",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1",
+                          "localKey": null,
+                          "componentType": null,
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      }
+                    ],
+                    "sourceSpan": {
+                      "startByte": 1763,
+                      "endByte": 1807,
+                      "startLine": 47,
+                      "startColumn": 7,
+                      "endLine": 47,
+                      "endColumn": 45
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "ELIGIBLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0",
+                      "localKey": null,
+                      "componentType": "Badge",
+                      "stateDeclarationId": null,
+                      "stateIdentityTemplate": {
+                        "instanceId": "block:ui-1",
+                        "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Row:0/Badge:1"
+                      }
+                    },
+                    "diagnosticRefs": []
+                  }
+                ],
+                "sourceSpan": {
+                  "startByte": 1627,
+                  "endByte": 1818,
+                  "startLine": 45,
+                  "startColumn": 5,
+                  "endLine": 48,
+                  "endColumn": 11
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:2/Stack:0",
+                  "localKey": null,
+                  "componentType": "Row",
+                  "stateDeclarationId": null,
+                  "stateIdentityTemplate": {
+                    "instanceId": "block:ui-1",
+                    "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Row:0"
+                  }
+                },
+                "diagnosticRefs": []
+              },
+              {
+                "type": "JSXElement",
+                "componentName": "Stack",
+                "selfClosing": false,
+                "syntheticAutoClosed": false,
+                "attributes": [
+                  {
+                    "type": "Attribute",
+                    "name": "gap",
+                    "valueKind": "string",
+                    "literalValue": "sm",
+                    "staticTypeStatus": "STATIC_VALID",
+                    "sourceSpan": {
+                      "startByte": 1830,
+                      "endByte": 1838,
+                      "startLine": 49,
+                      "startColumn": 12,
+                      "endLine": 49,
+                      "endColumn": 20
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "NOT_APPLICABLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1:attr:gap",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1",
+                      "localKey": null,
+                      "componentType": "Stack",
+                      "stateDeclarationId": null
+                    },
+                    "diagnosticRefs": []
+                  }
+                ],
+                "events": [],
+                "children": [
+                  {
+                    "type": "Expression",
+                    "raw": "labels.map((name, i) => (\n        <Row key={name} justify=\"between\" align=\"center\">\n          <Slider label={name} min={0} max={200} step={1} value={values.value[i]} disabled={locks.value[i]} onChange={(v) => rebalance(i, v)} unit=\"元\" />\n          <Checkbox label=\"锁定\" checked={locks.value[i]} onChange={() => toggleLock(i)} />\n        </Row>\n      ))",
+                    "estreeKind": "CallExpression",
+                    "referencedIdentifiers": [
+                      "labels",
+                      "name",
+                      "values",
+                      "i",
+                      "locks"
+                    ],
+                    "containsJsx": true,
+                    "nestedJsxElements": [
+                      {
+                        "type": "JSXElement",
+                        "componentName": "Row",
+                        "selfClosing": false,
+                        "syntheticAutoClosed": false,
+                        "sourceSpan": {
+                          "startByte": 1881,
+                          "endByte": 2195,
+                          "startLine": 51,
+                          "startColumn": 9,
+                          "endLine": 54,
+                          "endColumn": 15
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1",
+                          "localKey": "expr:name",
+                          "componentType": "Row",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": [],
+                        "attributes": [
+                          {
+                            "type": "Attribute",
+                            "name": "key",
+                            "valueKind": "expression",
+                            "sourceSpan": {
+                              "startByte": 1886,
+                              "endByte": 1896,
+                              "startLine": 51,
+                              "startColumn": 14,
+                              "endLine": 51,
+                              "endColumn": 24
+                            },
+                            "completionStatus": "COMMITTED",
+                            "executionEligibility": "NOT_APPLICABLE",
+                            "synthetic": false,
+                            "scope": {
+                              "scopeKind": "jsx_local",
+                              "scopeId": "block:ui-1",
+                              "parentScopeId": "doc"
+                            },
+                            "identity": {
+                              "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:attr:key",
+                              "blockId": "block:ui-1",
+                              "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1",
+                              "localKey": null,
+                              "componentType": "Row",
+                              "stateDeclarationId": null
+                            },
+                            "diagnosticRefs": []
+                          },
+                          {
+                            "type": "Attribute",
+                            "name": "justify",
+                            "valueKind": "string",
+                            "literalValue": "between",
+                            "staticTypeStatus": "STATIC_VALID",
+                            "sourceSpan": {
+                              "startByte": 1897,
+                              "endByte": 1914,
+                              "startLine": 51,
+                              "startColumn": 25,
+                              "endLine": 51,
+                              "endColumn": 42
+                            },
+                            "completionStatus": "COMMITTED",
+                            "executionEligibility": "NOT_APPLICABLE",
+                            "synthetic": false,
+                            "scope": {
+                              "scopeKind": "jsx_local",
+                              "scopeId": "block:ui-1",
+                              "parentScopeId": "doc"
+                            },
+                            "identity": {
+                              "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:attr:justify",
+                              "blockId": "block:ui-1",
+                              "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1",
+                              "localKey": null,
+                              "componentType": "Row",
+                              "stateDeclarationId": null
+                            },
+                            "diagnosticRefs": []
+                          },
+                          {
+                            "type": "Attribute",
+                            "name": "align",
+                            "valueKind": "string",
+                            "literalValue": "center",
+                            "staticTypeStatus": "STATIC_VALID",
+                            "sourceSpan": {
+                              "startByte": 1915,
+                              "endByte": 1929,
+                              "startLine": 51,
+                              "startColumn": 43,
+                              "endLine": 51,
+                              "endColumn": 57
+                            },
+                            "completionStatus": "COMMITTED",
+                            "executionEligibility": "NOT_APPLICABLE",
+                            "synthetic": false,
+                            "scope": {
+                              "scopeKind": "jsx_local",
+                              "scopeId": "block:ui-1",
+                              "parentScopeId": "doc"
+                            },
+                            "identity": {
+                              "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:attr:align",
+                              "blockId": "block:ui-1",
+                              "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1",
+                              "localKey": null,
+                              "componentType": "Row",
+                              "stateDeclarationId": null
+                            },
+                            "diagnosticRefs": []
+                          }
+                        ],
+                        "events": [],
+                        "children": [
+                          {
+                            "type": "JSXElement",
+                            "componentName": "Slider",
+                            "selfClosing": true,
+                            "syntheticAutoClosed": false,
+                            "sourceSpan": {
+                              "startByte": 1941,
+                              "endByte": 2086,
+                              "startLine": 52,
+                              "startColumn": 11,
+                              "endLine": 52,
+                              "endColumn": 154
+                            },
+                            "completionStatus": "COMMITTED",
+                            "executionEligibility": "ELIGIBLE",
+                            "synthetic": false,
+                            "scope": {
+                              "scopeKind": "jsx_local",
+                              "scopeId": "block:ui-1",
+                              "parentScopeId": "doc"
+                            },
+                            "identity": {
+                              "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:0",
+                              "blockId": "block:ui-1",
+                              "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                              "localKey": null,
+                              "componentType": "Slider",
+                              "stateDeclarationId": null
+                            },
+                            "diagnosticRefs": [],
+                            "attributes": [
+                              {
+                                "type": "Attribute",
+                                "name": "label",
+                                "valueKind": "expression",
+                                "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED",
+                                "sourceSpan": {
+                                  "startByte": 1949,
+                                  "endByte": 1961,
+                                  "startLine": 52,
+                                  "startColumn": 19,
+                                  "endLine": 52,
+                                  "endColumn": 31
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:attr:label",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              },
+                              {
+                                "type": "Attribute",
+                                "name": "min",
+                                "valueKind": "expression",
+                                "staticTypeStatus": "STATIC_VALID",
+                                "sourceSpan": {
+                                  "startByte": 1962,
+                                  "endByte": 1969,
+                                  "startLine": 52,
+                                  "startColumn": 32,
+                                  "endLine": 52,
+                                  "endColumn": 39
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:attr:min",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              },
+                              {
+                                "type": "Attribute",
+                                "name": "max",
+                                "valueKind": "expression",
+                                "staticTypeStatus": "STATIC_VALID",
+                                "sourceSpan": {
+                                  "startByte": 1970,
+                                  "endByte": 1979,
+                                  "startLine": 52,
+                                  "startColumn": 40,
+                                  "endLine": 52,
+                                  "endColumn": 49
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:attr:max",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              },
+                              {
+                                "type": "Attribute",
+                                "name": "step",
+                                "valueKind": "expression",
+                                "staticTypeStatus": "STATIC_VALID",
+                                "sourceSpan": {
+                                  "startByte": 1980,
+                                  "endByte": 1988,
+                                  "startLine": 52,
+                                  "startColumn": 50,
+                                  "endLine": 52,
+                                  "endColumn": 58
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:attr:step",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              },
+                              {
+                                "type": "Attribute",
+                                "name": "value",
+                                "valueKind": "expression",
+                                "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED",
+                                "sourceSpan": {
+                                  "startByte": 1989,
+                                  "endByte": 2012,
+                                  "startLine": 52,
+                                  "startColumn": 59,
+                                  "endLine": 52,
+                                  "endColumn": 82
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:attr:value",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              },
+                              {
+                                "type": "Attribute",
+                                "name": "disabled",
+                                "valueKind": "expression",
+                                "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED",
+                                "sourceSpan": {
+                                  "startByte": 2013,
+                                  "endByte": 2038,
+                                  "startLine": 52,
+                                  "startColumn": 83,
+                                  "endLine": 52,
+                                  "endColumn": 108
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:attr:disabled",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              },
+                              {
+                                "type": "Attribute",
+                                "name": "unit",
+                                "valueKind": "string",
+                                "literalValue": "元",
+                                "staticTypeStatus": "STATIC_VALID",
+                                "sourceSpan": {
+                                  "startByte": 2073,
+                                  "endByte": 2083,
+                                  "startLine": 52,
+                                  "startColumn": 143,
+                                  "endLine": 52,
+                                  "endColumn": 151
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "NOT_APPLICABLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:attr:unit",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              }
+                            ],
+                            "events": [
+                              {
+                                "type": "EventBinding",
+                                "eventName": "onChange",
+                                "handlerKind": "arrow_function",
+                                "expression": {
+                                  "type": "Expression",
+                                  "raw": "(v) => rebalance(i, v)",
+                                  "estreeKind": "ArrowFunctionExpression",
+                                  "referencedIdentifiers": [
+                                    "rebalance",
+                                    "i",
+                                    "v"
+                                  ],
+                                  "containsJsx": false,
+                                  "sourceSpan": {
+                                    "startByte": 2049,
+                                    "endByte": 2071,
+                                    "startLine": 52,
+                                    "startColumn": 119,
+                                    "endLine": 52,
+                                    "endColumn": 141
+                                  },
+                                  "completionStatus": "COMMITTED",
+                                  "executionEligibility": "ELIGIBLE",
+                                  "synthetic": false,
+                                  "scope": {
+                                    "scopeKind": "jsx_local",
+                                    "scopeId": "block:ui-1",
+                                    "parentScopeId": "doc"
+                                  },
+                                  "identity": {
+                                    "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:evt:onChange",
+                                    "blockId": "block:ui-1",
+                                    "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                    "localKey": null,
+                                    "componentType": "Slider",
+                                    "stateDeclarationId": null
+                                  },
+                                  "diagnosticRefs": []
+                                },
+                                "sourceSpan": {
+                                  "startByte": 2039,
+                                  "endByte": 2072,
+                                  "startLine": 52,
+                                  "startColumn": 109,
+                                  "endLine": 52,
+                                  "endColumn": 142
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Slider:event:onChange",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Slider",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              }
+                            ],
+                            "children": []
+                          },
+                          {
+                            "type": "JSXElement",
+                            "componentName": "Checkbox",
+                            "selfClosing": true,
+                            "syntheticAutoClosed": false,
+                            "sourceSpan": {
+                              "startByte": 2097,
+                              "endByte": 2180,
+                              "startLine": 53,
+                              "startColumn": 11,
+                              "endLine": 53,
+                              "endColumn": 90
+                            },
+                            "completionStatus": "COMMITTED",
+                            "executionEligibility": "ELIGIBLE",
+                            "synthetic": false,
+                            "scope": {
+                              "scopeKind": "jsx_local",
+                              "scopeId": "block:ui-1",
+                              "parentScopeId": "doc"
+                            },
+                            "identity": {
+                              "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:0",
+                              "blockId": "block:ui-1",
+                              "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                              "localKey": null,
+                              "componentType": "Checkbox",
+                              "stateDeclarationId": null
+                            },
+                            "diagnosticRefs": [],
+                            "attributes": [
+                              {
+                                "type": "Attribute",
+                                "name": "label",
+                                "valueKind": "string",
+                                "literalValue": "锁定",
+                                "staticTypeStatus": "STATIC_VALID",
+                                "sourceSpan": {
+                                  "startByte": 2107,
+                                  "endByte": 2121,
+                                  "startLine": 53,
+                                  "startColumn": 21,
+                                  "endLine": 53,
+                                  "endColumn": 31
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "NOT_APPLICABLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:attr:label",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Checkbox",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              },
+                              {
+                                "type": "Attribute",
+                                "name": "checked",
+                                "valueKind": "expression",
+                                "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED",
+                                "sourceSpan": {
+                                  "startByte": 2122,
+                                  "endByte": 2146,
+                                  "startLine": 53,
+                                  "startColumn": 32,
+                                  "endLine": 53,
+                                  "endColumn": 56
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:attr:checked",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Checkbox",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              }
+                            ],
+                            "events": [
+                              {
+                                "type": "EventBinding",
+                                "eventName": "onChange",
+                                "handlerKind": "arrow_function",
+                                "expression": {
+                                  "type": "Expression",
+                                  "raw": "() => toggleLock(i)",
+                                  "estreeKind": "ArrowFunctionExpression",
+                                  "referencedIdentifiers": [
+                                    "toggleLock",
+                                    "i"
+                                  ],
+                                  "containsJsx": false,
+                                  "sourceSpan": {
+                                    "startByte": 2157,
+                                    "endByte": 2176,
+                                    "startLine": 53,
+                                    "startColumn": 67,
+                                    "endLine": 53,
+                                    "endColumn": 86
+                                  },
+                                  "completionStatus": "COMMITTED",
+                                  "executionEligibility": "ELIGIBLE",
+                                  "synthetic": false,
+                                  "scope": {
+                                    "scopeKind": "jsx_local",
+                                    "scopeId": "block:ui-1",
+                                    "parentScopeId": "doc"
+                                  },
+                                  "identity": {
+                                    "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:evt:onChange",
+                                    "blockId": "block:ui-1",
+                                    "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                    "localKey": null,
+                                    "componentType": "Checkbox",
+                                    "stateDeclarationId": null
+                                  },
+                                  "diagnosticRefs": []
+                                },
+                                "sourceSpan": {
+                                  "startByte": 2147,
+                                  "endByte": 2177,
+                                  "startLine": 53,
+                                  "startColumn": 57,
+                                  "endLine": 53,
+                                  "endColumn": 87
+                                },
+                                "completionStatus": "COMMITTED",
+                                "executionEligibility": "ELIGIBLE",
+                                "synthetic": false,
+                                "scope": {
+                                  "scopeKind": "jsx_local",
+                                  "scopeId": "block:ui-1",
+                                  "parentScopeId": "doc"
+                                },
+                                "identity": {
+                                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name/Checkbox:event:onChange",
+                                  "blockId": "block:ui-1",
+                                  "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name",
+                                  "localKey": null,
+                                  "componentType": "Checkbox",
+                                  "stateDeclarationId": null
+                                },
+                                "diagnosticRefs": []
+                              }
+                            ],
+                            "children": []
+                          }
+                        ]
+                      }
+                    ],
+                    "sourceSpan": {
+                      "startByte": 1846,
+                      "endByte": 2205,
+                      "startLine": 50,
+                      "startColumn": 7,
+                      "endLine": 55,
+                      "endColumn": 10
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "ELIGIBLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Stack:1",
+                      "localKey": null,
+                      "componentType": null,
+                      "stateDeclarationId": null
+                    },
+                    "diagnosticRefs": []
+                  }
+                ],
+                "sourceSpan": {
+                  "startByte": 1823,
+                  "endByte": 2218,
+                  "startLine": 49,
+                  "startColumn": 5,
+                  "endLine": 56,
+                  "endColumn": 13
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:2/Stack:0/Stack:1",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:2/Stack:0",
+                  "localKey": null,
+                  "componentType": "Stack",
+                  "stateDeclarationId": null,
+                  "stateIdentityTemplate": {
+                    "instanceId": "block:ui-1",
+                    "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Stack:1"
+                  }
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "sourceSpan": {
+              "startByte": 1606,
+              "endByte": 2229,
+              "startLine": 44,
+              "startColumn": 3,
+              "endLine": 57,
+              "endColumn": 11
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Card:2/Stack:0",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Card:2",
+              "localKey": null,
+              "componentType": "Stack",
+              "stateDeclarationId": null,
+              "stateIdentityTemplate": {
+                "instanceId": "block:ui-1",
+                "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0"
+              }
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "sourceSpan": {
+          "startByte": 1554,
+          "endByte": 2237,
+          "startLine": 43,
+          "startColumn": 1,
+          "endLine": 58,
+          "endColumn": 8
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "jsx_local",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc"
+        },
+        "identity": {
+          "nodeId": "block:ui-1/Card:2",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": null,
+          "componentType": "Card",
+          "stateDeclarationId": null,
+          "stateIdentityTemplate": {
+            "instanceId": "block:ui-1",
+            "stateNamespaceSuffix": "block:ui-1/Card:2"
+          }
+        },
+        "diagnosticRefs": []
+      }
+    ],
+    "diagnostics": [],
+    "diagnosticRefs": [],
+    "resourcePrefetchPlan": []
+  }
+}

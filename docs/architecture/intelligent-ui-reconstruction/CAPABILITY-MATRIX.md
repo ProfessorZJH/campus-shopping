@@ -12,14 +12,14 @@
 
 ---
 
-## 2. 当前能力状态总表（Phase 01 更新：仅更新 `IUI-ARCH-001` / `IUI-ARCH-002` 语言规范交付证据，线上生产代码零改动）
+## 2. 当前能力状态总表（Phase 02 更新：仅更新 `IUI-ARCH-003` 与 `IUI-ARCH-004` 服务端编译及首帧候选交付证据，线上默认生产引擎零改动）
 
-| 能力 ID | 核心架构能力 | 依据类别 | 当前状态（含 Phase 01 进展） | Baseline A (`e8d8f772`) 实测 | Baseline B (`780e390a`) 实测 | Baseline C (`db568d0a`) 实测 | 目标解决阶段（13 阶段） |
+| 能力 ID | 核心架构能力 | 依据类别 | 当前状态（含 Phase 01/02 进展） | Baseline A (`e8d8f772`) 实测 | Baseline B (`780e390a`) 实测 | Baseline C (`db568d0a`) 实测 | 目标解决阶段（13 阶段） |
 | :--- | :--- | :---: | :---: | :--- | :--- | :--- | :---: |
 | **`IUI-ARCH-001`** | Markdown/JSX/JavaScript 混合自由穿插回答 | `Cat-A + Cat-B` | `PARTIAL` *(Phase 01 语言规范 `iui-lang/1.0` 已冻结并离线验证；生产编译器与线上多块实现待 Phase 02/06)* | Python 截断为单块 (`B01-B04` FAIL) | 单块 OpenUI DSL (`B01-B04` FAIL) | 单块 OpenUI DSL (`B01-B04` FAIL) | Phase 01 (Spec) / Phase 02 / Phase 06 |
 | **`IUI-ARCH-002`** | 模型自主编写受控交互程序 | `Cat-A` | `PARTIAL` *(Phase 01 受控 ES2022 子集与静态安全规范已冻结并离线验证；JS 沙箱 Runtime 尚未实现，待 Phase 03/07)* | QuickJS 通过真实 3 滑块 `C01` 及 `C02-C04/H03` | 4 固定微工具（当前实现不可用） | L1 通过 `C02/C04/H03`；3 滑块 `C01` 和破坏为 `230`、`C03` 不可用 | Phase 01 (Spec) / Phase 03 / Phase 07 |
-| **`IUI-ARCH-003`** | 服务端真增量编译（无换行阻塞、亚二次方） | `Cat-A + Cat-B` | `FAILED` | 活跃根块实证 $\Theta(N^3/(B\cdot c))$（64KB 触及 12s 安全中止） | Python `\n` 阻塞 + $O(N^2)$ `1679x` 拼接 | 同 B（流式仍为 $O(N^2)$） | Phase 02 / Phase 11 |
-| **`IUI-ARCH-004`** | 不完整语法渐进式展示与真实首帧判定 | `Cat-A` | `PARTIAL` | JSX 自动闭合可用，`>` 深度扫描有瑕疵 | `P00-03` 首帧三重误判 + 多行终帧截断 | 修复多行截断，`P00-03` 三重误判仍在 | Phase 02 |
+| **`IUI-ARCH-003`** | 服务端真增量编译（无换行阻塞、亚二次方） | `Cat-A + Cat-B` | `IMPLEMENTED` *(Phase 02 生产级增量编译器核心与本地 HTTP/SSE/TCP 回环服务已实现：`256KiB` `p50=37.89ms < 60ms`、扫描指数 `1.0000`、无换行提前提交；正式商城默认流量未切换，待 Phase 06/09/11 压测后升级 `VERIFIED`)* | 活跃根块实证 $\Theta(N^3/(B\cdot c))$（64KB 触及 12s 安全中止） | Python `\n` 阻塞 + $O(N^2)$ `1679x` 拼接 | 同 B（流式仍为 $O(N^2)$） | Phase 02 / Phase 11 |
+| **`IUI-ARCH-004`** | 不完整语法渐进式展示与真实首帧判定 | `Cat-A` | `PARTIAL` *(Phase 02 已实现词法感知 LIFO 安全自动闭合与编译期 4 阶段首帧候选判定；真实浏览器绘制 `FIRST_BROWSER_PAINT` 与用户交互首帧待 Phase 05/06 验证)* | JSX 自动闭合可用，`>` 深度扫描有瑕疵 | `P00-03` 首帧三重误判 + 多行终帧截断 | 修复多行截断，`P00-03` 三重误判仍在 | Phase 02 (服务端候选) / Phase 05 / Phase 06 |
 | **`IUI-ARCH-005`** | 客户端隔离 JavaScript Runtime | `Cat-A + Cat-B` | `NOT_STARTED` | QuickJS WASM Worker（超时永久墓碑化） | 无 JS VM（主线程 React 求值 DSL） | 无 JS VM；Sample `#67`（250 层 `Box`）触及 20s `BROWSER_TIMEOUT` | Phase 03 / Phase 11 |
 | **`IUI-ARCH-006`** | 层次化组件身份与跨生命周期状态保持 | `Cat-A` | `FAILED` | L1 局部组件隔离通过 (`D01-D04` PASS) | 正式 `Guide.vue` `done` 实测重挂载清零 (`165->100`) + `D04` 同 SKU 死循环 | 正式 `Guide.vue` `done` 实测重挂载清零 (`165->100`)；`D04` `$qA/$qB` 隔离 | Phase 04 / Phase 06 |
 | **`IUI-ARCH-007`** | 自定义 Reconciler 与 $O(k)$ 局部更新 | `Cat-A` | `PARTIAL` | CoW 树补丁（但 `findNodePath` $O(kN)$） | React `key={i}` 重排错位 + Context 全树重绘 | 解耦 60fps 桥接，但 `key={i}` 仍在 | Phase 04 |

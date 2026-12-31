@@ -1,0 +1,2461 @@
+{
+  "sampleId": "07-partial-incomplete-streaming",
+  "title": "Partial Streaming Prefix: Block 1 Interactive Ready while Block 2 JS Incomplete (DEFERRED_INCOMPLETE)",
+  "streamTermination": "STREAMING",
+  "rawSource": "第一块已就绪：\n:::js\nconst qty = state(1);\n:::\n<Button key=\"ready-btn\" onClick={() => { qty.value = qty.value + 1; }}>已就绪({qty.value})</Button>\n\n第二块仍在生成：\n:::js\nconst pendingPrice = state(99);\nfunction unfinishedCalc(x) {\n  return x * ",
+  "programManifest": {
+    "manifestVersion": "iui-program/1.0",
+    "protocolIdentifier": "iui-lang/1.0",
+    "languageVersion": "1.0.0",
+    "sessionId": "sess_handover_07",
+    "messageId": "msg_handover_07",
+    "conversationId": "conv_sess_handover_07",
+    "tenantId": null,
+    "revision": 5,
+    "documentScopeSymbols": [],
+    "blockScopeIds": [
+      "block:ui-1",
+      "block:ui-2"
+    ],
+    "topLevelNodeIds": [
+      "doc/md:0",
+      "block:ui-1/js:1",
+      "block:ui-1/Button:ready-btn",
+      "doc/md:3",
+      "block:ui-2/js:4"
+    ],
+    "fragments": [
+      {
+        "fragmentId": "frag::block:ui-1/js:1",
+        "fragmentVersion": 1,
+        "kind": "scope_logic",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/js:1",
+        "executionContext": "INITIALIZATION",
+        "readOnlyWriteBarrier": false,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [
+          "qty"
+        ],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [],
+        "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const qty = __rt.ensureStateSlot(\"state::block:ui-1::qty\", () => (1), { initOnce: true });\n\n  __scope.exportSymbols({ qty });\n})",
+        "codeHash": "fnv1a64:b63c3906233fc3c0",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 22,
+          "endByte": 53,
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 4
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+        "fragmentVersion": 1,
+        "kind": "event_handler",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Button:ready-btn",
+        "executionContext": "EVENT_HANDLER",
+        "readOnlyWriteBarrier": false,
+        "transactional": true,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { qty } = __blockScope.symbols;\n  return __rt.createEventTransaction(\"discrete_barrier\", (() => { qty.value = qty.value + 1; }));\n})",
+        "codeHash": "fnv1a64:c3f1fe221bf55904",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 78,
+          "endByte": 124,
+          "startLine": 5,
+          "startColumn": 25,
+          "endLine": 5,
+          "endColumn": 71
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+        "fragmentVersion": 1,
+        "kind": "render_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Button:ready-btn/Expr:1",
+        "executionContext": "PURE_RENDER",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { qty } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (qty.value));\n})",
+        "codeHash": "fnv1a64:c45d490c11555f23",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 135,
+          "endByte": 146,
+          "startLine": 5,
+          "startColumn": 76,
+          "endLine": 5,
+          "endColumn": 87
+        }
+      }
+    ],
+    "stateDeclarations": [
+      {
+        "stateDeclarationId": "state::block:ui-1::qty",
+        "name": "qty",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "stateIdentity": {
+          "tenantId": null,
+          "conversationId": "conv_sess_handover_07",
+          "messageId": "msg_handover_07",
+          "instanceId": "block:ui-1",
+          "stateNamespace": "conv_sess_handover_07::msg_handover_07::block:ui-1"
+        },
+        "initializerKind": "literal",
+        "initializerCode": "1",
+        "staticInitType": "number",
+        "serializable": true,
+        "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 34,
+          "endByte": 48,
+          "startLine": 3,
+          "startColumn": 7,
+          "endLine": 3,
+          "endColumn": 21
+        }
+      }
+    ],
+    "derivedDeclarations": [],
+    "eventHandlers": [
+      {
+        "eventId": "block:ui-1/Button:ready-btn:event:onClick",
+        "targetNodeId": "block:ui-1/Button:ready-btn",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "componentType": "Button",
+        "eventName": "onClick",
+        "handlerKind": "arrow_function",
+        "referencedFunctionName": null,
+        "deliveryMode": "discrete_barrier",
+        "payloadType": "void",
+        "transactional": true,
+        "rollbackOnException": true,
+        "fragmentId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+        "readyWhenFragmentIds": [
+          "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+          "frag::block:ui-1/js:1"
+        ],
+        "sourceSpan": {
+          "startByte": 78,
+          "endByte": 124,
+          "startLine": 5,
+          "startColumn": 25,
+          "endLine": 5,
+          "endColumn": 71
+        }
+      }
+    ],
+    "resources": [],
+    "componentInstructions": [
+      {
+        "nodeId": "doc/md:0",
+        "blockId": null,
+        "scopeId": "doc",
+        "parentNodeId": null,
+        "ordinalIndex": 0,
+        "instructionKind": "markdown",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 22,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 2,
+          "endColumn": 1
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Button:ready-btn",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": null,
+        "ordinalIndex": 2,
+        "instructionKind": "element",
+        "componentType": "Button",
+        "localKey": "ready-btn",
+        "props": [],
+        "events": [
+          {
+            "eventName": "onClick",
+            "eventId": "block:ui-1/Button:ready-btn:event:onClick",
+            "fragmentId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+            "deliveryMode": "discrete_barrier"
+          }
+        ],
+        "childNodeIds": [
+          "block:ui-1/Button:ready-btn/Text:0",
+          "block:ui-1/Button:ready-btn/Expr:1",
+          "block:ui-1/Button:ready-btn/Text:2"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 54,
+          "endByte": 156,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 97
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Button:ready-btn/Text:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Button:ready-btn",
+        "ordinalIndex": 0,
+        "instructionKind": "text",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 125,
+          "endByte": 135,
+          "startLine": 5,
+          "startColumn": 72,
+          "endLine": 5,
+          "endColumn": 76
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Button:ready-btn/Expr:1",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Button:ready-btn",
+        "ordinalIndex": 1,
+        "instructionKind": "expression",
+        "componentType": null,
+        "localKey": null,
+        "expressionFragmentId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 135,
+          "endByte": 146,
+          "startLine": 5,
+          "startColumn": 76,
+          "endLine": 5,
+          "endColumn": 87
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Button:ready-btn/Text:2",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Button:ready-btn",
+        "ordinalIndex": 2,
+        "instructionKind": "text",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 146,
+          "endByte": 147,
+          "startLine": 5,
+          "startColumn": 87,
+          "endLine": 5,
+          "endColumn": 88
+        }
+      },
+      {
+        "nodeId": "doc/md:3",
+        "blockId": null,
+        "scopeId": "doc",
+        "parentNodeId": null,
+        "ordinalIndex": 3,
+        "instructionKind": "markdown",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 156,
+          "endByte": 183,
+          "startLine": 5,
+          "startColumn": 97,
+          "endLine": 8,
+          "endColumn": 1
+        }
+      }
+    ],
+    "dependencies": [
+      {
+        "fromId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+        "toId": "state::block:ui-1::qty",
+        "kind": "reads_state"
+      },
+      {
+        "fromId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+        "toId": "state::block:ui-1::qty",
+        "kind": "reads_state"
+      }
+    ],
+    "runtimeValidations": [],
+    "sourceMappings": [
+      {
+        "targetId": "state::block:ui-1::qty",
+        "targetKind": "state",
+        "sourceSpan": {
+          "startByte": 34,
+          "endByte": 48,
+          "startLine": 3,
+          "startColumn": 7,
+          "endLine": 3,
+          "endColumn": 21
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/js:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 22,
+          "endByte": 53,
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 4
+        }
+      },
+      {
+        "targetId": "block:ui-1/Button:ready-btn:event:onClick",
+        "targetKind": "event",
+        "sourceSpan": {
+          "startByte": 78,
+          "endByte": 124,
+          "startLine": 5,
+          "startColumn": 25,
+          "endLine": 5,
+          "endColumn": 71
+        }
+      },
+      {
+        "targetId": "block:ui-1/Button:ready-btn",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 54,
+          "endByte": 128,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 73
+        }
+      }
+    ],
+    "hostBridgeContract": {
+      "allowedCapabilities": [
+        "readonly_catalog_snapshot",
+        "readonly_resource_prefetch",
+        "commerce_draft_intent"
+      ],
+      "directNetworkEgressAllowed": false,
+      "domAccessAllowed": false,
+      "directTransactionWriteAllowed": false
+    }
+  },
+  "patchEnvelopeCount": 5,
+  "sampleEnvelopes": [
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_07",
+      "sessionId": "sess_handover_07",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_07",
+        "messageId": "msg_handover_07",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+      },
+      "sequence": 1,
+      "baseRevision": 0,
+      "revision": 1,
+      "operations": [
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/md:0",
+            "nodeType": "Markdown",
+            "parentNodeId": null,
+            "index": 0,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 22,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 2,
+              "endColumn": 1
+            },
+            "initialText": "第一块已就绪：\n",
+            "containsFencedCode": false,
+            "containsInlineCode": false,
+            "escapedRawHtmlCount": 0
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/js:1",
+            "nodeType": "JavaScriptBlock",
+            "parentNodeId": null,
+            "index": 1,
+            "blockId": "block:ui-1",
+            "scopeKind": "block",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 22,
+              "endByte": 53,
+              "startLine": 2,
+              "startColumn": 1,
+              "endLine": 4,
+              "endColumn": 4
+            },
+            "jsBlockMeta": {
+              "blockScopeMode": "block",
+              "explicitBlockName": null,
+              "closed": true,
+              "rawCode": "const qty = state(1);\n",
+              "declarations": [
+                "qty"
+              ],
+              "stateDeclarations": [
+                {
+                  "type": "StateDeclaration",
+                  "name": "qty",
+                  "sourceSpan": {
+                    "startByte": 34,
+                    "endByte": 48,
+                    "startLine": 3,
+                    "startColumn": 7,
+                    "endLine": 3,
+                    "endColumn": 21
+                  },
+                  "completionStatus": "COMMITTED",
+                  "executionEligibility": "ELIGIBLE",
+                  "synthetic": false,
+                  "scope": {
+                    "scopeKind": "block",
+                    "scopeId": "block:ui-1",
+                    "parentScopeId": "doc"
+                  },
+                  "identity": {
+                    "nodeId": "block:ui-1/state:qty",
+                    "blockId": "block:ui-1",
+                    "parentScopePath": "block:ui-1",
+                    "localKey": "qty",
+                    "componentType": null,
+                    "stateDeclarationId": "state::block:ui-1::qty"
+                  },
+                  "diagnosticRefs": [],
+                  "initializerRaw": "1",
+                  "initializerKind": "literal",
+                  "serializable": true
+                }
+              ],
+              "derivedDeclarations": [],
+              "resourceReferences": [],
+              "helperFunctions": []
+            }
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/Button:2",
+            "nodeType": "JSXElement",
+            "parentNodeId": null,
+            "index": 2,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1",
+            "localKey": null,
+            "componentName": "Button",
+            "selfClosing": false,
+            "synthetic": false,
+            "syntheticAutoClosed": true,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 62,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 9
+            },
+            "attributes": [],
+            "events": []
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 64,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 64,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 5,
+            "endColumn": 11
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "ELIGIBLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 53,
+          "newlyCommittedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1"
+          ],
+          "pendingTailStartByte": 62,
+          "pendingTailKind": "JSX_UNCLOSED_OPEN_TAG"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [
+          {
+            "fragmentId": "frag::block:ui-1/js:1",
+            "fragmentVersion": 1,
+            "kind": "scope_logic",
+            "scopeId": "block:ui-1",
+            "blockId": "block:ui-1",
+            "targetNodeId": "block:ui-1/js:1",
+            "executionContext": "INITIALIZATION",
+            "readOnlyWriteBarrier": false,
+            "transactional": false,
+            "immutable": true,
+            "exportedSymbols": [
+              "qty"
+            ],
+            "requiredScopeIds": [
+              "doc",
+              "block:ui-1"
+            ],
+            "requiredFragmentIds": [],
+            "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const qty = __rt.ensureStateSlot(\"state::block:ui-1::qty\", () => (1), { initOnce: true });\n\n  __scope.exportSymbols({ qty });\n})",
+            "codeHash": "fnv1a64:b63c3906233fc3c0",
+            "syntaxVerifiedEs2022": true,
+            "sourceSpan": {
+              "startByte": 22,
+              "endByte": 53,
+              "startLine": 2,
+              "startColumn": 1,
+              "endLine": 4,
+              "endColumn": 4
+            }
+          }
+        ],
+        "retireFragmentIds": [],
+        "stateDeclarations": [
+          {
+            "stateDeclarationId": "state::block:ui-1::qty",
+            "name": "qty",
+            "scopeId": "block:ui-1",
+            "blockId": "block:ui-1",
+            "stateIdentity": {
+              "tenantId": null,
+              "conversationId": "conv_sess_handover_07",
+              "messageId": "msg_handover_07",
+              "instanceId": "block:ui-1",
+              "stateNamespace": "conv_sess_handover_07::msg_handover_07::block:ui-1"
+            },
+            "initializerKind": "literal",
+            "initializerCode": "1",
+            "staticInitType": "number",
+            "serializable": true,
+            "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+            "fragmentId": "frag::block:ui-1/js:1",
+            "sourceSpan": {
+              "startByte": 34,
+              "endByte": 48,
+              "startLine": 3,
+              "startColumn": 7,
+              "endLine": 3,
+              "endColumn": 21
+            }
+          }
+        ],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [
+          {
+            "nodeId": "doc/md:0",
+            "blockId": null,
+            "scopeId": "doc",
+            "parentNodeId": null,
+            "ordinalIndex": 0,
+            "instructionKind": "markdown",
+            "componentType": null,
+            "localKey": null,
+            "props": [],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 22,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 2,
+              "endColumn": 1
+            }
+          }
+        ],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": [
+          {
+            "targetId": "state::block:ui-1::qty",
+            "targetKind": "state",
+            "sourceSpan": {
+              "startByte": 34,
+              "endByte": 48,
+              "startLine": 3,
+              "startColumn": 7,
+              "endLine": 3,
+              "endColumn": 21
+            }
+          },
+          {
+            "targetId": "frag::block:ui-1/js:1",
+            "targetKind": "fragment",
+            "sourceSpan": {
+              "startByte": 22,
+              "endByte": 53,
+              "startLine": 2,
+              "startColumn": 1,
+              "endLine": 4,
+              "endColumn": 4
+            }
+          }
+        ]
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 2,
+            "diagnostic": {
+              "code": "IUI-I003",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 64,
+                "endByte": 64,
+                "startLine": 5,
+                "startColumn": 11,
+                "endLine": 5,
+                "endColumn": 11
+              },
+              "message": "Synthetically auto-closed incomplete opening tag <Button> during streaming",
+              "recoveryAction": "auto_close_preview",
+              "affectedBlock": "block:ui-1",
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [],
+        "nodeBindings": [
+          {
+            "nodeId": "doc/md:0",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "block:ui-1/js:1",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "block:ui-1/Button:2",
+            "diagnosticIds": [
+              2
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:1acd845f6504e400",
+      "metricsReference": {
+        "sequence": 1,
+        "inputBytesTotal": 64,
+        "deltaInputBytes": 64,
+        "operationCount": 4,
+        "patchComputeMs": 0.0032
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_07",
+      "sessionId": "sess_handover_07",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_07",
+        "messageId": "msg_handover_07",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+      },
+      "sequence": 2,
+      "baseRevision": 1,
+      "revision": 2,
+      "operations": [
+        {
+          "op": "REPLACE_EPHEMERAL",
+          "targetNodeId": "block:ui-1/Button:2",
+          "replacement": {
+            "nodeId": "block:ui-1/Button:ready-btn",
+            "nodeType": "JSXElement",
+            "parentNodeId": null,
+            "index": 2,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1",
+            "localKey": "ready-btn",
+            "componentName": "Button",
+            "selfClosing": false,
+            "synthetic": false,
+            "syntheticAutoClosed": true,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 77,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 24
+            },
+            "attributes": [],
+            "events": []
+          }
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Button:ready-btn",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "string",
+              "literalValue": "ready-btn",
+              "sourceSpan": {
+                "startByte": 62,
+                "endByte": 77,
+                "startLine": 5,
+                "startColumn": 9,
+                "endLine": 5,
+                "endColumn": 24
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Button:ready-btn:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Button:ready-btn",
+                "localKey": null,
+                "componentType": "Button",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "ELIGIBLE"
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Button:ready-btn",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "string",
+              "literalValue": "ready-btn",
+              "sourceSpan": {
+                "startByte": 62,
+                "endByte": 77,
+                "startLine": 5,
+                "startColumn": 9,
+                "endLine": 5,
+                "endColumn": 24
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Button:ready-btn:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Button:ready-btn",
+                "localKey": null,
+                "componentType": "Button",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [
+            {
+              "type": "EventBinding",
+              "eventName": "onClick",
+              "handlerKind": "arrow_function",
+              "expression": {
+                "type": "Expression",
+                "raw": "() => { qty.value = qty.value + 1; }",
+                "estreeKind": "ArrowFunctionExpression",
+                "referencedIdentifiers": [
+                  "qty"
+                ],
+                "containsJsx": false,
+                "sourceSpan": {
+                  "startByte": 78,
+                  "endByte": 124,
+                  "startLine": 5,
+                  "startColumn": 25,
+                  "endLine": 5,
+                  "endColumn": 71
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Button:ready-btn:eventExpr:onClick",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Button:ready-btn",
+                  "localKey": null,
+                  "componentType": null,
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              },
+              "sourceSpan": {
+                "startByte": 78,
+                "endByte": 124,
+                "startLine": 5,
+                "startColumn": 25,
+                "endLine": 5,
+                "endColumn": 71
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "ELIGIBLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Button:ready-btn:event:onClick",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Button:ready-btn",
+                "localKey": null,
+                "componentType": "Button",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "ELIGIBLE"
+        },
+        {
+          "op": "UPDATE_ATTRIBUTES",
+          "nodeId": "block:ui-1/Button:ready-btn",
+          "attributes": [
+            {
+              "type": "Attribute",
+              "name": "key",
+              "valueKind": "string",
+              "literalValue": "ready-btn",
+              "sourceSpan": {
+                "startByte": 62,
+                "endByte": 77,
+                "startLine": 5,
+                "startColumn": 9,
+                "endLine": 5,
+                "endColumn": 24
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "NOT_APPLICABLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Button:ready-btn:attr:key",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Button:ready-btn",
+                "localKey": null,
+                "componentType": "Button",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "events": [
+            {
+              "type": "EventBinding",
+              "eventName": "onClick",
+              "handlerKind": "arrow_function",
+              "expression": {
+                "type": "Expression",
+                "raw": "() => { qty.value = qty.value + 1; }",
+                "estreeKind": "ArrowFunctionExpression",
+                "referencedIdentifiers": [
+                  "qty"
+                ],
+                "containsJsx": false,
+                "sourceSpan": {
+                  "startByte": 78,
+                  "endByte": 124,
+                  "startLine": 5,
+                  "startColumn": 25,
+                  "endLine": 5,
+                  "endColumn": 71
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Button:ready-btn:eventExpr:onClick",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Button:ready-btn",
+                  "localKey": null,
+                  "componentType": null,
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              },
+              "sourceSpan": {
+                "startByte": 78,
+                "endByte": 124,
+                "startLine": 5,
+                "startColumn": 25,
+                "endLine": 5,
+                "endColumn": 71
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "ELIGIBLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Button:ready-btn:event:onClick",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Button:ready-btn",
+                "localKey": null,
+                "componentType": "Button",
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            }
+          ],
+          "completionStatus": "PREVIEWABLE",
+          "executionEligibility": "ELIGIBLE"
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/Button:ready-btn/Text:0",
+            "nodeType": "Text",
+            "parentNodeId": "block:ui-1/Button:ready-btn",
+            "index": 0,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1/Button:ready-btn",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 125,
+              "endByte": 128,
+              "startLine": 5,
+              "startColumn": 72,
+              "endLine": 5,
+              "endColumn": 73
+            },
+            "initialText": "已"
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 128,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 128,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 5,
+            "endColumn": 73
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "ELIGIBLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 53,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 54,
+          "pendingTailKind": "JSX_UNCLOSED_ELEMENT",
+          "firstFrameMilestones": {
+            "FIRST_INTERACTIVE_PROGRAM_READY": {
+              "reached": true,
+              "relMs": 1.4636,
+              "pushIndex": 2,
+              "byteOffset": 128,
+              "triggerNodeId": "block:ui-1/Button:ready-btn",
+              "verificationScope": "COMPILER_PROVEN"
+            }
+          }
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [
+          {
+            "fragmentId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+            "fragmentVersion": 1,
+            "kind": "event_handler",
+            "scopeId": "block:ui-1",
+            "blockId": "block:ui-1",
+            "targetNodeId": "block:ui-1/Button:ready-btn",
+            "executionContext": "EVENT_HANDLER",
+            "readOnlyWriteBarrier": false,
+            "transactional": true,
+            "immutable": true,
+            "exportedSymbols": [],
+            "requiredScopeIds": [
+              "doc",
+              "block:ui-1"
+            ],
+            "requiredFragmentIds": [
+              "frag::block:ui-1/js:1"
+            ],
+            "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { qty } = __blockScope.symbols;\n  return __rt.createEventTransaction(\"discrete_barrier\", (() => { qty.value = qty.value + 1; }));\n})",
+            "codeHash": "fnv1a64:c3f1fe221bf55904",
+            "syntaxVerifiedEs2022": true,
+            "sourceSpan": {
+              "startByte": 78,
+              "endByte": 124,
+              "startLine": 5,
+              "startColumn": 25,
+              "endLine": 5,
+              "endColumn": 71
+            }
+          }
+        ],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [
+          {
+            "eventId": "block:ui-1/Button:ready-btn:event:onClick",
+            "targetNodeId": "block:ui-1/Button:ready-btn",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "componentType": "Button",
+            "eventName": "onClick",
+            "handlerKind": "arrow_function",
+            "referencedFunctionName": null,
+            "deliveryMode": "discrete_barrier",
+            "payloadType": "void",
+            "transactional": true,
+            "rollbackOnException": true,
+            "fragmentId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+            "readyWhenFragmentIds": [
+              "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+              "frag::block:ui-1/js:1"
+            ],
+            "sourceSpan": {
+              "startByte": 78,
+              "endByte": 124,
+              "startLine": 5,
+              "startColumn": 25,
+              "endLine": 5,
+              "endColumn": 71
+            }
+          }
+        ],
+        "componentInstructions": [
+          {
+            "nodeId": "block:ui-1/Button:ready-btn",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "parentNodeId": null,
+            "ordinalIndex": 2,
+            "instructionKind": "element",
+            "componentType": "Button",
+            "localKey": "ready-btn",
+            "props": [],
+            "events": [
+              {
+                "eventName": "onClick",
+                "eventId": "block:ui-1/Button:ready-btn:event:onClick",
+                "fragmentId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+                "deliveryMode": "discrete_barrier"
+              }
+            ],
+            "childNodeIds": [],
+            "syntheticAutoClosed": true,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 128,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 73
+            }
+          }
+        ],
+        "dependencies": [
+          {
+            "fromId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+            "toId": "state::block:ui-1::qty",
+            "kind": "reads_state"
+          }
+        ],
+        "runtimeValidations": [],
+        "sourceMappings": [
+          {
+            "targetId": "block:ui-1/Button:ready-btn:event:onClick",
+            "targetKind": "event",
+            "sourceSpan": {
+              "startByte": 78,
+              "endByte": 124,
+              "startLine": 5,
+              "startColumn": 25,
+              "endLine": 5,
+              "endColumn": 71
+            }
+          },
+          {
+            "targetId": "block:ui-1/Button:ready-btn",
+            "targetKind": "component",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 128,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 73
+            }
+          }
+        ]
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 3,
+            "diagnostic": {
+              "code": "IUI-I003",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 128,
+                "endByte": 128,
+                "startLine": 5,
+                "startColumn": 73,
+                "endLine": 5,
+                "endColumn": 73
+              },
+              "message": "Synthetically auto-closed <Button> during streaming preview",
+              "recoveryAction": "auto_close_preview",
+              "affectedBlock": "block:ui-1",
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [
+          2
+        ],
+        "nodeBindings": [
+          {
+            "nodeId": "block:ui-1/Button:ready-btn",
+            "diagnosticIds": [
+              3
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:579bdfc42e79058e",
+      "metricsReference": {
+        "sequence": 2,
+        "inputBytesTotal": 128,
+        "deltaInputBytes": 64,
+        "operationCount": 6,
+        "patchComputeMs": 0.003
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_07",
+      "sessionId": "sess_handover_07",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_07",
+        "messageId": "msg_handover_07",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+      },
+      "sequence": 3,
+      "baseRevision": 2,
+      "revision": 3,
+      "operations": [
+        {
+          "op": "APPEND_TEXT",
+          "nodeId": "block:ui-1/Button:ready-btn/Text:0",
+          "deltaText": "就绪(",
+          "sourceSpan": {
+            "startByte": 125,
+            "endByte": 135,
+            "startLine": 5,
+            "startColumn": 72,
+            "endLine": 5,
+            "endColumn": 76
+          },
+          "completionStatus": "COMMITTED"
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/Button:ready-btn/Expr:1",
+            "nodeType": "Expression",
+            "parentNodeId": "block:ui-1/Button:ready-btn",
+            "index": 1,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1/Button:ready-btn",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 135,
+              "endByte": 146,
+              "startLine": 5,
+              "startColumn": 76,
+              "endLine": 5,
+              "endColumn": 87
+            },
+            "expressionMeta": {
+              "raw": "qty.value",
+              "estreeKind": "MemberExpression",
+              "referencedIdentifiers": [
+                "qty"
+              ],
+              "containsJsx": false
+            }
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-1/Button:ready-btn/Text:2",
+            "nodeType": "Text",
+            "parentNodeId": "block:ui-1/Button:ready-btn",
+            "index": 2,
+            "blockId": "block:ui-1",
+            "scopeKind": "jsx_local",
+            "scopeId": "block:ui-1",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-1/Button:ready-btn",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 146,
+              "endByte": 147,
+              "startLine": 5,
+              "startColumn": 87,
+              "endLine": 5,
+              "endColumn": 88
+            },
+            "initialText": ")"
+          }
+        },
+        {
+          "op": "CONFIRM_CLOSE",
+          "nodeId": "block:ui-1/Button:ready-btn",
+          "selfClosing": false,
+          "completionStatus": "COMMITTED",
+          "executionEligibility": "ELIGIBLE",
+          "sourceSpan": {
+            "startByte": 54,
+            "endByte": 156,
+            "startLine": 5,
+            "startColumn": 1,
+            "endLine": 5,
+            "endColumn": 97
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/md:3",
+            "nodeType": "Markdown",
+            "parentNodeId": null,
+            "index": 3,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 156,
+              "endByte": 183,
+              "startLine": 5,
+              "startColumn": 97,
+              "endLine": 8,
+              "endColumn": 1
+            },
+            "initialText": "\n\n第二块仍在生成：\n",
+            "containsFencedCode": false,
+            "containsInlineCode": false,
+            "escapedRawHtmlCount": 0
+          }
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "block:ui-2/js:4",
+            "nodeType": "JavaScriptBlock",
+            "parentNodeId": null,
+            "index": 4,
+            "blockId": "block:ui-2",
+            "scopeKind": "block",
+            "scopeId": "block:ui-2",
+            "parentScopeId": "doc",
+            "parentScopePath": "block:ui-2",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "PENDING",
+            "executionEligibility": "DEFERRED_INCOMPLETE",
+            "sourceSpan": {
+              "startByte": 183,
+              "endByte": 192,
+              "startLine": 8,
+              "startColumn": 1,
+              "endLine": 9,
+              "endColumn": 4
+            },
+            "jsBlockMeta": {
+              "blockScopeMode": "block",
+              "explicitBlockName": null,
+              "closed": false,
+              "rawCode": "con",
+              "declarations": [],
+              "stateDeclarations": [],
+              "derivedDeclarations": [],
+              "resourceReferences": [],
+              "helperFunctions": []
+            }
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 192,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 192,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 9,
+            "endColumn": 4
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 183,
+          "newlyCommittedNodeIds": [
+            "block:ui-1/Button:ready-btn",
+            "doc/md:3"
+          ],
+          "pendingTailStartByte": 183,
+          "pendingTailKind": "JS_UNCLOSED_BLOCK"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [
+          {
+            "fragmentId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+            "fragmentVersion": 1,
+            "kind": "render_expression",
+            "scopeId": "block:ui-1",
+            "blockId": "block:ui-1",
+            "targetNodeId": "block:ui-1/Button:ready-btn/Expr:1",
+            "executionContext": "PURE_RENDER",
+            "readOnlyWriteBarrier": true,
+            "transactional": false,
+            "immutable": true,
+            "exportedSymbols": [],
+            "requiredScopeIds": [
+              "doc",
+              "block:ui-1"
+            ],
+            "requiredFragmentIds": [
+              "frag::block:ui-1/js:1"
+            ],
+            "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { qty } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (qty.value));\n})",
+            "codeHash": "fnv1a64:c45d490c11555f23",
+            "syntaxVerifiedEs2022": true,
+            "sourceSpan": {
+              "startByte": 135,
+              "endByte": 146,
+              "startLine": 5,
+              "startColumn": 76,
+              "endLine": 5,
+              "endColumn": 87
+            }
+          }
+        ],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [
+          {
+            "nodeId": "block:ui-1/Button:ready-btn/Text:0",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "parentNodeId": "block:ui-1/Button:ready-btn",
+            "ordinalIndex": 0,
+            "instructionKind": "text",
+            "componentType": null,
+            "localKey": null,
+            "props": [],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 125,
+              "endByte": 135,
+              "startLine": 5,
+              "startColumn": 72,
+              "endLine": 5,
+              "endColumn": 76
+            }
+          },
+          {
+            "nodeId": "block:ui-1/Button:ready-btn/Expr:1",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "parentNodeId": "block:ui-1/Button:ready-btn",
+            "ordinalIndex": 1,
+            "instructionKind": "expression",
+            "componentType": null,
+            "localKey": null,
+            "expressionFragmentId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+            "props": [],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 135,
+              "endByte": 146,
+              "startLine": 5,
+              "startColumn": 76,
+              "endLine": 5,
+              "endColumn": 87
+            }
+          },
+          {
+            "nodeId": "block:ui-1/Button:ready-btn/Text:2",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "parentNodeId": "block:ui-1/Button:ready-btn",
+            "ordinalIndex": 2,
+            "instructionKind": "text",
+            "componentType": null,
+            "localKey": null,
+            "props": [],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 146,
+              "endByte": 147,
+              "startLine": 5,
+              "startColumn": 87,
+              "endLine": 5,
+              "endColumn": 88
+            }
+          },
+          {
+            "nodeId": "block:ui-1/Button:ready-btn",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "parentNodeId": null,
+            "ordinalIndex": 2,
+            "instructionKind": "element",
+            "componentType": "Button",
+            "localKey": "ready-btn",
+            "props": [],
+            "events": [
+              {
+                "eventName": "onClick",
+                "eventId": "block:ui-1/Button:ready-btn:event:onClick",
+                "fragmentId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+                "deliveryMode": "discrete_barrier"
+              }
+            ],
+            "childNodeIds": [
+              "block:ui-1/Button:ready-btn/Text:0",
+              "block:ui-1/Button:ready-btn/Expr:1",
+              "block:ui-1/Button:ready-btn/Text:2"
+            ],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 156,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 97
+            }
+          },
+          {
+            "nodeId": "doc/md:3",
+            "blockId": null,
+            "scopeId": "doc",
+            "parentNodeId": null,
+            "ordinalIndex": 3,
+            "instructionKind": "markdown",
+            "componentType": null,
+            "localKey": null,
+            "props": [],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 156,
+              "endByte": 183,
+              "startLine": 5,
+              "startColumn": 97,
+              "endLine": 8,
+              "endColumn": 1
+            }
+          }
+        ],
+        "dependencies": [
+          {
+            "fromId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+            "toId": "state::block:ui-1::qty",
+            "kind": "reads_state"
+          }
+        ],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 4,
+            "diagnostic": {
+              "code": "IUI-I004",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 183,
+                "endByte": 192,
+                "startLine": 8,
+                "startColumn": 1,
+                "endLine": 9,
+                "endColumn": 4
+              },
+              "message": "Incomplete JavaScript block (JS_UNCLOSED_BLOCK) while streaming; execution strictly deferred",
+              "recoveryAction": "defer_execution",
+              "affectedBlock": "block:ui-2",
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [
+          3
+        ],
+        "nodeBindings": [
+          {
+            "nodeId": "block:ui-1/Button:ready-btn/Expr:1",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "block:ui-1/Button:ready-btn",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "doc/md:3",
+            "diagnosticIds": []
+          },
+          {
+            "nodeId": "block:ui-2/js:4",
+            "diagnosticIds": [
+              4
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:4b689a02bfb27c92",
+      "metricsReference": {
+        "sequence": 3,
+        "inputBytesTotal": 192,
+        "deltaInputBytes": 64,
+        "operationCount": 7,
+        "patchComputeMs": 0.003
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_07",
+      "sessionId": "sess_handover_07",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_07",
+        "messageId": "msg_handover_07",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+      },
+      "sequence": 4,
+      "baseRevision": 3,
+      "revision": 4,
+      "operations": [
+        {
+          "op": "APPEND_TEXT",
+          "nodeId": "block:ui-2/js:4",
+          "deltaText": "st pendingPrice = state(99);\nfunction unfinishedCalc(x) {\n  retu",
+          "sourceSpan": {
+            "startByte": 183,
+            "endByte": 256,
+            "startLine": 8,
+            "startColumn": 1,
+            "endLine": 11,
+            "endColumn": 7
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 256,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 256,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 11,
+            "endColumn": 7
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 183,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 183,
+          "pendingTailKind": "JS_UNCLOSED_BLOCK"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 5,
+            "diagnostic": {
+              "code": "IUI-I004",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 183,
+                "endByte": 256,
+                "startLine": 8,
+                "startColumn": 1,
+                "endLine": 11,
+                "endColumn": 7
+              },
+              "message": "Incomplete JavaScript block (JS_UNCLOSED_BLOCK) while streaming; execution strictly deferred",
+              "recoveryAction": "defer_execution",
+              "affectedBlock": "block:ui-2",
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [
+          4
+        ],
+        "nodeBindings": [
+          {
+            "nodeId": "block:ui-2/js:4",
+            "diagnosticIds": [
+              5
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:20aa4da1f0404bb4",
+      "metricsReference": {
+        "sequence": 4,
+        "inputBytesTotal": 256,
+        "deltaInputBytes": 64,
+        "operationCount": 2,
+        "patchComputeMs": 0.0023
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_07",
+      "sessionId": "sess_handover_07",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_sess_handover_07",
+        "messageId": "msg_handover_07",
+        "instanceId": "doc",
+        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+      },
+      "sequence": 5,
+      "baseRevision": 4,
+      "revision": 5,
+      "operations": [
+        {
+          "op": "APPEND_TEXT",
+          "nodeId": "block:ui-2/js:4",
+          "deltaText": "rn x * ",
+          "sourceSpan": {
+            "startByte": 183,
+            "endByte": 263,
+            "startLine": 8,
+            "startColumn": 1,
+            "endLine": 11,
+            "endColumn": 14
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 263,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 263,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 11,
+            "endColumn": 14
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "DEFERRED_INCOMPLETE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 183,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 183,
+          "pendingTailKind": "JS_UNCLOSED_BLOCK"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 6,
+            "diagnostic": {
+              "code": "IUI-I004",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 183,
+                "endByte": 263,
+                "startLine": 8,
+                "startColumn": 1,
+                "endLine": 11,
+                "endColumn": 14
+              },
+              "message": "Incomplete JavaScript block (JS_UNCLOSED_BLOCK) while streaming; execution strictly deferred",
+              "recoveryAction": "defer_execution",
+              "affectedBlock": "block:ui-2",
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [
+          5
+        ],
+        "nodeBindings": [
+          {
+            "nodeId": "block:ui-2/js:4",
+            "diagnosticIds": [
+              6
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:16c896a097dfb071",
+      "metricsReference": {
+        "sequence": 5,
+        "inputBytesTotal": 263,
+        "deltaInputBytes": 7,
+        "operationCount": 2,
+        "patchComputeMs": 0.0015
+      }
+    }
+  ],
+  "canonicalReplayedAst": {
+    "type": "Document",
+    "specVersion": "1.0.0",
+    "astSchemaVersion": "1.0.0",
+    "sourceMeta": {
+      "totalBytes": 263,
+      "hasBom": false,
+      "lineEndingStyle": "lf",
+      "streamTermination": "STREAMING"
+    },
+    "sourceSpan": {
+      "startByte": 0,
+      "endByte": 263,
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 11,
+      "endColumn": 14
+    },
+    "completionStatus": "PREVIEWABLE",
+    "executionEligibility": "DEFERRED_INCOMPLETE",
+    "synthetic": false,
+    "scope": {
+      "scopeKind": "document",
+      "scopeId": "doc",
+      "parentScopeId": null,
+      "declaredSymbols": []
+    },
+    "identity": {
+      "nodeId": "doc",
+      "blockId": null,
+      "parentScopePath": "",
+      "localKey": null,
+      "componentType": null,
+      "stateDeclarationId": null
+    },
+    "commitBoundary": {
+      "committedByteOffset": 183,
+      "committedNodeIds": [
+        "doc/md:0",
+        "block:ui-1/js:1",
+        "block:ui-1/Button:ready-btn",
+        "doc/md:3"
+      ],
+      "pendingTailStartByte": 183,
+      "pendingTailKind": "JS_UNCLOSED_BLOCK"
+    },
+    "children": [
+      {
+        "type": "Markdown",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 22,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 2,
+          "endColumn": 1
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "document",
+          "scopeId": "doc",
+          "parentScopeId": null
+        },
+        "identity": {
+          "nodeId": "doc/md:0",
+          "blockId": null,
+          "parentScopePath": "doc",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "raw": "第一块已就绪：\n",
+        "containsFencedCode": false,
+        "containsInlineCode": false,
+        "escapedRawHtmlCount": 0
+      },
+      {
+        "type": "JavaScriptBlock",
+        "sourceSpan": {
+          "startByte": 22,
+          "endByte": 53,
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 4
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "block",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc",
+          "declaredSymbols": [
+            "qty"
+          ]
+        },
+        "identity": {
+          "nodeId": "block:ui-1/js:1",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "blockScopeMode": "block",
+        "explicitBlockName": null,
+        "closed": true,
+        "rawCode": "const qty = state(1);\n",
+        "declarations": [
+          "qty"
+        ],
+        "stateDeclarations": [
+          {
+            "type": "StateDeclaration",
+            "name": "qty",
+            "sourceSpan": {
+              "startByte": 34,
+              "endByte": 48,
+              "startLine": 3,
+              "startColumn": 7,
+              "endLine": 3,
+              "endColumn": 21
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/state:qty",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "qty",
+              "componentType": null,
+              "stateDeclarationId": "state::block:ui-1::qty"
+            },
+            "diagnosticRefs": [],
+            "initializerRaw": "1",
+            "initializerKind": "literal",
+            "serializable": true
+          }
+        ],
+        "derivedDeclarations": [],
+        "resourceReferences": [],
+        "helperFunctions": []
+      },
+      {
+        "type": "JSXElement",
+        "componentName": "Button",
+        "selfClosing": false,
+        "syntheticAutoClosed": false,
+        "attributes": [
+          {
+            "type": "Attribute",
+            "name": "key",
+            "valueKind": "string",
+            "literalValue": "ready-btn",
+            "sourceSpan": {
+              "startByte": 62,
+              "endByte": 77,
+              "startLine": 5,
+              "startColumn": 9,
+              "endLine": 5,
+              "endColumn": 24
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Button:ready-btn:attr:key",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Button:ready-btn",
+              "localKey": null,
+              "componentType": "Button",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "events": [
+          {
+            "type": "EventBinding",
+            "eventName": "onClick",
+            "handlerKind": "arrow_function",
+            "expression": {
+              "type": "Expression",
+              "raw": "() => { qty.value = qty.value + 1; }",
+              "estreeKind": "ArrowFunctionExpression",
+              "referencedIdentifiers": [
+                "qty"
+              ],
+              "containsJsx": false,
+              "sourceSpan": {
+                "startByte": 78,
+                "endByte": 124,
+                "startLine": 5,
+                "startColumn": 25,
+                "endLine": 5,
+                "endColumn": 71
+              },
+              "completionStatus": "COMMITTED",
+              "executionEligibility": "ELIGIBLE",
+              "synthetic": false,
+              "scope": {
+                "scopeKind": "jsx_local",
+                "scopeId": "block:ui-1",
+                "parentScopeId": "doc"
+              },
+              "identity": {
+                "nodeId": "block:ui-1/Button:ready-btn:eventExpr:onClick",
+                "blockId": "block:ui-1",
+                "parentScopePath": "block:ui-1/Button:ready-btn",
+                "localKey": null,
+                "componentType": null,
+                "stateDeclarationId": null
+              },
+              "diagnosticRefs": []
+            },
+            "sourceSpan": {
+              "startByte": 78,
+              "endByte": 124,
+              "startLine": 5,
+              "startColumn": 25,
+              "endLine": 5,
+              "endColumn": 71
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Button:ready-btn:event:onClick",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Button:ready-btn",
+              "localKey": null,
+              "componentType": "Button",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "children": [
+          {
+            "type": "Text",
+            "value": "已就绪(",
+            "sourceSpan": {
+              "startByte": 125,
+              "endByte": 135,
+              "startLine": 5,
+              "startColumn": 72,
+              "endLine": 5,
+              "endColumn": 76
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Button:ready-btn/Text:0",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Button:ready-btn",
+              "localKey": null,
+              "componentType": null,
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          },
+          {
+            "type": "Expression",
+            "raw": "qty.value",
+            "estreeKind": "MemberExpression",
+            "referencedIdentifiers": [
+              "qty"
+            ],
+            "containsJsx": false,
+            "sourceSpan": {
+              "startByte": 135,
+              "endByte": 146,
+              "startLine": 5,
+              "startColumn": 76,
+              "endLine": 5,
+              "endColumn": 87
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Button:ready-btn/Expr:1",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Button:ready-btn",
+              "localKey": null,
+              "componentType": null,
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          },
+          {
+            "type": "Text",
+            "value": ")",
+            "sourceSpan": {
+              "startByte": 146,
+              "endByte": 147,
+              "startLine": 5,
+              "startColumn": 87,
+              "endLine": 5,
+              "endColumn": 88
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Button:ready-btn/Text:2",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Button:ready-btn",
+              "localKey": null,
+              "componentType": null,
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "sourceSpan": {
+          "startByte": 54,
+          "endByte": 156,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 97
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "jsx_local",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc"
+        },
+        "identity": {
+          "nodeId": "block:ui-1/Button:ready-btn",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": "ready-btn",
+          "componentType": "Button",
+          "stateDeclarationId": null,
+          "stateIdentityTemplate": {
+            "instanceId": "block:ui-1",
+            "stateNamespaceSuffix": "block:ui-1/Button:ready-btn"
+          }
+        },
+        "diagnosticRefs": []
+      },
+      {
+        "type": "Markdown",
+        "sourceSpan": {
+          "startByte": 156,
+          "endByte": 183,
+          "startLine": 5,
+          "startColumn": 97,
+          "endLine": 8,
+          "endColumn": 1
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "document",
+          "scopeId": "doc",
+          "parentScopeId": null
+        },
+        "identity": {
+          "nodeId": "doc/md:3",
+          "blockId": null,
+          "parentScopePath": "doc",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "raw": "\n\n第二块仍在生成：\n",
+        "containsFencedCode": false,
+        "containsInlineCode": false,
+        "escapedRawHtmlCount": 0
+      },
+      {
+        "type": "JavaScriptBlock",
+        "sourceSpan": {
+          "startByte": 183,
+          "endByte": 263,
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 11,
+          "endColumn": 14
+        },
+        "completionStatus": "PENDING",
+        "executionEligibility": "DEFERRED_INCOMPLETE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "block",
+          "scopeId": "block:ui-2",
+          "parentScopeId": "doc",
+          "declaredSymbols": []
+        },
+        "identity": {
+          "nodeId": "block:ui-2/js:4",
+          "blockId": "block:ui-2",
+          "parentScopePath": "block:ui-2",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [
+          0
+        ],
+        "blockScopeMode": "block",
+        "explicitBlockName": null,
+        "closed": false,
+        "rawCode": "const pendingPrice = state(99);\nfunction unfinishedCalc(x) {\n  return x * ",
+        "declarations": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "resourceReferences": [],
+        "helperFunctions": []
+      }
+    ],
+    "diagnostics": [
+      {
+        "code": "IUI-I004",
+        "severity": "info",
+        "category": "streaming",
+        "sourceSpan": {
+          "startByte": 183,
+          "endByte": 263,
+          "startLine": 8,
+          "startColumn": 1,
+          "endLine": 11,
+          "endColumn": 14
+        },
+        "message": "Incomplete JavaScript block (JS_UNCLOSED_BLOCK) while streaming; execution strictly deferred",
+        "recoveryAction": "defer_execution",
+        "affectedBlock": "block:ui-2",
+        "recoverable": true
+      }
+    ],
+    "diagnosticRefs": [
+      0
+    ],
+    "resourcePrefetchPlan": []
+  }
+}
