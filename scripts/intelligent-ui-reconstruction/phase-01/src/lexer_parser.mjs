@@ -411,6 +411,38 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
               diagnosticRefs: diagRefs,
             };
           }
+        } else if (isStreaming && i >= N) {
+          // PENDING_SCOPE_VALUE: stream ended right after "scope=" or "block=" awaiting quoted value
+          pendingTailKind = 'JS_UNCLOSED_BLOCK';
+          pendingTailStartByte = sourceBuffer.startByteOf(startIdx);
+          diagRefs.push(
+            addDiag({
+              code: 'IUI-I004',
+              severity: 'info',
+              category: 'streaming',
+              sourceSpan: sourceBuffer.spanFromIndices(startIdx, N),
+              message: 'Incomplete :::js header attribute awaiting quoted value while streaming; execution deferred',
+              recoveryAction: 'defer_execution',
+              affectedBlock: null,
+              recoverable: true,
+            }),
+          );
+          return {
+            kind: 'JavaScriptBlock',
+            startIdx,
+            endIdx: N,
+            bodyStartIdx: N,
+            bodyEndIdx: N,
+            sourceSpan: sourceBuffer.spanFromIndices(startIdx, N),
+            blockScopeMode: scopeMode,
+            explicitBlockName,
+            closed: false,
+            headerInvalid: false,
+            lexicalBoundaryState: 'PENDING_SCOPE_VALUE',
+            rawCode: '',
+            unclosedReason: 'JS_UNCLOSED_BLOCK',
+            diagnosticRefs: diagRefs,
+          };
         } else {
           headerInvalid = true;
           diagRefs.push(
@@ -427,6 +459,42 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
           );
           break;
         }
+      } else if (
+        isStreaming &&
+        i < N &&
+        ('scope='.startsWith(sourceBuffer.sliceText(i, N)) || 'block='.startsWith(sourceBuffer.sliceText(i, N)))
+      ) {
+        // PENDING_BLOCK_HEADER: partial "scope" / "block" header attribute name at end of streaming prefix
+        pendingTailKind = 'JS_UNCLOSED_BLOCK';
+        pendingTailStartByte = sourceBuffer.startByteOf(startIdx);
+        diagRefs.push(
+          addDiag({
+            code: 'IUI-I004',
+            severity: 'info',
+            category: 'streaming',
+            sourceSpan: sourceBuffer.spanFromIndices(startIdx, N),
+            message: 'Incomplete :::js block header token while streaming; execution deferred',
+            recoveryAction: 'defer_execution',
+            affectedBlock: null,
+            recoverable: true,
+          }),
+        );
+        return {
+          kind: 'JavaScriptBlock',
+          startIdx,
+          endIdx: N,
+          bodyStartIdx: N,
+          bodyEndIdx: N,
+          sourceSpan: sourceBuffer.spanFromIndices(startIdx, N),
+          blockScopeMode: scopeMode,
+          explicitBlockName,
+          closed: false,
+          headerInvalid: false,
+          lexicalBoundaryState: 'PENDING_BLOCK_HEADER',
+          rawCode: '',
+          unclosedReason: 'JS_UNCLOSED_BLOCK',
+          diagnosticRefs: diagRefs,
+        };
       } else {
         // Inline JS body begins right after horizontal whitespace (zero-newline support!)
         i = wsStart + 1;
@@ -761,6 +829,14 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
           break;
         }
         if (matchStr(i, '</')) {
+          if (isStreaming && i + 2 >= N) {
+            // PENDING_CLOSING_TAG: stream split right after "</" before ">" of "</>"
+            syntheticAutoClosed = true;
+            pendingTailKind = 'JSX_UNCLOSED_ELEMENT';
+            pendingTailStartByte = sourceBuffer.startByteOf(i);
+            i = N;
+            break;
+          }
           // Unexpected closing tag inside fragment
           let k = i + 2;
           while (k < N && sourceBuffer.charAt(k) !== '>') k += 1;
@@ -841,6 +917,37 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
     while (i < N && isIdentPart(sourceBuffer.charAt(i))) i += 1;
     const componentName = sourceBuffer.sliceText(nameStart, i);
 
+    // P01-01 Lexical Boundary Confirmation:
+    // If stream ends immediately after identifier characters with NO terminating delimiter
+    // (whitespace, "/", or ">"), the component name is IDENTIFIER_IN_PROGRESS and MUST NOT
+    // trigger premature unknown-component (IUI-E203) rejection.
+    if (isStreaming && i >= N) {
+      if (pendingTailKind === 'NONE') {
+        pendingTailKind = 'JSX_UNCLOSED_OPEN_TAG';
+        pendingTailStartByte = sourceBuffer.startByteOf(startIdx);
+      }
+      const span = sourceBuffer.spanFromIndices(startIdx, N);
+      const dIdx = addDiag({
+        code: 'IUI-I003',
+        severity: 'info',
+        category: 'streaming',
+        sourceSpan: span,
+        message: `Component identifier "<${componentName}" is still in progress while streaming (IDENTIFIER_IN_PROGRESS)`,
+        recoveryAction: 'hold_pending',
+        affectedBlock: null,
+        recoverable: true,
+      });
+      return {
+        kind: 'PendingNode',
+        pendingKind: 'JSX_UNCLOSED_OPEN_TAG',
+        lexicalBoundaryState: 'IDENTIFIER_IN_PROGRESS',
+        startIdx,
+        endIdx: N,
+        sourceSpan: span,
+        diagnosticRefs: [dIdx],
+      };
+    }
+
     const attrs = [];
     const seenPropNames = new Set();
     let selfClosing = false;
@@ -857,6 +964,14 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
         selfClosing = true;
         openTagClosed = true;
         i += 2;
+        break;
+      }
+      // P01-01 PENDING_SELF_CLOSE: trailing "/" at end of STREAMING chunk awaits ">"
+      if (isStreaming && sourceBuffer.charAt(i) === '/' && i + 1 >= N) {
+        openTagUnclosedKind = 'JSX_UNCLOSED_OPEN_TAG';
+        pendingTailKind = 'JSX_UNCLOSED_OPEN_TAG';
+        pendingTailStartByte = sourceBuffer.startByteOf(i);
+        i = N;
         break;
       }
       if (sourceBuffer.charAt(i) === '>') {
@@ -932,12 +1047,16 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
       while (afterName < N && isWhitespace(sourceBuffer.charAt(afterName))) afterName += 1;
 
       if (afterName >= N && isStreaming) {
-        // Could still be typing "=..." or prop name itself! Do NOT fabricate a boolean shorthand while streaming if at EOF!
+        // ATTRIBUTE_NAME_IN_PROGRESS: do NOT fabricate boolean shorthand or reject incomplete prop name at EOF!
         openTagUnclosedKind = 'JSX_UNCLOSED_OPEN_TAG';
         pendingTailKind = 'JSX_UNCLOSED_OPEN_TAG';
         pendingTailStartByte = sourceBuffer.startByteOf(propStart);
         i = N;
         break;
+      }
+      // Also handle `<Tag attr /` (pending self-close immediately following a boolean shorthand prop)
+      if (isStreaming && afterName < N && sourceBuffer.charAt(afterName) === '/' && afterName + 1 >= N) {
+        // propName IS complete before whitespace+/; check if it's a boolean prop, then hold '/' as PENDING_SELF_CLOSE
       }
 
       let valueKind = 'boolean_shorthand';
@@ -1319,6 +1438,7 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
           node: {
             kind: 'PendingNode',
             pendingKind: 'DELIMITER_PREFIX',
+            lexicalBoundaryState: 'PENDING_DELIMITER',
             startIdx: idx,
             endIdx: N,
             sourceSpan: sourceBuffer.spanFromIndices(idx, N),
@@ -1375,6 +1495,30 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
           stopParent: false,
         };
       }
+      // Stray raw '<' inside JSX children (not '<>', not '<Upper', not '<lower', not streaming EOF)
+      const dIdx = addDiag({
+        code: 'IUI-E101',
+        severity: 'error',
+        category: 'syntax',
+        sourceSpan: sourceBuffer.spanFromIndices(idx, idx + 1),
+        message: 'Unexpected raw "<" inside JSX children (use {\'<\'} expression instead)',
+        recoveryAction: 'isolate_node',
+        affectedBlock: null,
+        recoverable: true,
+      });
+      return {
+        node: {
+          kind: 'ErrorNode',
+          errorCode: 'IUI-E101',
+          recoveryAction: 'isolate_node',
+          startIdx: idx,
+          endIdx: idx + 1,
+          sourceSpan: sourceBuffer.spanFromIndices(idx, idx + 1),
+          diagnosticRefs: [dIdx],
+        },
+        nextIdx: idx + 1,
+        stopParent: false,
+      };
     }
 
     // JSX expression container { ... } or comment {/* ... */}
@@ -1608,6 +1752,7 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
       rawItems.push({
         kind: 'PendingNode',
         pendingKind: 'DELIMITER_PREFIX',
+        lexicalBoundaryState: 'PENDING_DELIMITER',
         startIdx: pos,
         endIdx: N,
         sourceSpan: span,
@@ -1785,6 +1930,7 @@ export function parseDocumentStructure(sourceBuffer, options = {}) {
     rawItems.push({
       kind: 'PendingNode',
       pendingKind: 'UTF8_INCOMPLETE_SEQUENCE',
+      lexicalBoundaryState: 'UTF8_INCOMPLETE_SEQUENCE',
       startIdx: N,
       endIdx: N,
       sourceSpan: span,

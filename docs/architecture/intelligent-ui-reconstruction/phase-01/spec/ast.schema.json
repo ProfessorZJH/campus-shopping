@@ -520,6 +520,10 @@
           "type": "string",
           "enum": ["string", "boolean_shorthand", "expression", "pending"]
         },
+        "staticTypeStatus": {
+          "type": "string",
+          "enum": ["STATIC_VALID", "STATIC_INVALID", "RUNTIME_VALIDATION_REQUIRED", "NOT_APPLICABLE"]
+        },
         "literalValue": { "type": ["string", "number", "boolean", "null"] },
         "expression": { "$ref": "#/$defs/ExpressionNode" },
         "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
@@ -681,6 +685,20 @@
             "JSX_UNCLOSED_OPEN_TAG",
             "JSX_UNCLOSED_ATTR_STRING",
             "JSX_UNCLOSED_EXPRESSION"
+          ]
+        },
+        "lexicalBoundaryState": {
+          "type": "string",
+          "enum": [
+            "IDENTIFIER_IN_PROGRESS",
+            "ATTRIBUTE_NAME_IN_PROGRESS",
+            "ATTRIBUTE_VALUE_IN_PROGRESS",
+            "PENDING_SELF_CLOSE",
+            "PENDING_CLOSING_TAG",
+            "PENDING_BLOCK_HEADER",
+            "PENDING_SCOPE_VALUE",
+            "PENDING_DELIMITER",
+            "UTF8_INCOMPLETE_SEQUENCE"
           ]
         },
         "sourceSpan": { "$ref": "#/$defs/SourceSpan" },

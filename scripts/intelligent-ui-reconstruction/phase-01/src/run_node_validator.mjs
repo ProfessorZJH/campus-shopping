@@ -6,10 +6,15 @@
  * 2. Validates all 12 complex examples across all 5 UTF-8 byte chunking strategies.
  * 3. Validates all step-by-step streaming golden prefix progressions (including raw UTF-8 mid-byte splits).
  * 4. Validates all 126 conformance corpus cases against corpus-case.schema.json,
+ *    verifies EVERY declared normative assertion field (zero unconsumed fields),
+ *    explicitly checks prefix + continuation === input (string & UTF-8 bytes) and parses
+ *    [prefix, continuation] to verify final AST equivalence,
+ *    independently derives actual recovery mode from AST + diagnostics (never trusting expectedRecovery.mode),
+ *    verifies actual preserved healthy committed blocks on recovery cases,
  *    runs every case across all 5 chunking strategies (asserting byte-identical canonical AST),
- *    runs intermediate streaming prefix + continuation checks on all streaming cases,
  *    and validates every emitted AST against ast.schema.json.
- * 5. Never mutates golden fixtures; exits non-zero on ANY failed assertion.
+ * 5. Emits results/node_validation_report.json AND results/assertion-field-coverage-report.json.
+ * 6. Never mutates golden fixtures; exits non-zero on ANY failed assertion or unconsumed normative field.
  */
 
 import fs from 'node:fs';
@@ -20,14 +25,150 @@ import addFormats from 'ajv-formats';
 
 import { generateAllFiveChunkings } from './chunkers.mjs';
 import { analyzeDocument, SPEC_DIR } from './static_analyzer.mjs';
+import { buildReportMeta, PHASE01_DOCS_DIR, REPO_ROOT_DIR, RESULTS_DIR } from './report_meta.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const PHASE01_SCRIPTS_DIR = path.resolve(__dirname, '..');
-const REPO_ROOT_DIR = path.resolve(PHASE01_SCRIPTS_DIR, '..', '..', '..');
-const PHASE01_DOCS_DIR = path.resolve(SPEC_DIR, '..');
-const RESULTS_DIR = path.join(PHASE01_SCRIPTS_DIR, 'results');
-const INTERMEDIATE_DIR = path.join(REPO_ROOT_DIR, 'var', 'verify', 'phase-01');
+const DEFAULT_INTERMEDIATE_DIR = path.join(REPO_ROOT_DIR, 'var', 'verify', 'phase-01');
+
+// Explicit classification of non-assertion corpus schema fields (verified separately or informational)
+const NON_NORMATIVE_FIELD_CLASSIFICATION = Object.freeze({
+  id: { classification: 'identifier', consumer: 'verifyCorpusMetadata (unique ID check)' },
+  category: { classification: 'input_definition', consumer: 'runFullNodeValidation (routing & category counts)' },
+  coverageTags: { classification: 'coverage_metadata', consumer: 'verify_cross_language.py (34-tag coverage gate)' },
+  description: { classification: 'informational', consumer: 'informational_only' },
+  input: { classification: 'input_definition', consumer: 'runFullNodeValidation (parser input across 5 chunkings)' },
+  streamTermination: { classification: 'input_definition', consumer: 'analyzeDocument(options.streamTermination)' },
+  resourceLimitsOverride: { classification: 'input_definition', consumer: 'analyzeDocument(options.resourceLimits)' },
+  'resourceLimitsOverride.maxDocumentBytes': { classification: 'input_definition', consumer: 'analyzeDocument(options.resourceLimits)' },
+  'resourceLimitsOverride.maxJsxDepth': { classification: 'input_definition', consumer: 'analyzeDocument(options.resourceLimits)' },
+  'resourceLimitsOverride.maxAstNodes': { classification: 'input_definition', consumer: 'analyzeDocument(options.resourceLimits)' },
+  'resourceLimitsOverride.maxTopLevelBlocks': { classification: 'input_definition', consumer: 'analyzeDocument(options.resourceLimits)' },
+  specVersion: { classification: 'schema_metadata', consumer: 'Ajv + Python Draft202012Validator (const 1.0.0)' },
+});
+
+const FIELD_MUTATION_EVIDENCE = Object.freeze({
+  expectedStatus: ['MUT-14', 'MUT-20'],
+  expectedDiagnostics: ['MUT-14', 'MUT-16'],
+  'expectedDiagnostics[].code': ['MUT-16'],
+  'expectedDiagnostics[].severity': ['MUT-16'],
+  'expectedDiagnostics[].minCount': ['MUT-16'],
+  'expectedDiagnostics[].recoverable': ['MUT-14'],
+  'expectedAstAssertions.topLevelTypes': ['MUT-06'],
+  'expectedAstAssertions.uiBlockCount': ['MUT-05', 'MUT-06', 'MUT-11'],
+  'expectedAstAssertions.jsBlockCount': ['MUT-27'],
+  'expectedAstAssertions.markdownCount': ['MUT-06'],
+  'expectedAstAssertions.stateNames': ['MUT-08'],
+  'expectedAstAssertions.derivedNames': ['MUT-34'],
+  'expectedAstAssertions.resourceKinds': ['MUT-14'],
+  'expectedAstAssertions.componentNames': ['MUT-02'],
+  'expectedAstAssertions.allJsExecutionEligibility': ['MUT-10'],
+  'expectedAstAssertions.hasSyntheticAutoClose': ['MUT-15'],
+  'expectedAstAssertions.distinctBlockScopeCount': ['MUT-09'],
+  'expectedAstAssertions.documentScopeSymbols': ['MUT-09'],
+  'expectedSourceSpans.totalBytes': ['MUT-12'],
+  'expectedSourceSpans.firstNodeStartByte': ['MUT-07'],
+  'expectedSourceSpans.lastNodeEndByte': ['MUT-07'],
+  'expectedSourceSpans.hasBom': ['MUT-12'],
+  'expectedSourceSpans.lineEndingStyle': ['MUT-12'],
+  'expectedCommitBoundary.minCommittedNodes': ['MUT-20', 'MUT-30'],
+  'expectedCommitBoundary.maxCommittedNodes': ['MUT-30'],
+  'expectedCommitBoundary.pendingTailKind': ['MUT-30'],
+  'expectedRecovery.mode': ['MUT-25', 'E2E-MUT-RECOVERY'],
+  'expectedRecovery.preservedCommittedBlocksMin': ['MUT-20', 'MUT-29'],
+  prefix: ['MUT-23', 'MUT-24'],
+  continuation: ['MUT-23', 'MUT-24', 'E2E-MUT-CONTINUATION'],
+  'intermediateExpectation.status': ['MUT-15'],
+  'intermediateExpectation.pendingTailKind': ['MUT-30'],
+  'intermediateExpectation.jsExecutionForbidden': ['MUT-10'],
+  'intermediateExpectation.hasSyntheticAutoClose': ['MUT-15'],
+  'intermediateExpectation.minCommittedNodes': ['MUT-30'],
+  'intermediateExpectation.diagnosticCodes': ['MUT-16'],
+  'finalExpectation.status': ['MUT-23'],
+  'finalExpectation.pendingTailKind': ['MUT-30'],
+  'finalExpectation.hasSyntheticAutoClose': ['MUT-15'],
+  'finalExpectation.identityPreservedForPreviewedNodes': ['MUT-28'],
+  'finalExpectation.uiBlockCount': ['MUT-26'],
+  'finalExpectation.jsBlockCount': ['MUT-27'],
+});
+
+export class AssertionFieldTracker {
+  constructor() {
+    this.declaredCounts = new Map();
+    this.checkedCounts = new Map();
+    this.consumers = new Map();
+  }
+
+  recordDeclarations(caseDef) {
+    const visit = (obj, prefix) => {
+      if (!obj || typeof obj !== 'object') return;
+      for (const [k, v] of Object.entries(obj)) {
+        const p = prefix ? `${prefix}.${k}` : k;
+        if (Array.isArray(v)) {
+          this.declaredCounts.set(p, (this.declaredCounts.get(p) || 0) + 1);
+          if (p === 'expectedDiagnostics') {
+            for (const item of v) {
+              if (item && typeof item === 'object') {
+                for (const dk of Object.keys(item)) {
+                  const dp = `expectedDiagnostics[].${dk}`;
+                  this.declaredCounts.set(dp, (this.declaredCounts.get(dp) || 0) + 1);
+                }
+              }
+            }
+          }
+        } else if (v !== null && typeof v === 'object') {
+          visit(v, p);
+        } else {
+          this.declaredCounts.set(p, (this.declaredCounts.get(p) || 0) + 1);
+        }
+      }
+    };
+    visit(caseDef, '');
+  }
+
+  consume(fieldPath, consumerName) {
+    this.checkedCounts.set(fieldPath, (this.checkedCounts.get(fieldPath) || 0) + 1);
+    if (!this.consumers.has(fieldPath)) {
+      this.consumers.set(fieldPath, new Set());
+    }
+    this.consumers.get(fieldPath).add(consumerName);
+  }
+
+  buildReport() {
+    const entries = [];
+    let unconsumedNormativeCount = 0;
+    const allPaths = Array.from(new Set([...this.declaredCounts.keys(), ...this.checkedCounts.keys()])).sort();
+
+    for (const fp of allPaths) {
+      const declared = this.declaredCounts.get(fp) || 0;
+      const checked = this.checkedCounts.get(fp) || 0;
+      const nonNorm = NON_NORMATIVE_FIELD_CLASSIFICATION[fp];
+      const classification = nonNorm ? nonNorm.classification : 'normative_assertion';
+      const consumerList = nonNorm
+        ? [nonNorm.consumer]
+        : Array.from(this.consumers.get(fp) || []);
+      const unconsumed = classification === 'normative_assertion' && declared > 0 && checked === 0;
+      if (unconsumed) unconsumedNormativeCount += 1;
+      entries.push({
+        fieldPath: fp,
+        classification,
+        declaredInCases: declared,
+        actualCheckCount: checked,
+        consumers: consumerList,
+        unconsumed,
+        mutationCoverage: FIELD_MUTATION_EVIDENCE[fp] || [],
+      });
+    }
+
+    return {
+      totalFieldPathsObserved: entries.length,
+      normativeFieldPaths: entries.filter((e) => e.classification === 'normative_assertion').length,
+      nonNormativeFieldPaths: entries.filter((e) => e.classification !== 'normative_assertion').length,
+      unconsumedNormativeCount,
+      unconsumedNormativeFields: entries.filter((e) => e.unconsumed).map((e) => e.fieldPath),
+      fields: entries,
+    };
+  }
+}
 
 export function createValidators() {
   const ajv = new Ajv2020({ allErrors: true, strict: false });
@@ -44,6 +185,59 @@ export function createValidators() {
     validateCorpusCase: ajv.compile(corpusSchema),
     validateDiagnostic: ajv.compile(diagSchema),
   };
+}
+
+/**
+ * Independently derives the actual recovery mode purely from actual AST nodes & diagnostics.
+ * NEVER reads caseDef.expectedRecovery.mode!
+ */
+export function deriveActualRecoveryMode(finalDoc, prefixDoc = null) {
+  const diags = finalDoc.diagnostics || [];
+  // 1. Unrecoverable whole-document rejection (e.g., maxDocumentBytes IUI-E504)
+  if (diags.some((d) => d.recoveryAction === 'reject_document' || d.recoverable === false)) {
+    return 'whole_document_reject';
+  }
+  // 2. Local error / block / node isolation (any error diagnostic or ErrorNode)
+  if (
+    diags.some((d) => d.severity === 'error') ||
+    (finalDoc.children || []).some((c) => c.type === 'ErrorNode')
+  ) {
+    return 'local_block_isolation';
+  }
+  // 3. Benign raw HTML escaped in Markdown (IUI-W101 / escapedRawHtmlCount > 0)
+  if (
+    diags.some((d) => d.code === 'IUI-W101') ||
+    (finalDoc.children || []).some((c) => c.type === 'Markdown' && (c.escapedRawHtmlCount || 0) > 0)
+  ) {
+    return 'escape_raw_html';
+  }
+  // 4. Streaming preview progression resolved cleanly without errors
+  if (prefixDoc !== null) {
+    const hadStreamingState =
+      prefixDoc.sourceMeta?.streamTermination === 'STREAMING' &&
+      (prefixDoc.completionStatus === 'PENDING' ||
+        prefixDoc.completionStatus === 'PREVIEWABLE' ||
+        prefixDoc.commitBoundary?.pendingTailKind !== 'NONE' ||
+        (prefixDoc.diagnostics || []).some((d) => d.severity === 'info') ||
+        (prefixDoc.sourceMeta?.totalBytes ?? 0) < (finalDoc.sourceMeta?.totalBytes ?? 0));
+    if (hadStreamingState) {
+      return 'streaming_preview';
+    }
+  }
+  // 5. Clean complete document with no recovery needed
+  return 'none';
+}
+
+export function getHealthyCommittedTopLevelNodes(doc) {
+  const committedSet = new Set(doc.commitBoundary?.committedNodeIds || []);
+  return (doc.children || []).filter(
+    (c) =>
+      c.completionStatus === 'COMMITTED' &&
+      c.type !== 'ErrorNode' &&
+      c.type !== 'PendingNode' &&
+      c.executionEligibility !== 'BLOCKED_INVALID' &&
+      committedSet.has(c.identity?.nodeId),
+  );
 }
 
 export function collectAstSummary(doc) {
@@ -188,16 +382,21 @@ export function checkSpanInvariants(doc, rawInputStr = null) {
   return errs;
 }
 
-export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null) {
+export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null, tracker = null, stitchedDoc = null) {
   const failures = [];
   const summary = collectAstSummary(doc);
+  const mark = (fieldPath, consumer = 'verifyCaseAgainstExpectations') => {
+    if (tracker) tracker.consume(fieldPath, consumer);
+  };
 
   // 1. Expected Document status
+  mark('expectedStatus');
   if (doc.completionStatus !== caseDef.expectedStatus) {
     failures.push(`status mismatch: expected=${caseDef.expectedStatus} actual=${doc.completionStatus}`);
   }
 
-  // 2. Expected Diagnostics
+  // 2. Expected Diagnostics (code, severity, minCount, recoverable, valid span & affectedBlock)
+  mark('expectedDiagnostics');
   const expectedDiags = caseDef.expectedDiagnostics || [];
   if (expectedDiags.length === 0) {
     const unexpectedErrors = doc.diagnostics.filter((d) => d.severity === 'error');
@@ -206,63 +405,104 @@ export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null) {
     }
   } else {
     for (const exp of expectedDiags) {
+      mark('expectedDiagnostics[].code');
+      mark('expectedDiagnostics[].severity');
       const matched = doc.diagnostics.filter((d) => d.code === exp.code && d.severity === exp.severity);
       const minCount = exp.minCount || 1;
+      if (typeof exp.minCount === 'number') mark('expectedDiagnostics[].minCount');
       if (matched.length < minCount) {
         failures.push(
           `missing diagnostic ${exp.code} (${exp.severity}, minCount=${minCount}); actual=${JSON.stringify(doc.diagnostics.map((d) => d.code))}`,
         );
       }
-      if (typeof exp.recoverable === 'boolean' && matched.some((d) => d.recoverable !== exp.recoverable)) {
-        failures.push(`diagnostic ${exp.code} recoverable flag mismatch (expected ${exp.recoverable})`);
+      if (typeof exp.recoverable === 'boolean') {
+        mark('expectedDiagnostics[].recoverable');
+        if (matched.some((d) => d.recoverable !== exp.recoverable)) {
+          failures.push(`diagnostic ${exp.code} recoverable flag mismatch (expected ${exp.recoverable})`);
+        }
+      }
+      // Verify every matched diagnostic carries valid byte span and well-formed affectedBlock
+      for (const m of matched) {
+        if (!m.sourceSpan || m.sourceSpan.startByte < 0 || m.sourceSpan.endByte < m.sourceSpan.startByte || m.sourceSpan.endByte > doc.sourceMeta.totalBytes) {
+          failures.push(`diagnostic ${m.code} has invalid sourceSpan`);
+        }
+        if (['component', 'state', 'scope'].includes(m.category) && !m.affectedBlock) {
+          failures.push(`diagnostic ${m.code} (${m.category}) missing affectedBlock`);
+        }
       }
     }
   }
 
   // 3. Expected AST Assertions
   const a = caseDef.expectedAstAssertions || {};
-  if (a.topLevelTypes && JSON.stringify(summary.topLevelTypes) !== JSON.stringify(a.topLevelTypes)) {
-    failures.push(`topLevelTypes mismatch: expected=${JSON.stringify(a.topLevelTypes)} actual=${JSON.stringify(summary.topLevelTypes)}`);
+  if (a.topLevelTypes !== undefined) {
+    mark('expectedAstAssertions.topLevelTypes');
+    if (JSON.stringify(summary.topLevelTypes) !== JSON.stringify(a.topLevelTypes)) {
+      failures.push(`topLevelTypes mismatch: expected=${JSON.stringify(a.topLevelTypes)} actual=${JSON.stringify(summary.topLevelTypes)}`);
+    }
   }
-  if (typeof a.uiBlockCount === 'number' && summary.uiBlockCount !== a.uiBlockCount) {
-    failures.push(`uiBlockCount mismatch: expected=${a.uiBlockCount} actual=${summary.uiBlockCount}`);
+  if (typeof a.uiBlockCount === 'number') {
+    mark('expectedAstAssertions.uiBlockCount');
+    if (summary.uiBlockCount !== a.uiBlockCount) {
+      failures.push(`uiBlockCount mismatch: expected=${a.uiBlockCount} actual=${summary.uiBlockCount}`);
+    }
   }
-  if (typeof a.jsBlockCount === 'number' && summary.jsBlockCount !== a.jsBlockCount) {
-    failures.push(`jsBlockCount mismatch: expected=${a.jsBlockCount} actual=${summary.jsBlockCount}`);
+  if (typeof a.jsBlockCount === 'number') {
+    mark('expectedAstAssertions.jsBlockCount');
+    if (summary.jsBlockCount !== a.jsBlockCount) {
+      failures.push(`jsBlockCount mismatch: expected=${a.jsBlockCount} actual=${summary.jsBlockCount}`);
+    }
   }
-  if (typeof a.markdownCount === 'number' && summary.markdownCount !== a.markdownCount) {
-    failures.push(`markdownCount mismatch: expected=${a.markdownCount} actual=${summary.markdownCount}`);
+  if (typeof a.markdownCount === 'number') {
+    mark('expectedAstAssertions.markdownCount');
+    if (summary.markdownCount !== a.markdownCount) {
+      failures.push(`markdownCount mismatch: expected=${a.markdownCount} actual=${summary.markdownCount}`);
+    }
   }
-  if (a.stateNames) {
+  if (a.stateNames !== undefined) {
+    mark('expectedAstAssertions.stateNames');
     for (const s of a.stateNames) {
       if (!summary.stateNames.includes(s)) failures.push(`missing state declaration "${s}" (actual=${JSON.stringify(summary.stateNames)})`);
     }
   }
-  if (a.derivedNames) {
+  if (a.derivedNames !== undefined) {
+    mark('expectedAstAssertions.derivedNames');
     for (const d of a.derivedNames) {
       if (!summary.derivedNames.includes(d)) failures.push(`missing derived declaration "${d}" (actual=${JSON.stringify(summary.derivedNames)})`);
     }
   }
-  if (a.resourceKinds) {
+  if (a.resourceKinds !== undefined) {
+    mark('expectedAstAssertions.resourceKinds');
     for (const r of a.resourceKinds) {
       if (!summary.resourceKinds.includes(r)) failures.push(`missing resource kind "${r}" (actual=${JSON.stringify(summary.resourceKinds)})`);
     }
   }
-  if (a.componentNames) {
+  if (a.componentNames !== undefined) {
+    mark('expectedAstAssertions.componentNames');
     for (const c of a.componentNames) {
       if (!summary.componentNames.includes(c)) failures.push(`missing component "${c}" (actual=${JSON.stringify(summary.componentNames)})`);
     }
   }
-  if (a.allJsExecutionEligibility && JSON.stringify(summary.allJsExecutionEligibility) !== JSON.stringify(a.allJsExecutionEligibility)) {
-    failures.push(`allJsExecutionEligibility mismatch: expected=${JSON.stringify(a.allJsExecutionEligibility)} actual=${JSON.stringify(summary.allJsExecutionEligibility)}`);
+  if (a.allJsExecutionEligibility !== undefined) {
+    mark('expectedAstAssertions.allJsExecutionEligibility');
+    if (JSON.stringify(summary.allJsExecutionEligibility) !== JSON.stringify(a.allJsExecutionEligibility)) {
+      failures.push(`allJsExecutionEligibility mismatch: expected=${JSON.stringify(a.allJsExecutionEligibility)} actual=${JSON.stringify(summary.allJsExecutionEligibility)}`);
+    }
   }
-  if (typeof a.hasSyntheticAutoClose === 'boolean' && summary.hasSyntheticAutoClose !== a.hasSyntheticAutoClose) {
-    failures.push(`hasSyntheticAutoClose mismatch: expected=${a.hasSyntheticAutoClose} actual=${summary.hasSyntheticAutoClose}`);
+  if (typeof a.hasSyntheticAutoClose === 'boolean') {
+    mark('expectedAstAssertions.hasSyntheticAutoClose');
+    if (summary.hasSyntheticAutoClose !== a.hasSyntheticAutoClose) {
+      failures.push(`hasSyntheticAutoClose mismatch: expected=${a.hasSyntheticAutoClose} actual=${summary.hasSyntheticAutoClose}`);
+    }
   }
-  if (typeof a.distinctBlockScopeCount === 'number' && summary.distinctBlockScopeCount !== a.distinctBlockScopeCount) {
-    failures.push(`distinctBlockScopeCount mismatch: expected=${a.distinctBlockScopeCount} actual=${summary.distinctBlockScopeCount}`);
+  if (typeof a.distinctBlockScopeCount === 'number') {
+    mark('expectedAstAssertions.distinctBlockScopeCount');
+    if (summary.distinctBlockScopeCount !== a.distinctBlockScopeCount) {
+      failures.push(`distinctBlockScopeCount mismatch: expected=${a.distinctBlockScopeCount} actual=${summary.distinctBlockScopeCount}`);
+    }
   }
-  if (a.documentScopeSymbols) {
+  if (a.documentScopeSymbols !== undefined) {
+    mark('expectedAstAssertions.documentScopeSymbols');
     for (const sym of a.documentScopeSymbols) {
       if (!summary.documentScopeSymbols.includes(sym)) {
         failures.push(`missing document-scope symbol "${sym}" (actual=${JSON.stringify(summary.documentScopeSymbols)})`);
@@ -273,51 +513,121 @@ export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null) {
   // 4. Source Spans
   const sp = caseDef.expectedSourceSpans;
   if (sp) {
+    mark('expectedSourceSpans.totalBytes');
     if (doc.sourceMeta.totalBytes !== sp.totalBytes) {
       failures.push(`totalBytes mismatch: expected=${sp.totalBytes} actual=${doc.sourceMeta.totalBytes}`);
     }
-    if (typeof sp.hasBom === 'boolean' && doc.sourceMeta.hasBom !== sp.hasBom) {
-      failures.push(`hasBom mismatch: expected=${sp.hasBom} actual=${doc.sourceMeta.hasBom}`);
+    if (typeof sp.hasBom === 'boolean') {
+      mark('expectedSourceSpans.hasBom');
+      if (doc.sourceMeta.hasBom !== sp.hasBom) {
+        failures.push(`hasBom mismatch: expected=${sp.hasBom} actual=${doc.sourceMeta.hasBom}`);
+      }
     }
-    if (sp.lineEndingStyle && doc.sourceMeta.lineEndingStyle !== sp.lineEndingStyle) {
-      failures.push(`lineEndingStyle mismatch: expected=${sp.lineEndingStyle} actual=${doc.sourceMeta.lineEndingStyle}`);
+    if (sp.lineEndingStyle !== undefined) {
+      mark('expectedSourceSpans.lineEndingStyle');
+      if (doc.sourceMeta.lineEndingStyle !== sp.lineEndingStyle) {
+        failures.push(`lineEndingStyle mismatch: expected=${sp.lineEndingStyle} actual=${doc.sourceMeta.lineEndingStyle}`);
+      }
     }
-    if (typeof sp.firstNodeStartByte === 'number' && doc.children[0]?.sourceSpan.startByte !== sp.firstNodeStartByte) {
-      failures.push(`firstNodeStartByte mismatch: expected=${sp.firstNodeStartByte} actual=${doc.children[0]?.sourceSpan.startByte}`);
+    if (typeof sp.firstNodeStartByte === 'number') {
+      mark('expectedSourceSpans.firstNodeStartByte');
+      if (doc.children[0]?.sourceSpan.startByte !== sp.firstNodeStartByte) {
+        failures.push(`firstNodeStartByte mismatch: expected=${sp.firstNodeStartByte} actual=${doc.children[0]?.sourceSpan.startByte}`);
+      }
+    }
+    if (typeof sp.lastNodeEndByte === 'number') {
+      mark('expectedSourceSpans.lastNodeEndByte');
+      const lastChild = doc.children[doc.children.length - 1];
+      if (lastChild?.sourceSpan.endByte !== sp.lastNodeEndByte) {
+        failures.push(`lastNodeEndByte mismatch: expected=${sp.lastNodeEndByte} actual=${lastChild?.sourceSpan.endByte}`);
+      }
     }
   }
 
-  // 5. Commit Boundary & Recovery
+  // 5. Commit Boundary & Independent Recovery Mode Verification (P01-03)
   const cb = caseDef.expectedCommitBoundary;
   if (cb) {
+    mark('expectedCommitBoundary.minCommittedNodes');
     if (doc.commitBoundary.committedNodeIds.length < cb.minCommittedNodes) {
       failures.push(`committedNodeIds count ${doc.commitBoundary.committedNodeIds.length} < minCommittedNodes ${cb.minCommittedNodes}`);
     }
+    if (typeof cb.maxCommittedNodes === 'number') {
+      mark('expectedCommitBoundary.maxCommittedNodes');
+      if (doc.commitBoundary.committedNodeIds.length > cb.maxCommittedNodes) {
+        failures.push(`committedNodeIds count ${doc.commitBoundary.committedNodeIds.length} > maxCommittedNodes ${cb.maxCommittedNodes}`);
+      }
+    }
+    mark('expectedCommitBoundary.pendingTailKind');
     if (doc.commitBoundary.pendingTailKind !== cb.pendingTailKind) {
       failures.push(`pendingTailKind mismatch: expected=${cb.pendingTailKind} actual=${doc.commitBoundary.pendingTailKind}`);
     }
   }
-  if (caseDef.expectedRecovery?.preservedCommittedBlocksMin) {
-    if (doc.commitBoundary.committedNodeIds.length < caseDef.expectedRecovery.preservedCommittedBlocksMin) {
+
+  if (caseDef.expectedRecovery) {
+    mark('expectedRecovery.mode', 'deriveActualRecoveryMode');
+    const actualRecoveryMode = deriveActualRecoveryMode(doc, prefixDoc);
+    if (actualRecoveryMode !== caseDef.expectedRecovery.mode) {
       failures.push(
-        `recovery preserved committed blocks ${doc.commitBoundary.committedNodeIds.length} < ${caseDef.expectedRecovery.preservedCommittedBlocksMin}`,
+        `expectedRecovery.mode mismatch: expected=${caseDef.expectedRecovery.mode} actual=${actualRecoveryMode}`,
       );
+    }
+    if (typeof caseDef.expectedRecovery.preservedCommittedBlocksMin === 'number') {
+      mark('expectedRecovery.preservedCommittedBlocksMin', 'getHealthyCommittedTopLevelNodes');
+      const healthyNodes = getHealthyCommittedTopLevelNodes(doc);
+      if (healthyNodes.length < caseDef.expectedRecovery.preservedCommittedBlocksMin) {
+        failures.push(
+          `recovery preserved healthy committed nodes ${healthyNodes.length} < ${caseDef.expectedRecovery.preservedCommittedBlocksMin}`,
+        );
+      }
     }
   }
 
-  // 6. Streaming intermediate + continuation identity check
+  // 6. Streaming prefix + continuation verification (P01-03)
+  if (caseDef.category === 'streaming_prefix') {
+    mark('prefix', 'verifyStreamingPrefixAndContinuation');
+    mark('continuation', 'verifyStreamingPrefixAndContinuation');
+    if (typeof caseDef.prefix !== 'string' || typeof caseDef.continuation !== 'string') {
+      failures.push('[streaming] missing string prefix or continuation field');
+    } else {
+      const combinedStr = caseDef.prefix + caseDef.continuation;
+      if (combinedStr !== caseDef.input) {
+        failures.push(
+          `[continuation] prefix + continuation !== input (combinedLen=${combinedStr.length}, inputLen=${caseDef.input.length})`,
+        );
+      }
+      const combinedBytes = Buffer.concat([
+        Buffer.from(caseDef.prefix, 'utf8'),
+        Buffer.from(caseDef.continuation, 'utf8'),
+      ]);
+      const inputBytes = Buffer.from(caseDef.input, 'utf8');
+      if (!combinedBytes.equals(inputBytes)) {
+        failures.push(
+          `[continuation] UTF-8 bytes of prefix + continuation !== input (${combinedBytes.length}B vs ${inputBytes.length}B)`,
+        );
+      }
+      if (stitchedDoc && JSON.stringify(stitchedDoc) !== JSON.stringify(doc)) {
+        failures.push('[continuation] AST parsed from [prefix, continuation] diverged from canonical input AST');
+      }
+    }
+  }
+
   if (prefixDoc && caseDef.intermediateExpectation && caseDef.finalExpectation) {
     const ie = caseDef.intermediateExpectation;
     const fe = caseDef.finalExpectation;
     const pSummary = collectAstSummary(prefixDoc);
+    const finalTargetDoc = stitchedDoc || doc;
+    const finalSummary = collectAstSummary(finalTargetDoc);
+
+    mark('intermediateExpectation.status');
     if (prefixDoc.completionStatus !== ie.status) {
       failures.push(`[prefix] status mismatch: expected=${ie.status} actual=${prefixDoc.completionStatus}`);
     }
+    mark('intermediateExpectation.pendingTailKind');
     if (prefixDoc.commitBoundary.pendingTailKind !== ie.pendingTailKind) {
       failures.push(`[prefix] pendingTailKind mismatch: expected=${ie.pendingTailKind} actual=${prefixDoc.commitBoundary.pendingTailKind}`);
     }
+    mark('intermediateExpectation.jsExecutionForbidden');
     if (ie.jsExecutionForbidden) {
-      // Check that incomplete tail/JS is NEVER ELIGIBLE
       const unclosedJsEligible = prefixDoc.children.some(
         (c) => c.type === 'JavaScriptBlock' && !c.closed && c.executionEligibility === 'ELIGIBLE',
       );
@@ -328,46 +638,74 @@ export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null) {
         failures.push('[prefix] expected overall executionEligibility != ELIGIBLE while JS/expr incomplete');
       }
     }
-    if (typeof ie.hasSyntheticAutoClose === 'boolean' && pSummary.hasSyntheticAutoClose !== ie.hasSyntheticAutoClose) {
-      failures.push(`[prefix] hasSyntheticAutoClose mismatch: expected=${ie.hasSyntheticAutoClose} actual=${pSummary.hasSyntheticAutoClose}`);
+    if (typeof ie.hasSyntheticAutoClose === 'boolean') {
+      mark('intermediateExpectation.hasSyntheticAutoClose');
+      if (pSummary.hasSyntheticAutoClose !== ie.hasSyntheticAutoClose) {
+        failures.push(`[prefix] hasSyntheticAutoClose mismatch: expected=${ie.hasSyntheticAutoClose} actual=${pSummary.hasSyntheticAutoClose}`);
+      }
     }
-    if (typeof ie.minCommittedNodes === 'number' && prefixDoc.commitBoundary.committedNodeIds.length < ie.minCommittedNodes) {
-      failures.push(`[prefix] committedNodes ${prefixDoc.commitBoundary.committedNodeIds.length} < ${ie.minCommittedNodes}`);
+    if (typeof ie.minCommittedNodes === 'number') {
+      mark('intermediateExpectation.minCommittedNodes');
+      if (prefixDoc.commitBoundary.committedNodeIds.length < ie.minCommittedNodes) {
+        failures.push(`[prefix] committedNodes ${prefixDoc.commitBoundary.committedNodeIds.length} < ${ie.minCommittedNodes}`);
+      }
     }
-    for (const code of ie.diagnosticCodes || []) {
-      if (!prefixDoc.diagnostics.some((d) => d.code === code)) {
-        failures.push(`[prefix] missing expected diagnostic ${code} (actual=${JSON.stringify(prefixDoc.diagnostics.map((d) => d.code))})`);
+    if (ie.diagnosticCodes !== undefined) {
+      mark('intermediateExpectation.diagnosticCodes');
+      for (const code of ie.diagnosticCodes || []) {
+        if (!prefixDoc.diagnostics.some((d) => d.code === code)) {
+          failures.push(`[prefix] missing expected diagnostic ${code} (actual=${JSON.stringify(prefixDoc.diagnostics.map((d) => d.code))})`);
+        }
       }
     }
 
-    // Final expectation checks
-    if (doc.completionStatus !== fe.status) {
-      failures.push(`[final] status mismatch: expected=${fe.status} actual=${doc.completionStatus}`);
+    // Final expectation checks (evaluated against stitched [prefix, continuation] AST!)
+    mark('finalExpectation.status');
+    if (finalTargetDoc.completionStatus !== fe.status) {
+      failures.push(`[final] status mismatch: expected=${fe.status} actual=${finalTargetDoc.completionStatus}`);
     }
-    if (doc.commitBoundary.pendingTailKind !== fe.pendingTailKind) {
-      failures.push(`[final] pendingTailKind mismatch: expected=${fe.pendingTailKind} actual=${doc.commitBoundary.pendingTailKind}`);
+    mark('finalExpectation.pendingTailKind');
+    if (finalTargetDoc.commitBoundary.pendingTailKind !== fe.pendingTailKind) {
+      failures.push(`[final] pendingTailKind mismatch: expected=${fe.pendingTailKind} actual=${finalTargetDoc.commitBoundary.pendingTailKind}`);
     }
-    if (typeof fe.hasSyntheticAutoClose === 'boolean' && summary.hasSyntheticAutoClose !== fe.hasSyntheticAutoClose) {
-      failures.push(`[final] hasSyntheticAutoClose mismatch: expected=${fe.hasSyntheticAutoClose} actual=${summary.hasSyntheticAutoClose}`);
+    if (typeof fe.hasSyntheticAutoClose === 'boolean') {
+      mark('finalExpectation.hasSyntheticAutoClose');
+      if (finalSummary.hasSyntheticAutoClose !== fe.hasSyntheticAutoClose) {
+        failures.push(`[final] hasSyntheticAutoClose mismatch: expected=${fe.hasSyntheticAutoClose} actual=${finalSummary.hasSyntheticAutoClose}`);
+      }
     }
-    if (fe.identityPreservedForPreviewedNodes) {
-      // Every JSXElement previewed in prefix MUST keep the exact same identity.nodeId in final doc!
-      const collectJsxIds = (nodes) => {
-        const ids = [];
-        const walk = (n) => {
-          if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
-            ids.push(n.identity.nodeId);
-            for (const ch of n.children || []) walk(ch);
-          }
+    if (typeof fe.uiBlockCount === 'number') {
+      mark('finalExpectation.uiBlockCount');
+      if (finalSummary.uiBlockCount !== fe.uiBlockCount) {
+        failures.push(`[final] uiBlockCount mismatch: expected=${fe.uiBlockCount} actual=${finalSummary.uiBlockCount}`);
+      }
+    }
+    if (typeof fe.jsBlockCount === 'number') {
+      mark('finalExpectation.jsBlockCount');
+      if (finalSummary.jsBlockCount !== fe.jsBlockCount) {
+        failures.push(`[final] jsBlockCount mismatch: expected=${fe.jsBlockCount} actual=${finalSummary.jsBlockCount}`);
+      }
+    }
+    if (typeof fe.identityPreservedForPreviewedNodes === 'boolean') {
+      mark('finalExpectation.identityPreservedForPreviewedNodes');
+      if (fe.identityPreservedForPreviewedNodes) {
+        const collectJsxIds = (nodes) => {
+          const ids = [];
+          const walk = (n) => {
+            if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
+              ids.push(n.identity.nodeId);
+              for (const ch of n.children || []) walk(ch);
+            }
+          };
+          for (const n of nodes) walk(n);
+          return ids;
         };
-        for (const n of nodes) walk(n);
-        return ids;
-      };
-      const preIds = collectJsxIds(prefixDoc.children);
-      const finIds = new Set(collectJsxIds(doc.children));
-      for (const pid of preIds) {
-        if (!finIds.has(pid)) {
-          failures.push(`[identity] previewed JSX nodeId "${pid}" changed or disappeared upon stream completion!`);
+        const preIds = collectJsxIds(prefixDoc.children);
+        const finIds = new Set(collectJsxIds(finalTargetDoc.children));
+        for (const pid of preIds) {
+          if (!finIds.has(pid)) {
+            failures.push(`[identity] previewed JSX nodeId "${pid}" changed or disappeared upon stream completion!`);
+          }
         }
       }
     }
@@ -376,11 +714,18 @@ export function verifyCaseAgainstExpectations(caseDef, doc, prefixDoc = null) {
   return failures;
 }
 
-export function runFullNodeValidation() {
+export function runFullNodeValidation(options = {}) {
+  const corpusPath =
+    options.corpusPath || path.join(PHASE01_DOCS_DIR, 'fixtures', 'conformance-corpus.json');
+  const resultsDir = options.resultsDir || RESULTS_DIR;
+  const intermediateDir = options.intermediateDir || DEFAULT_INTERMEDIATE_DIR;
+
   const validators = createValidators();
+  const tracker = new AssertionFieldTracker();
   const report = {
-    specVersion: '1.0.0',
+    ...buildReportMeta('node scripts/intelligent-ui-reconstruction/phase-01/src/run_node_validator.mjs'),
     validatorRuntime: `node ${process.version}`,
+    corpusPathUsed: path.relative(REPO_ROOT_DIR, corpusPath).replace(/\\/g, '/'),
     schemaValidation: {},
     examplesValidation: { total: 0, passed: 0, failed: 0, chunkVariantsChecked: 0, details: [] },
     goldenPrefixesValidation: { totalSteps: 0, passedSteps: 0, failedSteps: 0, details: [] },
@@ -392,11 +737,13 @@ export function runFullNodeValidation() {
       passedBaseCases: 0,
       failedBaseCases: 0,
       chunkVariantsChecked: 0,
+      continuationStitchedRunsChecked: 0,
       chunkInvarianceFailures: 0,
       astSchemaFailures: 0,
       spanInvariantFailures: 0,
       failures: [],
     },
+    assertionFieldCoverageSummary: null,
     allPassed: false,
   };
 
@@ -547,7 +894,6 @@ export function runFullNodeValidation() {
     for (const bs of prog.byteSplitSteps || []) {
       report.goldenPrefixesValidation.totalSteps += 1;
       const rawBytes = Uint8Array.from(Buffer.from(bs.hexBytes, 'hex'));
-      // Feed 1 byte at a time to test true streaming UTF-8 byte boundary holdback
       const singleByteChunks = Array.from(rawBytes, (b) => new Uint8Array([b]));
       const ast = analyzeDocument(singleByteChunks, { streamTermination: bs.streamTermination });
       const errs = [];
@@ -579,10 +925,8 @@ export function runFullNodeValidation() {
     }
   }
 
-  // 4. Validate 126-case conformance corpus across all 5 chunkings
-  const corpusDoc = JSON.parse(
-    fs.readFileSync(path.join(PHASE01_DOCS_DIR, 'fixtures', 'conformance-corpus.json'), 'utf8'),
-  );
+  // 4. Validate 126-case conformance corpus across all 5 chunkings + full assertion consumption
+  const corpusDoc = JSON.parse(fs.readFileSync(corpusPath, 'utf8'));
   const canonicalAstBundle = {
     specVersion: '1.0.0',
     examples: exampleAsts,
@@ -591,6 +935,7 @@ export function runFullNodeValidation() {
   };
 
   for (const c of corpusDoc.cases) {
+    tracker.recordDeclarations(c);
     report.corpusValidation.totalBaseCases += 1;
     if (c.category === 'valid_complete') report.corpusValidation.validComplete += 1;
     else if (c.category === 'invalid_complete') report.corpusValidation.invalidComplete += 1;
@@ -634,8 +979,9 @@ export function runFullNodeValidation() {
       caseErrs.push(...spanErrs);
     }
 
-    // Intermediate prefix check for streaming_prefix cases (also verified across 5 chunkings!)
+    // Intermediate prefix check + REAL stitched [prefix, continuation] parse for streaming_prefix cases!
     let prefixAst = null;
+    let stitchedAst = null;
     if (c.category === 'streaming_prefix') {
       const pChunkings = generateAllFiveChunkings(c.prefix);
       let pCanonical = null;
@@ -662,10 +1008,17 @@ export function runFullNodeValidation() {
         report.corpusValidation.spanInvariantFailures += pSpanErrs.length;
         caseErrs.push(...pSpanErrs.map((e) => `[prefix] ${e}`));
       }
+      // Explicitly construct full stream from prefix + continuation as two real byte chunks!
+      if (typeof c.prefix === 'string' && typeof c.continuation === 'string') {
+        const prefixBuf = new Uint8Array(Buffer.from(c.prefix, 'utf8'));
+        const contBuf = new Uint8Array(Buffer.from(c.continuation, 'utf8'));
+        stitchedAst = analyzeDocument([prefixBuf, contBuf], opts);
+        report.corpusValidation.continuationStitchedRunsChecked += 1;
+      }
       canonicalAstBundle.streamingPrefixes[c.id] = prefixAst;
     }
 
-    caseErrs.push(...verifyCaseAgainstExpectations(c, baseAst, prefixAst));
+    caseErrs.push(...verifyCaseAgainstExpectations(c, baseAst, prefixAst, tracker, stitchedAst));
     canonicalAstBundle.corpus[c.id] = baseAst;
 
     if (caseErrs.length === 0) {
@@ -676,6 +1029,40 @@ export function runFullNodeValidation() {
     }
   }
 
+  const coverageBody = tracker.buildReport();
+  const assertionCoverageReport = {
+    ...buildReportMeta('node scripts/intelligent-ui-reconstruction/phase-01/src/run_node_validator.mjs'),
+    reportKind: 'assertion-field-coverage-audit',
+    allPassed: coverageBody.unconsumedNormativeCount === 0,
+    sampleCounts: {
+      corpusCasesAudited: report.corpusValidation.totalBaseCases,
+      totalFieldPathsObserved: coverageBody.totalFieldPathsObserved,
+      normativeFieldPaths: coverageBody.normativeFieldPaths,
+      nonNormativeFieldPaths: coverageBody.nonNormativeFieldPaths,
+      unconsumedNormativeCount: coverageBody.unconsumedNormativeCount,
+      skipped: 0,
+    },
+    beforeAfterComparison: {
+      reviewBaselineCommit: 'bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb',
+      beforeUnconsumedNormativeFields: [
+        'continuation',
+        'expectedRecovery.mode',
+        'finalExpectation.uiBlockCount',
+        'finalExpectation.jsBlockCount',
+      ],
+      afterUnconsumedNormativeFields: coverageBody.unconsumedNormativeFields,
+    },
+    failedSamples: coverageBody.unconsumedNormativeFields,
+    skippedSamples: [],
+    ...coverageBody,
+  };
+
+  report.assertionFieldCoverageSummary = {
+    normativeFieldPaths: coverageBody.normativeFieldPaths,
+    unconsumedNormativeCount: coverageBody.unconsumedNormativeCount,
+    unconsumedNormativeFields: coverageBody.unconsumedNormativeFields,
+  };
+
   report.allPassed =
     report.schemaValidation.componentRegistry.valid &&
     report.examplesValidation.failed === 0 &&
@@ -683,26 +1070,39 @@ export function runFullNodeValidation() {
     report.corpusValidation.failedBaseCases === 0 &&
     report.corpusValidation.chunkInvarianceFailures === 0 &&
     report.corpusValidation.astSchemaFailures === 0 &&
-    report.corpusValidation.spanInvariantFailures === 0;
+    report.corpusValidation.spanInvariantFailures === 0 &&
+    coverageBody.unconsumedNormativeCount === 0;
 
-  fs.mkdirSync(RESULTS_DIR, { recursive: true });
-  fs.mkdirSync(INTERMEDIATE_DIR, { recursive: true });
+  fs.mkdirSync(resultsDir, { recursive: true });
+  fs.mkdirSync(intermediateDir, { recursive: true });
   fs.writeFileSync(
-    path.join(RESULTS_DIR, 'node_validation_report.json'),
+    path.join(resultsDir, 'node_validation_report.json'),
     JSON.stringify(report, null, 2) + '\n',
     'utf8',
   );
   fs.writeFileSync(
-    path.join(INTERMEDIATE_DIR, 'canonical_ast_bundle.json'),
+    path.join(resultsDir, 'assertion-field-coverage-report.json'),
+    JSON.stringify(assertionCoverageReport, null, 2) + '\n',
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(intermediateDir, 'canonical_ast_bundle.json'),
     JSON.stringify(canonicalAstBundle, null, 2) + '\n',
     'utf8',
   );
 
-  return report;
+  return { report, assertionCoverageReport };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  const report = runFullNodeValidation();
+  const args = process.argv.slice(2);
+  const opts = {};
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--corpus-path' && args[i + 1]) opts.corpusPath = path.resolve(args[++i]);
+    else if (args[i] === '--results-dir' && args[i + 1]) opts.resultsDir = path.resolve(args[++i]);
+    else if (args[i] === '--intermediate-dir' && args[i + 1]) opts.intermediateDir = path.resolve(args[++i]);
+  }
+  const { report, assertionCoverageReport } = runFullNodeValidation(opts);
   console.log(
     JSON.stringify(
       {
@@ -710,7 +1110,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
         componentRegistryValid: report.schemaValidation.componentRegistry.valid,
         examples: `${report.examplesValidation.passed}/${report.examplesValidation.total} (${report.examplesValidation.chunkVariantsChecked} chunked runs)`,
         goldenPrefixes: `${report.goldenPrefixesValidation.passedSteps}/${report.goldenPrefixesValidation.totalSteps}`,
-        corpus: `${report.corpusValidation.passedBaseCases}/${report.corpusValidation.totalBaseCases} (valid=${report.corpusValidation.validComplete}, invalid=${report.corpusValidation.invalidComplete}, streaming=${report.corpusValidation.streamingPrefix}, chunkVariants=${report.corpusValidation.chunkVariantsChecked})`,
+        corpus: `${report.corpusValidation.passedBaseCases}/${report.corpusValidation.totalBaseCases} (valid=${report.corpusValidation.validComplete}, invalid=${report.corpusValidation.invalidComplete}, streaming=${report.corpusValidation.streamingPrefix}, chunkVariants=${report.corpusValidation.chunkVariantsChecked}, continuationStitched=${report.corpusValidation.continuationStitchedRunsChecked})`,
+        assertionFieldCoverage: {
+          normativeFieldPaths: assertionCoverageReport.normativeFieldPaths,
+          unconsumedNormativeCount: assertionCoverageReport.unconsumedNormativeCount,
+          unconsumedNormativeFields: assertionCoverageReport.unconsumedNormativeFields,
+        },
         failures: report.corpusValidation.failures.slice(0, 10),
         exampleFailures: report.examplesValidation.details.filter((d) => !d.passed),
         goldenFailures: report.goldenPrefixesValidation.details.filter((d) => !d.passed),

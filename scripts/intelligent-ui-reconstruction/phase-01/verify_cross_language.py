@@ -1,35 +1,33 @@
 #!/usr/bin/env python3
-"""Independent Python Cross-Language Contract & Structural Verifier for Phase 01.
+"""Independent Python Cross-Language Contract & Structural Verifier for Phase 01 (R1 Hardened).
 
 Does NOT trust Node.js summary booleans. Independently performs:
 1. Python jsonschema Draft 2020-12 validation of:
    - spec/component-registry.json against spec/component.schema.json
-   - every corpus case in fixtures/conformance-corpus.json against spec/corpus-case.schema.json
+   - every corpus case in conformance-corpus.json against spec/corpus-case.schema.json
    - every emitted Document AST (12 examples + 126 corpus cases + 30 streaming prefixes)
      against spec/ast.schema.json + spec/diagnostic.schema.json
 2. Independent EBNF grammar verification (spec/language.ebnf):
    - Parses all ISO-14977-style productions
    - Verifies zero undefined non-terminals and reachability from Document root
-3. Independent UTF-8 byte-span & exact byte-slice verification directly on raw UTF-8 bytes:
-   - Verifies 0 <= startByte <= endByte <= len(raw_bytes)
-   - Verifies parent-encloses-child byte containment
-   - Verifies exact line/column conversion (1-based logical lines, Unicode code-point columns)
-   - Verifies raw UTF-8 slice matches Markdown text, JS delimiter boundaries, and JSX opening "<"
+3. Independent UTF-8 byte-span & exact byte-slice verification directly on raw UTF-8 bytes
 4. Independent hard safety & streaming invariants:
    - Every unclosed JavaScriptBlock MUST NEVER have executionEligibility == "ELIGIBLE"
    - Every ErrorNode MUST have executionEligibility == "BLOCKED_INVALID"
    - Every PendingNode MUST have executionEligibility == "DEFERRED_INCOMPLETE"
-   - Zero forbidden DOM/Vue/React/closure markers anywhere in serialized AST JSON
-5. Independent corpus deduplication & 34-tag coverage verification:
-   - Enforces >= 120 base cases (>= 60 valid, >= 30 invalid, >= 30 streaming)
-   - Rejects exact duplicates AND normalized structural duplicates (swapping only numbers/names)
-   - Verifies all 34 mandatory Section 16 coverage tags are present
-6. Independent Python lexical cross-check (without calling Node):
-   - Independently scans pure-Markdown fenced/inline code cases to confirm 0 real JS/JSX blocks
-   - Independently checks golden files exist and contain zero local machine absolute paths
+   - Zero forbidden DOM/Vue/React/credential markers anywhere in serialized AST JSON
+5. Independent R1 P01-03 verification:
+   - Verifies prefix + continuation == input (both Unicode string and raw UTF-8 bytes) for ALL streaming_prefix cases
+   - Independently derives actual recovery mode from AST + diagnostics and asserts == expectedRecovery.mode
+   - Verifies preserved healthy committed top-level nodes >= preservedCommittedBlocksMin
+   - Verifies finalExpectation.uiBlockCount & finalExpectation.jsBlockCount
+6. Independent corpus deduplication & 34-tag coverage verification
+7. Independent Python lexical cross-check & zero absolute path hygiene check
 """
 from __future__ import annotations
 
+import argparse
+import datetime as dt
 import json
 import re
 import sys
@@ -45,8 +43,8 @@ DOCS_PHASE01_DIR = REPO_ROOT / "docs" / "architecture" / "intelligent-ui-reconst
 SPEC_DIR = DOCS_PHASE01_DIR / "spec"
 EXAMPLES_DIR = DOCS_PHASE01_DIR / "examples"
 FIXTURES_DIR = DOCS_PHASE01_DIR / "fixtures"
-RESULTS_DIR = SCRIPTS_PHASE01_DIR / "results"
-INTERMEDIATE_DIR = REPO_ROOT / "var" / "verify" / "phase-01"
+DEFAULT_RESULTS_DIR = SCRIPTS_PHASE01_DIR / "results"
+DEFAULT_INTERMEDIATE_DIR = REPO_ROOT / "var" / "verify" / "phase-01"
 
 MANDATORY_34_COVERAGE_TAGS = frozenset(
     {
@@ -125,21 +123,42 @@ def build_schema_validators() -> dict[str, Draft202012Validator]:
     }
 
 
+def derive_actual_recovery_mode_py(final_ast: dict[str, Any], prefix_ast: dict[str, Any] | None) -> str:
+    """Independent Python derivation of actual recovery mode purely from AST + diagnostics."""
+    diags = final_ast.get("diagnostics", [])
+    if any(d.get("recoveryAction") == "reject_document" or d.get("recoverable") is False for d in diags):
+        return "whole_document_reject"
+    if any(d.get("severity") == "error" for d in diags) or any(
+        c.get("type") == "ErrorNode" for c in final_ast.get("children", [])
+    ):
+        return "local_block_isolation"
+    if any(d.get("code") == "IUI-W101" for d in diags) or any(
+        c.get("type") == "Markdown" and c.get("escapedRawHtmlCount", 0) > 0
+        for c in final_ast.get("children", [])
+    ):
+        return "escape_raw_html"
+    if prefix_ast is not None:
+        if prefix_ast.get("sourceMeta", {}).get("streamTermination") == "STREAMING" and (
+            prefix_ast.get("completionStatus") in ("PENDING", "PREVIEWABLE")
+            or prefix_ast.get("commitBoundary", {}).get("pendingTailKind") != "NONE"
+            or any(d.get("severity") == "info" for d in prefix_ast.get("diagnostics", []))
+            or prefix_ast.get("sourceMeta", {}).get("totalBytes", 0)
+            < final_ast.get("sourceMeta", {}).get("totalBytes", 0)
+        ):
+            return "streaming_preview"
+    return "none"
+
+
 def verify_ebnf_grammar(ebnf_path: Path) -> dict[str, Any]:
     text = ebnf_path.read_text(encoding="utf-8")
-    # Strip (* ... *) comments
     no_comments = re.sub(r"\(\*.*?\*\)", "", text, flags=re.S)
-    # Strip ? ... ? special sequences and quoted terminals
     productions: dict[str, str] = {}
     for stmt in no_comments.split(";"):
         stmt = stmt.strip()
-        if not stmt:
-            continue
-        if "=" not in stmt:
+        if not stmt or "=" not in stmt:
             continue
         lhs, rhs = stmt.split("=", 1)
-        lhs = lhs.strip()
-        productions[lhs] = rhs.strip()
+        productions[lhs.strip()] = rhs.strip()
 
     defined = set(productions.keys())
     undefined_refs: list[str] = []
@@ -176,7 +195,6 @@ def verify_ebnf_grammar(ebnf_path: Path) -> dict[str, Any]:
 
 
 def compute_line_col_map(raw_bytes: bytes, is_streaming: bool = False) -> dict[int, tuple[int, int]]:
-    """Independent Python UTF-8 byte offset -> (1-based line, 1-based Unicode code-point col)."""
     text = raw_bytes.decode("utf-8", errors="strict")
     mapping: dict[int, tuple[int, int]] = {}
     byte_off = 0
@@ -196,7 +214,6 @@ def compute_line_col_map(raw_bytes: bytes, is_streaming: bool = False) -> dict[i
             i += 2
             continue
         if ch == "\r" and i + 1 == n and is_streaming:
-            # Streaming prefix split right between CR and LF: hold line break until next chunk resolves
             byte_off += 1
             col += 1
             i += 1
@@ -249,7 +266,6 @@ def verify_ast_utf8_spans_and_invariants(case_id: str, raw_text: str, ast: dict[
         span = node["sourceSpan"]
         check_span(span, nid, parent_span, bool(node.get("synthetic", False)))
 
-        # Byte slice fidelity checks directly against raw UTF-8 bytes
         raw_slice = raw_bytes[span["startByte"] : span["endByte"]].decode("utf-8", errors="replace")
         if ntype == "Markdown" and raw_slice != node["raw"]:
             errs.append(f"{case_id} {nid}: Markdown byte slice != node.raw")
@@ -278,7 +294,6 @@ def verify_ast_utf8_spans_and_invariants(case_id: str, raw_text: str, ast: dict[
     for ch in ast.get("children", []):
         walk(ch, ast["sourceSpan"])
 
-    # Platform neutrality check: zero DOM/Vue/React/credential leaks in serialized AST
     serialized = json.dumps(ast, ensure_ascii=False)
     for forbidden_marker in ("HTMLElement", "__vue__", "$$typeof", "ReactElement", "sk-proj-"):
         if forbidden_marker in serialized:
@@ -300,7 +315,6 @@ def structural_fingerprint(src: str) -> str:
 
 
 def independent_python_markdown_fence_check(text: str) -> bool:
-    """Independent Python verifier confirming a markdown-only fenced/escaped text has 0 unescaped live :::js or <Tag."""
     lines = text.splitlines()
     in_fence = False
     fence_char = ""
@@ -314,7 +328,6 @@ def independent_python_markdown_fence_check(text: str) -> bool:
                 fence_char = m.group(1)[0]
                 fence_len = len(m.group(1))
                 continue
-            # Strip inline code spans and backslash escapes on non-fenced lines
             clean = re.sub(r"``[^`]*``|`[^`]*`", "", line)
             clean = clean.replace(r"\:::js", "").replace(r"\:::", "").replace(r"\<>", "")
             clean = re.sub(r"\\<[A-Z]", "", clean)
@@ -327,10 +340,19 @@ def independent_python_markdown_fence_check(text: str) -> bool:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Independent Python Phase 01 cross-language verifier")
+    parser.add_argument("--corpus-path", type=Path, default=FIXTURES_DIR / "conformance-corpus.json")
+    parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
+    parser.add_argument("--intermediate-dir", type=Path, default=DEFAULT_INTERMEDIATE_DIR)
+    args = parser.parse_args()
+
+    corpus_path: Path = args.corpus_path.resolve()
+    results_dir: Path = args.results_dir.resolve()
+    intermediate_dir: Path = args.intermediate_dir.resolve()
+
     validators = build_schema_validators()
     errors: list[str] = []
 
-    # 1. Verify golden files exist
     required_files = [
         SPEC_DIR / "language.ebnf",
         SPEC_DIR / "language-version.json",
@@ -340,34 +362,30 @@ def main() -> int:
         SPEC_DIR / "diagnostic.schema.json",
         SPEC_DIR / "corpus-case.schema.json",
         EXAMPLES_DIR / "complex-examples.json",
-        FIXTURES_DIR / "conformance-corpus.json",
+        corpus_path,
         FIXTURES_DIR / "streaming-golden-prefixes.json",
-        INTERMEDIATE_DIR / "canonical_ast_bundle.json",
+        intermediate_dir / "canonical_ast_bundle.json",
     ]
-    missing = [str(p.relative_to(REPO_ROOT).as_posix()) for p in required_files if not p.exists()]
+    missing = [str(p) for p in required_files if not p.exists()]
     if missing:
         print(json.dumps({"allPassed": False, "missingFiles": missing}, indent=2))
         return 1
 
-    # 2. Verify EBNF grammar
     ebnf_report = verify_ebnf_grammar(SPEC_DIR / "language.ebnf")
     if not ebnf_report["valid"]:
         errors.append(f"EBNF grammar invalid: {ebnf_report}")
 
-    # 3. Validate component-registry.json with Python jsonschema Draft 2020-12
     comp_reg = load_json(SPEC_DIR / "component-registry.json")
     comp_errs = [e.message for e in validators["component"].iter_errors(comp_reg)]
     if comp_errs:
         errors.extend([f"component-registry.json: {m}" for m in comp_errs])
 
-    # Verify business-critical props have NO fake default values
     for comp in comp_reg["components"]:
         for p in comp["props"]:
             if p["isBusinessCritical"] and p["hasDefault"]:
                 errors.append(f"Business-critical prop {comp['name']}.{p['name']} MUST NOT have a default value")
 
-    # 4. Validate corpus schema, deduplication, and 34-tag coverage
-    corpus_doc = load_json(FIXTURES_DIR / "conformance-corpus.json")
+    corpus_doc = load_json(corpus_path)
     cases = corpus_doc["cases"]
     cat_counts = {"valid_complete": 0, "invalid_complete": 0, "streaming_prefix": 0}
     seen_ids: set[str] = set()
@@ -378,6 +396,8 @@ def main() -> int:
     duplicate_inputs: list[str] = []
     duplicate_structural: list[str] = []
     md_crosscheck_checked = 0
+    continuation_checks_passed = 0
+    recovery_mode_checks_passed = 0
 
     for c in cases:
         cid = c["id"]
@@ -403,6 +423,19 @@ def main() -> int:
         else:
             seen_struct_fps[fp] = cid
 
+        # Independent Python R1 P01-03 check: streaming_prefix MUST satisfy prefix + continuation == input (str & UTF-8 bytes)
+        if c["category"] == "streaming_prefix":
+            pref = c.get("prefix")
+            cont = c.get("continuation")
+            if not isinstance(pref, str) or not isinstance(cont, str):
+                errors.append(f"{cid}: missing string prefix/continuation")
+            elif pref + cont != raw_in:
+                errors.append(f"{cid}: Python check failed — prefix + continuation != input")
+            elif pref.encode("utf-8") + cont.encode("utf-8") != raw_in.encode("utf-8"):
+                errors.append(f"{cid}: Python check failed — UTF-8(prefix) + UTF-8(continuation) != UTF-8(input)")
+            else:
+                continuation_checks_passed += 1
+
         if c["category"] == "valid_complete" and "pure_markdown" in c["coverageTags"]:
             md_crosscheck_checked += 1
             if not independent_python_markdown_fence_check(raw_in):
@@ -425,8 +458,7 @@ def main() -> int:
     if missing_tags:
         errors.append(f"Missing mandatory coverage tags: {missing_tags}")
 
-    # 5. Independently validate EVERY emitted AST in canonical_ast_bundle.json with Python Draft202012 + UTF-8 span verifier
-    bundle = load_json(INTERMEDIATE_DIR / "canonical_ast_bundle.json")
+    bundle = load_json(intermediate_dir / "canonical_ast_bundle.json")
     examples_doc = load_json(EXAMPLES_DIR / "complex-examples.json")
     example_by_id = {e["id"]: e for e in examples_doc["examples"]}
     case_by_id = {c["id"]: c for c in cases}
@@ -449,9 +481,45 @@ def main() -> int:
         for e in validators["ast"].iter_errors(c_ast):
             ast_schema_failures += 1
             errors.append(f"Python ast.schema.json error on {cid}: {e.message}")
-        s_errs = verify_ast_utf8_spans_and_invariants(cid, case_by_id[cid]["input"], c_ast)
+        case_def = case_by_id[cid]
+        s_errs = verify_ast_utf8_spans_and_invariants(cid, case_def["input"], c_ast)
         span_failures += len(s_errs)
         errors.extend(s_errs)
+
+        # Independent Python R1 P01-03 check: expectedRecovery.mode & preserved healthy nodes
+        p_ast = bundle.get("streamingPrefixes", {}).get(cid)
+        actual_rec_mode = derive_actual_recovery_mode_py(c_ast, p_ast)
+        expected_rec = case_def.get("expectedRecovery", {})
+        if actual_rec_mode != expected_rec.get("mode"):
+            errors.append(
+                f"{cid}: Python expectedRecovery.mode mismatch expected={expected_rec.get('mode')} actual={actual_rec_mode}"
+            )
+        else:
+            recovery_mode_checks_passed += 1
+
+        if "preservedCommittedBlocksMin" in expected_rec:
+            committed_set = set(c_ast.get("commitBoundary", {}).get("committedNodeIds", []))
+            healthy = [
+                ch
+                for ch in c_ast.get("children", [])
+                if ch.get("completionStatus") == "COMMITTED"
+                and ch.get("type") not in ("ErrorNode", "PendingNode")
+                and ch.get("executionEligibility") != "BLOCKED_INVALID"
+                and ch.get("identity", {}).get("nodeId") in committed_set
+            ]
+            if len(healthy) < expected_rec["preservedCommittedBlocksMin"]:
+                errors.append(
+                    f"{cid}: Python healthy preserved nodes {len(healthy)} < {expected_rec['preservedCommittedBlocksMin']}"
+                )
+
+        if case_def["category"] == "streaming_prefix":
+            fe = case_def.get("finalExpectation", {})
+            ui_cnt = sum(1 for ch in c_ast.get("children", []) if ch.get("type") in ("JSXElement", "JSXFragment"))
+            js_cnt = sum(1 for ch in c_ast.get("children", []) if ch.get("type") == "JavaScriptBlock")
+            if "uiBlockCount" in fe and ui_cnt != fe["uiBlockCount"]:
+                errors.append(f"{cid}: Python finalExpectation.uiBlockCount expected={fe['uiBlockCount']} actual={ui_cnt}")
+            if "jsBlockCount" in fe and js_cnt != fe["jsBlockCount"]:
+                errors.append(f"{cid}: Python finalExpectation.jsBlockCount expected={fe['jsBlockCount']} actual={js_cnt}")
 
     for cid, p_ast in bundle["streamingPrefixes"].items():
         asts_checked += 1
@@ -462,17 +530,18 @@ def main() -> int:
         span_failures += len(s_errs)
         errors.extend(s_errs)
 
-    # 6. Check zero absolute local path leaks in committed specs/examples/fixtures
     abs_path_leaks: list[str] = []
     abs_pat = re.compile(r"[A-Za-z]:[/\\\\](?:Users|develop|Program Files)|file:///")
     for p in required_files[:-1]:
         if abs_pat.search(p.read_text(encoding="utf-8")):
-            abs_path_leaks.append(p.relative_to(REPO_ROOT).as_posix())
+            abs_path_leaks.append(str(p.name))
     if abs_path_leaks:
         errors.append(f"Absolute local path leak in spec/fixture files: {abs_path_leaks}")
 
     report = {
         "specVersion": "1.0.0",
+        "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+        "generatedAtUtc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "validatorRuntime": f"python {sys.version.split()[0]} (jsonschema Draft202012Validator)",
         "ebnfVerification": ebnf_report,
         "componentRegistryValid": len(comp_errs) == 0,
@@ -493,16 +562,19 @@ def main() -> int:
             "astSchemaFailures": ast_schema_failures,
             "utf8SpanAndInvariantFailures": span_failures,
             "independentMarkdownCrossChecked": md_crosscheck_checked,
+            "independentContinuationChecksPassed": continuation_checks_passed,
+            "independentRecoveryModeChecksPassed": recovery_mode_checks_passed,
         },
         "hygiene": {"absolutePathLeaks": abs_path_leaks},
         "allPassed": len(errors) == 0,
         "errors": errors[:40],
     }
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    (RESULTS_DIR / "python_cross_language_report.json").write_text(
+    results_dir.mkdir(parents=True, exist_ok=True)
+    (results_dir / "python_cross_language_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return 0 if report["allPassed"] else 1

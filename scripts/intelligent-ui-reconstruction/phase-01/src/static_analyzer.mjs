@@ -167,6 +167,100 @@ const MUTATING_ARRAY_METHODS = new Set([
   'copyWithin',
 ]);
 
+const SAFE_STATIC_NAMESPACES = new Set([
+  'Math',
+  'Number',
+  'String',
+  'Boolean',
+  'Array',
+  'Object',
+  'JSON',
+  'Intl',
+]);
+
+const SAFE_PURE_METHODS = new Set([
+  'map',
+  'filter',
+  'reduce',
+  'reduceRight',
+  'find',
+  'findIndex',
+  'findLast',
+  'findLastIndex',
+  'some',
+  'every',
+  'flat',
+  'flatMap',
+  'slice',
+  'concat',
+  'join',
+  'includes',
+  'indexOf',
+  'lastIndexOf',
+  'at',
+  'toSorted',
+  'toReversed',
+  'toSpliced',
+  'with',
+  'forEach',
+  'toFixed',
+  'toPrecision',
+  'toExponential',
+  'toString',
+  'valueOf',
+  'trim',
+  'trimStart',
+  'trimEnd',
+  'toLowerCase',
+  'toUpperCase',
+  'split',
+  'replace',
+  'replaceAll',
+  'startsWith',
+  'endsWith',
+  'padStart',
+  'padEnd',
+  'repeat',
+  'substring',
+  'substr',
+  'charAt',
+  'charCodeAt',
+  'codePointAt',
+  'localeCompare',
+  'match',
+  'search',
+  'keys',
+  'values',
+  'entries',
+  'get',
+  'has',
+  'format',
+  'resolvedOptions',
+  'isArray',
+  'from',
+  'of',
+  'parse',
+  'stringify',
+  'fromEntries',
+  'freeze',
+  'assign',
+  'isFinite',
+  'isNaN',
+  'isInteger',
+  'isSafeInteger',
+]);
+
+const LOCAL_CONTAINER_METHODS = new Set(['set', 'add', 'delete', 'clear']);
+
+const IMMUTABLE_BINDING_KINDS = new Set([
+  'const',
+  'state',
+  'derived',
+  'resource',
+  'function',
+  'builtin',
+]);
+
 const SVG_COMPONENTS = new Set([
   'Svg',
   'Path',
@@ -177,6 +271,263 @@ const SVG_COMPONENTS = new Set([
   'G',
   'SvgText',
 ]);
+
+function inferStaticExprType(node, lookupFn) {
+  if (!node) return { kind: 'unknown' };
+  switch (node.type) {
+    case 'Literal': {
+      if (node.value === null) return { kind: 'null', literalValue: null };
+      if (typeof node.value === 'number') return { kind: 'number', literalValue: node.value };
+      if (typeof node.value === 'string') return { kind: 'string', literalValue: node.value };
+      if (typeof node.value === 'boolean') return { kind: 'boolean', literalValue: node.value };
+      return { kind: 'unknown' };
+    }
+    case 'TemplateLiteral': {
+      if (node.expressions.length === 0 && node.quasis.length === 1) {
+        return { kind: 'string', literalValue: node.quasis[0].value.cooked };
+      }
+      return { kind: 'string' };
+    }
+    case 'UnaryExpression': {
+      if (node.operator === '-' || node.operator === '+' || node.operator === '~') {
+        const inner = inferStaticExprType(node.argument, lookupFn);
+        if (inner.kind === 'number' && typeof inner.literalValue === 'number' && node.operator === '-') {
+          return { kind: 'number', literalValue: -inner.literalValue };
+        }
+        return { kind: 'number' };
+      }
+      if (node.operator === '!') return { kind: 'boolean' };
+      if (node.operator === 'typeof') return { kind: 'string' };
+      if (node.operator === 'void') return { kind: 'undefined' };
+      return { kind: 'unknown' };
+    }
+    case 'BinaryExpression': {
+      if (['-', '*', '/', '%', '**', '<<', '>>', '>>>', '&', '|', '^'].includes(node.operator)) {
+        return { kind: 'number' };
+      }
+      if (['==', '!=', '===', '!==', '<', '<=', '>', '>=', 'in', 'instanceof'].includes(node.operator)) {
+        return { kind: 'boolean' };
+      }
+      if (node.operator === '+') {
+        const l = inferStaticExprType(node.left, lookupFn);
+        const r = inferStaticExprType(node.right, lookupFn);
+        if (l.kind === 'string' || r.kind === 'string') return { kind: 'string' };
+        if (l.kind === 'number' && r.kind === 'number') return { kind: 'number' };
+        return { kind: 'unknown' };
+      }
+      return { kind: 'unknown' };
+    }
+    case 'LogicalExpression': {
+      const l = inferStaticExprType(node.left, lookupFn);
+      const r = inferStaticExprType(node.right, lookupFn);
+      if (l.kind === r.kind && l.kind !== 'unknown') return { kind: l.kind };
+      if (node.operator === '??' && (l.kind === 'null' || l.kind === 'undefined')) return r;
+      return { kind: 'unknown' };
+    }
+    case 'ConditionalExpression': {
+      const c = inferStaticExprType(node.consequent, lookupFn);
+      const a = inferStaticExprType(node.alternate, lookupFn);
+      return { kind: 'union', members: [c, a] };
+    }
+    case 'ArrayExpression':
+      return { kind: 'array' };
+    case 'ObjectExpression':
+      return { kind: 'object' };
+    case 'ArrowFunctionExpression':
+    case 'FunctionExpression':
+      return { kind: 'function' };
+    case 'Identifier': {
+      if (node.name === 'undefined') return { kind: 'undefined' };
+      if (node.name === 'NaN' || node.name === 'Infinity') return { kind: 'number' };
+      if (lookupFn) {
+        const sym = lookupFn(node.name);
+        if (sym) {
+          if (sym.info.kind === 'state') {
+            return { kind: 'state_signal', stateInitType: sym.info.initStaticType || { kind: 'unknown' } };
+          }
+          if (sym.info.kind === 'resource') return { kind: 'resource_handle' };
+          if (sym.info.kind === 'function') return { kind: 'function' };
+          if (sym.info.kind === 'const' && sym.info.initStaticType) return sym.info.initStaticType;
+        }
+      }
+      return { kind: 'unknown' };
+    }
+    case 'MemberExpression': {
+      const k = getStaticMemberKey(node);
+      if (k === 'length') return { kind: 'number' };
+      return { kind: 'unknown' };
+    }
+    case 'CallExpression': {
+      if (node.callee.type === 'Identifier') {
+        if (['Number', 'parseInt', 'parseFloat'].includes(node.callee.name)) return { kind: 'number' };
+        if (node.callee.name === 'String') return { kind: 'string' };
+        if (node.callee.name === 'Boolean') return { kind: 'boolean' };
+      }
+      if (node.callee.type === 'MemberExpression') {
+        const k = getStaticMemberKey(node.callee);
+        if (node.callee.object.type === 'Identifier') {
+          if (node.callee.object.name === 'Math') return { kind: 'number' };
+          if (node.callee.object.name === 'Array' && k === 'isArray') return { kind: 'boolean' };
+          if (node.callee.object.name === 'Array' && (k === 'from' || k === 'of')) return { kind: 'array' };
+          if (node.callee.object.name === 'Object' && ['keys', 'values', 'entries'].includes(k)) return { kind: 'array' };
+          if (node.callee.object.name === 'JSON' && k === 'stringify') return { kind: 'string' };
+        }
+        if (['toFixed', 'join', 'trim', 'toLowerCase', 'toUpperCase', 'replace', 'replaceAll', 'padStart', 'padEnd'].includes(k)) {
+          return { kind: 'string' };
+        }
+        if (['map', 'filter', 'slice', 'concat', 'flat', 'flatMap', 'split', 'toSorted', 'toReversed'].includes(k)) {
+          return { kind: 'array' };
+        }
+        if (['includes', 'some', 'every', 'startsWith', 'endsWith'].includes(k)) {
+          return { kind: 'boolean' };
+        }
+      }
+      return { kind: 'unknown' };
+    }
+    default:
+      return { kind: 'unknown' };
+  }
+}
+
+function validatePropStaticType(propDef, compContract, inferred) {
+  if (!propDef || !inferred) return { status: 'NOT_APPLICABLE', code: null, reason: null };
+
+  // Handle union inferred types (e.g., cond ? a : b)
+  if (inferred.kind === 'union' && Array.isArray(inferred.members)) {
+    const subResults = inferred.members.map((m) => validatePropStaticType(propDef, compContract, m));
+    const invalid = subResults.find((r) => r.status === 'STATIC_INVALID');
+    if (invalid) return invalid;
+    if (subResults.every((r) => r.status === 'STATIC_VALID')) {
+      return { status: 'STATIC_VALID', code: null, reason: null };
+    }
+    return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+  }
+
+  // Handle union expected types if declared as array or pipe-separated in registry
+  if (Array.isArray(propDef.valueType) || (typeof propDef.valueType === 'string' && propDef.valueType.includes('|'))) {
+    const branches = Array.isArray(propDef.valueType)
+      ? propDef.valueType
+      : propDef.valueType.split('|').map((s) => s.trim());
+    const results = branches.map((bt) => validatePropStaticType({ ...propDef, valueType: bt }, compContract, inferred));
+    if (results.some((r) => r.status === 'STATIC_VALID')) return { status: 'STATIC_VALID', code: null, reason: null };
+    if (results.some((r) => r.status === 'RUNTIME_VALIDATION_REQUIRED')) {
+      return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    }
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects union (${branches.join(' | ')}), found static type "${inferred.kind}"`,
+    };
+  }
+
+  const expected = propDef.valueType;
+  if (expected === 'number') {
+    if (inferred.kind === 'number') return { status: 'STATIC_VALID', code: null, reason: null };
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects number, found static type "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'string') {
+    if (inferred.kind === 'string') return { status: 'STATIC_VALID', code: null, reason: null };
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects string, found static type "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'boolean') {
+    if (inferred.kind === 'boolean') return { status: 'STATIC_VALID', code: null, reason: null };
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects boolean, found static type "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'enum') {
+    if (inferred.kind === 'string') {
+      if (inferred.literalValue !== undefined && Array.isArray(propDef.enumValues)) {
+        if (propDef.enumValues.includes(inferred.literalValue)) {
+          return { status: 'STATIC_VALID', code: null, reason: null };
+        }
+        return {
+          status: 'STATIC_INVALID',
+          code: 'IUI-E204',
+          reason: `Invalid enum value "${inferred.literalValue}" for prop "${propDef.name}" (allowed: ${propDef.enumValues.join(', ')})`,
+        };
+      }
+      return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    }
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects enum string (${(propDef.enumValues || []).join(', ')}), found static type "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'array') {
+    if (inferred.kind === 'array') return { status: 'STATIC_VALID', code: null, reason: null };
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects array, found static type "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'object') {
+    if (inferred.kind === 'object') return { status: 'STATIC_VALID', code: null, reason: null };
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects object, found static type "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'state_signal') {
+    if (inferred.kind === 'state_signal') {
+      const reqBindType = compContract?.stateBinding?.bindValueType;
+      const initKind = inferred.stateInitType?.kind;
+      if (reqBindType && initKind && initKind !== 'unknown' && initKind !== reqBindType) {
+        return {
+          status: 'STATIC_INVALID',
+          code: 'IUI-E204',
+          reason: `Prop "${propDef.name}" expects state_signal<${reqBindType}>, found state_signal<${initKind}>`,
+        };
+      }
+      return { status: 'STATIC_VALID', code: null, reason: null };
+    }
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E304',
+      reason: `Prop "${propDef.name}" requires a writable state() signal identifier, found "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'resource_handle') {
+    if (inferred.kind === 'resource_handle') return { status: 'STATIC_VALID', code: null, reason: null };
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E406',
+      reason: `Prop "${propDef.name}" requires a resource() handle, found static type "${inferred.kind}"`,
+    };
+  }
+  if (expected === 'any_json') {
+    if (['number', 'string', 'boolean', 'array', 'object'].includes(inferred.kind)) {
+      return { status: 'STATIC_VALID', code: null, reason: null };
+    }
+    if (inferred.kind === 'unknown') return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+    return {
+      status: 'STATIC_INVALID',
+      code: 'IUI-E204',
+      reason: `Prop "${propDef.name}" expects JSON-serializable value, found non-JSON static type "${inferred.kind}"`,
+    };
+  }
+  return { status: 'RUNTIME_VALIDATION_REQUIRED', code: null, reason: null };
+}
 
 function extractPatternNames(pattern, out = []) {
   if (!pattern) return out;
@@ -361,13 +712,76 @@ export function analyzeDocument(chunksOrString, options = {}) {
     };
   }
 
-  // Scope tables
-  const documentSymbols = new Map(); // name -> { kind, blockId, scopeId }
+  // Scope tables & Scoped Function Call-Graph (P01-02)
+  const documentSymbols = new Map(); // name -> { kind, blockId, scopeId, fnId?, initStaticType? }
   const blockScopes = new Map(); // blockId -> { blockId, symbols: Map, hasEmittedJsx: boolean, derivedDeps: Map }
   const symbolToBlocks = new Map(); // symbolName -> Set<blockId> (for IUI-E303 cross-block detection)
+  const fnGraph = new Map(); // fnId -> { fnId, name, scopeId, directMutatesState, directCallsBatch, directUnprovableDynamic, callees: Set<fnId>, mutatesState, callsBatch, unprovableDynamic, mutationChain, reactiveReadDeps: Set<string> }
+  let fnSeq = 0;
   const resourcePrefetchPlan = [];
   let activeBlockScope = null;
   let blockSeq = 0;
+
+  const createFnRecord = (name, scopeId) => {
+    fnSeq += 1;
+    const fnId = `fn#${fnSeq}`;
+    const rec = {
+      fnId,
+      name,
+      scopeId,
+      directMutatesState: false,
+      directCallsBatch: false,
+      directUnprovableDynamic: false,
+      callees: new Set(),
+      mutatesState: false,
+      callsBatch: false,
+      unprovableDynamic: false,
+      mutationChain: null,
+      reactiveReadDeps: new Set(),
+    };
+    fnGraph.set(fnId, rec);
+    return rec;
+  };
+
+  const propagateFnGraphFixedPoint = () => {
+    for (const rec of fnGraph.values()) {
+      if (rec.directMutatesState && !rec.mutatesState) {
+        rec.mutatesState = true;
+        rec.mutationChain = [rec.name];
+      }
+      if (rec.directCallsBatch) rec.callsBatch = true;
+      if (rec.directUnprovableDynamic) rec.unprovableDynamic = true;
+    }
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const rec of fnGraph.values()) {
+        for (const calleeId of rec.callees) {
+          const callee = fnGraph.get(calleeId);
+          if (!callee) continue;
+          if (callee.mutatesState && !rec.mutatesState) {
+            rec.mutatesState = true;
+            rec.mutationChain = [rec.name, ...(callee.mutationChain || [callee.name])];
+            changed = true;
+          }
+          if (callee.callsBatch && !rec.callsBatch) {
+            rec.callsBatch = true;
+            changed = true;
+          }
+          if (callee.unprovableDynamic && !rec.unprovableDynamic) {
+            rec.unprovableDynamic = true;
+            changed = true;
+          }
+          for (const dep of callee.reactiveReadDeps) {
+            if (!rec.reactiveReadDeps.has(dep)) {
+              rec.reactiveReadDeps.add(dep);
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+  };
 
   const createOrGetBlockScope = (explicitName = null) => {
     if (explicitName) {
@@ -398,7 +812,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
     return sc;
   };
 
-  const registerSymbol = (targetScopeMap, scopeId, name, kind, span, diagRefs, affectedBlock) => {
+  const registerSymbol = (targetScopeMap, scopeId, name, kind, span, diagRefs, affectedBlock, extra = {}) => {
     if (targetScopeMap.has(name)) {
       diagRefs.push(
         addDiag({
@@ -432,7 +846,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
         return false;
       }
     }
-    targetScopeMap.set(name, { kind, scopeId, blockId: affectedBlock });
+    targetScopeMap.set(name, { kind, scopeId, blockId: affectedBlock, ...extra });
     if (scopeId !== 'doc') {
       if (!symbolToBlocks.has(name)) symbolToBlocks.set(name, new Set());
       symbolToBlocks.get(name).add(scopeId);
@@ -456,6 +870,327 @@ export function analyzeDocument(chunksOrString, options = {}) {
     return null;
   };
 
+  // Resolves whether an expression targets a reactive signal's .value (or local alias of it),
+  // strictly respecting lexical variable shadowing!
+  const resolveReactiveRoot = (expr, localStack, currentBlockScope) => {
+    if (!expr) return null;
+    if (expr.type === 'Identifier') {
+      const sym = lookupSymbol(expr.name, localStack, currentBlockScope);
+      if (sym && sym.level === 'local' && sym.info.reactiveAliasOf) {
+        return {
+          signalName: sym.info.reactiveAliasOf,
+          signalKind: sym.info.reactiveAliasKind || 'state',
+          isDirectValueProp: false,
+          viaAlias: true,
+        };
+      }
+      return null;
+    }
+    if (expr.type === 'MemberExpression') {
+      const key = getStaticMemberKey(expr);
+      if (key === 'value' && expr.object.type === 'Identifier') {
+        const sym = lookupSymbol(expr.object.name, localStack, currentBlockScope);
+        if (
+          sym &&
+          sym.level !== 'local' &&
+          (sym.info.kind === 'state' || sym.info.kind === 'derived' || sym.info.kind === 'resource')
+        ) {
+          return {
+            signalName: expr.object.name,
+            signalKind: sym.info.kind,
+            isDirectValueProp: true,
+            viaAlias: false,
+          };
+        }
+        return null;
+      }
+      const parentRoot = resolveReactiveRoot(expr.object, localStack, currentBlockScope);
+      if (parentRoot) {
+        return { ...parentRoot, isDirectValueProp: false };
+      }
+    }
+    return null;
+  };
+
+  // Classify whether a CallExpression in a pure context is statically provable, mutating, or unprovable dynamic
+  const inspectCallPurity = (callNode, localStack, currentBlockScope) => {
+    const callee = callNode.callee;
+    if (callee.type === 'Identifier') {
+      const cname = callee.name;
+      if (cname === 'batch') return { kind: 'calls_batch', name: 'batch' };
+      const sym = lookupSymbol(cname, localStack, currentBlockScope);
+      if (!sym) return { kind: 'undeclared', name: cname };
+      if (sym.info.fnId) {
+        return { kind: 'static_fn', fnId: sym.info.fnId, name: cname };
+      }
+      if (sym.level === 'builtin' && SAFE_BUILTINS.has(cname)) {
+        return { kind: 'pure_builtin', name: cname };
+      }
+      // Parameter, let-variable, or non-static function reference -> unprovable dynamic call
+      return { kind: 'unprovable_dynamic', name: cname };
+    }
+    if (callee.type === 'MemberExpression') {
+      const mKey = getStaticMemberKey(callee);
+      // Object.assign(target, ...) mutates target
+      if (callee.object.type === 'Identifier' && callee.object.name === 'Object' && mKey === 'assign') {
+        const arg0Root = resolveReactiveRoot(callNode.arguments[0], localStack, currentBlockScope);
+        if (arg0Root) {
+          return { kind: 'mutates_reactive', signalName: arg0Root.signalName, method: 'Object.assign' };
+        }
+        return { kind: 'pure_method', name: 'Object.assign' };
+      }
+      // Safe static namespace methods (Math.*, Number.*, Object.keys, JSON.parse, Array.from, etc.)
+      if (callee.object.type === 'Identifier' && SAFE_STATIC_NAMESPACES.has(callee.object.name) && mKey && !callee.computed) {
+        return { kind: 'pure_method', name: `${callee.object.name}.${mKey}` };
+      }
+      // Mutating array methods: forbidden on reactive root, allowed on local arrays/copies
+      if (mKey && !callee.computed && MUTATING_ARRAY_METHODS.has(mKey)) {
+        const root = resolveReactiveRoot(callee.object, localStack, currentBlockScope);
+        if (root) {
+          return { kind: 'mutates_reactive', signalName: root.signalName, method: mKey };
+        }
+        return { kind: 'pure_local_mutation', method: mKey };
+      }
+      // Local Map/Set mutations (e.g. localMap.set/add/delete/clear)
+      if (mKey && !callee.computed && LOCAL_CONTAINER_METHODS.has(mKey)) {
+        const root = resolveReactiveRoot(callee.object, localStack, currentBlockScope);
+        if (root) {
+          return { kind: 'mutates_reactive', signalName: root.signalName, method: mKey };
+        }
+        return { kind: 'pure_local_mutation', method: mKey };
+      }
+      // Known pure ES2022 prototype methods (still inspect callback identifier args!)
+      if (mKey && !callee.computed && SAFE_PURE_METHODS.has(mKey)) {
+        const callbackFnIds = [];
+        for (const arg of callNode.arguments) {
+          if (arg.type === 'Identifier') {
+            const argSym = lookupSymbol(arg.name, localStack, currentBlockScope);
+            if (argSym && argSym.info.fnId) {
+              callbackFnIds.push({ fnId: argSym.info.fnId, name: arg.name });
+            }
+          }
+        }
+        return { kind: 'pure_method', name: mKey, callbackFnIds };
+      }
+      return { kind: 'unprovable_dynamic', name: mKey ? `.${mKey}` : '[computed]' };
+    }
+    if (callee.type === 'ConditionalExpression') {
+      const leftRes = inspectCallPurity({ ...callNode, callee: callee.consequent }, localStack, currentBlockScope);
+      const rightRes = inspectCallPurity({ ...callNode, callee: callee.alternate }, localStack, currentBlockScope);
+      return { kind: 'conditional', branches: [leftRes, rightRes] };
+    }
+    if (callee.type === 'ArrowFunctionExpression' || callee.type === 'FunctionExpression') {
+      return { kind: 'inline_iife' };
+    }
+    return { kind: 'unprovable_dynamic', name: callee.type };
+  };
+
+  // Scope-aware AST pre-analyzer populating fnGraph (handles nested functions, shadowing, aliases, recursion)
+  const analyzeFunctionBodyForGraph = (fnRec, fnNode, outerLocalStack, currentBlockScope) => {
+    const scopeStack = outerLocalStack.map((m) => new Map(m));
+    const fnScope = new Map();
+    if (fnNode.id && fnNode.type === 'FunctionExpression') {
+      fnScope.set(fnNode.id.name, { kind: 'function', fnId: fnRec.fnId });
+    }
+    for (const p of fnNode.params || []) {
+      for (const nm of extractPatternNames(p)) {
+        fnScope.set(nm, { kind: 'param' });
+      }
+    }
+    scopeStack.push(fnScope);
+
+    const recordCallOutcome = (outcome) => {
+      if (!outcome) return;
+      if (outcome.kind === 'calls_batch') {
+        fnRec.directCallsBatch = true;
+      } else if (outcome.kind === 'mutates_reactive') {
+        fnRec.directMutatesState = true;
+      } else if (outcome.kind === 'static_fn') {
+        fnRec.callees.add(outcome.fnId);
+      } else if (outcome.kind === 'pure_method' && outcome.callbackFnIds) {
+        for (const cb of outcome.callbackFnIds) fnRec.callees.add(cb.fnId);
+      } else if (outcome.kind === 'unprovable_dynamic') {
+        fnRec.directUnprovableDynamic = true;
+      } else if (outcome.kind === 'conditional') {
+        for (const b of outcome.branches) recordCallOutcome(b);
+      }
+    };
+
+    const scan = (n, insideNestedFn = false) => {
+      if (!n || typeof n !== 'object') return;
+      switch (n.type) {
+        case 'BlockStatement': {
+          const blk = new Map();
+          scopeStack.push(blk);
+          const nestedFns = [];
+          for (const stmt of n.body) {
+            if (stmt.type === 'FunctionDeclaration' && stmt.id) {
+              const childRec = createFnRecord(stmt.id.name, `${fnRec.scopeId}/${fnRec.name}`);
+              blk.set(stmt.id.name, { kind: 'function', fnId: childRec.fnId });
+              nestedFns.push({ rec: childRec, node: stmt });
+            } else if (stmt.type === 'VariableDeclaration') {
+              for (const d of stmt.declarations) {
+                if (
+                  d.id.type === 'Identifier' &&
+                  d.init &&
+                  (d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression')
+                ) {
+                  if (stmt.kind === 'const') {
+                    const childRec = createFnRecord(d.id.name, `${fnRec.scopeId}/${fnRec.name}`);
+                    blk.set(d.id.name, { kind: 'function', fnId: childRec.fnId });
+                    nestedFns.push({ rec: childRec, node: d.init });
+                  } else {
+                    blk.set(d.id.name, { kind: stmt.kind });
+                  }
+                } else if (d.id.type === 'Identifier' && stmt.kind === 'const' && d.init && d.init.type === 'Identifier') {
+                  const targetSym = lookupSymbol(d.init.name, scopeStack, currentBlockScope);
+                  blk.set(d.id.name, {
+                    kind: 'const',
+                    ...(targetSym?.info?.fnId ? { fnId: targetSym.info.fnId } : {}),
+                    ...(targetSym?.info?.reactiveAliasOf ? { reactiveAliasOf: targetSym.info.reactiveAliasOf, reactiveAliasKind: targetSym.info.reactiveAliasKind } : {}),
+                  });
+                } else if (d.id.type === 'Identifier' && d.init) {
+                  const rRoot = resolveReactiveRoot(d.init, scopeStack, currentBlockScope);
+                  blk.set(d.id.name, {
+                    kind: stmt.kind,
+                    ...(rRoot ? { reactiveAliasOf: rRoot.signalName, reactiveAliasKind: rRoot.signalKind } : {}),
+                  });
+                } else {
+                  for (const nm of extractPatternNames(d.id)) {
+                    blk.set(nm, { kind: stmt.kind });
+                  }
+                }
+              }
+            }
+          }
+          for (const nf of nestedFns) {
+            analyzeFunctionBodyForGraph(nf.rec, nf.node, scopeStack, currentBlockScope);
+          }
+          for (const stmt of n.body) {
+            if (stmt.type === 'FunctionDeclaration') continue;
+            scan(stmt, insideNestedFn);
+          }
+          scopeStack.pop();
+          return;
+        }
+        case 'FunctionDeclaration':
+          return; // handled in BlockStatement
+        case 'ArrowFunctionExpression':
+        case 'FunctionExpression': {
+          // Inline callback (e.g. inside .map() / .forEach() / IIFE): scan with its own param scope
+          const innerScope = new Map();
+          if (n.id) innerScope.set(n.id.name, { kind: 'function' });
+          for (const p of n.params || []) {
+            for (const nm of extractPatternNames(p)) innerScope.set(nm, { kind: 'param' });
+          }
+          scopeStack.push(innerScope);
+          scan(n.body, true);
+          scopeStack.pop();
+          return;
+        }
+        case 'VariableDeclaration': {
+          for (const d of n.declarations) {
+            if (
+              d.id.type === 'Identifier' &&
+              n.kind === 'const' &&
+              d.init &&
+              (d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression')
+            ) {
+              continue; // already analyzed as nestedFn in BlockStatement
+            }
+            if (d.init) scan(d.init, insideNestedFn);
+          }
+          return;
+        }
+        case 'ForStatement': {
+          const loopScope = new Map();
+          if (n.init && n.init.type === 'VariableDeclaration') {
+            for (const d of n.init.declarations) {
+              for (const nm of extractPatternNames(d.id)) loopScope.set(nm, { kind: n.init.kind });
+            }
+          }
+          scopeStack.push(loopScope);
+          scan(n.init, insideNestedFn);
+          scan(n.test, insideNestedFn);
+          scan(n.update, insideNestedFn);
+          scan(n.body, insideNestedFn);
+          scopeStack.pop();
+          return;
+        }
+        case 'ForOfStatement':
+        case 'ForInStatement': {
+          scan(n.right, insideNestedFn);
+          const loopScope = new Map();
+          if (n.left.type === 'VariableDeclaration') {
+            for (const d of n.left.declarations) {
+              for (const nm of extractPatternNames(d.id)) loopScope.set(nm, { kind: n.left.kind });
+            }
+          }
+          scopeStack.push(loopScope);
+          scan(n.body, insideNestedFn);
+          scopeStack.pop();
+          return;
+        }
+        case 'AssignmentExpression':
+        case 'UpdateExpression': {
+          const target = n.type === 'AssignmentExpression' ? n.left : n.argument;
+          const root = resolveReactiveRoot(target, scopeStack, currentBlockScope);
+          if (root) {
+            fnRec.directMutatesState = true;
+          }
+          scan(target, insideNestedFn);
+          if (n.type === 'AssignmentExpression') scan(n.right, insideNestedFn);
+          return;
+        }
+        case 'UnaryExpression': {
+          if (n.operator === 'delete') {
+            const root = resolveReactiveRoot(n.argument, scopeStack, currentBlockScope);
+            if (root) fnRec.directMutatesState = true;
+          }
+          scan(n.argument, insideNestedFn);
+          return;
+        }
+        case 'MemberExpression': {
+          const k = getStaticMemberKey(n);
+          if (k === 'value' && n.object.type === 'Identifier') {
+            const sym = lookupSymbol(n.object.name, scopeStack, currentBlockScope);
+            if (
+              sym &&
+              sym.level !== 'local' &&
+              (sym.info.kind === 'state' || sym.info.kind === 'derived' || sym.info.kind === 'resource')
+            ) {
+              fnRec.reactiveReadDeps.add(n.object.name);
+            }
+          }
+          scan(n.object, insideNestedFn);
+          if (n.computed) scan(n.property, insideNestedFn);
+          return;
+        }
+        case 'CallExpression': {
+          const outcome = inspectCallPurity(n, scopeStack, currentBlockScope);
+          recordCallOutcome(outcome);
+          scan(n.callee, insideNestedFn);
+          for (const arg of n.arguments) scan(arg, insideNestedFn);
+          return;
+        }
+        default: {
+          for (const [k, v] of Object.entries(n)) {
+            if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+            if (Array.isArray(v)) {
+              for (const item of v) {
+                if (item && typeof item.type === 'string') scan(item, insideNestedFn);
+              }
+            } else if (v && typeof v.type === 'string') {
+              scan(v, insideNestedFn);
+            }
+          }
+        }
+      }
+    };
+
+    scan(fnNode.body, false);
+  };
+
   const mapEstreeSpan = (node, utf16ToByte, offsetDelta = 0) => {
     const uStart = Math.max(0, Math.min(utf16ToByte.length - 1, node.start + offsetDelta));
     const uEnd = Math.max(uStart, Math.min(utf16ToByte.length - 1, node.end + offsetDelta));
@@ -475,18 +1210,58 @@ export function analyzeDocument(chunksOrString, options = {}) {
       case 'BlockStatement': {
         const pushed = node.type === 'BlockStatement';
         if (pushed) ctx.localStack.push(new Map());
-        // Pre-scan function & var declarations in block
+        const nestedLocalFns = [];
+        // Pre-scan function & variable declarations in block (with local fnId & reactive alias tracking)
         for (const stmt of node.body) {
           if (pushed && stmt.type === 'FunctionDeclaration' && stmt.id) {
-            ctx.localStack[ctx.localStack.length - 1].set(stmt.id.name, { kind: 'function' });
+            const childRec = createFnRecord(stmt.id.name, `${ctx.scopeId}/local`);
+            ctx.localStack[ctx.localStack.length - 1].set(stmt.id.name, { kind: 'function', fnId: childRec.fnId });
+            nestedLocalFns.push({ rec: childRec, node: stmt });
           }
           if (pushed && stmt.type === 'VariableDeclaration' && (stmt.kind === 'const' || stmt.kind === 'let')) {
             for (const d of stmt.declarations) {
-              for (const nm of extractPatternNames(d.id)) {
-                ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: stmt.kind });
+              if (
+                d.id.type === 'Identifier' &&
+                stmt.kind === 'const' &&
+                d.init &&
+                (d.init.type === 'ArrowFunctionExpression' || d.init.type === 'FunctionExpression')
+              ) {
+                const childRec = createFnRecord(d.id.name, `${ctx.scopeId}/local`);
+                ctx.localStack[ctx.localStack.length - 1].set(d.id.name, { kind: 'function', fnId: childRec.fnId });
+                nestedLocalFns.push({ rec: childRec, node: d.init });
+              } else if (d.id.type === 'Identifier' && stmt.kind === 'const' && d.init && d.init.type === 'Identifier') {
+                const targetSym = lookupSymbol(d.init.name, ctx.localStack, ctx.currentBlockScope);
+                ctx.localStack[ctx.localStack.length - 1].set(d.id.name, {
+                  kind: 'const',
+                  ...(targetSym?.info?.fnId ? { fnId: targetSym.info.fnId } : {}),
+                  ...(targetSym?.info?.reactiveAliasOf
+                    ? { reactiveAliasOf: targetSym.info.reactiveAliasOf, reactiveAliasKind: targetSym.info.reactiveAliasKind }
+                    : {}),
+                });
+              } else if (d.id.type === 'Identifier' && d.init) {
+                const rRoot = resolveReactiveRoot(d.init, ctx.localStack, ctx.currentBlockScope);
+                const initStaticType =
+                  stmt.kind === 'const'
+                    ? inferStaticExprType(d.init, (nm) => lookupSymbol(nm, ctx.localStack, ctx.currentBlockScope))
+                    : null;
+                ctx.localStack[ctx.localStack.length - 1].set(d.id.name, {
+                  kind: stmt.kind,
+                  ...(initStaticType ? { initStaticType } : {}),
+                  ...(rRoot ? { reactiveAliasOf: rRoot.signalName, reactiveAliasKind: rRoot.signalKind } : {}),
+                });
+              } else {
+                for (const nm of extractPatternNames(d.id)) {
+                  ctx.localStack[ctx.localStack.length - 1].set(nm, { kind: stmt.kind });
+                }
               }
             }
           }
+        }
+        if (nestedLocalFns.length > 0) {
+          for (const nf of nestedLocalFns) {
+            analyzeFunctionBodyForGraph(nf.rec, nf.node, ctx.localStack, ctx.currentBlockScope);
+          }
+          propagateFnGraphFixedPoint();
         }
         for (const stmt of node.body) {
           walkEstree(stmt, { ...ctx, isTopLevelStmt: node.type === 'Program' });
@@ -575,7 +1350,20 @@ export function analyzeDocument(chunksOrString, options = {}) {
           }
         }
         ctx.localStack.push(fnScope);
-        walkEstree(node.body, { ...ctx, isTopLevelStmt: false, insideFunctionDepth: ctx.insideFunctionDepth + 1 });
+        const nextSideEffectCtx =
+          ctx.sideEffectContext === 'derived'
+            ? 'derived'
+            : ctx.sideEffectContext === 'render_expr'
+              ? 'render_expr'
+              : ctx.sideEffectContext === 'event_handler'
+                ? 'event_handler'
+                : 'function_body';
+        walkEstree(node.body, {
+          ...ctx,
+          isTopLevelStmt: false,
+          insideFunctionDepth: ctx.insideFunctionDepth + 1,
+          sideEffectContext: nextSideEffectCtx,
+        });
         ctx.localStack.pop();
         return;
       }
@@ -790,40 +1578,80 @@ export function analyzeDocument(chunksOrString, options = {}) {
       case 'AssignmentExpression':
       case 'UpdateExpression': {
         const target = node.type === 'AssignmentExpression' ? node.left : node.argument;
-        if (target && target.type === 'MemberExpression') {
-          const key = getStaticMemberKey(target);
-          if (key === 'value' && target.object.type === 'Identifier') {
-            const sym = lookupSymbol(target.object.name, ctx.localStack, ctx.currentBlockScope);
-            if (ctx.insideDerived) {
-              ctx.derivedHasSideEffect = true;
-              ctx.diagRefs.push(
-                addDiag({
-                  code: 'IUI-E305',
-                  severity: 'error',
-                  category: 'state',
-                  sourceSpan: spanOf(node),
-                  message: `Illegal side effect inside derived(): cannot mutate "${target.object.name}.value"`,
-                  recoveryAction: 'isolate_block',
-                  affectedBlock: ctx.affectedBlock,
-                  recoverable: true,
-                }),
-              );
-            } else if (sym && (sym.info.kind === 'derived' || sym.info.kind === 'resource')) {
-              ctx.diagRefs.push(
-                addDiag({
-                  code: 'IUI-E304',
-                  severity: 'error',
-                  category: 'state',
-                  sourceSpan: spanOf(node),
-                  message: `Cannot write to read-only ${sym.info.kind} "${target.object.name}.value"`,
-                  recoveryAction: 'isolate_block',
-                  affectedBlock: ctx.affectedBlock,
-                  recoverable: true,
-                }),
-              );
-            }
+        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'derived' : 'function_body');
+
+        // P01-05: Enforce const / immutable binding reassignment prohibition (IUI-E401)
+        const assignedDirectNames = [];
+        if (target && target.type === 'Identifier') {
+          assignedDirectNames.push(target.name);
+        } else if (target && (target.type === 'ArrayPattern' || target.type === 'ObjectPattern')) {
+          extractPatternNames(target, assignedDirectNames);
+        }
+        for (const nm of assignedDirectNames) {
+          const sym = lookupSymbol(nm, ctx.localStack, ctx.currentBlockScope);
+          if (sym && IMMUTABLE_BINDING_KINDS.has(sym.info.kind)) {
+            ctx.diagRefs.push(
+              addDiag({
+                code: 'IUI-E401',
+                severity: 'error',
+                category: 'syntax',
+                sourceSpan: spanOf(node),
+                message: `Cannot reassign immutable "${sym.info.kind}" binding "${nm}"`,
+                recoveryAction: 'isolate_block',
+                affectedBlock: ctx.affectedBlock,
+                recoverable: true,
+              }),
+            );
           }
         }
+
+        // P01-02 & P01-05: Context-aware reactive state mutation check (respecting lexical shadowing!)
+        const reactiveRoot = resolveReactiveRoot(target, ctx.localStack, ctx.currentBlockScope);
+        if (reactiveRoot) {
+          if (reactiveRoot.signalKind === 'derived' || reactiveRoot.signalKind === 'resource') {
+            ctx.diagRefs.push(
+              addDiag({
+                code: 'IUI-E304',
+                severity: 'error',
+                category: 'state',
+                sourceSpan: spanOf(node),
+                message: `Cannot write to read-only ${reactiveRoot.signalKind} "${reactiveRoot.signalName}.value"`,
+                recoveryAction: 'isolate_block',
+                affectedBlock: ctx.affectedBlock,
+                recoverable: true,
+              }),
+            );
+          } else if (seCtx === 'derived' || seCtx === 'render_expr') {
+            if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+            const ctxLabel = seCtx === 'derived' ? 'derived()' : 'JSX render/attribute expression';
+            ctx.diagRefs.push(
+              addDiag({
+                code: 'IUI-E305',
+                severity: 'error',
+                category: 'state',
+                sourceSpan: spanOf(node),
+                message: `Illegal side effect inside ${ctxLabel}: cannot mutate reactive state "${reactiveRoot.signalName}.value"`,
+                recoveryAction: 'isolate_block',
+                affectedBlock: ctx.affectedBlock,
+                recoverable: true,
+              }),
+            );
+          } else if (seCtx === 'top_level_init') {
+            ctx.diagRefs.push(
+              addDiag({
+                code: 'IUI-E304',
+                severity: 'error',
+                category: 'state',
+                sourceSpan: spanOf(node),
+                message: `Illegal top-level reactive state mutation on "${reactiveRoot.signalName}.value"; mutate state only inside event callbacks or helper functions invoked by events`,
+                recoveryAction: 'isolate_block',
+                affectedBlock: ctx.affectedBlock,
+                recoverable: true,
+              }),
+            );
+          }
+        }
+
         walkEstree(target, { ...ctx, isTopLevelStmt: false });
         if (node.type === 'AssignmentExpression') {
           walkEstree(node.right, { ...ctx, isTopLevelStmt: false });
@@ -831,8 +1659,33 @@ export function analyzeDocument(chunksOrString, options = {}) {
         return;
       }
 
+      case 'UnaryExpression': {
+        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'derived' : 'function_body');
+        if (node.operator === 'delete') {
+          const reactiveRoot = resolveReactiveRoot(node.argument, ctx.localStack, ctx.currentBlockScope);
+          if (reactiveRoot && (seCtx === 'derived' || seCtx === 'render_expr')) {
+            if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+            ctx.diagRefs.push(
+              addDiag({
+                code: 'IUI-E305',
+                severity: 'error',
+                category: 'state',
+                sourceSpan: spanOf(node),
+                message: `Illegal side effect inside ${seCtx === 'derived' ? 'derived()' : 'JSX render expression'}: cannot delete property on "${reactiveRoot.signalName}.value"`,
+                recoveryAction: 'isolate_block',
+                affectedBlock: ctx.affectedBlock,
+                recoverable: true,
+              }),
+            );
+          }
+        }
+        walkEstree(node.argument, { ...ctx, isTopLevelStmt: false });
+        return;
+      }
+
       case 'CallExpression':
       case 'NewExpression': {
+        const seCtx = ctx.sideEffectContext || (ctx.insideDerived ? 'derived' : 'function_body');
         if (node.callee.type === 'Identifier') {
           const cname = node.callee.name;
           if ((cname === 'state' || cname === 'derived' || cname === 'resource') && !ctx.allowReactiveTopLevelDecl) {
@@ -848,6 +1701,56 @@ export function analyzeDocument(chunksOrString, options = {}) {
                 recoverable: true,
               }),
             );
+          }
+          if (cname === 'batch' && node.type === 'CallExpression') {
+            const bArg = node.arguments[0];
+            const validBatchFn =
+              node.arguments.length === 1 &&
+              bArg &&
+              (bArg.type === 'ArrowFunctionExpression' || bArg.type === 'FunctionExpression') &&
+              bArg.params.length === 0;
+            if (!validBatchFn) {
+              ctx.diagRefs.push(
+                addDiag({
+                  code: 'IUI-E304',
+                  severity: 'error',
+                  category: 'state',
+                  sourceSpan: spanOf(node),
+                  message: `batch() requires exactly 1 zero-argument function argument (found ${node.arguments.length} arg(s))`,
+                  recoveryAction: 'isolate_block',
+                  affectedBlock: ctx.affectedBlock,
+                  recoverable: true,
+                }),
+              );
+            }
+            if (seCtx === 'derived' || seCtx === 'render_expr') {
+              if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+              ctx.diagRefs.push(
+                addDiag({
+                  code: 'IUI-E305',
+                  severity: 'error',
+                  category: 'state',
+                  sourceSpan: spanOf(node),
+                  message: `Illegal batch() transaction inside ${seCtx === 'derived' ? 'derived()' : 'JSX render expression'}`,
+                  recoveryAction: 'isolate_block',
+                  affectedBlock: ctx.affectedBlock,
+                  recoverable: true,
+                }),
+              );
+            } else if (seCtx === 'top_level_init') {
+              ctx.diagRefs.push(
+                addDiag({
+                  code: 'IUI-E304',
+                  severity: 'error',
+                  category: 'state',
+                  sourceSpan: spanOf(node),
+                  message: 'batch() is disallowed during top-level initialization; call batch() inside event handlers',
+                  recoveryAction: 'isolate_block',
+                  affectedBlock: ctx.affectedBlock,
+                  recoverable: true,
+                }),
+              );
+            }
           }
           if (node.type === 'NewExpression' && !['Map', 'Set', 'Date'].includes(cname)) {
             if (FORBIDDEN_GLOBALS.has(cname)) {
@@ -882,43 +1785,105 @@ export function analyzeDocument(chunksOrString, options = {}) {
             }
           }
         }
-        if (ctx.insideDerived && node.callee.type === 'Identifier' && ctx.mutatingFunctions?.has(node.callee.name)) {
-          ctx.derivedHasSideEffect = true;
-          ctx.diagRefs.push(
-            addDiag({
-              code: 'IUI-E305',
-              severity: 'error',
-              category: 'state',
-              sourceSpan: spanOf(node),
-              message: `Illegal side effect inside derived(): calling state-mutating helper "${node.callee.name}()"`,
-              recoveryAction: 'isolate_block',
-              affectedBlock: ctx.affectedBlock,
-              recoverable: true,
-            }),
-          );
-        }
-        // Detect direct array mutation on state inside derived(): e.g. items.value.push(...)
-        if (ctx.insideDerived && node.callee.type === 'MemberExpression') {
-          const mKey = getStaticMemberKey(node.callee);
-          if (mKey && MUTATING_ARRAY_METHODS.has(mKey) && node.callee.object.type === 'MemberExpression') {
-            const innerKey = getStaticMemberKey(node.callee.object);
-            if (innerKey === 'value' && node.callee.object.object.type === 'Identifier') {
-              ctx.derivedHasSideEffect = true;
+
+        // P01-02 & P01-05: Scoped transitive call-graph & conservative dynamic-call purity check
+        // in strictly pure contexts ('derived' and 'render_expr')
+        if (node.type === 'CallExpression' && (seCtx === 'derived' || seCtx === 'render_expr')) {
+          const ctxLabel = seCtx === 'derived' ? 'derived()' : 'JSX render/attribute expression';
+          const checkOutcome = (outcome) => {
+            if (!outcome) return;
+            if (outcome.kind === 'mutates_reactive') {
+              if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
               ctx.diagRefs.push(
                 addDiag({
                   code: 'IUI-E305',
                   severity: 'error',
                   category: 'state',
                   sourceSpan: spanOf(node),
-                  message: `Illegal mutating method ".${mKey}()" on "${node.callee.object.object.name}.value" inside derived()`,
+                  message: `Illegal mutating method "${outcome.method}()" on reactive state "${outcome.signalName}.value" inside ${ctxLabel}`,
                   recoveryAction: 'isolate_block',
                   affectedBlock: ctx.affectedBlock,
                   recoverable: true,
                 }),
               );
+            } else if (outcome.kind === 'static_fn') {
+              const rec = fnGraph.get(outcome.fnId);
+              if (rec) {
+                if (seCtx === 'derived') {
+                  for (const dep of rec.reactiveReadDeps) ctx.derivedDependencies.add(dep);
+                }
+                if (rec.mutatesState || rec.callsBatch) {
+                  if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+                  const chainStr = rec.mutationChain ? rec.mutationChain.join(' -> ') : outcome.name;
+                  ctx.diagRefs.push(
+                    addDiag({
+                      code: 'IUI-E305',
+                      severity: 'error',
+                      category: 'state',
+                      sourceSpan: spanOf(node),
+                      message: `Illegal indirect side effect inside ${ctxLabel}: calling "${outcome.name}()" reaches state mutation via call chain (${chainStr})`,
+                      recoveryAction: 'isolate_block',
+                      affectedBlock: ctx.affectedBlock,
+                      recoverable: true,
+                    }),
+                  );
+                } else if (rec.unprovableDynamic) {
+                  if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+                  ctx.diagRefs.push(
+                    addDiag({
+                      code: 'IUI-E305',
+                      severity: 'error',
+                      category: 'state',
+                      sourceSpan: spanOf(node),
+                      message: `Conservative purity rejection inside ${ctxLabel}: "${outcome.name}()" invokes a statically unprovable dynamic call`,
+                      recoveryAction: 'isolate_block',
+                      affectedBlock: ctx.affectedBlock,
+                      recoverable: true,
+                    }),
+                  );
+                }
+              }
+            } else if (outcome.kind === 'pure_method' && outcome.callbackFnIds) {
+              for (const cb of outcome.callbackFnIds) {
+                const rec = fnGraph.get(cb.fnId);
+                if (rec && (rec.mutatesState || rec.callsBatch || rec.unprovableDynamic)) {
+                  if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+                  const chainStr = rec.mutationChain ? rec.mutationChain.join(' -> ') : cb.name;
+                  ctx.diagRefs.push(
+                    addDiag({
+                      code: 'IUI-E305',
+                      severity: 'error',
+                      category: 'state',
+                      sourceSpan: spanOf(node),
+                      message: `Illegal impure callback "${cb.name}" passed to ".${outcome.name}()" inside ${ctxLabel} (${chainStr})`,
+                      recoveryAction: 'isolate_block',
+                      affectedBlock: ctx.affectedBlock,
+                      recoverable: true,
+                    }),
+                  );
+                }
+              }
+            } else if (outcome.kind === 'unprovable_dynamic') {
+              if (seCtx === 'derived') ctx.derivedHasSideEffect = true;
+              ctx.diagRefs.push(
+                addDiag({
+                  code: 'IUI-E305',
+                  severity: 'error',
+                  category: 'state',
+                  sourceSpan: spanOf(node),
+                  message: `Conservative purity rejection inside ${ctxLabel}: dynamic call "${outcome.name}" cannot be statically proven pure`,
+                  recoveryAction: 'isolate_block',
+                  affectedBlock: ctx.affectedBlock,
+                  recoverable: true,
+                }),
+              );
+            } else if (outcome.kind === 'conditional') {
+              for (const br of outcome.branches) checkOutcome(br);
             }
-          }
+          };
+          checkOutcome(inspectCallPurity(node, ctx.localStack, ctx.currentBlockScope));
         }
+
         walkEstree(node.callee, { ...ctx, isTopLevelStmt: false, allowReactiveTopLevelDecl: false });
         for (const arg of node.arguments) {
           walkEstree(arg, { ...ctx, isTopLevelStmt: false, allowReactiveTopLevelDecl: false });
@@ -1194,6 +2159,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
             referencedIdentifiers: innerRefs,
             nestedJsxElements: innerNestedJsx,
             isTopLevelStmt: false,
+            sideEffectContext: 'event_handler',
           });
           if (innerDiags.length === 0) execElig = 'ELIGIBLE';
         }
@@ -1241,8 +2207,10 @@ export function analyzeDocument(chunksOrString, options = {}) {
         continue;
       }
 
-      if (contract && !contract.propsByName.has(pName)) {
-        elDiagRefs.push(
+      const propDef = contract ? contract.propsByName.get(pName) : null;
+      const attrDiags = [];
+      if (contract && !propDef) {
+        attrDiags.push(
           addDiag({
             code: 'IUI-E204',
             severity: 'error',
@@ -1257,8 +2225,46 @@ export function analyzeDocument(chunksOrString, options = {}) {
       }
 
       if (attr.value && attr.value.type === 'JSXExpressionContainer') {
-        walkEstree(attr.value.expression, { ...ctx, isTopLevelStmt: false });
+        walkEstree(attr.value.expression, {
+          ...ctx,
+          diagRefs: attrDiags,
+          isTopLevelStmt: false,
+          sideEffectContext: 'render_expr',
+        });
       }
+
+      let staticTypeStatus = 'NOT_APPLICABLE';
+      if (propDef) {
+        let inferred = null;
+        if (!attr.value) {
+          inferred = { kind: 'boolean', literalValue: true };
+        } else if (attr.value.type === 'Literal') {
+          inferred = { kind: 'string', literalValue: String(attr.value.value) };
+        } else if (attr.value.type === 'JSXExpressionContainer') {
+          inferred = inferStaticExprType(attr.value.expression, (nm) =>
+            lookupSymbol(nm, ctx.localStack, ctx.currentBlockScope),
+          );
+        }
+        const typeRes = validatePropStaticType(propDef, contract, inferred);
+        staticTypeStatus = typeRes.status;
+        if (typeRes.status === 'STATIC_INVALID') {
+          attrDiags.push(
+            addDiag({
+              code: typeRes.code || 'IUI-E204',
+              severity: 'error',
+              category: typeRes.code === 'IUI-E304' ? 'state' : typeRes.code === 'IUI-E406' ? 'resource' : 'component',
+              sourceSpan: aSpan,
+              message: `${typeRes.reason} on <${compName}>`,
+              recoveryAction: 'drop_prop',
+              affectedBlock: ctx.affectedBlock,
+              recoverable: true,
+            }),
+          );
+        }
+      }
+
+      const attrHasErr = attrDiags.some((i) => diagnostics[i].severity === 'error');
+      elDiagRefs.push(...attrDiags);
       attributes.push({
         type: 'Attribute',
         name: pName,
@@ -1270,9 +2276,14 @@ export function analyzeDocument(chunksOrString, options = {}) {
               : 'expression',
         ...(attr.value && attr.value.type === 'Literal' ? { literalValue: String(attr.value.value) } : {}),
         ...(!attr.value ? { literalValue: true } : {}),
+        staticTypeStatus,
         sourceSpan: aSpan,
-        completionStatus: 'COMMITTED',
-        executionEligibility: attr.value && attr.value.type === 'JSXExpressionContainer' ? 'ELIGIBLE' : 'NOT_APPLICABLE',
+        completionStatus: attrHasErr ? 'REJECTED' : 'COMMITTED',
+        executionEligibility: attrHasErr
+          ? 'BLOCKED_INVALID'
+          : attr.value && attr.value.type === 'JSXExpressionContainer'
+            ? 'ELIGIBLE'
+            : 'NOT_APPLICABLE',
         synthetic: false,
         scope: { scopeKind: 'jsx_local', scopeId: ctx.scopeId, parentScopeId: ctx.parentScopeId },
         identity: {
@@ -1283,7 +2294,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           componentType: compName,
           stateDeclarationId: null,
         },
-        diagnosticRefs: [],
+        diagnosticRefs: attrDiags,
       });
     }
 
@@ -1483,12 +2494,18 @@ export function analyzeDocument(chunksOrString, options = {}) {
     if (estree) {
       // Pass 1: register top-level declarations (functions, state, derived, resource, const/let)
       const pendingDerivedChecks = [];
+      const topLevelFnNodes = [];
+      const pendingConstAliases = [];
       for (const stmt of estree.body) {
         if (stmt.type === 'FunctionDeclaration' && stmt.id) {
           const span = mapEstreeSpan(stmt, utf16ToByte, 0);
-          registerSymbol(targetMap, scopeId, stmt.id.name, 'function', span, diagRefs, affectedBlock);
+          const fnRec = createFnRecord(stmt.id.name, scopeId);
+          registerSymbol(targetMap, scopeId, stmt.id.name, 'function', span, diagRefs, affectedBlock, {
+            fnId: fnRec.fnId,
+          });
           declarations.push(stmt.id.name);
           helperFunctions.push(stmt.id.name);
+          topLevelFnNodes.push({ rec: fnRec, node: stmt });
         } else if (stmt.type === 'VariableDeclaration') {
           if (stmt.kind === 'var') {
             diagRefs.push(
@@ -1515,7 +2532,13 @@ export function analyzeDocument(chunksOrString, options = {}) {
             if (decl.id.type === 'Identifier' && calleeName === 'state') {
               const name = decl.id.name;
               const stateDeclId = `state::${scopeId}::${name}`;
-              registerSymbol(targetMap, scopeId, name, 'state', dSpan, diagRefs, affectedBlock);
+              const arg0 = init.arguments[0];
+              const initStaticType = arg0
+                ? inferStaticExprType(arg0, (nm) => lookupSymbol(nm, [], targetBlock))
+                : { kind: 'unknown' };
+              registerSymbol(targetMap, scopeId, name, 'state', dSpan, diagRefs, affectedBlock, {
+                initStaticType,
+              });
               declarations.push(name);
               if (targetBlock) {
                 targetBlock.stateCount += 1;
@@ -1549,9 +2572,24 @@ export function analyzeDocument(chunksOrString, options = {}) {
                   }),
                 );
               }
-              const arg0 = init.arguments[0];
-              const serializable = Boolean(arg0 && isSerializableInit(arg0));
-              if (!arg0 || !serializable) {
+              // P01-05: Strict state(init) exact arity === 1 (no spread, no extra args)
+              const hasSpreadArg = init.arguments.some((a) => a.type === 'SpreadElement');
+              if (init.arguments.length !== 1 || hasSpreadArg) {
+                sDiags.push(
+                  addDiag({
+                    code: 'IUI-E304',
+                    severity: 'error',
+                    category: 'state',
+                    sourceSpan: dSpan,
+                    message: `state("${name}") expects exactly 1 initializer argument (found ${init.arguments.length}${hasSpreadArg ? ' with spread' : ''})`,
+                    recoveryAction: 'isolate_block',
+                    affectedBlock,
+                    recoverable: true,
+                  }),
+                );
+              }
+              const serializable = Boolean(arg0 && !hasSpreadArg && isSerializableInit(arg0));
+              if (init.arguments.length === 1 && !hasSpreadArg && !serializable) {
                 sDiags.push(
                   addDiag({
                     code: 'IUI-E304',
@@ -1597,6 +2635,35 @@ export function analyzeDocument(chunksOrString, options = {}) {
               registerSymbol(targetMap, scopeId, name, 'resource', dSpan, diagRefs, affectedBlock);
               declarations.push(name);
               const rDiags = [];
+              if (stmt.kind !== 'const') {
+                rDiags.push(
+                  addDiag({
+                    code: 'IUI-E406',
+                    severity: 'error',
+                    category: 'resource',
+                    sourceSpan: dSpan,
+                    message: `resource("${name}") handle must be declared with "const", not "${stmt.kind}"`,
+                    recoveryAction: 'isolate_block',
+                    affectedBlock,
+                    recoverable: true,
+                  }),
+                );
+              }
+              const hasSpread = init.arguments.some((a) => a.type === 'SpreadElement');
+              if (init.arguments.length < 1 || init.arguments.length > 2 || hasSpread) {
+                rDiags.push(
+                  addDiag({
+                    code: 'IUI-E406',
+                    severity: 'error',
+                    category: 'resource',
+                    sourceSpan: dSpan,
+                    message: `resource("${name}") expects 1 or 2 arguments (found ${init.arguments.length})`,
+                    recoveryAction: 'isolate_block',
+                    affectedBlock,
+                    recoverable: true,
+                  }),
+                );
+              }
               const arg0 = init.arguments[0];
               const arg1 = init.arguments[1];
               const kindStr = arg0 && arg0.type === 'Literal' && typeof arg0.value === 'string' ? arg0.value : null;
@@ -1686,62 +2753,98 @@ export function analyzeDocument(chunksOrString, options = {}) {
               init &&
               (init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression')
             ) {
-              registerSymbol(targetMap, scopeId, decl.id.name, 'function', dSpan, diagRefs, affectedBlock);
-              declarations.push(decl.id.name);
-              helperFunctions.push(decl.id.name);
+              if (stmt.kind === 'const') {
+                const fnRec = createFnRecord(decl.id.name, scopeId);
+                registerSymbol(targetMap, scopeId, decl.id.name, 'function', dSpan, diagRefs, affectedBlock, {
+                  fnId: fnRec.fnId,
+                });
+                declarations.push(decl.id.name);
+                helperFunctions.push(decl.id.name);
+                topLevelFnNodes.push({ rec: fnRec, node: init });
+              } else {
+                // let fn = () => ... is mutable, so do NOT grant static const fnId (treated as dynamic if called in derived)
+                registerSymbol(targetMap, scopeId, decl.id.name, stmt.kind, dSpan, diagRefs, affectedBlock);
+                declarations.push(decl.id.name);
+              }
             } else {
+              const initStaticType =
+                decl.id.type === 'Identifier' && stmt.kind === 'const' && init
+                  ? inferStaticExprType(init, (nm) => lookupSymbol(nm, [], targetBlock))
+                  : null;
               for (const nm of extractPatternNames(decl.id)) {
-                registerSymbol(targetMap, scopeId, nm, stmt.kind, dSpan, diagRefs, affectedBlock);
+                registerSymbol(
+                  targetMap,
+                  scopeId,
+                  nm,
+                  stmt.kind,
+                  dSpan,
+                  diagRefs,
+                  affectedBlock,
+                  initStaticType && decl.id.type === 'Identifier' ? { initStaticType } : {},
+                );
                 declarations.push(nm);
+              }
+              if (decl.id.type === 'Identifier' && stmt.kind === 'const' && init && init.type === 'Identifier') {
+                pendingConstAliases.push({ aliasName: decl.id.name, targetName: init.name });
               }
             }
           }
         }
       }
 
-      // Pre-detect helper functions that mutate reactive .value (for derived purity check)
-      const mutatingFunctions = new Set();
-      const astContainsValueMutation = (n) => {
-        if (!n || typeof n !== 'object') return false;
-        if (n.type === 'AssignmentExpression' || n.type === 'UpdateExpression') {
-          const t = n.type === 'AssignmentExpression' ? n.left : n.argument;
-          if (t && t.type === 'MemberExpression' && getStaticMemberKey(t) === 'value') return true;
-        }
-        for (const [k, v] of Object.entries(n)) {
-          if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
-          if (Array.isArray(v)) {
-            if (v.some((item) => item && typeof item.type === 'string' && astContainsValueMutation(item))) return true;
-          } else if (v && typeof v.type === 'string' && astContainsValueMutation(v)) {
-            return true;
-          }
-        }
-        return false;
-      };
-      for (const stmt of estree.body) {
-        if (stmt.type === 'FunctionDeclaration' && stmt.id && astContainsValueMutation(stmt.body)) {
-          mutatingFunctions.add(stmt.id.name);
-        } else if (stmt.type === 'VariableDeclaration') {
-          for (const decl of stmt.declarations) {
-            if (
-              decl.id.type === 'Identifier' &&
-              decl.init &&
-              (decl.init.type === 'ArrowFunctionExpression' || decl.init.type === 'FunctionExpression') &&
-              astContainsValueMutation(decl.init.body)
-            ) {
-              mutatingFunctions.add(decl.id.name);
-            }
-          }
+      // Resolve top-level const function aliases (e.g., const g = f;)
+      for (const al of pendingConstAliases) {
+        const tgt = lookupSymbol(al.targetName, [], targetBlock);
+        const cur = targetMap.get(al.aliasName);
+        if (cur && tgt?.info?.fnId) {
+          cur.fnId = tgt.info.fnId;
         }
       }
 
-      // Pass 2: validate derived declarations specifically (purity & dependency tracking)
+      // P01-02: Build scoped call-graph for all top-level functions in this block & run fixed-point propagation
+      for (const fnItem of topLevelFnNodes) {
+        analyzeFunctionBodyForGraph(fnItem.rec, fnItem.node, [], targetBlock);
+      }
+      propagateFnGraphFixedPoint();
+
+      // Pass 2: validate derived declarations specifically (arity, zero-arg, purity & transitive dependency tracking)
       for (const item of pendingDerivedChecks) {
-        const { name, init, dSpan } = item;
+        const { name, stmt, init, dSpan } = item;
         const fnArg = init.arguments[0];
         const dDiags = [];
         const deps = new Set();
         let pure = true;
-        if (!fnArg || (fnArg.type !== 'ArrowFunctionExpression' && fnArg.type !== 'FunctionExpression')) {
+        if (stmt.kind !== 'const') {
+          pure = false;
+          dDiags.push(
+            addDiag({
+              code: 'IUI-E304',
+              severity: 'error',
+              category: 'state',
+              sourceSpan: dSpan,
+              message: `derived("${name}") must be declared with "const", not "${stmt.kind}"`,
+              recoveryAction: 'isolate_block',
+              affectedBlock,
+              recoverable: true,
+            }),
+          );
+        }
+        const hasSpread = init.arguments.some((a) => a.type === 'SpreadElement');
+        if (init.arguments.length !== 1 || hasSpread) {
+          pure = false;
+          dDiags.push(
+            addDiag({
+              code: 'IUI-E304',
+              severity: 'error',
+              category: 'state',
+              sourceSpan: dSpan,
+              message: `derived("${name}") expects exactly 1 zero-argument function (found ${init.arguments.length} argument(s))`,
+              recoveryAction: 'isolate_block',
+              affectedBlock,
+              recoverable: true,
+            }),
+          );
+        } else if (!fnArg || (fnArg.type !== 'ArrowFunctionExpression' && fnArg.type !== 'FunctionExpression')) {
           pure = false;
           dDiags.push(
             addDiag({
@@ -1750,6 +2853,20 @@ export function analyzeDocument(chunksOrString, options = {}) {
               category: 'state',
               sourceSpan: dSpan,
               message: `derived("${name}") requires a zero-argument pure function`,
+              recoveryAction: 'isolate_block',
+              affectedBlock,
+              recoverable: true,
+            }),
+          );
+        } else if (fnArg.params.length !== 0) {
+          pure = false;
+          dDiags.push(
+            addDiag({
+              code: 'IUI-E304',
+              severity: 'error',
+              category: 'state',
+              sourceSpan: dSpan,
+              message: `derived("${name}") callback must accept 0 parameters per EBNF ArrowOrFnZeroArg (found ${fnArg.params.length} parameter(s))`,
               recoveryAction: 'isolate_block',
               affectedBlock,
               recoverable: true,
@@ -1770,7 +2887,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
             referencedIdentifiers: new Set(),
             nestedJsxElements: [],
             insideDerived: true,
-            mutatingFunctions,
+            sideEffectContext: 'derived',
             derivedDependencies: deps,
             derivedHasSideEffect: false,
             insideFunctionDepth: 0,
@@ -1840,6 +2957,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
                   referencedIdentifiers: new Set(),
                   nestedJsxElements: [],
                   insideDerived: false,
+                  sideEffectContext: 'top_level_init',
                   derivedDependencies: new Set(),
                   derivedHasSideEffect: false,
                   insideFunctionDepth: 0,
@@ -1849,6 +2967,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
               continue;
             }
             if (init) {
+              const isFnInit = init.type === 'ArrowFunctionExpression' || init.type === 'FunctionExpression';
               walkEstree(init, {
                 utf16ToByte,
                 offsetDelta: 0,
@@ -1863,6 +2982,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
                 referencedIdentifiers: new Set(),
                 nestedJsxElements: [],
                 insideDerived: false,
+                sideEffectContext: isFnInit ? 'function_body' : 'top_level_init',
                 derivedDependencies: new Set(),
                 derivedHasSideEffect: false,
                 insideFunctionDepth: 0,
@@ -1872,6 +2992,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           }
           continue;
         }
+        const stmtCtx = stmt.type === 'FunctionDeclaration' ? 'function_body' : 'top_level_init';
         walkEstree(stmt, {
           utf16ToByte,
           offsetDelta: 0,
@@ -1886,6 +3007,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
           referencedIdentifiers: new Set(),
           nestedJsxElements: [],
           insideDerived: false,
+          sideEffectContext: stmtCtx,
           derivedDependencies: new Set(),
           derivedHasSideEffect: false,
           insideFunctionDepth: 0,
@@ -1978,6 +3100,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
         referencedIdentifiers,
         nestedJsxElements,
         insideDerived: false,
+        sideEffectContext: isEventContext ? 'event_handler' : 'render_expr',
         derivedDependencies: new Set(),
         derivedHasSideEffect: false,
         insideFunctionDepth: 0,
@@ -2049,6 +3172,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
       return {
         type: 'PendingNode',
         pendingKind: rawNode.pendingKind,
+        ...(rawNode.lexicalBoundaryState ? { lexicalBoundaryState: rawNode.lexicalBoundaryState } : {}),
         sourceSpan: rawNode.sourceSpan,
         completionStatus: 'PENDING',
         executionEligibility: 'DEFERRED_INCOMPLETE',
@@ -2478,7 +3602,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
         continue;
       }
 
-      // Regular prop validation against ComponentContract
+      // Regular prop validation against ComponentContract (P01-04 SSOT registry-driven typing)
       const propDef = contract ? contract.propsByName.get(a.name) : null;
       if (contract && !propDef && !registry.disallowedUniversalProps.has(a.name)) {
         aDiags.push(
@@ -2495,24 +3619,8 @@ export function analyzeDocument(chunksOrString, options = {}) {
         );
       }
 
-      if (propDef && a.valueKind === 'string' && propDef.valueType === 'enum' && Array.isArray(propDef.enumValues)) {
-        if (!propDef.enumValues.includes(a.literalValue)) {
-          aDiags.push(
-            addDiag({
-              code: 'IUI-E204',
-              severity: 'error',
-              category: 'component',
-              sourceSpan: a.sourceSpan,
-              message: `Invalid enum value "${a.literalValue}" for prop "${a.name}" on <${compName}> (allowed: ${propDef.enumValues.join(', ')})`,
-              recoveryAction: 'drop_prop',
-              affectedBlock: scopeId,
-              recoverable: true,
-            }),
-          );
-        }
-      }
-
       let exprNode = null;
+      let exprEstree = null;
       if (a.valueKind === 'expression' && !a.incomplete) {
         const r = analyzeJsxExpression(
           a.exprRaw,
@@ -2525,72 +3633,46 @@ export function analyzeDocument(chunksOrString, options = {}) {
           false,
         );
         exprNode = r.exprNode;
+        exprEstree = r.estree;
         aDiags.push(...r.diagRefs);
+      }
 
-        // bind={sig} MUST reference a mutable state() declaration
-        if (a.name === 'bind' && r.estree) {
-          if (r.estree.type !== 'Identifier') {
-            aDiags.push(
-              addDiag({
-                code: 'IUI-E304',
-                severity: 'error',
-                category: 'state',
-                sourceSpan: a.sourceSpan,
-                message: `bind prop on <${compName}> must reference a state() signal identifier`,
-                recoveryAction: 'isolate_node',
-                affectedBlock: scopeId,
-                recoverable: true,
-              }),
-            );
-          } else {
-            const sym = lookupSymbol(r.estree.name, [], blockScope);
-            if (!sym || sym.info.kind !== 'state') {
-              aDiags.push(
-                addDiag({
-                  code: 'IUI-E304',
-                  severity: 'error',
-                  category: 'state',
-                  sourceSpan: a.sourceSpan,
-                  message: `bind={${r.estree.name}} requires a writable state() signal, not ${sym ? sym.info.kind : 'undeclared'}`,
-                  recoveryAction: 'isolate_node',
-                  affectedBlock: scopeId,
-                  recoverable: true,
-                }),
-              );
-            }
-          }
+      let staticTypeStatus = 'NOT_APPLICABLE';
+      if (propDef && !a.incomplete) {
+        let inferred = null;
+        if (a.valueKind === 'string') {
+          inferred = { kind: 'string', literalValue: a.literalValue };
+        } else if (a.valueKind === 'boolean_shorthand') {
+          inferred = { kind: 'boolean', literalValue: true };
+        } else if (a.valueKind === 'expression' && exprEstree) {
+          inferred = inferStaticExprType(exprEstree, (nm) => lookupSymbol(nm, [], blockScope));
         }
 
-        // resource_handle props (ResourceView.resource / AuthoritativeItem.skuRef / CommerceIntentBar.proposalRef)
-        if (propDef && propDef.valueType === 'resource_handle' && r.estree && r.estree.type === 'Literal') {
-          if (typeof r.estree.value === 'string' && hasForbiddenExternalUrl(r.estree.value)) {
+        if (inferred) {
+          const typeRes = validatePropStaticType(propDef, contract, inferred);
+          staticTypeStatus = typeRes.status;
+          if (typeRes.status === 'STATIC_INVALID') {
+            const diagCode = typeRes.code || 'IUI-E204';
+            const isUrlViolation =
+              propDef.valueType === 'resource_handle' &&
+              inferred.kind === 'string' &&
+              hasForbiddenExternalUrl(inferred.literalValue || '');
             aDiags.push(
               addDiag({
-                code: 'IUI-E406',
+                code: diagCode,
                 severity: 'error',
-                category: 'resource',
+                category: diagCode === 'IUI-E304' ? 'state' : diagCode === 'IUI-E406' ? 'resource' : 'component',
                 sourceSpan: a.sourceSpan,
-                message: `Prop "${a.name}" on <${compName}> cannot accept arbitrary external URL literals`,
-                recoveryAction: 'isolate_node',
+                message: isUrlViolation
+                  ? `Prop "${a.name}" on <${compName}> forbids external URL "${inferred.literalValue}"; bind a resource() handle`
+                  : `${typeRes.reason} on <${compName}>`,
+                recoveryAction: diagCode === 'IUI-E304' || diagCode === 'IUI-E406' ? 'isolate_node' : 'drop_prop',
                 affectedBlock: scopeId,
                 recoverable: true,
               }),
             );
           }
         }
-      } else if (propDef && propDef.valueType === 'resource_handle' && a.valueKind === 'string' && hasForbiddenExternalUrl(a.literalValue)) {
-        aDiags.push(
-          addDiag({
-            code: 'IUI-E406',
-            severity: 'error',
-            category: 'resource',
-            sourceSpan: a.sourceSpan,
-            message: `Prop "${a.name}" on <${compName}> forbids external URL "${a.literalValue}"; bind a resource() handle`,
-            recoveryAction: 'isolate_node',
-            affectedBlock: scopeId,
-            recoverable: true,
-          }),
-        );
       }
 
       const attrHasErr = aDiags.some((idx) => diagnostics[idx].severity === 'error');
@@ -2600,6 +3682,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
         valueKind: a.valueKind,
         ...(a.valueKind === 'string' || a.valueKind === 'boolean_shorthand' ? { literalValue: a.literalValue } : {}),
         ...(exprNode ? { expression: exprNode } : {}),
+        staticTypeStatus,
         sourceSpan: a.sourceSpan,
         completionStatus: a.incomplete ? 'PENDING' : attrHasErr ? 'REJECTED' : 'COMMITTED',
         executionEligibility: a.incomplete
@@ -2802,6 +3885,7 @@ export function analyzeDocument(chunksOrString, options = {}) {
       topChildren.push({
         type: 'PendingNode',
         pendingKind: rawItem.pendingKind,
+        ...(rawItem.lexicalBoundaryState ? { lexicalBoundaryState: rawItem.lexicalBoundaryState } : {}),
         sourceSpan: rawItem.sourceSpan,
         completionStatus: 'PENDING',
         executionEligibility: 'DEFERRED_INCOMPLETE',
