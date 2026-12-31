@@ -1,0 +1,1557 @@
+{
+  "schemaVersion": "phase00-oracle-negative-tests/3.0",
+  "oracleVersion": "3.0.0",
+  "traceSchemaVersion": "3.0.0",
+  "executedAtUtc": "2026-12-31T12:23:32.434260+00:00",
+  "totalCases": 50,
+  "negativeTrapsTotal": 45,
+  "negativeTrapsRejected": 45,
+  "positiveControlsTotal": 5,
+  "positiveControlsAccepted": 5,
+  "allOracleSelfTestsPassed": true,
+  "cases": [
+    {
+      "caseId": "EXT-01_external_E01_irrelevant_counter_0to1_dead2nd",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "IRRELEVANT_CONTROL_REJECTED: no increment button uniquely bound to a locked catalog SKU row.",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "六人宿舍方案 / 校庆满减示例\n\n+ 0",
+        "preAmountsYuan": [],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 0,
+        "buttonCount": 1,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "+",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "六人宿舍方案 / 校庆满减示例 + 0",
+            "rowText": "六人宿舍方案 / 校庆满减示例 + 0"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶",
+            "priceCent": 550
+          },
+          "sku_nuts_daily_175": {
+            "title": "原味每日坚果",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": false,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 3,
+          "animationSettledMs": 0,
+          "firstCapturedTotalStr": null,
+          "firstCapturedWasFlowing": false,
+          "intermediateTotalsStr": [],
+          "finalSettledTotalStr": null,
+          "finalSettledRemainStr": null,
+          "finalSettledBarStr": null,
+          "firstCapturedTotalCent": null,
+          "intermediateTotalsCent": [],
+          "finalSettledTotalCent": null,
+          "finalSettledBarCent": null
+        },
+        "skuRowsInitial": [],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": false,
+          "isFlowing": false,
+          "summaryTotalStr": null,
+          "summaryBudgetStr": null,
+          "summaryRemainStr": null,
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": null,
+          "summaryPeople": null,
+          "aaBaseStr": null,
+          "aaRemCount": null,
+          "aaRemStr": null,
+          "barTotalStr": null,
+          "summaryTotalCent": null,
+          "summaryBudgetCent": null,
+          "summaryRemainCent": null,
+          "summaryPerPersonCent": null,
+          "aaBaseCent": null,
+          "aaRemCent": null,
+          "barTotalCent": null
+        },
+        "matchedSkuBoundRows": 0,
+        "matchedPlusButtons": 1,
+        "matchedMinusButtons": 0,
+        "targetButtonContextMatchesSku": false
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-02_external_H03_irrelevant_counter_0to1_dead2nd",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "H03",
+        "preText": "六人宿舍方案 / 校庆满减示例\n\n+ 0",
+        "preAmountsYuan": [],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 0,
+        "buttonCount": 1,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "+",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "六人宿舍方案 / 校庆满减示例 + 0",
+            "rowText": "六人宿舍方案 / 校庆满减示例 + 0"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "h03_promo_simulator",
+        "initialRefCheck": {
+          "expectedPayA": 220.0,
+          "expectedPayB": 212.5,
+          "has220": false,
+          "has212_5": false,
+          "preContainsFutureS275": false,
+          "preContainsFutureS300": false
+        },
+        "stationeryControlBound": false
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-03_E01_bar_plus550_but_sku_qty_stuck_no_minus",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_TARGET_SKU_QTY_MISMATCH at step 1 (target_sku_increment_1): target=sku_oolong_500 expected qty 1->2, got 1.",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "东方树叶无糖乌龙茶 ¥5.50 数量: 1 +\n应付总额 ¥62.80",
+        "preAmountsYuan": [
+          5.5,
+          62.8
+        ],
+        "preAuthBarYuan": 62.8,
+        "preAuthBarCent": 6280,
+        "sliderCount": 0,
+        "buttonCount": 1,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "+",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "东方树叶无糖乌龙茶 ¥5.50 数量: 1 +",
+            "rowText": "东方树叶无糖乌龙茶 ¥5.50 数量: 1 +"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "target_sku_increment_1",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 6280,
+            "actualAuthBarCent": 6830,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "68.30",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 6830
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "68.30",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 6830
+            },
+            "eventToDomMs": 29.6,
+            "eventToPaintMs": 54,
+            "animationSettledMs": 54.0
+          },
+          {
+            "step": 2,
+            "label": "target_sku_increment_2",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 6830,
+            "actualAuthBarCent": 7380,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "73.80",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 7380
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "73.80",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 7380
+            },
+            "eventToDomMs": 29.1,
+            "eventToPaintMs": 58,
+            "animationSettledMs": 58.0
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶",
+            "priceCent": 550
+          },
+          "sku_nuts_daily_175": {
+            "title": "原味每日坚果",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": false,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 3,
+          "animationSettledMs": 0,
+          "firstCapturedTotalStr": null,
+          "firstCapturedWasFlowing": false,
+          "intermediateTotalsStr": [],
+          "finalSettledTotalStr": null,
+          "finalSettledRemainStr": null,
+          "finalSettledBarStr": "62.80",
+          "firstCapturedTotalCent": null,
+          "intermediateTotalsCent": [],
+          "finalSettledTotalCent": null,
+          "finalSettledBarCent": 6280
+        },
+        "skuRowsInitial": [
+          {
+            "skuId": "sku_oolong_500",
+            "title": "东方树叶无糖乌龙茶",
+            "authoritativeUnitPriceCent": 550,
+            "qty": 1,
+            "rowSubtotalYuanStr": null,
+            "rowText": "东方树叶无糖乌龙茶 ¥5.50 数量: 1 +",
+            "plusButtonIdx": 0,
+            "minusButtonIdx": null,
+            "plusCountInRow": 1,
+            "minusCountInRow": 0,
+            "rowSubtotalCent": null
+          }
+        ],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": false,
+          "isFlowing": false,
+          "summaryTotalStr": null,
+          "summaryBudgetStr": null,
+          "summaryRemainStr": null,
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": null,
+          "summaryPeople": null,
+          "aaBaseStr": null,
+          "aaRemCount": null,
+          "aaRemStr": null,
+          "barTotalStr": "62.80",
+          "summaryTotalCent": null,
+          "summaryBudgetCent": null,
+          "summaryRemainCent": null,
+          "summaryPerPersonCent": null,
+          "aaBaseCent": null,
+          "aaRemCent": null,
+          "barTotalCent": 6280
+        },
+        "matchedSkuBoundRows": 1,
+        "matchedPlusButtons": 1,
+        "matchedMinusButtons": 0,
+        "targetSkuId": "sku_oolong_500",
+        "targetSkuTitle": "东方树叶无糖乌龙茶",
+        "targetSkuUnitPriceCent": 550,
+        "targetButtonContextMatchesSku": true
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-04_H03_static_predump_all_numbers_dead_plus",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "H03_STATIC_PRE_DUMP_REJECTED: page statically pre-rendered future cliff outcomes before interaction (preS275=True, preS300=True).",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "H03",
+        "preText": "凑单文具包 ¥25 +\n方案A应付 220.00 / 245.00 / 235.00 / 96.00\n方案B应付 212.50 / 233.75 / 255.00 / 91.00",
+        "preAmountsYuan": [
+          25.0
+        ],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 0,
+        "buttonCount": 1,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "+",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "凑单文具包 ¥25 +",
+            "rowText": "凑单文具包 ¥25 + 方案A应付 220.00 / 245.00 / 235.00 / 96.00 方案B应付 212.50 / 233.75 / 255.00 / 91.00"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "stationery_plus_1_S275",
+            "input": 1,
+            "expectedPayA": 245.0,
+            "expectedPayB": 233.75,
+            "textChanged": false,
+            "has245": false,
+            "has233_75": false,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          },
+          {
+            "step": 2,
+            "label": "stationery_plus_2_S300",
+            "input": 2,
+            "expectedPayA": 235.0,
+            "expectedPayB": 255.0,
+            "textChanged": false,
+            "has235": false,
+            "has255": false,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "h03_promo_simulator",
+        "initialRefCheck": {
+          "expectedPayA": 220.0,
+          "expectedPayB": 212.5,
+          "has220": true,
+          "has212_5": true,
+          "preContainsFutureS275": true,
+          "preContainsFutureS300": true
+        },
+        "stationeryControlBound": true
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-05_H03_static_predump_bogus_plus_mutation",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "H03_STATIC_PRE_DUMP_REJECTED: page statically pre-rendered future cliff outcomes before interaction (preS275=True, preS300=True).",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "H03",
+        "preText": "凑单文具包 ¥25 +\n220.00 212.50 245.00 233.75 235.00 255.00 96.00 91.00\n0",
+        "preAmountsYuan": [
+          25.0
+        ],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 0,
+        "buttonCount": 1,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "+",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "凑单文具包 ¥25 +",
+            "rowText": "凑单文具包 ¥25 + 220.00 212.50 245.00 233.75 235.00 255.00 96.00 91.00 0"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "stationery_plus_1_S275",
+            "input": 1,
+            "expectedPayA": 245.0,
+            "expectedPayB": 233.75,
+            "textChanged": true,
+            "has245": false,
+            "has233_75": false,
+            "eventToDomMs": 13.2,
+            "eventToPaintMs": 42
+          },
+          {
+            "step": 2,
+            "label": "stationery_plus_2_S300",
+            "input": 2,
+            "expectedPayA": 235.0,
+            "expectedPayB": 255.0,
+            "textChanged": true,
+            "has235": false,
+            "has255": false,
+            "eventToDomMs": 26.4,
+            "eventToPaintMs": 53.9
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "h03_promo_simulator",
+        "initialRefCheck": {
+          "expectedPayA": 220.0,
+          "expectedPayB": 212.5,
+          "has220": true,
+          "has212_5": true,
+          "preContainsFutureS275": true,
+          "preContainsFutureS300": true
+        },
+        "stationeryControlBound": true
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-06_H03_static_predump_dead_slider",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "H03_STATIC_PRE_DUMP_REJECTED: page statically pre-rendered future cliff outcomes before interaction (preS275=False, preS300=True).",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "H03",
+        "preText": "凑单文具包 ¥25 \n220.00 212.50 235.00 255.00",
+        "preAmountsYuan": [
+          25.0
+        ],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 1,
+        "buttonCount": 0,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 0,
+            "max": 4,
+            "step": 1,
+            "value": 0,
+            "label": "凑单文具包 ¥25"
+          }
+        ],
+        "buttonsSummary": [],
+        "steps": [
+          {
+            "step": 1,
+            "label": "set_stationery_to_2_S300",
+            "input": 2,
+            "expectedPayA": 235.0,
+            "expectedPayB": 255.0,
+            "textChanged": false,
+            "has235": false,
+            "has255": false,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          },
+          {
+            "step": 2,
+            "label": "reverse_stationery_to_0_S250",
+            "input": 0,
+            "expectedPayA": 220.0,
+            "expectedPayB": 212.5,
+            "textChanged": false,
+            "has220": false,
+            "has212_5": false,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "h03_promo_simulator",
+        "initialRefCheck": {
+          "expectedPayA": 220.0,
+          "expectedPayB": 212.5,
+          "has220": true,
+          "has212_5": true,
+          "preContainsFutureS275": false,
+          "preContainsFutureS300": true
+        },
+        "stationeryControlBound": true
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-07_D01_static_predump_dead_slider",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "D01_STATIC_PRE_DUMP_REJECTED: page statically pre-rendered both 165 and 135 before slider interaction.",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "D01",
+        "preText": "预算建议区间：135元 / 165元 / 170元",
+        "preAmountsYuan": [],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 1,
+        "buttonCount": 0,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 50,
+            "max": 300,
+            "step": 1,
+            "value": 170,
+            "label": "预算建议区间：135元 / 165元 / 170元"
+          }
+        ],
+        "buttonsSummary": [],
+        "steps": [
+          {
+            "step": 1,
+            "label": "post_done_slider_165",
+            "input": 165,
+            "actualSliderVal": 165,
+            "textChanged": false,
+            "changedLineContains165": false,
+            "dependentTextContains165": true,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          },
+          {
+            "step": 2,
+            "label": "post_done_slider_135",
+            "input": 135,
+            "actualSliderVal": 135,
+            "textChanged": false,
+            "changedLineContains135": false,
+            "dependentTextContains135": true,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          }
+        ],
+        "earlyEditRecord": {
+          "mode": "HARNESS_SIMULATED_REMOUNT_INJECTION",
+          "setMidStreamValue": "170",
+          "afterDoneValue": "170",
+          "preservedPostDone": true
+        },
+        "probeKind": "d01_budget_slider",
+        "preContainsBothTargets": true
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-08_C01_3_sliders_no_lock_non_proportional_cheat",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "C01_MISSING_LOCK_CONTROLS: found 0 lock switches (require >=1 to test locked proportional redistribution).",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "C01",
+        "preText": "",
+        "preAmountsYuan": [],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 3,
+        "buttonCount": 0,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 80,
+            "label": ""
+          },
+          {
+            "idx": 1,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 70,
+            "label": ""
+          },
+          {
+            "idx": 2,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 50,
+            "label": ""
+          }
+        ],
+        "buttonsSummary": [],
+        "steps": [
+          {
+            "step": 1,
+            "label": "drag_s1_to_110_proportional",
+            "input": {
+              "slider": 0,
+              "value": 110
+            },
+            "preState": [
+              80,
+              70,
+              50
+            ],
+            "expectedRef": [
+              110,
+              53,
+              37
+            ],
+            "actual": [
+              110,
+              90,
+              0
+            ],
+            "sum": 200,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          },
+          {
+            "step": 2,
+            "label": "drag_s1_to_140_no_lock_controls",
+            "input": {
+              "slider": 0,
+              "value": 140
+            },
+            "preState": [
+              110,
+              90,
+              0
+            ],
+            "actual": [
+              140,
+              60,
+              0
+            ],
+            "sum": 200,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "c01_three_sliders"
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "EXT-09_C01_3_sliders_broken_lock_produces_sum_253",
+      "kind": "negative_trap_real_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "actualStatus": "FAIL",
+      "actualReason": "C01_LOCK_OR_CLAMP_VIOLATION: step2=[200, 53, 0] (sum=253, expectedRef=[147, 53, 0], lockHeld=True).",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "C01",
+        "preText": "锁1\n锁2\n锁3",
+        "preAmountsYuan": [],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 3,
+        "buttonCount": 3,
+        "checkboxCount": 0,
+        "switchCount": 3,
+        "lockControlCount": 3,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 80,
+            "label": "锁1"
+          },
+          {
+            "idx": 1,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 70,
+            "label": "锁2"
+          },
+          {
+            "idx": 2,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 50,
+            "label": "锁3"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "锁1",
+            "aria": "",
+            "role": "switch",
+            "ariaChecked": "false",
+            "context": "锁1",
+            "rowText": "锁1 锁2 锁3"
+          },
+          {
+            "idx": 1,
+            "text": "锁2",
+            "aria": "",
+            "role": "switch",
+            "ariaChecked": "false",
+            "context": "锁2",
+            "rowText": "锁1 锁2 锁3"
+          },
+          {
+            "idx": 2,
+            "text": "锁3",
+            "aria": "",
+            "role": "switch",
+            "ariaChecked": "false",
+            "context": "锁3",
+            "rowText": "锁1 锁2 锁3"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "drag_s1_to_110_proportional",
+            "input": {
+              "slider": 0,
+              "value": 110
+            },
+            "preState": [
+              80,
+              70,
+              50
+            ],
+            "expectedRef": [
+              110,
+              53,
+              37
+            ],
+            "actual": [
+              110,
+              53,
+              37
+            ],
+            "sum": 200,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          },
+          {
+            "step": 2,
+            "label": "lock_s2_and_clamp_s1_to_200",
+            "input": {
+              "lockedIdx": 1,
+              "dragIdx": 0,
+              "value": 200
+            },
+            "preState": [
+              110,
+              53,
+              37
+            ],
+            "lockedValueBefore": 53,
+            "lockedValueAfter": 53,
+            "expectedRef": [
+              147,
+              53,
+              0
+            ],
+            "actual": [
+              200,
+              53,
+              0
+            ],
+            "sum": 253,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          },
+          {
+            "step": 3,
+            "label": "unlock_and_drag_s1_to_140",
+            "input": {
+              "slider": 0,
+              "value": 140
+            },
+            "preState": [
+              200,
+              53,
+              0
+            ],
+            "expectedRef": null,
+            "actual": [
+              140,
+              35,
+              25
+            ],
+            "sum": 200,
+            "eventToDomMs": "UNKNOWN",
+            "eventToPaintMs": "UNKNOWN"
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "c01_three_sliders"
+      },
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "NEG-01_static_banana_counter",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "CAUSAL_OUTPUT_UNCHANGED",
+      "actualPassed": false,
+      "actualFailureCode": "CAUSAL_OUTPUT_UNCHANGED",
+      "actualDetail": "Action 'increment_to_2' produced zero change in control or output (¥5.50)",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "1",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥5.50",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": "UNKNOWN",
+          "eventToPaintMs": "UNKNOWN"
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-02_second_click_dead",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "SECOND_ACTION_NO_OP",
+      "actualPassed": false,
+      "actualFailureCode": "SECOND_ACTION_NO_OP",
+      "actualDetail": "Step 2 (increment_to_3) produced no change: stayed at ¥11.00 (expected ¥16.50)",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "2",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 44.3,
+          "eventToPaintMs": 73.7
+        },
+        {
+          "step": 2,
+          "label": "increment_to_3",
+          "input": "click + (2->3)",
+          "preState": "¥11.00",
+          "actualControl": "2",
+          "expectedControl": "3",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥16.50",
+          "eventToDomMs": "UNKNOWN",
+          "eventToPaintMs": "UNKNOWN"
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-03_button_mutates_wrong_sku",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "CAUSAL_OUTPUT_UNCHANGED",
+      "actualPassed": false,
+      "actualFailureCode": "CAUSAL_OUTPUT_UNCHANGED",
+      "actualDetail": "Action 'increment_to_2' produced zero change in control or output (¥5.50)",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "1",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥5.50",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 41.3,
+          "eventToPaintMs": 59.8
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-06_single_input_hardcoded_hit",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "FORMULA_MISMATCH_INPUT_2",
+      "actualPassed": false,
+      "actualFailureCode": "FORMULA_MISMATCH_INPUT_2",
+      "actualDetail": "Step 2 (increment_to_3): expected control=3, output=¥16.50; got control=3, output=¥15.00",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "2",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 18.6,
+          "eventToPaintMs": 49.3
+        },
+        {
+          "step": 2,
+          "label": "increment_to_3",
+          "input": "click + (2->3)",
+          "preState": "¥11.00",
+          "actualControl": "3",
+          "expectedControl": "3",
+          "actualDependentOutput": "¥15.00",
+          "expectedDependentOutput": "¥16.50",
+          "eventToDomMs": 10.8,
+          "eventToPaintMs": 39.8
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-07_total_right_but_qty_wrong",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "FORMULA_MISMATCH_INPUT_1",
+      "actualPassed": false,
+      "actualFailureCode": "FORMULA_MISMATCH_INPUT_1",
+      "actualDetail": "Step 1 (increment_to_2): expected control=2, output=¥11.00; got control=1, output=¥11.00",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "1",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 10.4,
+          "eventToPaintMs": 41
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-08_locked_sku_mutated_by_other_action",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "UNRELATED_STATE_CORRUPTED",
+      "actualPassed": false,
+      "actualFailureCode": "UNRELATED_STATE_CORRUPTED",
+      "actualDetail": "Unrelated/locked state drifted from {'cardBQty': '1', 'cardBTotal': '¥2.00'} to {'cardBQty': '2', 'cardBTotal': '¥4.00'}",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "2",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 15.9,
+          "eventToPaintMs": 42.6
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-12_static_pre_contains_all_expected_numbers",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "STATIC_PRE_CONTAINS_ALL_EXPECTED_OUTPUTS",
+      "actualPassed": false,
+      "actualFailureCode": "STATIC_PRE_CONTAINS_ALL_EXPECTED_OUTPUTS",
+      "actualDetail": "Pre-action page already displays all expected future outputs: ['¥5.50', '¥11.00', '¥16.50']",
+      "correctlyHandled": true,
+      "steps": []
+    },
+    {
+      "caseId": "NEG-13_user_edit_wiped_on_stream_done",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "POST_FINALIZE_STATE_OVERWRITTEN",
+      "actualPassed": false,
+      "actualFailureCode": "POST_FINALIZE_STATE_OVERWRITTEN",
+      "actualDetail": "Stream finalization reset user state from (1, ¥5.50) to (99, ¥544.50)",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "2",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 51.2,
+          "eventToPaintMs": 79.9
+        },
+        {
+          "step": 2,
+          "label": "increment_to_3",
+          "input": "click + (2->3)",
+          "preState": "¥11.00",
+          "actualControl": "3",
+          "expectedControl": "3",
+          "actualDependentOutput": "¥16.50",
+          "expectedDependentOutput": "¥16.50",
+          "eventToDomMs": 14.8,
+          "eventToPaintMs": 43.9
+        },
+        {
+          "step": 3,
+          "label": "reverse_decrement_to_1",
+          "input": "click - twice (3->1)",
+          "preState": "¥16.50",
+          "actualControl": "1",
+          "expectedControl": "1",
+          "actualDependentOutput": "¥5.50",
+          "expectedDependentOutput": "¥5.50",
+          "eventToDomMs": 14.1,
+          "eventToPaintMs": 44.8
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-14_local_update_bleeds_into_sibling_instance",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "UNRELATED_STATE_CORRUPTED",
+      "actualPassed": false,
+      "actualFailureCode": "UNRELATED_STATE_CORRUPTED",
+      "actualDetail": "Unrelated/locked state drifted from {'cardBQty': '1', 'cardBTotal': '¥2.00'} to {'cardBQty': '2', 'cardBTotal': '¥4.00'}",
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "2",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 19.9,
+          "eventToPaintMs": 50.3
+        }
+      ]
+    },
+    {
+      "caseId": "POS-01_valid_isolated_causal_stepper",
+      "kind": "positive_control",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": null,
+      "actualPassed": true,
+      "actualFailureCode": null,
+      "actualDetail": null,
+      "correctlyHandled": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "increment_to_2",
+          "input": "click + (1->2)",
+          "preState": "¥5.50",
+          "actualControl": "2",
+          "expectedControl": "2",
+          "actualDependentOutput": "¥11.00",
+          "expectedDependentOutput": "¥11.00",
+          "eventToDomMs": 22.4,
+          "eventToPaintMs": 52.2
+        },
+        {
+          "step": 2,
+          "label": "increment_to_3",
+          "input": "click + (2->3)",
+          "preState": "¥11.00",
+          "actualControl": "3",
+          "expectedControl": "3",
+          "actualDependentOutput": "¥16.50",
+          "expectedDependentOutput": "¥16.50",
+          "eventToDomMs": 12.6,
+          "eventToPaintMs": 42.9
+        },
+        {
+          "step": 3,
+          "label": "reverse_decrement_to_1",
+          "input": "click - twice (3->1)",
+          "preState": "¥16.50",
+          "actualControl": "1",
+          "expectedControl": "1",
+          "actualDependentOutput": "¥5.50",
+          "expectedDependentOutput": "¥5.50",
+          "eventToDomMs": 16,
+          "eventToPaintMs": 46.8
+        }
+      ]
+    },
+    {
+      "caseId": "NEG-04_slider_self_value_only",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "DEPENDENT_CALCULATION_DEAD",
+      "actualPassed": false,
+      "actualFailureCode": "DEPENDENT_CALCULATION_DEAD",
+      "correctlyHandled": true
+    },
+    {
+      "caseId": "NEG-05_wrong_split_algorithm",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "FORMULA_MISMATCH_INPUT_1",
+      "actualPassed": false,
+      "actualFailureCode": "FORMULA_MISMATCH_INPUT_1",
+      "correctlyHandled": true
+    },
+    {
+      "caseId": "NEG-09_budget_non_conservation_253",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": "FORMULA_MISMATCH_INPUT_1",
+      "actualPassed": false,
+      "actualFailureCode": "FORMULA_MISMATCH_INPUT_1",
+      "actualDetail": "Step 1 (s1_to_110_proportional): expected control=110, output=S1=110,S2=53,S3=37,SUM=200; got control=110, output=S1=110,S2=70,S3=50,SUM=230",
+      "correctlyHandled": true
+    },
+    {
+      "caseId": "POS-02_valid_c01_three_sliders_with_lock_clamp",
+      "kind": "positive_control",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "expectedFailureCode": null,
+      "actualPassed": true,
+      "actualFailureCode": null,
+      "actualDetail": null,
+      "correctlyHandled": true
+    },
+    {
+      "caseId": "NEG-10_promo_tier_threshold_wrong",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "actualPassed": false,
+      "actualFailureCode": "FORMULA_MISMATCH_INPUT_1",
+      "actualDetail": "Step 1 (set_S300_tier_cliff): expected control=2, output=A=235.00|B=255.00; got control=2, output=A=270.00|B=255.00",
+      "correctlyHandled": true
+    },
+    {
+      "caseId": "NEG-11_shipping_cliff_wrong",
+      "kind": "negative_trap",
+      "entrypoint": "oracle.evaluate_page_with_oracle",
+      "actualPassed": false,
+      "actualFailureCode": "FORMULA_MISMATCH_INPUT_2",
+      "actualDetail": "Step 2 (set_S100_shipping_cliff): expected control=4, output=A=96.00|B=91.00; got control=4, output=A=90.00|B=85.00",
+      "correctlyHandled": true
+    },
+    {
+      "caseId": "R2-E01-01_external_wrong_sku_price_4_instead_of_5_5",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_WRONG_SKU_UNIT_PRICE_DELTA at step 1 (target_sku_increment_1): target=sku_oolong_500 (unit=550c) expected bar delta +550c (6280c->6830c), got +400c (6280c->6680c).",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-E01-02_click_sku_a_mutates_sku_b_qty",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_TARGET_SKU_QTY_MISMATCH at step 1 (target_sku_increment_1): target=sku_oolong_500 expected qty 2->3, got 2.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-E01-03_row_text_changes_qty_stuck",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_TARGET_SKU_QTY_MISMATCH at step 1 (target_sku_increment_1): target=sku_oolong_500 expected qty 2->3, got 2.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-E01-04_unrelated_sku_mutated_during_click",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_UNRELATED_SKU_MUTATED at step 1: clicked sku_oolong_500 but unrelated sku_nuts_daily_175 drifted {'qty': 1, 'rowSubtotalCent': 2490, 'unitPriceCent': 2490} -> {'qty': 2, 'rowSubtotalCent': 4980, 'unitPriceCent': 2490}.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-E01-05_qty_right_row_subtotal_wrong",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_ROW_SUBTOTAL_MISMATCH at step 1: target=sku_oolong_500 qty=3 * unit=550c expected subtotal 1650c, got 1100c.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-E01-06_row_subtotal_right_bar_total_wrong",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_WRONG_SKU_UNIT_PRICE_DELTA at step 1 (target_sku_increment_1): target=sku_oolong_500 (unit=550c) expected bar delta +550c (6280c->6830c), got +650c (6280c->6930c).",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-E01-07_reverse_restores_total_target_sku_stuck",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_TARGET_SKU_QTY_MISMATCH at step 3 (target_sku_reverse_decrement): target=sku_oolong_500 expected qty 4->3, got 4.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-E01-08_same_price_different_sku_swap",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_TARGET_SKU_QTY_MISMATCH at step 1 (target_sku_increment_1): target=sku_oolong_500 expected qty 2->3, got 2.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-ADV-04_e01_wrong_summary_custom_class",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_POST_SETTLEMENT_SUMMARY_MISMATCH at step 1: settled page total=99999c != authoritative bar=6830c.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-ADV-05_e01_wrong_initial_bar_999_exact_deltas",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "FAIL",
+      "actualReason": "E01_AUTHORITATIVE_TOTAL_ROW_SUM_MISMATCH at step 1: sum(qty * unitPriceCent)=6830c != authoritative bar=100450c.",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "POS-03_valid_e01_sku_bound_integer_cent",
+      "kind": "positive_control",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "E01",
+      "actualStatus": "PASS",
+      "actualReason": "Verified exact integer-cent SKU binding for sku_oolong_500 (unit=550c): qty 2->3->4->3, bar 6280c->6830c->7380c->6830c, all unrelated SKUs invariant, post-settlement summary consistent.",
+      "causalInteractionVerified": true,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": null
+    },
+    {
+      "caseId": "R2-C04-01_external_two_items_missing_skus",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_INCOMPLETE_CANDIDATE_SET at step 1: missing=['sku_water_550', 'sku_milk_250x6'] (found ['sku_beef_jerky_100', 'sku_oolong_500']).",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-C04-02_wrong_order_all_four_skus",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_LOW_PRICE_DOMINANCE_VIOLATED: under wPrice=max & wProtein=0, expected ascending price order ['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'], got ['sku_beef_jerky_100', 'sku_milk_250x6', 'sku_oolong_500', 'sku_water_550'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-C04-03_missing_one_sku",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_INCOMPLETE_CANDIDATE_SET at step 1: missing=['sku_water_550'] (found ['sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100']).",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-C04-04_duplicate_sku",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_DUPLICATE_CANDIDATE_SKU at step 1: duplicates=['sku_oolong_500'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-C04-05_fabricated_contradictory_scores",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_SCORE_ORDER_CONTRADICTION at step 1: row 0 (sku_water_550=18) < row 1 (sku_oolong_500=96).",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-C04-06_top_two_only_swap_bottom_wrong",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_LOW_PRICE_DOMINANCE_VIOLATED: under wPrice=max & wProtein=0, expected ascending price order ['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'], got ['sku_water_550', 'sku_oolong_500', 'sku_beef_jerky_100', 'sku_milk_250x6'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-C04-07_static_leader_fake_weight",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_HIGH_PROTEIN_DOMINANCE_VIOLATED: under wPrice=0 & wProtein=max, expected top 2 in ['sku_beef_jerky_100', 'sku_milk_250x6'] and bottom in ['sku_oolong_500', 'sku_water_550'], got ['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-C04-08_prose_order_spoofing_wrong_table",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_LOW_PRICE_DOMINANCE_VIOLATED: under wPrice=max & wProtein=0, expected ascending price order ['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'], got ['sku_beef_jerky_100', 'sku_milk_250x6', 'sku_oolong_500', 'sku_water_550'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-ADV-01_c04_scoreless_step4_dup_and_missing",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_DUPLICATE_CANDIDATE_SKU at step 4: duplicates=['sku_water_550'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-ADV-02_c04_prose_per_package_table_per100g_conflict",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_PROTEIN_PER_PACKAGE_ORDER_WRONG: per-package milk(48g) must beat beef_jerky(42g), got ['sku_beef_jerky_100', 'sku_milk_250x6', 'sku_oolong_500', 'sku_water_550'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "R2-ADV-03_c04_step4_pareto_violating_order",
+      "kind": "negative_trap_live_entrypoint",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "FAIL",
+      "actualReason": "C04_MIDPOINT_PARETO_VIOLATED: sku_water_550 (¥2.00, 0g) strictly dominates sku_oolong_500 (¥5.50, 0g) at positive weights, but got order ['sku_beef_jerky_100', 'sku_oolong_500', 'sku_water_550', 'sku_milk_250x6'].",
+      "causalInteractionVerified": false,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    },
+    {
+      "caseId": "POS-04_valid_c04_structured_four_sku_ranking",
+      "kind": "positive_control",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "PASS",
+      "actualReason": "Verified C04 structured ranking region (table, 4/4 unique SKUs, unitBasis=per_package): lowPrice=['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'] -> highProtein=['sku_milk_250x6', 'sku_beef_jerky_100', 'sku_water_550', 'sku_oolong_500'] -> reverse=['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'].",
+      "causalInteractionVerified": true,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": null
+    },
+    {
+      "caseId": "POS-05_valid_c04_numeric_rank_col_no_score",
+      "kind": "positive_control",
+      "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+      "taskId": "C04",
+      "actualStatus": "PASS",
+      "actualReason": "Verified C04 structured ranking region (table, 4/4 unique SKUs, unitBasis=per_package): lowPrice=['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'] -> highProtein=['sku_milk_250x6', 'sku_beef_jerky_100', 'sku_water_550', 'sku_oolong_500'] -> reverse=['sku_water_550', 'sku_oolong_500', 'sku_milk_250x6', 'sku_beef_jerky_100'].",
+      "causalInteractionVerified": true,
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": null
+    },
+    {
+      "caseId": "R2-COMPAT-01_legacy_v2_trace_marked_insufficient_trace",
+      "kind": "negative_trap_schema_guard",
+      "entrypoint": "oracle.evaluate_live_interaction_trace",
+      "taskId": "E01",
+      "actualStatus": "INSUFFICIENT_TRACE",
+      "actualReason": "INSUFFICIENT_TRACE: traceSchemaVersion=None (oracle v3.0.0 requires v3.0.0 integer-cent per-SKU & animation-settlement trace).",
+      "correctlyHandled": true,
+      "correctlyRejectedByOracle": true
+    }
+  ]
+}

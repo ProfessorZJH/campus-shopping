@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "phase00-run-manifest/3.0",
+  "runId": "v3-v1cache-audit",
+  "pipelineVersion": "3.0.0",
+  "traceSchemaVersion": "3.0.0",
+  "stage": "evaluate",
+  "createdAtUtc": "2026-12-31T10:04:31.853611+00:00",
+  "baselineCommits": {
+    "baseline-a": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+    "baseline-b": "780e390ad857f0c40560a7056b92544972003021",
+    "baseline-c": "db568d0a3791a05e25b9e2576ae73578848a3143"
+  },
+  "taskIds": [
+    "A02",
+    "A04",
+    "B01",
+    "C01",
+    "C04",
+    "D01",
+    "E01",
+    "H03"
+  ],
+  "repetitions": [
+    1,
+    2,
+    3
+  ],
+  "taskHash": "312fa00dc9323daf19ff1e8cf352f735bea560ff9e82936e59b8b05ca0b03d1d",
+  "fixtureHash": "f27721deb84bf6aea328400b59556e59ae59ff326e9c063deb30f910706835e3",
+  "promptHash": "d54f814d998edd4df10dfca78d0cd33cce3240ab2df0fb3a21315604c95508b5",
+  "provider": "openai",
+  "requestedModel": "gpt-4.1",
+  "actualModel": "gpt-4.1-2025-04-14",
+  "samplingConfig": {
+    "temperature": 0.2,
+    "max_tokens": 1400,
+    "stream": true
+  },
+  "captureFile": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/v1_recovered_60.jsonl",
+  "rawFullTextHash": "aadc5005b587124b0f9b2c0ccdc7add6ccce4989b0c17d178c55c20162a88314",
+  "rawChunksHash": "564f310893a99a2a4691339449ba7060dd4abb5d637d93fbab99a0f987df034e",
+  "guardHotpatchHash": "93cd5b4475280077ed76ac0218f636271a1e49ca69d92b2e6b72af659a0932de",
+  "rawResponseHash": "868f169159f77f465c456c7c7e02e0db5829936f856efb883a418fb37ee254eb",
+  "rawCaptureCount": 72,
+  "browserHarnessVersion": "3.0.0",
+  "harnessSha256": "13ef9057f4c82334d36c50bbc026f16251e584d423311f2f0b67eb06440a9c0e",
+  "runnerSha256": "7eb20a9f7deede6f81b2febc9011fb9ea380248f6d157e944120faae0f660f8a",
+  "oracleVersion": "3.0.0",
+  "oracleSha256": "a2893ca22fd74f8d365e81c144cd0245bec1d1534b8358319c697021e3e55cc5",
+  "benchmarkScriptCommit": "f9b9a24678fdcd40d91d901f2141c8250b22bf99",
+  "runtimeVersion": {
+    "python": "3.11.9",
+    "node": "v22.16.0",
+    "playwright": "1.52.0",
+    "os": "Windows 10"
+  },
+  "replayTracesSha256": "4c10e60125f0e1318661bed948ca293c437e12ac82fdf80b1520e4aff0214df4",
+  "replayTraceCount": 72,
+  "replayedAtUtc": "2026-12-31T10:07:10.727728+00:00",
+  "evaluatedAtUtc": "2026-12-31T12:23:54.869362+00:00"
+}

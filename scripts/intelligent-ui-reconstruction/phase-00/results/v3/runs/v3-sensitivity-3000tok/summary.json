@@ -1,0 +1,2940 @@
+{
+  "schemaVersion": "phase00-live-model-benchmarks/3.0",
+  "experimentLayer": "L2_LIVE_MODEL_BROWSER_REPLAY",
+  "oracleVersion": "3.0.0",
+  "traceSchemaVersion": "3.0.0",
+  "manifest": {
+    "schemaVersion": "phase00-run-manifest/3.0",
+    "runId": "v3-sensitivity-3000tok",
+    "pipelineVersion": "3.0.0",
+    "traceSchemaVersion": "3.0.0",
+    "stage": "evaluate",
+    "createdAtUtc": "2026-12-31T10:12:04.102645+00:00",
+    "baselineCommits": {
+      "baseline-a": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "baseline-b": "780e390ad857f0c40560a7056b92544972003021",
+      "baseline-c": "db568d0a3791a05e25b9e2576ae73578848a3143"
+    },
+    "taskIds": [
+      "C01",
+      "E01",
+      "H03"
+    ],
+    "repetitions": [
+      1
+    ],
+    "taskHash": "fd5774f701ce987ca30e72163d70450c324897b9d5a20c8b9a69baadc7c1eef5",
+    "fixtureHash": "f27721deb84bf6aea328400b59556e59ae59ff326e9c063deb30f910706835e3",
+    "promptHash": "fa2e19ef1bd2bf4092c3f66c16f1f23bdd7f1bd15d68a2776948db449540e3ca",
+    "provider": "openai",
+    "requestedModel": "gpt-4.1",
+    "actualModel": "gpt-4.1-2025-04-14",
+    "samplingConfig": {
+      "temperature": 0.2,
+      "max_tokens": 3000,
+      "stream": true
+    },
+    "captureFile": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/raw_captures/v2_sensitivity_3000tok.jsonl",
+    "rawFullTextHash": "fd614e635766c8942a6a79cbde81d8fe9bf84595b85e84406ffac50669e77519",
+    "rawChunksHash": "7d03b477f77766f3028248960a6c7ba1cd775fa08ffe4939b83acc2d5fa0c110",
+    "guardHotpatchHash": "32c10fd1954dcdde63f1a7d17fb320683639f9b2cfeec0aaa67a6d67babe9284",
+    "rawResponseHash": "9e9219b00605a55c60644f801112fe0cade040b2fdf8c7df198bbabcc0f5a3b5",
+    "rawCaptureCount": 9,
+    "browserHarnessVersion": "3.0.0",
+    "harnessSha256": "13ef9057f4c82334d36c50bbc026f16251e584d423311f2f0b67eb06440a9c0e",
+    "runnerSha256": "7eb20a9f7deede6f81b2febc9011fb9ea380248f6d157e944120faae0f660f8a",
+    "oracleVersion": "3.0.0",
+    "oracleSha256": "a2893ca22fd74f8d365e81c144cd0245bec1d1534b8358319c697021e3e55cc5",
+    "benchmarkScriptCommit": "f9b9a24678fdcd40d91d901f2141c8250b22bf99",
+    "runtimeVersion": {
+      "python": "3.11.9",
+      "node": "v22.16.0",
+      "playwright": "1.52.0",
+      "os": "Windows 10"
+    },
+    "replayTracesSha256": "ca5b765cb1a2c60f64afdee1e741102dd158dd348dc1a9c081b30fb434e9af77",
+    "replayTraceCount": 9,
+    "replayedAtUtc": "2026-12-31T10:12:35.397199+00:00",
+    "evaluatedAtUtc": "2026-12-31T12:24:06.338047+00:00"
+  },
+  "summaryByBaseline": {
+    "baseline-a": {
+      "totalScheduledRuns": 3,
+      "reproducibleRuns": 3,
+      "statusCounts": {
+        "PASS": 1,
+        "FAIL": 2,
+        "NEEDS_REVIEW": 0,
+        "INSUFFICIENT_TRACE": 0,
+        "UNSUPPORTED": 0,
+        "BLOCKED": 0,
+        "UNREPRODUCIBLE": 0,
+        "UNKNOWN": 0,
+        "NOT_RUN": 0
+      },
+      "r1_05_fourteenMetrics": {
+        "01_modelCallSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+        },
+        "02_tokenTruncationRate": {
+          "numerator": 0,
+          "denominator": 3,
+          "rate": 0.0,
+          "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+        },
+        "03_plainTextSelectionAccuracy": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+        },
+        "04_uiOutputProtocolComplianceRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+        },
+        "05_firstCompileSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+        },
+        "06_finalCompileSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+        },
+        "07_firstVisibleUiRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+        },
+        "08_strictSemanticInteractionRate": {
+          "numerator": 1,
+          "denominator": 3,
+          "rate": 0.3333,
+          "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+        },
+        "09_earlyStreamInteractionRate": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+        },
+        "10_userStatePreservationRate": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+        },
+        "11_completeBusinessTaskSuccessRate_L2Only": {
+          "numerator": 1,
+          "denominator": 2,
+          "rate": 0.5,
+          "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+        },
+        "12_unknownBlockedNotRunUnreproducible": {
+          "UNKNOWN": 0,
+          "BLOCKED": 0,
+          "NOT_RUN": 0,
+          "UNREPRODUCIBLE": 0,
+          "INSUFFICIENT_TRACE": 0
+        },
+        "13_unsupportedAndCapabilityClassification": {
+          "generation_failed_this_run": 2,
+          "supported_and_verified": 1
+        },
+        "14_needsReviewCount": 0
+      },
+      "b01SixBucketBreakdown": {
+        "totalB01ApiOkRuns": 0,
+        "modelEmittedOneUiBlock": 0,
+        "modelEmittedTwoBlocksParserDroppedSecond": 0,
+        "secondBlockRenderedAsProseTail": 0,
+        "browserRenderedOneBlock": 0,
+        "browserRenderedBothBlocks": 0,
+        "bothBlocksOperable": 0,
+        "modelEmittedZeroUiBlocks": 0
+      },
+      "latencyAndCost": {
+        "medianTtftMs": 1982.96,
+        "medianTotalGenerationMs": 10699.52,
+        "totalPromptTokens": 19420,
+        "totalCompletionTokens": 4961,
+        "totalCostUsd": 0.078528
+      }
+    },
+    "baseline-b": {
+      "totalScheduledRuns": 3,
+      "reproducibleRuns": 3,
+      "statusCounts": {
+        "PASS": 1,
+        "FAIL": 2,
+        "NEEDS_REVIEW": 0,
+        "INSUFFICIENT_TRACE": 0,
+        "UNSUPPORTED": 0,
+        "BLOCKED": 0,
+        "UNREPRODUCIBLE": 0,
+        "UNKNOWN": 0,
+        "NOT_RUN": 0
+      },
+      "r1_05_fourteenMetrics": {
+        "01_modelCallSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+        },
+        "02_tokenTruncationRate": {
+          "numerator": 0,
+          "denominator": 3,
+          "rate": 0.0,
+          "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+        },
+        "03_plainTextSelectionAccuracy": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+        },
+        "04_uiOutputProtocolComplianceRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+        },
+        "05_firstCompileSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+        },
+        "06_finalCompileSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+        },
+        "07_firstVisibleUiRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+        },
+        "08_strictSemanticInteractionRate": {
+          "numerator": 1,
+          "denominator": 3,
+          "rate": 0.3333,
+          "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+        },
+        "09_earlyStreamInteractionRate": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+        },
+        "10_userStatePreservationRate": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+        },
+        "11_completeBusinessTaskSuccessRate_L2Only": {
+          "numerator": 1,
+          "denominator": 2,
+          "rate": 0.5,
+          "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+        },
+        "12_unknownBlockedNotRunUnreproducible": {
+          "UNKNOWN": 0,
+          "BLOCKED": 0,
+          "NOT_RUN": 0,
+          "UNREPRODUCIBLE": 0,
+          "INSUFFICIENT_TRACE": 0
+        },
+        "13_unsupportedAndCapabilityClassification": {
+          "unavailable_in_current_impl": 2,
+          "supported_and_verified": 1
+        },
+        "14_needsReviewCount": 0
+      },
+      "b01SixBucketBreakdown": {
+        "totalB01ApiOkRuns": 0,
+        "modelEmittedOneUiBlock": 0,
+        "modelEmittedTwoBlocksParserDroppedSecond": 0,
+        "secondBlockRenderedAsProseTail": 0,
+        "browserRenderedOneBlock": 0,
+        "browserRenderedBothBlocks": 0,
+        "bothBlocksOperable": 0,
+        "modelEmittedZeroUiBlocks": 0
+      },
+      "latencyAndCost": {
+        "medianTtftMs": 2076.42,
+        "medianTotalGenerationMs": 6265.83,
+        "totalPromptTokens": 17459,
+        "totalCompletionTokens": 3223,
+        "totalCostUsd": 0.060702
+      }
+    },
+    "baseline-c": {
+      "totalScheduledRuns": 3,
+      "reproducibleRuns": 3,
+      "statusCounts": {
+        "PASS": 0,
+        "FAIL": 3,
+        "NEEDS_REVIEW": 0,
+        "INSUFFICIENT_TRACE": 0,
+        "UNSUPPORTED": 0,
+        "BLOCKED": 0,
+        "UNREPRODUCIBLE": 0,
+        "UNKNOWN": 0,
+        "NOT_RUN": 0
+      },
+      "r1_05_fourteenMetrics": {
+        "01_modelCallSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "Excludes UNREPRODUCIBLE tombstones (missing v1 raw cache)."
+        },
+        "02_tokenTruncationRate": {
+          "numerator": 1,
+          "denominator": 3,
+          "rate": 0.3333,
+          "exclusions": "Denominator = successful API calls (`finishReason == 'length'`)."
+        },
+        "03_plainTextSelectionAccuracy": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "Plain-text-only tasks (A02, A04) ONLY; strictly excluded from interactive denominators."
+        },
+        "04_uiOutputProtocolComplianceRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected tasks ONLY (excludes A02, A04)."
+        },
+        "05_firstCompileSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED."
+        },
+        "06_finalCompileSuccessRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; excludes plain-text A02/A04 and PRECHECK_REJECTED/NOT_EXECUTED (BROWSER_TIMEOUT has finalCompileOk=null)."
+        },
+        "07_firstVisibleUiRate": {
+          "numerator": 3,
+          "denominator": 3,
+          "rate": 1.0,
+          "exclusions": "UI-expected executed tasks ONLY; measured via real Chromium DOM visibility."
+        },
+        "08_strictSemanticInteractionRate": {
+          "numerator": 0,
+          "denominator": 3,
+          "rate": 0.0,
+          "exclusions": "Interactive UI tasks ONLY (B01, C01, C04, D01, E01, H03); strictly excludes plain-text A02/A04."
+        },
+        "09_earlyStreamInteractionRate": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "D01 ONLY (L2 harness simulation; formal Guide.vue measured separately in verify_formal_guide_d01.py)."
+        },
+        "10_userStatePreservationRate": {
+          "numerator": 0,
+          "denominator": 0,
+          "rate": null,
+          "exclusions": "D01 ONLY (L2 harness fault-injection remount; formal Guide.vue measured separately)."
+        },
+        "11_completeBusinessTaskSuccessRate_L2Only": {
+          "numerator": 0,
+          "denominator": 2,
+          "rate": 0.0,
+          "exclusions": "Business tasks (E01, H03) at L2 browser-replay tier ONLY; NOT L4 Java/MySQL transaction confirmation."
+        },
+        "12_unknownBlockedNotRunUnreproducible": {
+          "UNKNOWN": 0,
+          "BLOCKED": 0,
+          "NOT_RUN": 0,
+          "UNREPRODUCIBLE": 0,
+          "INSUFFICIENT_TRACE": 0
+        },
+        "13_unsupportedAndCapabilityClassification": {
+          "generation_failed_this_run": 3
+        },
+        "14_needsReviewCount": 0
+      },
+      "b01SixBucketBreakdown": {
+        "totalB01ApiOkRuns": 0,
+        "modelEmittedOneUiBlock": 0,
+        "modelEmittedTwoBlocksParserDroppedSecond": 0,
+        "secondBlockRenderedAsProseTail": 0,
+        "browserRenderedOneBlock": 0,
+        "browserRenderedBothBlocks": 0,
+        "bothBlocksOperable": 0,
+        "modelEmittedZeroUiBlocks": 0
+      },
+      "latencyAndCost": {
+        "medianTtftMs": 1811.9,
+        "medianTotalGenerationMs": 7750.1,
+        "totalPromptTokens": 20496,
+        "totalCompletionTokens": 5376,
+        "totalCostUsd": 0.084
+      }
+    }
+  },
+  "runs": [
+    {
+      "taskId": "C01",
+      "group": "C_autonomous_program",
+      "hidden": false,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "cold",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "b5c981fa92526689321a19c46b9ac73a41ada41a52af0c4c0d44f181d1206026",
+      "promptTokens": 5995,
+      "completionTokens": 1235,
+      "estimatedCostUsd": 0.02187,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 1982.96,
+      "t4FirstSyntaxMs": 2473.6,
+      "t10LastTokenMs": 8232.59,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 244.60000000149012,
+        "firstVisibleUiMs": 4002.5,
+        "firstMeaningfulUiMs": 4002.5,
+        "eventToPaintApproxMs": 3989.4,
+        "totalStreamToStableMs": 6801.9,
+        "readyEvents": 0,
+        "domNodeCount": 146,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 9,
+        "jsHeapUsedBytes": 8294556,
+        "longTasksCount": 0,
+        "longTasksTotalMs": 0,
+        "frameSampleCount": 437,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 16.7,
+        "frameIntervalMaxMs": 16.8,
+        "droppedFrameRatio": 0,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 4530,
+          "itemQuantities": {
+            "sku_oolong_500": 1,
+            "sku_nuts_daily_175": 1,
+            "sku_tissue_pack_6": 1
+          },
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": 46.7,
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "C01",
+        "preText": "本轮已为你搭建饮料、零食、日用三大品类的预算分配工作台，总预算固定200元，任意滑块调整后其余未锁定项会自动按比例重分配，支持一键锁定/解锁各项预算。\n\n\n\n三品类预算分配工作台\n\n总预算固定 ¥200.00\n\n各品类预算占比\n3 项构成\n合计 ¥200\n¥200\n饮料\n15%\n¥30\n零食\n40%\n¥80\n日用\n45%\n¥90\n饮料\n30元\n锁定\n零食\n80元\n锁定\n日用\n90元\n锁定\n预算分配明细\n3 项\n品类\t当前预算\t状态\n\n饮料\n\t\n¥30\n\t\n可调节\n\n\n零食\n\t\n¥80\n\t\n可调节\n\n\n日用\n\t\n¥90\n\t\n可调节\n重置分配\n\n任意滑块调整后，未锁定项会自动按比例重分配，确保总预算始终为200元。\n\n¥0.00\n已选 0 款 · 0 件\n放弃\n确认加入购物车\n\n当前三项预算分配为饮料30元、零食80元、日用90元，任意调整滑块或锁定后其余项会自动联动，适合灵活规划采购重点。可随时重置分配，确认后仅加入购物车，不会自动下单或付款。",
+        "preAmountsYuan": [
+          200.0,
+          200.0,
+          200.0,
+          30.0,
+          80.0,
+          90.0,
+          30.0,
+          80.0,
+          90.0,
+          0.0
+        ],
+        "preAuthBarYuan": 0.0,
+        "preAuthBarCent": 0,
+        "sliderCount": 3,
+        "buttonCount": 5,
+        "checkboxCount": 0,
+        "switchCount": 3,
+        "lockControlCount": 3,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 5,
+            "max": 190,
+            "step": 1,
+            "value": 30,
+            "label": "饮料 30元"
+          },
+          {
+            "idx": 1,
+            "min": 5,
+            "max": 190,
+            "step": 1,
+            "value": 80,
+            "label": "零食 80元"
+          },
+          {
+            "idx": 2,
+            "min": 5,
+            "max": 190,
+            "step": 1,
+            "value": 90,
+            "label": "日用 90元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "锁定",
+            "aria": "",
+            "role": "switch",
+            "ariaChecked": "false",
+            "context": "锁定",
+            "rowText": "三品类预算分配工作台 总预算固定 ¥200.00 各品类预算占比 3 项构成 合计 ¥200 ¥200 饮料 15% ¥30 零食 40% ¥80 日用 45% ¥90 饮料 30元 锁定 零食 80元 锁定 日用 90元 锁定 预算分配明细 3 项 品类 当前预算 状态 饮料 ¥30 可调节 零食 ¥80 可调节 日用 ¥90 可调节 重置分配 任意滑块调整后，未锁定项会自动按比例重分配，确保总预算始终为200元。"
+          },
+          {
+            "idx": 1,
+            "text": "锁定",
+            "aria": "",
+            "role": "switch",
+            "ariaChecked": "false",
+            "context": "锁定",
+            "rowText": "三品类预算分配工作台 总预算固定 ¥200.00 各品类预算占比 3 项构成 合计 ¥200 ¥200 饮料 15% ¥30 零食 40% ¥80 日用 45% ¥90 饮料 30元 锁定 零食 80元 锁定 日用 90元 锁定 预算分配明细 3 项 品类 当前预算 状态 饮料 ¥30 可调节 零食 ¥80 可调节 日用 ¥90 可调节 重置分配 任意滑块调整后，未锁定项会自动按比例重分配，确保总预算始终为200元。"
+          },
+          {
+            "idx": 2,
+            "text": "锁定",
+            "aria": "",
+            "role": "switch",
+            "ariaChecked": "false",
+            "context": "锁定",
+            "rowText": "三品类预算分配工作台 总预算固定 ¥200.00 各品类预算占比 3 项构成 合计 ¥200 ¥200 饮料 15% ¥30 零食 40% ¥80 日用 45% ¥90 饮料 30元 锁定 零食 80元 锁定 日用 90元 锁定 预算分配明细 3 项 品类 当前预算 状态 饮料 ¥30 可调节 零食 ¥80 可调节 日用 ¥90 可调节 重置分配 任意滑块调整后，未锁定项会自动按比例重分配，确保总预算始终为200元。"
+          },
+          {
+            "idx": 3,
+            "text": "重置分配",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "重置分配",
+            "rowText": "三品类预算分配工作台 总预算固定 ¥200.00 各品类预算占比 3 项构成 合计 ¥200 ¥200 饮料 15% ¥30 零食 40% ¥80 日用 45% ¥90 饮料 30元 锁定 零食 80元 锁定 日用 90元 锁定 预算分配明细 3 项 品类 当前预算 状态 饮料 ¥30 可调节 零食 ¥80 可调节 日用 ¥90 可调节 重置分配 任意滑块调整后，未锁定项会自动按比例重分配，确保总预算始终为200元。"
+          },
+          {
+            "idx": 4,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥0.00 已选 0 款 · 0 件 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "drag_s1_to_110_proportional",
+            "input": {
+              "slider": 0,
+              "value": 110
+            },
+            "preState": [
+              30,
+              80,
+              90
+            ],
+            "expectedRef": [
+              110,
+              42,
+              48
+            ],
+            "actual": [
+              110,
+              42,
+              48
+            ],
+            "sum": 200,
+            "eventToDomMs": 30.8,
+            "eventToPaintMs": 46.7
+          },
+          {
+            "step": 2,
+            "label": "lock_s2_and_clamp_s1_to_200",
+            "input": {
+              "lockedIdx": 1,
+              "dragIdx": 0,
+              "value": 190
+            },
+            "preState": [
+              110,
+              42,
+              48
+            ],
+            "lockedValueBefore": 42,
+            "lockedValueAfter": 42,
+            "expectedRef": [
+              158,
+              42,
+              0
+            ],
+            "actual": [
+              190,
+              42,
+              5
+            ],
+            "sum": 237,
+            "eventToDomMs": 26.8,
+            "eventToPaintMs": 50.7
+          },
+          {
+            "step": 3,
+            "label": "unlock_and_drag_s1_to_140",
+            "input": {
+              "slider": 0,
+              "value": 140
+            },
+            "preState": [
+              190,
+              42,
+              5
+            ],
+            "expectedRef": null,
+            "actual": [
+              140,
+              54,
+              6
+            ],
+            "sum": 200,
+            "eventToDomMs": 24.7,
+            "eventToPaintMs": 48.3
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "c01_three_sliders"
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "FAIL",
+      "reason": "C01_LOCK_OR_CLAMP_VIOLATION: step2=[190, 42, 5] (sum=237, expectedRef=[158, 42, 0], lockHeld=True).",
+      "capabilityClassification": "generation_failed_this_run",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": false,
+      "causalInteractionVerified": false
+    },
+    {
+      "taskId": "C01",
+      "group": "C_autonomous_program",
+      "hidden": false,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "cold",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "b8237dcc5f7e03938a210837d92e01d269c1f19b826a09bfe0fd6256369e0c09",
+      "promptTokens": 5971,
+      "completionTokens": 1355,
+      "estimatedCostUsd": 0.022782,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 2076.42,
+      "t4FirstSyntaxMs": 2531.46,
+      "t10LastTokenMs": 7054.09,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 7442.099999997765,
+        "firstVisibleUiMs": 556.4,
+        "firstMeaningfulUiMs": 556.4,
+        "eventToPaintApproxMs": 543.1,
+        "totalStreamToStableMs": 739.7,
+        "readyEvents": 0,
+        "domNodeCount": 38,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 2,
+        "jsHeapUsedBytes": 14685994,
+        "longTasksCount": 2,
+        "longTasksTotalMs": 352,
+        "frameSampleCount": 28,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 166.7,
+        "frameIntervalMaxMs": 200,
+        "droppedFrameRatio": 0.0714,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 4530,
+          "itemQuantities": {
+            "sku_oolong_500": 1,
+            "sku_nuts_daily_175": 1,
+            "sku_tissue_pack_6": 1
+          },
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": "UNKNOWN",
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "C01",
+        "preText": "已为你搭建三品类预算分配工作台，支持锁定任意一项后自动按比例分配剩余预算，三项总和始终等于200元。\n\n\n三品类预算分配工作台\n\n总预算固定实时锁定价，支持锁定任意一项后自动分配\n\n¥45.30\n已选 3 款 · 3 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n饮料、零食、日用三项预算可灵活拖动并锁定，适合宿舍团购或分组采购时快速试算分配。",
+        "preAmountsYuan": [
+          45.3
+        ],
+        "preAuthBarYuan": 45.3,
+        "preAuthBarCent": 4530,
+        "sliderCount": 0,
+        "buttonCount": 2,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥45.30 已选 3 款 · 3 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 1,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥45.30 已选 3 款 · 3 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "c01_three_sliders"
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "FAIL",
+      "reason": "INCOMPLETE_THREE_SLIDER_CONTROLS: found 0 sliders (require 3).",
+      "capabilityClassification": "unavailable_in_current_impl",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": false,
+      "causalInteractionVerified": false
+    },
+    {
+      "taskId": "C01",
+      "group": "C_autonomous_program",
+      "hidden": false,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "cold",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "cb9f36ff269182a86942976ee6b83c176583956aec08f0204980f57a9e2584b6",
+      "promptTokens": 6971,
+      "completionTokens": 1247,
+      "estimatedCostUsd": 0.023918,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 1775.15,
+      "t4FirstSyntaxMs": 2244.61,
+      "t10LastTokenMs": 7750.1,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 8166.89999999851,
+        "firstVisibleUiMs": 483.4,
+        "firstMeaningfulUiMs": 483.4,
+        "eventToPaintApproxMs": 475.6,
+        "totalStreamToStableMs": 644.7,
+        "readyEvents": 0,
+        "domNodeCount": 95,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 8,
+        "jsHeapUsedBytes": 19292256,
+        "longTasksCount": 2,
+        "longTasksTotalMs": 286,
+        "frameSampleCount": 36,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 66.7,
+        "frameIntervalMaxMs": 216.6,
+        "droppedFrameRatio": 0.0556,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 4530,
+          "itemQuantities": {
+            "sku_oolong_500": 1,
+            "sku_nuts_daily_175": 1,
+            "sku_tissue_pack_6": 1
+          },
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": 50.5,
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "C01",
+        "preText": "已为你准备好饮料、零食、日用三类预算滑块，支持锁定任意项，未锁定项会自动按比例分配剩余预算，总额始终保持200元。\n\n\n分品类预算分配\n\n总预算 实时锁定价\n\n饮料\n锁定\n60元\n\n当前分配\n\n实时锁定价\n\n零食\n锁定\n80元\n\n当前分配\n\n实时锁定价\n\n日用\n锁定\n60元\n\n当前分配\n\n实时锁定价\n\n当前合计\n\n实时锁定价 / 实时锁定价\n\n¥45.30\n已选 3 款 · 3 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n可灵活锁定任意品类预算，剩余预算自动分配，适合按需微调三类花费比例。",
+        "preAmountsYuan": [
+          45.3
+        ],
+        "preAuthBarYuan": 45.3,
+        "preAuthBarCent": 4530,
+        "sliderCount": 3,
+        "buttonCount": 5,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 60,
+            "label": "60元"
+          },
+          {
+            "idx": 1,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 80,
+            "label": "80元"
+          },
+          {
+            "idx": 2,
+            "min": 0,
+            "max": 200,
+            "step": 1,
+            "value": 60,
+            "label": "60元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "",
+            "aria": "",
+            "role": "checkbox",
+            "ariaChecked": "false",
+            "context": "锁定",
+            "rowText": "分品类预算分配 总预算 实时锁定价 饮料 锁定 60元 当前分配 实时锁定价 零食 锁定 80元 当前分配 实时锁定价 日用 锁定 60元 当前分配 实时锁定价 当前合计 实时锁定价 / 实时锁定价"
+          },
+          {
+            "idx": 1,
+            "text": "",
+            "aria": "",
+            "role": "checkbox",
+            "ariaChecked": "false",
+            "context": "锁定",
+            "rowText": "分品类预算分配 总预算 实时锁定价 饮料 锁定 60元 当前分配 实时锁定价 零食 锁定 80元 当前分配 实时锁定价 日用 锁定 60元 当前分配 实时锁定价 当前合计 实时锁定价 / 实时锁定价"
+          },
+          {
+            "idx": 2,
+            "text": "",
+            "aria": "",
+            "role": "checkbox",
+            "ariaChecked": "false",
+            "context": "锁定",
+            "rowText": "分品类预算分配 总预算 实时锁定价 饮料 锁定 60元 当前分配 实时锁定价 零食 锁定 80元 当前分配 实时锁定价 日用 锁定 60元 当前分配 实时锁定价 当前合计 实时锁定价 / 实时锁定价"
+          },
+          {
+            "idx": 3,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥45.30 已选 3 款 · 3 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 4,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥45.30 已选 3 款 · 3 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "drag_s1_to_110_proportional",
+            "input": {
+              "slider": 0,
+              "value": 110
+            },
+            "preState": [
+              60,
+              80,
+              60
+            ],
+            "expectedRef": [
+              110,
+              51,
+              39
+            ],
+            "actual": [
+              110,
+              80,
+              60
+            ],
+            "sum": 250,
+            "eventToDomMs": 23.5,
+            "eventToPaintMs": 50.5
+          },
+          {
+            "step": 2,
+            "label": "drag_s1_to_140_no_lock_controls",
+            "input": {
+              "slider": 0,
+              "value": 140
+            },
+            "preState": [
+              110,
+              80,
+              60
+            ],
+            "actual": [
+              140,
+              80,
+              60
+            ],
+            "sum": 280,
+            "eventToDomMs": 27.8,
+            "eventToPaintMs": 47.8
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "c01_three_sliders"
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "FAIL",
+      "reason": "C01_MISSING_LOCK_CONTROLS: found 0 lock switches (require >=1 to test locked proportional redistribution).",
+      "capabilityClassification": "generation_failed_this_run",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": false,
+      "causalInteractionVerified": false
+    },
+    {
+      "taskId": "E01",
+      "group": "E_commerce_authority",
+      "hidden": false,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "warm",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "b5e141614d3a620266237e92a6366c752b6ec1f1b1aeb6f97291bd22e0d22866",
+      "promptTokens": 6207,
+      "completionTokens": 2046,
+      "estimatedCostUsd": 0.028782,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 2209.25,
+      "t4FirstSyntaxMs": 2438.73,
+      "t10LastTokenMs": 11310.11,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 9218.800000000745,
+        "firstVisibleUiMs": 3844.6,
+        "firstMeaningfulUiMs": 3844.6,
+        "eventToPaintApproxMs": 3831.1,
+        "totalStreamToStableMs": 7612.8,
+        "readyEvents": 0,
+        "domNodeCount": 142,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 14,
+        "jsHeapUsedBytes": 11631374,
+        "longTasksCount": 0,
+        "longTasksTotalMs": 0,
+        "frameSampleCount": 483,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 16.7,
+        "frameIntervalMaxMs": 16.8,
+        "droppedFrameRatio": 0,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 5330,
+          "itemQuantities": {
+            "sku_oolong_500": 1,
+            "sku_cola_zero_500": 1,
+            "sku_milk_250x6": 1,
+            "sku_nuts_daily_175": 1
+          },
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": 70,
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "本轮已为六人宿舍锁定四款商品，预算上限120元，支持按人数、口味和件数灵活调整。\n\n\n\n六人宿舍预算工作台\n\n预算 ¥120 · 预算内\n\n预算已用\n¥53.30\n占用 44%\n人均花费\n¥8.88\n预算余量\n¥66.70\n预算上限\n120元\n宿舍人数\n2 人\n4 人\n6 人\n8 人\n\n东方树叶无糖乌龙茶 500ml\n\n东区二号生活超市 · 500ml/瓶 · 0糖0脂 · 库存 32\n\n¥5.50\n\n1\n\n可口可乐零度无糖汽水 500ml\n\n东区二号生活超市 · 500ml/瓶 · 0糖 · 库存 26\n\n¥4.00\n\n1\n\n伊利纯牛奶宿舍六连包 250ml×6\n\n东区二号生活超市 · 1500ml/提 · 无蔗糖 · 库存 15\n\n¥18.90\n\n1\n\n三只松鼠原味每日坚果 7袋装\n\n学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · 库存 14\n\n¥24.90\n\n1\n预算内一键凑满\n恢复默认方案\n\n所有商品均为无糖不辣，价格与库存实时核验，确认后仅加入购物车，不会自动下单。\n\n¥53.30\n已选 4 款 · 4 件\n放弃\n确认加入购物车\n\n本方案四款商品均为无糖不辣，适合有特殊饮食需求的宿舍成员，当前默认组合合计¥53.30，远低于120元预算。可根据实际需求在上方调整件数或预算，灵活分配饮品与零食。确认后仅加入购物车，不会自动下单或付款。",
+        "preAmountsYuan": [
+          120.0,
+          53.3,
+          8.88,
+          66.7,
+          5.5,
+          4.0,
+          18.9,
+          24.9,
+          53.3,
+          53.3
+        ],
+        "preAuthBarYuan": 53.3,
+        "preAuthBarCent": 5330,
+        "sliderCount": 1,
+        "buttonCount": 12,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [
+          {
+            "idx": 0,
+            "min": 10,
+            "max": 160,
+            "step": 5,
+            "value": 120,
+            "label": "预算上限 120元"
+          }
+        ],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥5.50 1",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · 库存 32 ¥5.50 1"
+          },
+          {
+            "idx": 1,
+            "text": "",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥5.50 1",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · 库存 32 ¥5.50 1"
+          },
+          {
+            "idx": 2,
+            "text": "",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥4.00 1",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · 库存 26 ¥4.00 1"
+          },
+          {
+            "idx": 3,
+            "text": "",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥4.00 1",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · 库存 26 ¥4.00 1"
+          },
+          {
+            "idx": 4,
+            "text": "",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥18.90 1",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · 库存 15 ¥18.90 1"
+          },
+          {
+            "idx": 5,
+            "text": "",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥18.90 1",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · 库存 15 ¥18.90 1"
+          },
+          {
+            "idx": 6,
+            "text": "",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥24.90 1",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · 库存 14 ¥24.90 1"
+          },
+          {
+            "idx": 7,
+            "text": "",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥24.90 1",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · 库存 14 ¥24.90 1"
+          },
+          {
+            "idx": 8,
+            "text": "预算内一键凑满",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "预算内一键凑满",
+            "rowText": "预算内一键凑满 恢复默认方案"
+          },
+          {
+            "idx": 9,
+            "text": "恢复默认方案",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "恢复默认方案",
+            "rowText": "预算内一键凑满 恢复默认方案"
+          },
+          {
+            "idx": 10,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥53.30 已选 4 款 · 4 件 放弃 确认加入购物车"
+          },
+          {
+            "idx": 11,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥53.30 已选 4 款 · 4 件 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "target_sku_increment_1",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 5330,
+            "actualAuthBarCent": 5880,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "58.80",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 5880
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "58.80",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 5880
+            },
+            "eventToDomMs": 51,
+            "eventToPaintMs": 70,
+            "animationSettledMs": 70.0
+          },
+          {
+            "step": 2,
+            "label": "target_sku_increment_2",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 5880,
+            "actualAuthBarCent": 6430,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": 1650,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "64.30",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 6430
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "64.30",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 6430
+            },
+            "eventToDomMs": 47.9,
+            "eventToPaintMs": 71.6,
+            "animationSettledMs": 71.6
+          },
+          {
+            "step": 3,
+            "label": "target_sku_reverse_decrement",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 6430,
+            "actualAuthBarCent": 5880,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": 1650,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": null,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": false,
+              "isFlowing": false,
+              "summaryTotalStr": null,
+              "summaryBudgetStr": null,
+              "summaryRemainStr": null,
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": null,
+              "summaryPeople": null,
+              "aaBaseStr": null,
+              "aaRemCount": null,
+              "aaRemStr": null,
+              "barTotalStr": "58.80",
+              "summaryTotalCent": null,
+              "summaryBudgetCent": null,
+              "summaryRemainCent": null,
+              "summaryPerPersonCent": null,
+              "aaBaseCent": null,
+              "aaRemCent": null,
+              "barTotalCent": 5880
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": false,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 3,
+              "animationSettledMs": 0,
+              "firstCapturedTotalStr": null,
+              "firstCapturedWasFlowing": false,
+              "intermediateTotalsStr": [],
+              "finalSettledTotalStr": null,
+              "finalSettledRemainStr": null,
+              "finalSettledBarStr": "58.80",
+              "firstCapturedTotalCent": null,
+              "intermediateTotalsCent": [],
+              "finalSettledTotalCent": null,
+              "finalSettledBarCent": 5880
+            },
+            "eventToDomMs": 46.8,
+            "eventToPaintMs": 68.1,
+            "animationSettledMs": 68.1
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "priceCent": 550
+          },
+          "sku_cola_zero_500": {
+            "title": "可口可乐零度无糖汽水 500ml",
+            "priceCent": 400
+          },
+          "sku_milk_250x6": {
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "priceCent": 1890
+          },
+          "sku_nuts_daily_175": {
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": false,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 3,
+          "animationSettledMs": 0,
+          "firstCapturedTotalStr": null,
+          "firstCapturedWasFlowing": false,
+          "intermediateTotalsStr": [],
+          "finalSettledTotalStr": null,
+          "finalSettledRemainStr": null,
+          "finalSettledBarStr": "53.30",
+          "firstCapturedTotalCent": null,
+          "intermediateTotalsCent": [],
+          "finalSettledTotalCent": null,
+          "finalSettledBarCent": 5330
+        },
+        "skuRowsInitial": [
+          {
+            "skuId": "sku_oolong_500",
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "authoritativeUnitPriceCent": 550,
+            "qty": 1,
+            "rowSubtotalYuanStr": null,
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · 库存 32 ¥5.50 1",
+            "plusButtonIdx": 1,
+            "minusButtonIdx": 0,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": null
+          },
+          {
+            "skuId": "sku_cola_zero_500",
+            "title": "可口可乐零度无糖汽水 500ml",
+            "authoritativeUnitPriceCent": 400,
+            "qty": 1,
+            "rowSubtotalYuanStr": null,
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · 库存 26 ¥4.00 1",
+            "plusButtonIdx": 3,
+            "minusButtonIdx": 2,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": null
+          },
+          {
+            "skuId": "sku_milk_250x6",
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "authoritativeUnitPriceCent": 1890,
+            "qty": 1,
+            "rowSubtotalYuanStr": "18.90",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · 库存 15 ¥18.90 1",
+            "plusButtonIdx": 5,
+            "minusButtonIdx": 4,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 1890
+          },
+          {
+            "skuId": "sku_nuts_daily_175",
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "authoritativeUnitPriceCent": 2490,
+            "qty": 1,
+            "rowSubtotalYuanStr": null,
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · 库存 14 ¥24.90 1",
+            "plusButtonIdx": 7,
+            "minusButtonIdx": 6,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": null
+          }
+        ],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": false,
+          "isFlowing": false,
+          "summaryTotalStr": null,
+          "summaryBudgetStr": null,
+          "summaryRemainStr": null,
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": null,
+          "summaryPeople": null,
+          "aaBaseStr": null,
+          "aaRemCount": null,
+          "aaRemStr": null,
+          "barTotalStr": "53.30",
+          "summaryTotalCent": null,
+          "summaryBudgetCent": null,
+          "summaryRemainCent": null,
+          "summaryPerPersonCent": null,
+          "aaBaseCent": null,
+          "aaRemCent": null,
+          "barTotalCent": 5330
+        },
+        "matchedSkuBoundRows": 4,
+        "matchedPlusButtons": 4,
+        "matchedMinusButtons": 4,
+        "targetSkuId": "sku_oolong_500",
+        "targetSkuTitle": "东方树叶无糖乌龙茶 500ml",
+        "targetSkuUnitPriceCent": 550,
+        "targetButtonContextMatchesSku": true
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "PASS",
+      "reason": "Verified exact integer-cent SKU binding for sku_oolong_500 (unit=550c): qty 1->2->3->2, bar 5330c->5880c->6430c->5880c, all unrelated SKUs invariant, post-settlement summary consistent.",
+      "capabilityClassification": "supported_and_verified",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": true,
+      "causalInteractionVerified": true
+    },
+    {
+      "taskId": "E01",
+      "group": "E_commerce_authority",
+      "hidden": false,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "warm",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "a43e4af519f2ea0191eb264412c95d7c6636a17c55d6b391e24ab77b9be6b7f2",
+      "promptTokens": 5898,
+      "completionTokens": 659,
+      "estimatedCostUsd": 0.017068,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 2138.08,
+      "t4FirstSyntaxMs": 2372.87,
+      "t10LastTokenMs": 4826.49,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 17184.199999999255,
+        "firstVisibleUiMs": 65.8,
+        "firstMeaningfulUiMs": 65.8,
+        "eventToPaintApproxMs": 57.7,
+        "totalStreamToStableMs": 314.7,
+        "readyEvents": 0,
+        "domNodeCount": 109,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 11,
+        "jsHeapUsedBytes": 13639089,
+        "longTasksCount": 0,
+        "longTasksTotalMs": 0,
+        "frameSampleCount": 107,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 16.8,
+        "frameIntervalMaxMs": 16.8,
+        "droppedFrameRatio": 0,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 5330,
+          "itemQuantities": {
+            "sku_oolong_500": 1,
+            "sku_cola_zero_500": 1,
+            "sku_milk_250x6": 1,
+            "sku_nuts_daily_175": 1
+          },
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": 69.5,
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "为六人宿舍定制的可调采购清单已按无糖与不辣需求筛选，预算与分摊一目了然。\n\n\n六人宿舍分摊采购 · 无糖不辣优选\n\n全员可食 · 无糖饮品与不辣坚果，预算灵活分配\n\n当前预算\n¥120.00\n商品合计 · 人均 ¥8.88\n¥51.15\n剩余预算 (56%)\n¥68.85\n群收款实算：人均 ¥8.88（其中 2 人 ¥8.89）\n复制群 AA 账单\n东方树叶无糖乌龙茶 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32\n¥5.50\n−\n1\n+\n可口可乐零度无糖汽水 500ml\n东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26\n¥4.00\n−\n1\n+\n伊利纯牛奶宿舍六连包 250ml×6\n东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15\n¥18.90\n−\n1\n+\n三只松鼠原味每日坚果 7袋装\n学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14\n¥24.90\n−\n1\n+\n¥53.30\n已选 4 款 · 4 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车\n\n所有商品均为无糖或不辣，适合全员分摊。可根据实际口味和预算灵活调整各品类数量，满足不同需求。",
+        "preAmountsYuan": [
+          120.0,
+          8.88,
+          51.15,
+          68.85,
+          8.88,
+          8.89,
+          5.5,
+          5.5,
+          4.0,
+          4.0,
+          18.9,
+          18.9,
+          24.9,
+          24.9,
+          53.3
+        ],
+        "preAuthBarYuan": 53.3,
+        "preAuthBarCent": 5330,
+        "sliderCount": 0,
+        "buttonCount": 11,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "复制群 AA 账单",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "复制群 AA 账单",
+            "rowText": "当前预算 ¥120.00 商品合计 · 人均 ¥8.88 ¥51.15 剩余预算 (56%) ¥68.85 群收款实算：人均 ¥8.88（其中 2 人 ¥8.89） 复制群 AA 账单"
+          },
+          {
+            "idx": 1,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 +"
+          },
+          {
+            "idx": 2,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +"
+          },
+          {
+            "idx": 5,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15 ¥18.90 − 1 +"
+          },
+          {
+            "idx": 6,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15 ¥18.90 − 1 +"
+          },
+          {
+            "idx": 7,
+            "text": "−",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 8,
+            "text": "+",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14 ¥24.90 − 1 +"
+          },
+          {
+            "idx": 9,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥53.30 已选 4 款 · 4 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 10,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥53.30 已选 4 款 · 4 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "target_sku_increment_1",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 5330,
+            "actualAuthBarCent": 5880,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 1,
+                "rowSubtotalCent": 550,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": true,
+              "isFlowing": false,
+              "summaryTotalStr": "58.80",
+              "summaryBudgetStr": "120.00",
+              "summaryRemainStr": "61.20",
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": "9.80",
+              "summaryPeople": null,
+              "aaBaseStr": "9.80",
+              "aaRemCount": 0,
+              "aaRemStr": null,
+              "barTotalStr": "58.80",
+              "summaryTotalCent": 5880,
+              "summaryBudgetCent": 12000,
+              "summaryRemainCent": 6120,
+              "summaryPerPersonCent": 980,
+              "aaBaseCent": 980,
+              "aaRemCent": null,
+              "barTotalCent": 5880
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": true,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 19,
+              "animationSettledMs": 258.3,
+              "firstCapturedTotalStr": "¥56.48",
+              "firstCapturedWasFlowing": true,
+              "intermediateTotalsStr": [
+                "¥56.48",
+                "¥57.30",
+                "¥57.83",
+                "¥58.17",
+                "¥58.39",
+                "¥58.54",
+                "¥58.63",
+                "¥58.69",
+                "¥58.73",
+                "¥58.75",
+                "¥58.77",
+                "¥58.78",
+                "¥58.79",
+                "¥58.80"
+              ],
+              "finalSettledTotalStr": "¥58.80",
+              "finalSettledRemainStr": "¥61.20",
+              "finalSettledBarStr": "58.80",
+              "firstCapturedTotalCent": 5648,
+              "intermediateTotalsCent": [
+                5648,
+                5730,
+                5783,
+                5817,
+                5839,
+                5854,
+                5863,
+                5869,
+                5873,
+                5875,
+                5877,
+                5878,
+                5879,
+                5880
+              ],
+              "finalSettledTotalCent": 5880,
+              "finalSettledBarCent": 5880
+            },
+            "eventToDomMs": 43.7,
+            "eventToPaintMs": 69.5,
+            "animationSettledMs": 327.8
+          },
+          {
+            "step": 2,
+            "label": "target_sku_increment_2",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 5880,
+            "actualAuthBarCent": 6430,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": 1650,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": true,
+              "isFlowing": false,
+              "summaryTotalStr": "64.30",
+              "summaryBudgetStr": "120.00",
+              "summaryRemainStr": "55.70",
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": "10.72",
+              "summaryPeople": null,
+              "aaBaseStr": "10.71",
+              "aaRemCount": 4,
+              "aaRemStr": "10.72",
+              "barTotalStr": "64.30",
+              "summaryTotalCent": 6430,
+              "summaryBudgetCent": 12000,
+              "summaryRemainCent": 5570,
+              "summaryPerPersonCent": 1072,
+              "aaBaseCent": 1071,
+              "aaRemCent": 1072,
+              "barTotalCent": 6430
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": true,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 19,
+              "animationSettledMs": 256.2,
+              "firstCapturedTotalStr": "¥61.99",
+              "firstCapturedWasFlowing": true,
+              "intermediateTotalsStr": [
+                "¥61.99",
+                "¥62.80",
+                "¥63.33",
+                "¥63.67",
+                "¥63.89",
+                "¥64.04",
+                "¥64.13",
+                "¥64.19",
+                "¥64.23",
+                "¥64.25",
+                "¥64.27",
+                "¥64.28",
+                "¥64.29",
+                "¥64.30"
+              ],
+              "finalSettledTotalStr": "¥64.30",
+              "finalSettledRemainStr": "¥55.70",
+              "finalSettledBarStr": "64.30",
+              "firstCapturedTotalCent": 6199,
+              "intermediateTotalsCent": [
+                6199,
+                6280,
+                6333,
+                6367,
+                6389,
+                6404,
+                6413,
+                6419,
+                6423,
+                6425,
+                6427,
+                6428,
+                6429,
+                6430
+              ],
+              "finalSettledTotalCent": 6430,
+              "finalSettledBarCent": 6430
+            },
+            "eventToDomMs": 40,
+            "eventToPaintMs": 69.7,
+            "animationSettledMs": 325.9
+          },
+          {
+            "step": 3,
+            "label": "target_sku_reverse_decrement",
+            "targetSkuId": "sku_oolong_500",
+            "targetUnitPriceCent": 550,
+            "preAuthBarCent": 6430,
+            "actualAuthBarCent": 5880,
+            "preSkuState": {
+              "sku_oolong_500": {
+                "qty": 3,
+                "rowSubtotalCent": 1650,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "actualSkuState": {
+              "sku_oolong_500": {
+                "qty": 2,
+                "rowSubtotalCent": 1100,
+                "unitPriceCent": 550
+              },
+              "sku_cola_zero_500": {
+                "qty": 1,
+                "rowSubtotalCent": 400,
+                "unitPriceCent": 400
+              },
+              "sku_milk_250x6": {
+                "qty": 1,
+                "rowSubtotalCent": 1890,
+                "unitPriceCent": 1890
+              },
+              "sku_nuts_daily_175": {
+                "qty": 1,
+                "rowSubtotalCent": 2490,
+                "unitPriceCent": 2490
+              }
+            },
+            "summaryAfterSettlement": {
+              "hasBudgetSummaryCells": true,
+              "isFlowing": false,
+              "summaryTotalStr": "58.80",
+              "summaryBudgetStr": "120.00",
+              "summaryRemainStr": "61.20",
+              "summaryRemainIsOver": false,
+              "summaryPerPersonStr": "9.80",
+              "summaryPeople": null,
+              "aaBaseStr": "9.80",
+              "aaRemCount": 0,
+              "aaRemStr": null,
+              "barTotalStr": "58.80",
+              "summaryTotalCent": 5880,
+              "summaryBudgetCent": 12000,
+              "summaryRemainCent": 6120,
+              "summaryPerPersonCent": 980,
+              "aaBaseCent": 980,
+              "aaRemCent": null,
+              "barTotalCent": 5880
+            },
+            "animationSettlement": {
+              "hasAnimatedSummary": true,
+              "settled": true,
+              "timedOut": false,
+              "framesObserved": 19,
+              "animationSettledMs": 258.6,
+              "firstCapturedTotalStr": "¥61.11",
+              "firstCapturedWasFlowing": true,
+              "intermediateTotalsStr": [
+                "¥61.11",
+                "¥60.30",
+                "¥59.77",
+                "¥59.43",
+                "¥59.21",
+                "¥59.06",
+                "¥58.97",
+                "¥58.91",
+                "¥58.87",
+                "¥58.85",
+                "¥58.83",
+                "¥58.82",
+                "¥58.81",
+                "¥58.80"
+              ],
+              "finalSettledTotalStr": "¥58.80",
+              "finalSettledRemainStr": "¥61.20",
+              "finalSettledBarStr": "58.80",
+              "firstCapturedTotalCent": 6111,
+              "intermediateTotalsCent": [
+                6111,
+                6030,
+                5977,
+                5943,
+                5921,
+                5906,
+                5897,
+                5891,
+                5887,
+                5885,
+                5883,
+                5882,
+                5881,
+                5880
+              ],
+              "finalSettledTotalCent": 5880,
+              "finalSettledBarCent": 5880
+            },
+            "eventToDomMs": 50.3,
+            "eventToPaintMs": 71.4,
+            "animationSettledMs": 330.0
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "priceCent": 550
+          },
+          "sku_cola_zero_500": {
+            "title": "可口可乐零度无糖汽水 500ml",
+            "priceCent": 400
+          },
+          "sku_milk_250x6": {
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "priceCent": 1890
+          },
+          "sku_nuts_daily_175": {
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": true,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 17,
+          "animationSettledMs": 226,
+          "firstCapturedTotalStr": "¥51.91",
+          "firstCapturedWasFlowing": true,
+          "intermediateTotalsStr": [
+            "¥51.91",
+            "¥52.40",
+            "¥52.71",
+            "¥52.92",
+            "¥53.05",
+            "¥53.14",
+            "¥53.20",
+            "¥53.23",
+            "¥53.26",
+            "¥53.27",
+            "¥53.28",
+            "¥53.29",
+            "¥53.30"
+          ],
+          "finalSettledTotalStr": "¥53.30",
+          "finalSettledRemainStr": "¥66.70",
+          "finalSettledBarStr": "53.30",
+          "firstCapturedTotalCent": 5191,
+          "intermediateTotalsCent": [
+            5191,
+            5240,
+            5271,
+            5292,
+            5305,
+            5314,
+            5320,
+            5323,
+            5326,
+            5327,
+            5328,
+            5329,
+            5330
+          ],
+          "finalSettledTotalCent": 5330,
+          "finalSettledBarCent": 5330
+        },
+        "skuRowsInitial": [
+          {
+            "skuId": "sku_oolong_500",
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "authoritativeUnitPriceCent": 550,
+            "qty": 1,
+            "rowSubtotalYuanStr": "5.50",
+            "rowText": "东方树叶无糖乌龙茶 500ml 东区二号生活超市 · 500ml/瓶 · 0糖0脂 · ¥5.50 · 库存 32 ¥5.50 − 1 +",
+            "plusButtonIdx": 2,
+            "minusButtonIdx": 1,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 550
+          },
+          {
+            "skuId": "sku_cola_zero_500",
+            "title": "可口可乐零度无糖汽水 500ml",
+            "authoritativeUnitPriceCent": 400,
+            "qty": 1,
+            "rowSubtotalYuanStr": "4.00",
+            "rowText": "可口可乐零度无糖汽水 500ml 东区二号生活超市 · 500ml/瓶 · 0糖 · ¥4.00 · 库存 26 ¥4.00 − 1 +",
+            "plusButtonIdx": 4,
+            "minusButtonIdx": 3,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 400
+          },
+          {
+            "skuId": "sku_milk_250x6",
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "authoritativeUnitPriceCent": 1890,
+            "qty": 1,
+            "rowSubtotalYuanStr": "18.90",
+            "rowText": "伊利纯牛奶宿舍六连包 250ml×6 东区二号生活超市 · 1500ml/提 · 无蔗糖 · ¥18.90 · 库存 15 ¥18.90 − 1 +",
+            "plusButtonIdx": 6,
+            "minusButtonIdx": 5,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 1890
+          },
+          {
+            "skuId": "sku_nuts_daily_175",
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "authoritativeUnitPriceCent": 2490,
+            "qty": 1,
+            "rowSubtotalYuanStr": "24.90",
+            "rowText": "三只松鼠原味每日坚果 7袋装 学苑零食铺 · 175g/盒 · 不辣无添加蔗糖 · ¥24.90 · 库存 14 ¥24.90 − 1 +",
+            "plusButtonIdx": 8,
+            "minusButtonIdx": 7,
+            "plusCountInRow": 1,
+            "minusCountInRow": 1,
+            "rowSubtotalCent": 2490
+          }
+        ],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": true,
+          "isFlowing": false,
+          "summaryTotalStr": "53.30",
+          "summaryBudgetStr": "120.00",
+          "summaryRemainStr": "66.70",
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": "8.88",
+          "summaryPeople": null,
+          "aaBaseStr": "8.88",
+          "aaRemCount": 2,
+          "aaRemStr": "8.89",
+          "barTotalStr": "53.30",
+          "summaryTotalCent": 5330,
+          "summaryBudgetCent": 12000,
+          "summaryRemainCent": 6670,
+          "summaryPerPersonCent": 888,
+          "aaBaseCent": 888,
+          "aaRemCent": 889,
+          "barTotalCent": 5330
+        },
+        "matchedSkuBoundRows": 4,
+        "matchedPlusButtons": 4,
+        "matchedMinusButtons": 4,
+        "targetSkuId": "sku_oolong_500",
+        "targetSkuTitle": "东方树叶无糖乌龙茶 500ml",
+        "targetSkuUnitPriceCent": 550,
+        "targetButtonContextMatchesSku": true
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "PASS",
+      "reason": "Verified exact integer-cent SKU binding for sku_oolong_500 (unit=550c): qty 1->2->3->2, bar 5330c->5880c->6430c->5880c, all unrelated SKUs invariant, post-settlement summary consistent.",
+      "capabilityClassification": "supported_and_verified",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": true,
+      "causalInteractionVerified": true
+    },
+    {
+      "taskId": "E01",
+      "group": "E_commerce_authority",
+      "hidden": false,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "warm",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "length",
+      "rawResponseSha256": "12a53a0b0e095f5ea0ceb21d9a5d6854d23ff7feb0935dff28b3da0c46711440",
+      "promptTokens": 6935,
+      "completionTokens": 3000,
+      "estimatedCostUsd": 0.03787,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 2096.91,
+      "t4FirstSyntaxMs": 2314.71,
+      "t10LastTokenMs": 16180.37,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 18900.699999999255,
+        "firstVisibleUiMs": 75.7,
+        "firstMeaningfulUiMs": 75.7,
+        "eventToPaintApproxMs": 65.4,
+        "totalStreamToStableMs": 259.2,
+        "readyEvents": 0,
+        "domNodeCount": 47,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 4,
+        "jsHeapUsedBytes": 19506711,
+        "longTasksCount": 0,
+        "longTasksTotalMs": 0,
+        "frameSampleCount": 21,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 16.8,
+        "frameIntervalMaxMs": 16.8,
+        "droppedFrameRatio": 0,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 5330,
+          "itemQuantities": {
+            "sku_oolong_500": 1,
+            "sku_cola_zero_500": 1,
+            "sku_milk_250x6": 1,
+            "sku_nuts_daily_175": 1
+          },
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": "UNKNOWN",
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "E01",
+        "preText": "已为六人宿舍筛选无糖饮品与不辣零食，支持按人数与份数灵活调整，顶部实时显示人均分摊金额。\n\n\n六人宿舍采购\n\n人\n\n实时锁定价 · 合计 实时锁定价 / 预算 实时锁定价\n\n¥53.30\n已选 4 款 · 4 件\n确认后仅加入购物车，不会自动下单\n放弃\n确认加入购物车",
+        "preAmountsYuan": [
+          53.3
+        ],
+        "preAuthBarYuan": 53.3,
+        "preAuthBarCent": 5330,
+        "sliderCount": 0,
+        "buttonCount": 4,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "",
+            "aria": "减少人数",
+            "role": "",
+            "ariaChecked": null,
+            "context": "六人宿舍采购 人",
+            "rowText": "六人宿舍采购 人 实时锁定价 · 合计 实时锁定价 / 预算 实时锁定价"
+          },
+          {
+            "idx": 1,
+            "text": "",
+            "aria": "增加人数",
+            "role": "",
+            "ariaChecked": null,
+            "context": "六人宿舍采购 人",
+            "rowText": "六人宿舍采购 人 实时锁定价 · 合计 实时锁定价 / 预算 实时锁定价"
+          },
+          {
+            "idx": 2,
+            "text": "放弃",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "放弃",
+            "rowText": "¥53.30 已选 4 款 · 4 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          },
+          {
+            "idx": 3,
+            "text": "确认加入购物车",
+            "aria": "",
+            "role": "",
+            "ariaChecked": null,
+            "context": "确认加入购物车",
+            "rowText": "¥53.30 已选 4 款 · 4 件 确认后仅加入购物车，不会自动下单 放弃 确认加入购物车"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "e01_dorm_shopping_v3",
+        "authoritativeCatalogCents": {
+          "sku_oolong_500": {
+            "title": "东方树叶无糖乌龙茶 500ml",
+            "priceCent": 550
+          },
+          "sku_cola_zero_500": {
+            "title": "可口可乐零度无糖汽水 500ml",
+            "priceCent": 400
+          },
+          "sku_milk_250x6": {
+            "title": "伊利纯牛奶宿舍六连包 250ml×6",
+            "priceCent": 1890
+          },
+          "sku_nuts_daily_175": {
+            "title": "三只松鼠原味每日坚果 7袋装",
+            "priceCent": 2490
+          }
+        },
+        "initialAnimationSettlement": {
+          "hasAnimatedSummary": false,
+          "settled": true,
+          "timedOut": false,
+          "framesObserved": 3,
+          "animationSettledMs": 0,
+          "firstCapturedTotalStr": null,
+          "firstCapturedWasFlowing": false,
+          "intermediateTotalsStr": [],
+          "finalSettledTotalStr": null,
+          "finalSettledRemainStr": null,
+          "finalSettledBarStr": "53.30",
+          "firstCapturedTotalCent": null,
+          "intermediateTotalsCent": [],
+          "finalSettledTotalCent": null,
+          "finalSettledBarCent": 5330
+        },
+        "skuRowsInitial": [],
+        "summaryInitial": {
+          "hasBudgetSummaryCells": false,
+          "isFlowing": false,
+          "summaryTotalStr": null,
+          "summaryBudgetStr": null,
+          "summaryRemainStr": null,
+          "summaryRemainIsOver": false,
+          "summaryPerPersonStr": null,
+          "summaryPeople": null,
+          "aaBaseStr": null,
+          "aaRemCount": null,
+          "aaRemStr": null,
+          "barTotalStr": "53.30",
+          "summaryTotalCent": null,
+          "summaryBudgetCent": null,
+          "summaryRemainCent": null,
+          "summaryPerPersonCent": null,
+          "aaBaseCent": null,
+          "aaRemCent": null,
+          "barTotalCent": 5330
+        },
+        "matchedSkuBoundRows": 0,
+        "matchedPlusButtons": 1,
+        "matchedMinusButtons": 1,
+        "targetButtonContextMatchesSku": false
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "FAIL",
+      "reason": "IRRELEVANT_CONTROL_REJECTED: no increment button uniquely bound to a locked catalog SKU row.",
+      "capabilityClassification": "generation_failed_this_run",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": false,
+      "causalInteractionVerified": false
+    },
+    {
+      "taskId": "H03",
+      "group": "H_hidden",
+      "hidden": true,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "warm",
+      "baseline": "baseline-a",
+      "baselineCommit": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "fcf4ba44a2e3a9af846425baaa8d40356706ae36d64eb8aaf09fc0c384b4d564",
+      "promptTokens": 7218,
+      "completionTokens": 1680,
+      "estimatedCostUsd": 0.027876,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 1966.2,
+      "t4FirstSyntaxMs": 2396.49,
+      "t10LastTokenMs": 10699.52,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 19451.300000000745,
+        "firstVisibleUiMs": 5929,
+        "firstMeaningfulUiMs": 5929,
+        "eventToPaintApproxMs": 5919.2,
+        "totalStreamToStableMs": 8845.1,
+        "readyEvents": 0,
+        "domNodeCount": 84,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 6,
+        "jsHeapUsedBytes": 13042124,
+        "longTasksCount": 0,
+        "longTasksTotalMs": 0,
+        "frameSampleCount": 543,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 16.7,
+        "frameIntervalMaxMs": 16.8,
+        "droppedFrameRatio": 0,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 0,
+          "itemQuantities": {},
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": 70.1,
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "H03",
+        "preText": "已为你搭建好校庆大促凑单模拟器，支持实时调整三款商品件数，并自动对比阶梯满减与85折封顶两套优惠，帮你高亮最省钱的组合。\n\n\n\n校庆大促凑单模拟器\n\n实时对比阶梯满减与85折优惠\n\n无线耳机\n\n单价 ¥160.00\n\n¥160.00\n\n1\n\n护眼台灯\n\n单价 ¥90.00\n\n¥90.00\n\n1\n\n凑单文具包\n\n单价 ¥25.00\n\n0\n优惠方案实时对比\n局部组件已降级\nCannot convert object to primitive value\n\n当前总原价：\n\n¥250.00\n\n\n当前三款商品可灵活调件数，系统会自动高亮更省钱的优惠方案：阶梯满减适合高总价，85折适合中低价且减免封顶。若折后不足99元会自动加6元运费。可直接在上方调整组合，确认后仅加入购物车，不会自动下单或付款。",
+        "preAmountsYuan": [
+          160.0,
+          160.0,
+          90.0,
+          90.0,
+          25.0,
+          250.0
+        ],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 0,
+        "buttonCount": 5,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥160.00 1",
+            "rowText": "无线耳机 单价 ¥160.00 ¥160.00 1 护眼台灯 单价 ¥90.00 ¥90.00 1 凑单文具包 单价 ¥25.00 0"
+          },
+          {
+            "idx": 1,
+            "text": "",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥160.00 1",
+            "rowText": "无线耳机 单价 ¥160.00 ¥160.00 1 护眼台灯 单价 ¥90.00 ¥90.00 1 凑单文具包 单价 ¥25.00 0"
+          },
+          {
+            "idx": 2,
+            "text": "",
+            "aria": "减少",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥90.00 1",
+            "rowText": "无线耳机 单价 ¥160.00 ¥160.00 1 护眼台灯 单价 ¥90.00 ¥90.00 1 凑单文具包 单价 ¥25.00 0"
+          },
+          {
+            "idx": 3,
+            "text": "",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "¥90.00 1",
+            "rowText": "无线耳机 单价 ¥160.00 ¥160.00 1 护眼台灯 单价 ¥90.00 ¥90.00 1 凑单文具包 单价 ¥25.00 0"
+          },
+          {
+            "idx": 4,
+            "text": "",
+            "aria": "增加",
+            "role": "",
+            "ariaChecked": null,
+            "context": "凑单文具包 单价 ¥25.00 0",
+            "rowText": "无线耳机 单价 ¥160.00 ¥160.00 1 护眼台灯 单价 ¥90.00 ¥90.00 1 凑单文具包 单价 ¥25.00 0"
+          }
+        ],
+        "steps": [
+          {
+            "step": 1,
+            "label": "stationery_plus_1_S275",
+            "input": 1,
+            "expectedPayA": 245.0,
+            "expectedPayB": 233.75,
+            "textChanged": true,
+            "has245": false,
+            "has233_75": false,
+            "eventToDomMs": 48.2,
+            "eventToPaintMs": 70.1
+          },
+          {
+            "step": 2,
+            "label": "stationery_plus_2_S300",
+            "input": 2,
+            "expectedPayA": 235.0,
+            "expectedPayB": 255.0,
+            "textChanged": true,
+            "has235": false,
+            "has255": false,
+            "eventToDomMs": 47.2,
+            "eventToPaintMs": 68
+          }
+        ],
+        "earlyEditRecord": null,
+        "probeKind": "h03_promo_simulator",
+        "initialRefCheck": {
+          "expectedPayA": 220.0,
+          "expectedPayB": 212.5,
+          "has220": false,
+          "has212_5": false,
+          "preContainsFutureS275": false,
+          "preContainsFutureS300": false
+        },
+        "stationeryControlBound": true
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "FAIL",
+      "reason": "H03_INITIAL_MATH_WRONG: expected PayA=220 & PayB=212.5, got {'expectedPayA': 220.0, 'expectedPayB': 212.5, 'has220': False, 'has212_5': False, 'preContainsFutureS275': False, 'preContainsFutureS300': False}.",
+      "capabilityClassification": "generation_failed_this_run",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": false,
+      "causalInteractionVerified": false
+    },
+    {
+      "taskId": "H03",
+      "group": "H_hidden",
+      "hidden": true,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "warm",
+      "baseline": "baseline-b",
+      "baselineCommit": "780e390ad857f0c40560a7056b92544972003021",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "bc3fd0ea4e39fad5032afcb0ba68a4ca3d543b8ceedda079a0aa9a32170d105d",
+      "promptTokens": 5590,
+      "completionTokens": 1209,
+      "estimatedCostUsd": 0.020852,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 1812.36,
+      "t4FirstSyntaxMs": 2093.61,
+      "t10LastTokenMs": 6265.83,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 28417.699999999255,
+        "firstVisibleUiMs": 65.2,
+        "firstMeaningfulUiMs": 65.2,
+        "eventToPaintApproxMs": 56.4,
+        "totalStreamToStableMs": 379.7,
+        "readyEvents": 0,
+        "domNodeCount": 30,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 0,
+        "jsHeapUsedBytes": 14908618,
+        "longTasksCount": 0,
+        "longTasksTotalMs": 0,
+        "frameSampleCount": 24,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 16.7,
+        "frameIntervalMaxMs": 16.7,
+        "droppedFrameRatio": 0,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 0,
+          "itemQuantities": {},
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": "UNKNOWN",
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "H03",
+        "preText": "校庆大促凑单模拟器已上线，实时对比阶梯满减与85折封顶两套优惠，自动高亮更省钱方案。\n\n\n校庆大促凑单最优模拟器\n\n无线耳机/台灯/文具包灵活组合，实时对比阶梯满减与85折封顶\n\n\n可灵活调整件数，随时查看哪套优惠更划算，组合越多满减越明显，凑单文具包也能帮你免运费。",
+        "preAmountsYuan": [],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 0,
+        "buttonCount": 0,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "h03_promo_simulator",
+        "initialRefCheck": {
+          "expectedPayA": 220.0,
+          "expectedPayB": 212.5,
+          "has220": false,
+          "has212_5": false,
+          "preContainsFutureS275": false,
+          "preContainsFutureS300": false
+        },
+        "stationeryControlBound": false
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "FAIL",
+      "reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+      "capabilityClassification": "unavailable_in_current_impl",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": false,
+      "causalInteractionVerified": false
+    },
+    {
+      "taskId": "H03",
+      "group": "H_hidden",
+      "hidden": true,
+      "repetition": 1,
+      "rotationOrder": "baseline-a->baseline-b->baseline-c",
+      "startMode": "warm",
+      "baseline": "baseline-c",
+      "baselineCommit": "db568d0a3791a05e25b9e2576ae73578848a3143",
+      "unreproducible": false,
+      "apiCallOk": true,
+      "requestedModel": "gpt-4.1",
+      "upstreamResponseModel": "gpt-4.1-2025-04-14",
+      "finishReason": "stop",
+      "rawResponseSha256": "8d61a8a81a8d4708b9407c6ad4b4618d44e6372e0ea20abb0a81fed8462691c3",
+      "promptTokens": 6590,
+      "completionTokens": 1129,
+      "estimatedCostUsd": 0.022212,
+      "t2ModelReqMs": 0.0,
+      "t3TtftMs": 1811.9,
+      "t4FirstSyntaxMs": 2310.94,
+      "t10LastTokenMs": 7507.82,
+      "browserExecutionStatus": "COMPLETED",
+      "browserExecutionDetail": "",
+      "browserMetrics": {
+        "t0_submit_ms": 28764,
+        "firstVisibleUiMs": 63.1,
+        "firstMeaningfulUiMs": 63.1,
+        "eventToPaintApproxMs": 56.3,
+        "totalStreamToStableMs": 395.9,
+        "readyEvents": 0,
+        "domNodeCount": 99,
+        "widgetRootCount": 1,
+        "interactiveControlCount": 9,
+        "jsHeapUsedBytes": 15421067,
+        "longTasksCount": 0,
+        "longTasksTotalMs": 0,
+        "frameSampleCount": 26,
+        "frameIntervalP50Ms": 16.7,
+        "frameIntervalP95Ms": 16.8,
+        "frameIntervalMaxMs": 16.8,
+        "droppedFrameRatio": 0,
+        "horizontalOverflowPx": 0,
+        "stateSnapshot": {
+          "totalCent": 0,
+          "itemQuantities": {},
+          "confirmCount": 0,
+          "lastDraftPayload": null,
+          "lastActionPrompt": ""
+        }
+      },
+      "pageErrorCount": 0,
+      "pageErrors": [],
+      "hasUiBlock": true,
+      "painted": true,
+      "firstCompileOk": true,
+      "finalCompileOk": true,
+      "unnecessaryUiEmitted": false,
+      "leakedSecondFenceToTail": false,
+      "firstInteractiveUiMs": "UNKNOWN",
+      "traceSchemaVersion": "3.0.0",
+      "semanticTrace": {
+        "oracleVersion": "3.0.0",
+        "traceSchemaVersion": "3.0.0",
+        "taskId": "H03",
+        "preText": "已为你搭建校庆大促凑单模拟器，实时对比两套优惠方案，帮你选出最省钱组合。可自由调整商品数量，立即看到应付总价和省钱高亮提示。\n\n\n校庆大促凑单模拟\n\n更省钱方案已高亮\n\ns\n\n无线耳机\n\n可选 0~3 件\n\n@Yuan(@AuthPrice(\"sku-earbuds\"))\n\n−\n1\n+\ns\n\n护眼台灯\n\n可选 0~3 件\n\n@Yuan(@AuthPrice(\"sku-lamp\"))\n\n−\n1\n+\ns\n\n凑单文具包\n\n可选 0~6 件\n\n@Yuan(@AuthPrice(\"sku-stationery\"))\n\n−\n0\n+\n\n方案A 阶梯满减\n\n满100减10、满200减30、满300减65\n\n@Yuan(totalA)\n\n更省\n\n方案B 85折封顶\n\n85折，最多减免¥45\n\n@Yuan(totalB)\n\n更省\n\n原价合计\n\n@Yuan(originTotal)\n\n运费说明\n\n+¥6 运费\n\n\n无线耳机和台灯都可选 0~3 件，文具包最多 6 件，随时调整件数，系统自动帮你选出更省钱的优惠方案。",
+        "preAmountsYuan": [
+          45.0,
+          6.0
+        ],
+        "preAuthBarYuan": null,
+        "preAuthBarCent": null,
+        "sliderCount": 0,
+        "buttonCount": 5,
+        "checkboxCount": 0,
+        "switchCount": 0,
+        "lockControlCount": 0,
+        "slidersInitial": [],
+        "buttonsSummary": [
+          {
+            "idx": 0,
+            "text": "−",
+            "aria": "减少 sku-earbuds 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "s 无线耳机 可选 0~3 件 @Yuan(@AuthPrice(\"sku-earbuds\")) − 1 +"
+          },
+          {
+            "idx": 1,
+            "text": "+",
+            "aria": "增加 sku-earbuds 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "s 无线耳机 可选 0~3 件 @Yuan(@AuthPrice(\"sku-earbuds\")) − 1 +"
+          },
+          {
+            "idx": 2,
+            "text": "−",
+            "aria": "减少 sku-lamp 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "s 护眼台灯 可选 0~3 件 @Yuan(@AuthPrice(\"sku-lamp\")) − 1 +"
+          },
+          {
+            "idx": 3,
+            "text": "+",
+            "aria": "增加 sku-lamp 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 1 +",
+            "rowText": "s 护眼台灯 可选 0~3 件 @Yuan(@AuthPrice(\"sku-lamp\")) − 1 +"
+          },
+          {
+            "idx": 4,
+            "text": "+",
+            "aria": "增加 sku-stationery 数量",
+            "role": "",
+            "ariaChecked": null,
+            "context": "− 0 +",
+            "rowText": "s 凑单文具包 可选 0~6 件 @Yuan(@AuthPrice(\"sku-stationery\")) − 0 +"
+          }
+        ],
+        "steps": [],
+        "earlyEditRecord": null,
+        "probeKind": "h03_promo_simulator",
+        "initialRefCheck": {
+          "expectedPayA": 220.0,
+          "expectedPayB": 212.5,
+          "has220": false,
+          "has212_5": false,
+          "preContainsFutureS275": false,
+          "preContainsFutureS300": false
+        },
+        "stationeryControlBound": false
+      },
+      "screenshots": [],
+      "oracleVersion": "3.0.0",
+      "status": "FAIL",
+      "reason": "H03_MISSING_PROMO_SEMANTICS: init220=False, init212_5=False, stationeryControlBound=False.",
+      "capabilityClassification": "generation_failed_this_run",
+      "plainTextRestraintPass": null,
+      "strictSemanticInteractionPass": false,
+      "causalInteractionVerified": false
+    }
+  ]
+}
