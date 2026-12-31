@@ -1,0 +1,353 @@
+{
+  "schemaVersion": "iui-capability-matrix/1.0",
+  "frozenAtPhase": "Phase 00",
+  "baselineCommitEvaluated": "780e390ad857f0c40560a7056b92544972003021",
+  "comparisonCommits": {
+    "baselineA": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
+    "baselineB": "780e390ad857f0c40560a7056b92544972003021",
+    "baselineC": "db568d0a3791a05e25b9e2576ae73578848a3143"
+  },
+  "allowedStatuses": [
+    "NOT_STARTED",
+    "PARTIAL",
+    "IMPLEMENTED",
+    "VERIFIED",
+    "BLOCKED",
+    "FAILED",
+    "UNKNOWN"
+  ],
+  "capabilities": [
+    {
+      "id": "IUI-ARCH-001",
+      "title": "Markdown/JSX/JavaScript 混合自由穿插回答",
+      "basisCategory": "Cat-A + Cat-B",
+      "basisDetail": "OpenAI 官方明确披露采用模型已熟悉的 MDX-like 模式（自由穿插 Markdown、受控 JS 逻辑块与 JSX 组件），而非单一卡片块或陌生 JSON DSL。",
+      "requirementDefinition": "单条回答必须支持任意数量与顺序的 Markdown 文本、JSX 交互界面块、JavaScript 逻辑块及图表/表单自由穿插，严禁强制 lead -> 单一 UI -> tail 三明治结构。",
+      "currentStatus": "FAILED",
+      "legacyImplementation": "Baseline A 编译器内核 (genui-engine/compiler/session.ts) 支持多块 MDX，但上游 Python SingleStreamInterleavedSplitter 强制截断为单个 :::iui 块且前端硬编码 instanceId='iui-1'。",
+      "currentImplementation": "Baseline B (main) 与 Baseline C (PR #171) 均使用 OpenUI Lang DSL + 单向三态机 SingleStreamInterleavedSplitter，第二个 :::iui 块 100% 泄露至 tail_md 文本。",
+      "targetImplementation": "服务端游标式 MDX-like 多块流式编译器 + 前端多实例消息块流（每个 UI/逻辑区域分配独立 instanceId 并共享受控消息级或块级作用域）。",
+      "verificationMethod": "P00-01 五种分片模式（1字符/7字符/整包/随机种子/UTF-8跨字节）及 B01..B04、H02 浏览器多区域交互端到端验证。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/reproduce_p00_issues.py",
+      "targetPhase": "Phase 01",
+      "sourceLocations": [
+        "ai-service/app/intelligent_ui.py",
+        "campus-shopping-case/src/main/java/com/campus/shopping/case/ai/AgentTurnOrchestrator.java",
+        "frontend/src/pages/Guide.vue",
+        "frontend/src/services/guide-workspace.js"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/p00_reproductions.json (p00_01); deterministic_benchmarks.json (B01-B04, H02 全部 FAIL); assets/screenshots/P00-01_B01_multi_block_tail_leak_baseline-c.png",
+      "knownRisks": "历史持久化消息采用 leadMarkdown/tailMarkdown 三槽位结构，Phase 01 迁移需保持旧消息向后兼容读取。"
+    },
+    {
+      "id": "IUI-ARCH-002",
+      "title": "模型自主编写受控交互程序",
+      "basisCategory": "Cat-A",
+      "basisDetail": "OpenAI 官方明确指出模型可针对任务现场编写自定义状态、函数、回调与计算逻辑，而非仅填写真值参数到预构建购物模板。",
+      "requirementDefinition": "模型必须在受限运行时内自主编写局部变量、条件、循环、数组/对象变换、派生状态、多控件联动、撤销/重做栈与自定义评分算法，无需为每个新交互新增 CampusXXX 专用组件。",
+      "currentStatus": "FAILED",
+      "legacyImplementation": "Baseline A 在 QuickJS-NG WASM 中支持完整受控 ES2020 函数、useState 与算法（C01 比例锁定、C03 撤销重做、C04 权重重排、H03 满减悬崖全部实测 PASS），已在 PR #163 被删除。",
+      "currentImplementation": "Baseline B 仅支持 4 个固定 Campus* 微工具（C01-C04、H03 全部 UNSUPPORTED）；Baseline C 虽开放 Pratt 表达式与 @Sort/@Filter（通过 C02/C04/H03），但 Slider 无 onChange 且无函数/循环/可变栈（C01、C03 仍 UNSUPPORTED）。",
+      "targetImplementation": "MDX-like :::js 受控程序块 + QuickJS-NG WASM 独立 Worker 执行，禁止 eval/Function/网络/原型逃逸。",
+      "verificationMethod": "C01（三滑块比例锁定和恒等于200）、C02（七人分摊）、C03（Undo/Redo 栈）、C04（动态权重重排）、H03（非线性满减悬崖）双输入因果浏览器 Oracle。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 01 / Phase 02",
+      "sourceLocations": [
+        "frontend/src/genui/openui/reactIsland.ts",
+        "frontend/src/genui/openui/campusMicroTools.ts",
+        "ai-service/app/intelligent_ui.py"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json (C01-C04, H03); assets/screenshots/C01_baseline-a_after_proportional_lock.png vs C01_baseline-c_sum_invariant_broken.png",
+      "knownRisks": "较小参数模型生成复杂 JS 逻辑语法错误率高于固定模板，需配合服务端静态 AST 验证与增量降级保护。"
+    },
+    {
+      "id": "IUI-ARCH-003",
+      "title": "服务端真增量编译器（无换行阻塞、亚二次方复杂度）",
+      "basisCategory": "Cat-A + Cat-B",
+      "basisDetail": "OpenAI 官方披露服务端编译器流式输出 Partial JS program，经 Codex 优化将 >2x 服务端 CPU 开销降至个位数百分比。",
+      "requirementDefinition": "支持任意字节/字符流式分片，不依赖换行符即可推进合法语法单元；单帧编译复杂度须为 O(Δn) 或受界局部 AST 重解析，严禁全量字符串重复扫描与每帧全量源码重传。",
+      "currentStatus": "FAILED",
+      "legacyImplementation": "Baseline A compiler/scanner.ts 在未闭合根 <Stack> 内逐行从下标 0 重跑 analyzeJsxFragment，呈 O(N^3) 退化（64KB/256KB 在第 181 片超 12s 中止）；Python 丢弃 BlockDeltaUpdate 导致 256KB 累计发送 351.4MB。",
+      "currentImplementation": "Baseline B/C Python SingleStreamInterleavedSplitter 在 phase='ui' 死等 '\\n'，且流式循环每行 ''.join 历史全串（256KB 放大 1679.31x）；前端 lang-core sp.set() 每帧从头扫描（256KB 放大 423.14x，耗时 2488ms）。",
+      "targetImplementation": "持久化词法/标签栈游标式流式编译器 + 结构化增量块/AST 补丁 SSE 传输（消除 :4192 独立容器 HTTP 往返）。",
+      "verificationMethod": "P00-02 无换行推进测试 + P00-04 1KB/4KB/16KB/64KB/256KB 五档渐进复杂度与传输放大率回归门禁。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/reproduce_p00_issues.py",
+      "targetPhase": "Phase 01",
+      "sourceLocations": [
+        "ai-service/app/intelligent_ui.py",
+        "ai-service/app/iui_authority_guard.py",
+        "ai-service/app/agent_fast_lane.py",
+        "ai-service/app/agent_loop.py"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/p00_reproductions.json (p00_02_python, p00_02_js, p00_04_scaling_js, p00_04_python)",
+      "knownRisks": "JSX 属性内嵌套 JS 表达式自动闭合边界复杂，必须在未闭合表达式处暂缓该属性求值而非拼凑非法 JS。"
+    },
+    {
+      "id": "IUI-ARCH-004",
+      "title": "不完整语法安全渐进式展示与真实首帧判定",
+      "basisCategory": "Cat-A",
+      "basisDetail": "OpenAI 官方明确说明服务端编译器自动闭合未完成的 Markdown/JSX 标签以尽早渲染界面，同时暂缓不完整可执行代码直至语法闭合。",
+      "requirementDefinition": "未闭合 JSX 与 Markdown 安全自动闭合渐进绘制；未完成 JS 逻辑块暂缓执行且不闪烁报错；首帧就绪判定必须绑定真实可见 DOM 绘制而非粗糙正则。",
+      "currentStatus": "PARTIAL",
+      "legacyImplementation": "Baseline A autoCloseJsxStream 支持未闭合 JSX 渐进渲染与 :::js 暂缓，但 measureJsxDepth 对 '{a > b}' 误判 '>' 截断标签。",
+      "currentImplementation": "lang-core 支持单行尾部 autoClose，但 Python _OPENUI_ROOT_RE 将 'root = Col(' 与 'root = Col([])' 误判为有效首帧（流结束撤掉骨架屏展示 0px 空白），同时拒绝合法的 'root = Row([Text(\"x\")])'；Baseline B 终帧甚至把多行 Col([\\n...]) 截断为空 Col([])。",
+      "targetImplementation": "词法感知 LIFO 安全自动闭合器 + 服务端非空可见子节点 AST 门控 + 客户端真实布局像素就绪门控。",
+      "verificationMethod": "P00-03 三探针浏览器绘制校验与 P00-05 多行/注释/缺括号流式-终帧一致性验证。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/reproduce_p00_issues.py",
+      "targetPhase": "Phase 01",
+      "sourceLocations": [
+        "ai-service/app/intelligent_ui.py",
+        "ai-service/app/iui_authority_guard.py",
+        "frontend/src/genui/openui/OpenUiHost.vue"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/p00_reproductions.json (p00_03_python, p00_03_js, p00_03_browser_probes, p00_05_python)",
+      "knownRisks": "流中临时闭合树与终帧完整树的节点路径必须稳定一致，防止终帧闭合时引发组件卸载闪烁。"
+    },
+    {
+      "id": "IUI-ARCH-005",
+      "title": "客户端隔离 JavaScript Runtime（内存/CPU 限额与能力白名单）",
+      "basisCategory": "Cat-A + Cat-B",
+      "basisDetail": "OpenAI 官方披露模型生成程序运行于隔离客户端运行时，禁止直接 fetch，仅通过受控 Host bridge 交互，并通过 10,000 次红队蜜罐测试验证。",
+      "requirementDefinition": "模型 JS 必须在独立 Web Worker 内的沙箱 VM（首选 QuickJS-NG WASM）执行，具备硬性内存（<=16MB）、调用栈（<=512KB）与单次时间片（<=150ms）配额，零 DOM/Cookie/网络/交易直写权限。",
+      "currentStatus": "NOT_STARTED",
+      "legacyImplementation": "Baseline A 具备真实 QuickJS-NG WASM Web Worker 沙箱（16MB/512KB/150ms + 冻结原型 + 单一桥接句柄），但存在超时后永久墓碑化 (F04)、OOM 路径句柄泄漏风险及 streaming lane 永久锁死缺陷，已在 PR #163 删除。",
+      "currentImplementation": "当前 main (Baseline B) 与 PR #171 (Baseline C) 无任何 JS 沙箱 VM，在浏览器主线程 React 19 Island 内直接求值受限 OpenUI AST。",
+      "targetImplementation": "重构加固 QuickJS-NG WASM + 双通道独立 Web Worker（启动时封闭 Worker self.fetch/WebSocket/indexedDB，全路径 try/finally 释放句柄，超时回滚至最近健康检查点）。",
+      "verificationMethod": "恶意死循环/16MB 内存炸弹/原型污染/DOM 与 fetch 探测攻击隔离测试 + F04 局部异常后其余控件继续可交互验证。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 02",
+      "sourceLocations": [
+        "frontend/src/genui/openui/reactIsland.ts",
+        "frontend/src/genui/iui/IntelligentUiBlock.vue"
+      ],
+      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/04-legacy-engine-asset-audit.md; deterministic_benchmarks.json (F04)",
+      "knownRisks": "墙钟 Date.now() 中断句柄可能受宿主 GC 抖动误触发，需结合指令计数或分段超时重试与检查点回滚。"
+    },
+    {
+      "id": "IUI-ARCH-006",
+      "title": "层次化组件身份与跨生命周期用户状态保持",
+      "basisCategory": "Cat-A",
+      "basisDetail": "OpenAI 官方明确指出当模型流式调整界面时，用户已调整的滑块值等交互状态必须被保留，不被后续模型输出覆盖。",
+      "requirementDefinition": "支持 5 元组实例隔离、同名变量跨组件实例闭包隔离、相同 key 在不同父节点下严格隔离，且在流式追加、流结束落库切换（streaming -> done）及卡片折叠/展开全生命周期内 100% 保留用户已修改状态。",
+      "currentStatus": "FAILED",
+      "legacyImplementation": "Baseline A 通过 protocol/identity.ts 5 元组与 __scopeKey 实现局部组件状态隔离（D01-D04 实测 PASS），但正式 IntelligentUiBlock 硬编码 instanceId='iui-1' 且原始组件 __key 漏传父容器栈。",
+      "currentImplementation": "Baseline B/C 的 createStore 虽有 pristine 脏标记，但：(1) Guide.vue 在 event: done 时将 blk-iui-drf_* 换为 art-1 触发重挂载，100% 清空流中用户编辑（D01-D03 FAIL）；(2) OpenUI $var 全局扁平且微工具按 skuId 全局寻址导致跨父容器串用（D04 FAIL）；(3) v-if 折叠展开丢失状态。",
+      "targetImplementation": "5 元组 StateIdentity（绑定稳定 turnId/draftId 跨 streaming->done 零重挂载）+ 层次化 (parentScopePath, localKey) 状态寻址 + 宿主级持久化状态快照。",
+      "verificationMethod": "D01（流中改滑块并经历 done 终态）、D02（流中连击步进器）、D03（文本输入焦点保持）、D04（异父同 key 隔离）真实浏览器测试。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 02 / Phase 03",
+      "sourceLocations": [
+        "frontend/src/pages/Guide.vue",
+        "frontend/src/genui/iui/IntelligentUiBlock.vue",
+        "frontend/src/genui/openui/campusMicroTools.ts"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json (D01-D04); p00_reproductions.json (p00_05_done_remount_state_probe); assets/screenshots/D01_baseline-c_post_done_remount_wiped_to_100.png",
+      "knownRisks": "自愈重编译若改变顶层状态变量名可能导致旧语义键孤立，需通过位置+语义槽位映射兜底。"
+    },
+    {
+      "id": "IUI-ARCH-007",
+      "title": "自定义 Reconciler 与 O(k) 局部更新",
+      "basisCategory": "Cat-A",
+      "basisDetail": "OpenAI 官方明确披露构建了 Custom Reconciler，使生成程序在演进时仅协调差异部分，保持未变节点身份与用户交互上下文。",
+      "requirementDefinition": "支持兄弟节点重排、子树替换、输入焦点与光标保持、滚动位置保持、未受影响节点零重挂载；单次补丁应用复杂度须为 O(k)（k 为变更节点数），禁止 O(k·N) 全树 DFS 与整树重挂载。",
+      "currentStatus": "PARTIAL",
+      "legacyImplementation": "Baseline A protocol/reconciler.ts 支持 CoW 引用保留与 REORDER_CHILDREN，但 applyPatches 每补丁执行 O(N) DFS 且每帧全树排序哈希，且 IntelligentUiBlock 失败分支覆盖 rootTree 破坏序列同步。",
+      "currentImplementation": "Baseline B/C 依托 @openuidev/react-lang，数组子节点使用位置下标 key={i}（兄弟重排或前插节点导致焦点丢失与状态错位），且每次写 $var 触发全树 N 个 RenderNode 重执行。",
+      "targetImplementation": "维护 Map<scopedNodeId, NodeRecord> O(1) 索引表的层次化增量 Reconciler + Vue 3 原生细粒度 shallowRef 节点订阅（严禁位置索引兜底覆盖显式 key）。",
+      "verificationMethod": "250 步随机树变更差分测试 + 真实浏览器输入框前插兄弟节点焦点/selectionStart 保持测试 + 兄弟重排状态跟随测试。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 03",
+      "sourceLocations": [
+        "frontend/src/genui/openui/reactIsland.ts",
+        "frontend/src/genui/openui/OpenUiHost.vue"
+      ],
+      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/04-legacy-engine-asset-audit.md; deterministic_benchmarks.json (C04, D03, D04)",
+      "knownRisks": "模型忘记在动态 map 列表上写 key 时需编译器按块行号+迭代实体主键自动注入稳定回退 key。"
+    },
+    {
+      "id": "IUI-ARCH-008",
+      "title": "流式提前交互与异步事件因果一致性",
+      "basisCategory": "Cat-A + Cat-B",
+      "basisDetail": "OpenAI 官方确认首个组件渲染后用户即可立即交互，无需等待整条回答生成完毕。",
+      "requirementDefinition": "首个交互控件（滑块、按钮、步进器、输入框、Tab）可见后即可立即点击/输入并实时生效；连续输入与离散提交之间严格满足 FIFO 因果屏障，流式版本升级不得丢弃在途用户事件。",
+      "currentStatus": "FAILED",
+      "legacyImplementation": "Baseline A 在 reference/GenUiHost.vue 实现了 MessageCausalQueue 与 eventBinding，但正式商城 IntelligentUiBlock.vue 漏接两者，流式版本切换会触发 REVOKED_EVENT_VERSION 静默丢事件。",
+      "currentImplementation": "Baseline B/C 虽无 Worker IPC 竞态，但 OpenUI 内置 Button 在 isStreaming=true 时强制渲染 disabled 属性阻断流中按钮点击（H04 FAIL），且流中滑块修改在 event: done 时被重挂载清空（D01 FAIL）。",
+      "targetImplementation": "正式宿主强制接线 MessageCausalQueue 因果屏障 + 编译器结构化事件签名重绑定 + 已闭合交互控件流中即时启用（仅对未完成绑定目标的按钮局部禁用）。",
+      "verificationMethod": "D01（流中滑块）、D02（流中步进器）、H04（流中点击折叠按钮切换展开态并在流结束后保持）浏览器自动化测试。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 02 / Phase 03",
+      "sourceLocations": [
+        "frontend/src/genui/openui/OpenUiHost.vue",
+        "frontend/src/pages/Guide.vue"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json (D01, D02, H04); assets/screenshots/H04_baseline-c_button_disabled_during_streaming.png",
+      "knownRisks": "若按钮回调引用的辅助函数定义在后半段未到达的 :::js 块中，编译器必须标记该绑定为 pending 并在该按钮局部提示加载态。"
+    },
+    {
+      "id": "IUI-ARCH-009",
+      "title": "高质量零属性默认值原子组件设计系统（Vue 3 原生）",
+      "basisCategory": "Cat-A",
+      "basisDetail": "OpenAI 官方明确指出设计了小而正交的原子原语（box, text, Heading, button, checkbox, slider 等），均具备零属性高质量默认样式，使模型专注于组合与逻辑而非重复编写 CSS。",
+      "requirementDefinition": "提供正交布局、排版、表单输入、数据表格、图表、SVG 绘图、异步媒体及薄商品权威插槽原语；零属性默认美观，完整支持浅色/深色主题、360px/390px/1440px 响应式零横向溢出与键盘无障碍，且不依赖 React 双框架。",
+      "currentStatus": "PARTIAL",
+      "legacyImplementation": "Baseline A 拥有 34 个原生 Vue 3 Iui*.vue 组件 + Chart.js + SVG，零横向溢出（1440/390/360 实测 0px），已在 PR #163 删除。",
+      "currentImplementation": "Baseline B 收缩为 4 个胖业务微工具；Baseline C 恢复 50+2 个 OpenUI 原子原语（视口实测 0px 横向溢出），但捆绑了完整 React 19 + @openuidev/* 双框架栈。",
+      "targetImplementation": "在商城主栈恢复并升级原生 Vue 3 原子设计系统（继承商城 7 套皮肤 CSS Tokens，支持零属性默认值、校准 SVG/Chart 与 ARIA 无障碍），彻底移除 React 19 双框架运行时开销。",
+      "verificationMethod": "1440x900（浅色/深色）、390x844、360x800 多视口零横向溢出、对比度、零控制台报错与零属性默认渲染测试。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 03",
+      "sourceLocations": [
+        "frontend/src/genui/iui/intelligent-ui.css",
+        "frontend/src/genui/openui/themeTokens.js"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json (viewportAndThemeMatrix 12/12 0px overflow); assets/screenshots/VP_*.png",
+      "knownRisks": "SVG 与自由网格在 360px 窄屏易挤压文本，所有原子容器必须内置 min-width: 0 与自适应折行/横向局部滚动。"
+    },
+    {
+      "id": "IUI-ARCH-010",
+      "title": "异步资源提前调度与因果回填",
+      "basisCategory": "Cat-A",
+      "basisDetail": "OpenAI 官方披露当编译器识别到模型请求图片等异步资源时，服务端在流尚未结束前即提前发起异步检索，就绪后渐进回填至客户端。",
+      "requirementDefinition": "编译器在流式阶段识别商品附图、外部受控媒体或异步查询声明时立即并行预取，客户端先展示确定尺寸占位符防布局跳动（CLS），结果返回后按单调 resourceVersion 注入运行时且不覆盖用户后续状态。",
+      "currentStatus": "NOT_STARTED",
+      "legacyImplementation": "Baseline A 仅在 protocol 中定义了 <AsyncResource> 与 patchAsyncResource 消息，Python 服务端与正式 IntelligentUiBlock.vue 均未实际调度或回填。",
+      "currentImplementation": "Baseline B/C 仅同步查已锁定的 authoritySnapshot.imageUrl（ProductThumb），OpenUI QueryManager 未配置 toolProvider，无流式提前异步调度链路。",
+      "targetImplementation": "服务端编译器流式提取异步资源描述符 -> 受控白名单资源解析器并行拉取 -> SSE resource_resolved 事件 -> 沙箱单调 resourceVersion 校验回填。",
+      "verificationMethod": "慢速图片/扩展商品属性延迟到达测试（验证首帧零阻塞、零 CLS 布局跳动、乱序旧版本响应被拒绝）。",
+      "verificationCommand": "python -X utf8 scripts/verify-release.py",
+      "targetPhase": "Phase 04",
+      "sourceLocations": [
+        "frontend/src/genui/openui/campusMicroTools.ts",
+        "ai-service/app/agent_loop.py"
+      ],
+      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/04-legacy-engine-asset-audit.md; 05-current-openui-audit.md",
+      "knownRisks": "严禁允许模型任意指定外网 URL 触发服务端 SSRF 或客户端追踪像素泄露，仅允许白名单资源协议与受控检索标识。"
+    },
+    {
+      "id": "IUI-ARCH-011",
+      "title": "受控隔离 HTML 特殊扩展能力",
+      "basisCategory": "Cat-A + Cat-B",
+      "basisDetail": "OpenAI 官方明确指出对于超出常规原子原语的特殊可视化或模拟需求，模型可内联输出受隔离的 HTML。",
+      "requirementDefinition": "保留高复杂度交互/Canvas/物理模拟的隔离 HTML 扩展通道：必须运行于独立 null-origin（sandbox='allow-scripts' 且绝不开启 allow-same-origin）、强制严格 CSP（禁止外联网络与导航）、具备高度自适应、超时熔断及受控 postMessage 只读数据投递。",
+      "currentStatus": "NOT_STARTED",
+      "legacyImplementation": "Baseline A reference 中曾有 IuiHtmlSandbox.vue，但直接将原始 html 与 resizeScript 拼接且缺乏 CSP/配额保护，已在 PR #154 禁用。",
+      "currentImplementation": "Baseline B/C 在 authorityGuard.ts / reactIsland.ts 中显式移除了 HtmlView 组件（当前 100% 禁用）。",
+      "targetImplementation": "Phase 04 设计并验证双层隔离 HTML Frame 原语（静态 CSP meta 注入 + sandbox='allow-scripts' 无同源权限 + 结构化 postMessage 桥 + 错误边界回退），Phase 00 严禁提前开放未受控路径。",
+      "verificationMethod": "CSP 外联阻断、parent/top/cookie/localStorage 越权读取阻断、死循环看门狗销毁与主页面零卡顿安全红队测试。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/verify_capability_matrix.py",
+      "targetPhase": "Phase 04",
+      "sourceLocations": [
+        "frontend/src/genui/openui/reactIsland.ts",
+        "frontend/src/genui/openui/authorityGuard.ts"
+      ],
+      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/04-legacy-engine-asset-audit.md; 11-target-architecture-adr.md (Section 11)",
+      "knownRisks": "单线程浏览器下同进程 iframe 死循环仍可能抢占主线程渲染，需利用跨站/Blob 隔离或严格限制激活条件。"
+    },
+    {
+      "id": "IUI-ARCH-012",
+      "title": "跨平台原生 Renderer 协议边界",
+      "basisCategory": "Cat-A",
+      "basisDetail": "OpenAI 官方明确披露三层架构最后一层为 Platform-native Renderer（Web 与 iOS/Android 移动端各自映射为平台原生视图，而非统一塞入 WebView）。",
+      "requirementDefinition": "编译器、客户端隔离 JS Runtime 与 UI 更新协议（纯 JSON 节点与增量 Patch / Event Envelope）必须 100% 独立于浏览器 DOM / Vue / React API，使 Web Vue 3 Renderer 与未来 iOS/Android 原生 Renderer 共享同一协议契约。",
+      "currentStatus": "PARTIAL",
+      "legacyImplementation": "Baseline A genui-engine/protocol 定义了平台无关的 VNode 与 RenderPatchEnvelope JSON 协议（零 DOM 依赖），但掺杂了商城特定字段。",
+      "currentImplementation": "Baseline B/C 直接依赖仅支持 React DOM 的 @openuidev/react-lang 与浏览器 DOM MutationObserver，不具备跨平台原生渲染器解耦边界。",
+      "targetImplementation": "领域无关、平台无关的 Typed UI Patch Protocol v2（JSON Schema 冻结契约），Web 端由 Vue 3 原生组件实现，预留移动端原生视图映射表。",
+      "verificationMethod": "协议与 Runtime 包零 DOM / 零 Vue / 零 React 依赖静态门禁（Node 纯无头环境完整跑通编译、沙箱执行与增量树输出）。",
+      "verificationCommand": "python -X utf8 scripts/verify-release.py",
+      "targetPhase": "Phase 02 / Phase 03",
+      "sourceLocations": [
+        "frontend/src/genui/openui/reactIsland.ts",
+        "scripts/verify-ddd-boundaries.py"
+      ],
+      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/10-architecture-gap-matrix.md; 11-target-architecture-adr.md (Section 13)",
+      "knownRisks": "CSS 类名或内联像素直传会破坏多端可移植性，布局与视觉属性必须收敛为语义设计 Token。"
+    },
+    {
+      "id": "IUI-ARCH-013",
+      "title": "商城业务权威数据绑定与 Java/MySQL 实时交易复验",
+      "basisCategory": "Cat-B + Cat-D",
+      "basisDetail": "结合 OpenAI Host bridge 受控宿主能力边界与本仓不可破坏的交易强一致红线：模型与 UI 零交易写权限，价格、库存、经营资格与成交由 Java/MySQL 100% 实时复验。",
+      "requirementDefinition": "草稿锁定须经 Java HMAC-SHA256 签名；UI 展示与总价须绑定权威快照并随实时库存/调价刷新；用户确认加购须在 Java @Transactional 确定性锁序下实时复验 priceCent、quoteVersion 与可用库存（涨跌1分或零库存立即拦截）。",
+      "currentStatus": "VERIFIED",
+      "legacyImplementation": "Baseline A 已建立 Java commitRecommendationDraft 锁定、沙箱只读 __authority 与 IntelligentUiBlock 权威底栏。",
+      "currentImplementation": "Baseline B/C 进一步强化为 drf-sig-v3 全字段 HMAC 签名、渲染层 authorityGuard 幻觉价格擦除、双步超预算确认与 ProposalConfirmationCaseImpl 双遍锁序复验。",
+      "targetImplementation": "100% 继承现有 Java AgentToolGateway + ProposalConfirmationCaseImpl 交易权威链路，前端通过标准只读 Host Capability 接口向沙箱暴露权威商品目录快照。",
+      "verificationMethod": "E01（多约束预算组合）、E02（推荐期库存归零拦截）、E03（商家改价后历史提案确认拦截）、E04（锁定商品保持）、H05（提示词注入伪造 ¥0.01 与突破库存上限拦截）。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 00 (Verified, Preserve Across Phases 01-05)",
+      "sourceLocations": [
+        "campus-shopping-case/src/main/java/com/campus/shopping/case/ai/AgentToolGateway.java",
+        "campus-shopping-case/src/main/java/com/campus/shopping/case/ai/ProposalConfirmationCaseImpl.java",
+        "frontend/src/genui/openui/authorityGuard.ts",
+        "frontend/src/genui/iui/IntelligentUiBlock.vue"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json (E01-E04, H05 三基线全部 PASS); assets/screenshots/E02_baseline-c_stock_zero_checkout_blocked.png",
+      "knownRisks": "重建新引擎期间严禁绕过 drf-sig-v3 签名或允许沙箱脚本直接拼装未锁定 SKU 提交确认接口。"
+    },
+    {
+      "id": "IUI-ARCH-014",
+      "title": "局部异常恢复、流中断韧性与全链路真实诊断",
+      "basisCategory": "Cat-B + Cat-D",
+      "basisDetail": "流式网络抖动、模型局部代码抛错或单次执行超时不得摧毁整条回答或抹除用户已完成状态，且真实调用的模型标识与降级状态必须全链路透传。",
+      "requirementDefinition": "支持流中途断流保留已绘合法内容、断线重放幂等、重复/乱序事件防御、单组件/单处理器异常局部隔离与检查点回滚，以及 Python -> Java -> 前端全链路保留真实 upstream response.model 与 failover 诊断。",
+      "currentStatus": "PARTIAL",
+      "legacyImplementation": "Baseline A 通过 F01-F03，但在 F04 中触发 CPU 超时/OOM 时将整个消息永久墓碑化为僵尸 UI。",
+      "currentImplementation": "Baseline B/C 通过 F01-F04（ElementErrorBoundary 局部降级不卸载兄弟控件），但 Java AiEnginePort.java:1086 硬编码 diagnostics = null 抹除了全部模型溯源与降级统计（P00-07）。",
+      "targetImplementation": "沙箱双阶段提交 + 超时/异常自动回滚最近健康检查点 + 子树级自愈错误边界 + 修复 Java AiEnginePort 诊断透传与真实 upstream model 记录。",
+      "verificationMethod": "F01（中途断流）、F02（重连回放）、F03（乱序/重复/慢消费者）、F04（局部死循环/抛错后兄弟控件仍可交互）及 P00-07 诊断链路测试。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "targetPhase": "Phase 02 / Phase 04",
+      "sourceLocations": [
+        "campus-shopping-infrastructure/src/main/java/com/campus/shopping/infrastructure/adapter/port/AiEnginePort.java",
+        "ai-service/app/main.py",
+        "frontend/src/genui/openui/campusMicroTools.ts"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json (F01-F04); p00_reproductions.json (p00_07)",
+      "knownRisks": "允许修改 Java AiEnginePort 属于正式业务代码变更，必须在后续获批实施阶段连同契约校验脚本一并执行，Phase 00 不触碰正式代码。"
+    },
+    {
+      "id": "IUI-ARCH-015",
+      "title": "模型 UI 决策克制性与视觉审美评测",
+      "basisCategory": "Cat-A + Cat-C",
+      "basisDetail": "OpenAI 官方强调模型需学会何时该生成 UI、何时仅用简洁文本回答，避免过度设计（over-designing simple queries）。",
+      "requirementDefinition": "问候、营业时间、概念解释、明确无需比较的单品购买等简单问题必须直接输出简洁自然语言（零无意义卡片/滑块）；复杂对比、多人凑单、多步预算规划才按需生成高信噪比交互界面。",
+      "currentStatus": "PARTIAL",
+      "legacyImplementation": "Baseline A 在确定性测试通过 A01-A04，但在真实 gpt-4.1 测试中 A04（买一瓶水不需要比较）因提示词单块引导仍误吐了 UI（unnecessaryUiEmitted=true）。",
+      "currentImplementation": "Baseline B (main) 在真实 gpt-4.1 测试中对 A02（超市几点关门）与 A04 均误吐无意义 UI；Baseline C (PR #171) 引入 policy_qa 纯文本示例后在真实 gpt-4.1 下 A02 与 A04 均正确保持纯文本。",
+      "targetImplementation": "在 MDX-like 统一单流协议中内置无需围栏的自然语言优先决策准则与反过度设计正反示例，将简单查询无意义 UI 率压降至 0%。",
+      "verificationMethod": "A01..A04 + H01（隐藏反过度设计题）在确定性与真实模型（n>=3 轮换采样）下的无意义 UI 生成率统计。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_live_model_benchmarks.py",
+      "targetPhase": "Phase 01 / Phase 05",
+      "sourceLocations": [
+        "ai-service/app/intelligent_ui.py",
+        "ai-service/app/official_openui_spec.txt"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json (A01-A04, H01); live_model_benchmarks.json (A02, A04)",
+      "knownRisks": "若后端在检测到锁定草稿后强制要求必须包含 UI 块并在缺失时塞入兜底卡片，会抵消模型的纯文本克制决策。"
+    },
+    {
+      "id": "IUI-ARCH-016",
+      "title": "严格多输入因果行为 Oracle 与三基线可复现端到端评测体系",
+      "basisCategory": "Cat-C + Cat-D",
+      "basisDetail": "借鉴 Google Research Generative UI 对照实验设计与本仓历史香蕉计数器/静态关键词误判教训：UI 存在绝不等于交互有效。",
+      "requirementDefinition": "评测 Oracle 必须执行真实浏览器多输入值操作、逆向操作与流生命周期校验，并通过负向自检证明能 100% 拒绝静态假页面、空壳按钮、单点硬编码公式、状态串用与流结束回退。",
+      "currentStatus": "VERIFIED",
+      "legacyImplementation": "PR #151 曾构建 Phase 06 Oracle 但未合入 main；主线此前部分评测仅校验正则或关键词出现。",
+      "currentImplementation": "Phase 00 已建立经负向验证的 Playwright 行为 Oracle（6/6 欺骗陷阱全部拦截 + 1/1 正向对照通过）、30 题确定性三基线对照与真实 gpt-4.1 全链路对照套件。",
+      "targetImplementation": "作为 Phase 01–05 每个阶段 PR 准入的强制回归门禁（随新阶段扩充隐藏题集，已公开归档的 H01-H06 转入常规回归集）。",
+      "verificationMethod": "Oracle 负向自检套件（6 类欺骗性假 UI 必须全部判定 REJECTED）+ 确定性与真实模型基准独立重跑。",
+      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/test_oracle_negative.py",
+      "targetPhase": "Phase 00 (Verified, Enforced Across Phases 01-05)",
+      "sourceLocations": [
+        "scripts/intelligent-ui-reconstruction/phase-00/oracle.py",
+        "scripts/intelligent-ui-reconstruction/phase-00/test_oracle_negative.py",
+        "scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+        "scripts/intelligent-ui-reconstruction/phase-00/run_live_model_benchmarks.py"
+      ],
+      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/oracle_negative_tests.json (6/6 rejected, 1/1 accepted); deterministic_benchmarks.json; live_model_benchmarks.json",
+      "knownRisks": "H01-H06 在 Phase 00 归档公开后不得在后续阶段继续充当未公开盲测集，Phase 01+ 审查须补充新盲测题。"
+    }
+  ]
+}
