@@ -17,6 +17,7 @@ Output: `scripts/intelligent-ui-reconstruction/phase-00/results/v2/l3_realtime_s
 """
 from __future__ import annotations
 
+import argparse
 from datetime import datetime, timezone
 import json
 import os
@@ -39,6 +40,7 @@ from common import (
 )
 from oracle import (
     ORACLE_VERSION,
+    TRACE_SCHEMA_VERSION,
     evaluate_live_interaction_trace,
     probe_live_semantic_interaction,
 )
@@ -52,7 +54,9 @@ from run_live_model_benchmarks import (
 )
 
 V2_DIR = RESULTS_DIR / "v2"
-OUT_PATH = V2_DIR / "l3_realtime_streaming.json"
+V3_DIR = RESULTS_DIR / "v3"
+OUT_PATH = V3_DIR / "l3_realtime_streaming_v3.json"
+V2_COMPAT_OUT_PATH = V3_DIR / "l3_v2_compatibility_audit.json"
 L3_TASK_IDS = ("B01", "D01", "E01")
 
 
@@ -294,6 +298,7 @@ def run_l3_live_stream_for_task(
         page.remove_listener("pageerror", err_cb)
 
     replay_obj = {
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "browserExecutionStatus": exec_status,
         "hasUiBlock": bool(ui_acc.strip()),
         "painted": painted,
@@ -318,6 +323,7 @@ def run_l3_live_stream_for_task(
         "baselineCommit": FIXED_BASELINES[slug]["commit"],
         "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
         "oracleVersion": ORACLE_VERSION,
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "apiCallOk": api_ok,
         "httpStatus": http_status,
         "requestedModel": model,
@@ -351,22 +357,88 @@ def run_l3_live_stream_for_task(
     }
 
 
+def run_v2_compatibility_audit() -> int:
+    """R2-05: Offline $0 compatibility audit applying Oracle v3.0.0 to preserved results/v2/l3_realtime_streaming.json."""
+    v2_path = V2_DIR / "l3_realtime_streaming.json"
+    v2_data = json.loads(v2_path.read_text(encoding="utf-8"))
+    tasks_by_id = {t["id"]: t for t in LIVE_TASKS}
+    rows: list[dict[str, Any]] = []
+    for r in v2_data.get("runs") or []:
+        tid = r["taskId"]
+        slug = r["baseline"]
+        task = tasks_by_id[tid]
+        replay_proxy = {
+            "traceSchemaVersion": r.get("traceSchemaVersion") or "2.0.0",
+            "browserExecutionStatus": "COMPLETED" if r.get("apiCallOk") else "NOT_EXECUTED",
+            "hasUiBlock": bool(r.get("liveFramesPushedDuringStream") or r.get("painted")),
+            "painted": bool(r.get("painted")),
+            "firstCompileOk": bool(r.get("firstCompileOk")),
+            "finalCompileOk": bool(r.get("finalCompileOk")),
+            "pageErrors": [] if (r.get("pageErrorCount") or 0) == 0 else ["recorded_page_error"],
+            "semanticTrace": r.get("semanticTrace") or {},
+        }
+        v3_eval = evaluate_live_interaction_trace(task, slug, replay_proxy)
+        rows.append({
+            "taskId": tid,
+            "baseline": slug,
+            "recordedCollectionOracleVersion": r.get("oracleVersion") or "2.0.0",
+            "recordedTraceSchemaVersion": r.get("traceSchemaVersion") or "2.0.0",
+            "preservedV2Status": r.get("status"),
+            "reevaluatedWithOracleVersion": ORACLE_VERSION,
+            "v3ReevaluatedStatus": v3_eval["status"],
+            "v3ReevaluatedReason": v3_eval["reason"],
+            "v3CapabilityClassification": v3_eval["capabilityClassification"],
+        })
+    audit = {
+        "schemaVersion": "phase00-l3-v2-compatibility-audit/3.0",
+        "executedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "sourceV2Artifact": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/l3_realtime_streaming.json",
+        "currentOracleVersion": ORACLE_VERSION,
+        "requiredTraceSchemaVersion": TRACE_SCHEMA_VERSION,
+        "note": (
+            "Original v2 L3 artifact is preserved untouched. Legacy v2 traces lacking v3.0.0 SKU-bound "
+            "integer-cent fields are explicitly marked INSUFFICIENT_TRACE (never upgraded to v3 PASS "
+            "and never mislabeled as product FAIL)."
+        ),
+        "summaryCounts": {
+            st: sum(1 for x in rows if x["v3ReevaluatedStatus"] == st)
+            for st in ("PASS", "FAIL", "NEEDS_REVIEW", "INSUFFICIENT_TRACE", "BLOCKED")
+        },
+        "rows": rows,
+    }
+    V3_DIR.mkdir(parents=True, exist_ok=True)
+    write_json(V2_COMPAT_OUT_PATH, audit)
+    print(f"[L3_V2_COMPAT_AUDIT] {audit['summaryCounts']} -> {V2_COMPAT_OUT_PATH}", flush=True)
+    return 0
+
+
 def main() -> int:
+    ap = argparse.ArgumentParser(description="L3 Real-Time Streaming & v2 Compatibility Audit (R2-05)")
+    ap.add_argument("--audit-v2-compat", action="store_true", help="Offline $0 audit of v2 L3 traces with Oracle v3")
+    ap.add_argument("--tasks", default=",".join(L3_TASK_IDS), help="Comma-separated L3 tasks (e.g. D01,E01)")
+    ap.add_argument("--out", type=Path, default=OUT_PATH)
+    args = ap.parse_args()
+
+    if args.audit_v2_compat:
+        return run_v2_compatibility_audit()
+
     env = load_private_env()
     api_key = env.get("IUI_LLM_API_KEY") or env.get("OPENAI_API_KEY") or ""
     base_url = (env.get("IUI_LLM_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
     model = env.get("IUI_LLM_MODEL") or "gpt-4.1"
     if not api_key:
-        write_json(OUT_PATH, {"schemaVersion": "phase00-l3-realtime/2.0", "status": "BLOCKED", "reason": "MISSING_API_KEY"})
+        V3_DIR.mkdir(parents=True, exist_ok=True)
+        write_json(args.out, {"schemaVersion": "phase00-l3-realtime/3.0", "status": "BLOCKED", "reason": "MISSING_API_KEY"})
         return 0
 
+    req_tasks = [x.strip() for x in args.tasks.split(",") if x.strip()]
     catalog = load_catalog()
-    tasks = [t for t in LIVE_TASKS if t["id"] in L3_TASK_IDS]
+    tasks = [t for t in LIVE_TASKS if t["id"] in req_tasks]
 
     server_script = PHASE00_SCRIPTS_DIR / "start_baseline_vite_servers.mjs"
     tsx_loader = (baseline_dir("baseline-a") / "genui-engine/node_modules/tsx/dist/loader.mjs").as_uri()
-    V2_DIR.mkdir(parents=True, exist_ok=True)
-    err_log_path = V2_DIR / "l3_server.log"
+    V3_DIR.mkdir(parents=True, exist_ok=True)
+    err_log_path = V3_DIR / "l3_server_v3.log"
     err_log = err_log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(
         [
@@ -433,17 +505,20 @@ def main() -> int:
             pass
 
     report = {
-        "schemaVersion": "phase00-l3-realtime/2.0",
+        "schemaVersion": "phase00-l3-realtime/3.0",
         "experimentLayer": "L3_REALTIME_LIVE_STREAM_CONCURRENT_BROWSER",
+        "oracleVersion": ORACLE_VERSION,
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "executedAtUtc": datetime.now(timezone.utc).isoformat(),
         "requestedModel": model,
-        "tasksExecuted": list(L3_TASK_IDS),
+        "tasksExecuted": [t["id"] for t in tasks],
         "e03CompanionNote": "E03 real Java+MySQL price-drift quoteVersion rejection and re-confirmation are verified at L4 in results/v2/l4_java_mysql_e02_e03.json.",
         "totalSpendUsd": round(sum(float(r.get("estimatedCostUsd") or 0.0) for r in runs), 6),
         "runs": runs,
     }
-    write_json(OUT_PATH, report)
-    print(f"[L3_REALTIME_DONE] {len(runs)} live concurrent runs -> {OUT_PATH} (${report['totalSpendUsd']})", flush=True)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    write_json(args.out, report)
+    print(f"[L3_REALTIME_V3_DONE] {len(runs)} live concurrent runs -> {args.out} (${report['totalSpendUsd']})", flush=True)
     return 0
 
 

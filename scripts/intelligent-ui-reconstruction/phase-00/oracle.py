@@ -1,34 +1,55 @@
 #!/usr/bin/env python3
-"""Unified Strict Semantic & Behavioral Evaluation Oracle (v2.0.0 — R1-01).
+"""Unified Strict Semantic & Behavioral Evaluation Oracle (v3.0.0 — R1-01 + R2-01/02/05/06).
 
 Single authoritative evaluation engine shared by:
-  - test_oracle_negative.py (16 negative traps incl. external E01/H03 counterexamples + positive controls)
+  - test_oracle_negative.py (40 negative traps incl. R1/R2 external counterexamples + 4 positive controls)
   - run_deterministic_benchmarks.py (L1 deterministic browser benchmarks)
   - run_live_model_benchmarks.py / live_stage_runner.py (L2 browser replay + Stage 3 semantic evaluation)
+  - verify_l3_realtime_stream.py (L3 real-time streaming & v2 trace compatibility audit)
 
-Strict Anti-False-Positive Invariants (R1-01):
+Strict Anti-False-Positive Invariants (R1-01, R2-01, R2-02, R2-05, R2-06):
   NEVER passes a task based solely on:
     - generic page text mutation (`after != before`)
     - widget or component presence
     - zero console errors
-    - arbitrary button click mutation
-    - DOM keyword / pre-rendered number presence
+    - arbitrary button click mutation or `any(delta == unitPrice)` unbound to clicked SKU
+    - DOM keyword / prose `txt.find()` / pre-rendered number presence
     - input self `.value` mutation without dependent semantic output verification
 
-Every interactive task uses an independent reference calculator, >= 2 distinct inputs +
-reverse/boundary checks, unrelated-state isolation checks, and real Event-to-DOM / Event-to-Paint
-timing (never including artificial sleep delays). When dynamic model UI controls cannot be
-unambiguously bound to task semantics, the verdict is `NEEDS_REVIEW` (never `PASS`).
+Every interactive task uses integer-cent authoritative pricing, structured data-region extraction,
+independent reference calculation, >= 2 distinct inputs + reverse/boundary checks, unrelated-state
+isolation checks, pure `rAF` animation settlement, and real Event-to-DOM / Event-to-Paint timing
+(never including artificial sleep delays). Legacy traces lacking v3 schema fields return
+`INSUFFICIENT_TRACE` (never upgraded to `PASS` or mislabeled as product `FAIL`).
 """
 from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import json
 import math
+from pathlib import Path
 import re
 from typing import Any, Callable
 
-ORACLE_VERSION = "2.1.0"
+ORACLE_VERSION = "3.0.0"
+TRACE_SCHEMA_VERSION = "3.0.0"
+
+
+def yuan_str_to_cent(raw: str | float | int | None) -> int | None:
+    """Convert a yuan numeric string/number into exact integer cents via Decimal (zero float drift)."""
+    if raw is None:
+        return None
+    try:
+        s = str(raw).strip().replace(",", "")
+        s = re.sub(r"^[¥￥\s]+", "", s)
+        if not s:
+            return None
+        d = Decimal(s)
+        return int((d * Decimal("100")).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    except (InvalidOperation, ValueError):
+        return None
 
 
 def _extract_changed_lines(before: str, after: str) -> str:
@@ -605,17 +626,623 @@ def extract_yuan_amounts(text: str) -> list[float]:
     return [round(float(m.group(1)), 2) for m in _YUAN_RE.finditer(text or "")]
 
 
+def extract_yuan_cents(text: str) -> list[int]:
+    out: list[int] = []
+    for m in _YUAN_RE.finditer(text or ""):
+        c = yuan_str_to_cent(m.group(1))
+        if c is not None:
+            out.append(c)
+    return out
+
+
 def extract_authoritative_bar_yuan(page: Any) -> float | None:
     """Read authoritative total yuan from IntelligentUiBlock's Vue action bar if mounted."""
+    c = extract_authoritative_bar_cent(page)
+    return round(c / 100.0, 2) if c is not None else None
+
+
+def extract_authoritative_bar_cent(page: Any) -> int | None:
+    """Read authoritative total in EXACT integer cents from Vue action bar `[data-testid="iui-action-bar"]`."""
     try:
         bar = page.locator('[data-testid="iui-action-bar"]')
         if bar.count() > 0:
-            amts = extract_yuan_amounts(bar.first.inner_text())
-            if amts:
-                return amts[-1]
+            cents = extract_yuan_cents(bar.first.inner_text())
+            if cents:
+                return cents[-1]
     except Exception:
         pass
     return None
+
+
+_CATALOG_FIXTURE_CACHE: dict[str, dict[str, Any]] | None = None
+
+
+def _get_catalog_fixture_by_sku() -> dict[str, dict[str, Any]]:
+    global _CATALOG_FIXTURE_CACHE
+    if _CATALOG_FIXTURE_CACHE is None:
+        cat_path = Path(__file__).resolve().parent / "catalog_fixture.json"
+        if cat_path.exists():
+            data = json.loads(cat_path.read_text(encoding="utf-8"))
+            _CATALOG_FIXTURE_CACHE = {str(it["skuId"]): it for it in (data.get("items") or [])}
+        else:
+            _CATALOG_FIXTURE_CACHE = {}
+    return _CATALOG_FIXTURE_CACHE
+
+
+def _normalize_authority_items(authority_or_items: Any) -> list[dict[str, Any]]:
+    """Normalize authority payload whether passed as `list[item]`, `dict[skuId, item]`,
+    or full `authority` dict (`{"items": list|dict}`), enriching nutrition/unit fields from catalog_fixture.
+    """
+    raw = authority_or_items
+    if isinstance(raw, dict):
+        if "items" in raw and isinstance(raw["items"], (list, dict)):
+            raw = raw["items"]
+    if isinstance(raw, dict):
+        items_list = [v for v in raw.values() if isinstance(v, dict)]
+    elif isinstance(raw, list):
+        items_list = [v for v in raw if isinstance(v, dict)]
+    else:
+        items_list = []
+
+    cat_map = _get_catalog_fixture_by_sku()
+    normalized: list[dict[str, Any]] = []
+    for it in items_list:
+        sid = str(it.get("skuId") or "")
+        cat = cat_map.get(sid) or {}
+        attrs = it.get("attributes") if isinstance(it.get("attributes"), dict) else {}
+        merged = dict(it)
+        if merged.get("proteinG") is None:
+            merged["proteinG"] = attrs.get("proteinG") if attrs.get("proteinG") is not None else cat.get("proteinG")
+        if merged.get("unitWeightG") is None:
+            merged["unitWeightG"] = cat.get("unitWeightG")
+        if merged.get("unitVolumeMl") is None:
+            merged["unitVolumeMl"] = cat.get("unitVolumeMl")
+        normalized.append(merged)
+    return normalized
+
+
+def _build_sku_match_specs(authority_items: Any) -> list[dict[str, Any]]:
+    """Build unambiguous per-SKU identity descriptors from frozen/locked authority items."""
+    aliases_by_id = {
+        "sku_water_550": ["农夫山泉", "饮用天然水"],
+        "sku_oolong_500": ["东方树叶", "无糖乌龙茶"],
+        "sku_cola_zero_500": ["可口可乐零度", "零度无糖汽水", "零度可乐"],
+        "sku_iced_tea_1000": ["康师傅冰红茶", "冰红茶"],
+        "sku_americano_300": ["隅田川", "冷萃冰美式"],
+        "sku_milk_250x6": ["伊利纯牛奶", "纯牛奶"],
+        "sku_nuts_daily_175": ["三只松鼠", "每日坚果"],
+        "sku_chips_sea_135": ["乐事海盐", "大包薯片"],
+        "sku_konjac_spicy_20": ["卫龙香辣", "魔芋爽"],
+        "sku_beef_jerky_100": ["科尔沁", "风干牛肉干", "牛肉干"],
+        "sku_noodle_tomato_5": ["白象番茄", "番茄牛腩面"],
+        "sku_tissue_pack_6": ["维达超韧", "三层抽纸"],
+    }
+    raw_specs: list[dict[str, Any]] = []
+    for it in _normalize_authority_items(authority_items):
+        sid = str(it.get("skuId") or "")
+        title = str(it.get("title") or "").strip()
+        toks: list[str] = []
+        if title:
+            toks.append(title)
+            base_word = re.split(r"[\s·/（(]", title)[0].strip()
+            if len(base_word) >= 3 and base_word not in toks:
+                toks.append(base_word)
+            if len(title) >= 4 and title[:4] not in toks:
+                toks.append(title[:4])
+        for al in aliases_by_id.get(sid, []):
+            if al not in toks:
+                toks.append(al)
+        raw_specs.append({
+            "skuId": sid,
+            "title": title,
+            "priceCent": int(it.get("priceCent", 0)),
+            "proteinG": it.get("proteinG"),
+            "unitWeightG": it.get("unitWeightG"),
+            "unitVolumeMl": it.get("unitVolumeMl"),
+            "tokens": toks,
+        })
+    for sp in raw_specs:
+        other_titles = " ".join(o["title"] for o in raw_specs if o["skuId"] != sp["skuId"])
+        uniq = [t for t in sp["tokens"] if t and t not in other_titles]
+        sp["tokens"] = uniq if uniq else ([sp["title"]] if sp["title"] else [sp["skuId"]])
+    return raw_specs
+
+
+def inspect_e01_sku_rows_and_summary(
+    page: Any,
+    authority_items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """R2-01 & R2-06: Extract per-SKU row bindings (exact integer qty, row subtotal cents,
+    exact +/- button indices) and page budget summary numbers without relying on `rowTextChanged`.
+    """
+    specs = _build_sku_match_specs(authority_items)
+    raw = page.evaluate(
+        """(specs) => {
+          const root = document.querySelector('#phase00-shell') || document.body;
+          const visible = (el) => {
+            if (!el) return false;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+            if (cs.opacity === '0' && !(typeof el.getAnimations === 'function' && el.getAnimations().length > 0)) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          };
+          const allButtons = Array.from(root.querySelectorAll('button')).filter((b) => visible(b) && !b.disabled);
+          const btnIndexOf = (el) => allButtons.indexOf(el);
+          const isPlusBtn = (b) => {
+            const t = (b.innerText || '').trim();
+            const a = (b.getAttribute('aria-label') || '').trim();
+            return t === '+' || t === '＋' || t === '+1' || /加|增|plus/i.test(a);
+          };
+          const isMinusBtn = (b) => {
+            const t = (b.innerText || '').trim();
+            const a = (b.getAttribute('aria-label') || '').trim();
+            return t === '-' || t === '−' || t === '－' || t === '-1' || /减|minus/i.test(a);
+          };
+
+          const matchSkusInText = (txt) => {
+            const hits = [];
+            for (const sp of specs) {
+              if (sp.tokens.some((tok) => tok && txt.includes(tok))) hits.push(sp.skuId);
+            }
+            return hits;
+          };
+
+          const candidates = Array.from(root.querySelectorAll('div, li, tr, section, article')).filter((el) => {
+            if (!visible(el)) return false;
+            if (el.closest('[data-testid="iui-action-bar"]')) return false;
+            if (el.querySelector('[data-testid="iui-action-bar"]')) return false;
+            const txt = (el.innerText || '').trim();
+            return txt.length >= 4 && txt.length <= 360;
+          });
+
+          const bySku = {};
+          for (const el of candidates) {
+            const txt = (el.innerText || '').trim().replace(/\\s+/g, ' ');
+            const hits = matchSkusInText(txt);
+            if (hits.length !== 1) continue;
+            const skuId = hits[0];
+            const elBtns = Array.from(el.querySelectorAll('button')).filter((b) => visible(b) && !b.disabled);
+            const plusBtns = elBtns.filter(isPlusBtn);
+            const minusBtns = elBtns.filter(isMinusBtn);
+            const numInputs = Array.from(el.querySelectorAll('input[type="number"]')).filter(visible);
+            const hasCtrl = plusBtns.length > 0 || minusBtns.length > 0 || numInputs.length > 0;
+            const prev = bySku[skuId];
+            if (!prev) {
+              bySku[skuId] = { el, txt, plusBtns, minusBtns, numInputs, hasCtrl };
+            } else if (hasCtrl && !prev.hasCtrl) {
+              bySku[skuId] = { el, txt, plusBtns, minusBtns, numInputs, hasCtrl };
+            } else if (hasCtrl === prev.hasCtrl && txt.length < prev.txt.length) {
+              bySku[skuId] = { el, txt, plusBtns, minusBtns, numInputs, hasCtrl };
+            }
+          }
+
+          const parseQty = (el, txt, plusBtns, minusBtns, numInputs) => {
+            if (numInputs.length > 0) {
+              const v = parseInt(numInputs[0].value, 10);
+              if (!Number.isNaN(v)) return v;
+            }
+            const qtyEl = el.querySelector('[data-testid*="qty"], [class*="qty-val"], [class*="stepper__val"], [class*="stepper-val"], [class*="stepper-value"]');
+            if (qtyEl && visible(qtyEl)) {
+              const m = (qtyEl.innerText || '').trim().match(/^(\\d+)$/);
+              if (m) return parseInt(m[1], 10);
+            }
+            if (plusBtns.length > 0) {
+              const spParent = plusBtns[0].parentElement;
+              if (spParent) {
+                const spTxt = (spParent.innerText || '').trim().replace(/\\s+/g, ' ');
+                const mStep = spTxt.match(/(?:[-−－]\\s*)?(\\d+)\\s*[+＋]/);
+                if (mStep) return parseInt(mStep[1], 10);
+                const mStep2 = spTxt.match(/[+＋]\\s*(\\d+)/);
+                if (mStep2) return parseInt(mStep2[1], 10);
+              }
+            }
+            const cleaned = txt.replace(/\\d+\\s*(?:ml|ML|g|G|kg|L)/g, '').replace(/库存\\s*\\d+/g, '');
+            const mMul = cleaned.match(/[¥￥]\\s*[0-9]+(?:\\.[0-9]{1,2})?\\s*[×xX*]\\s*(\\d+)/);
+            if (mMul) return parseInt(mMul[1], 10);
+            const mLbl = cleaned.match(/(?:数量|件数|份数|已选|qty)\\s*[:：=]?\\s*(\\d+)/i);
+            if (mLbl) return parseInt(mLbl[1], 10);
+            return null;
+          };
+
+          const parseSubtotalStr = (el, txt, unitPriceCent) => {
+            const subEl = el.querySelector('[data-testid*="subtotal"], [class*="subtotal"], [class*="row-total"]');
+            if (subEl && visible(subEl)) {
+              const m = (subEl.innerText || '').match(/[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)/);
+              if (m) return m[1];
+            }
+            const mLbl = txt.match(/(?:小计|行小计|合计)\\s*[:：]?\\s*[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)/);
+            if (mLbl) return mLbl[1];
+            const stripped = txt
+              .replace(/[¥￥]\\s*[0-9]+(?:\\.[0-9]{1,2})?\\s*[×xX*]\\s*\\d+/g, ' ')
+              .replace(/·\\s*[¥￥]\\s*[0-9]+(?:\\.[0-9]{1,2})?\\s*(?:·|$)/g, ' ');
+            const matches = [...stripped.matchAll(/[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)/g)].map((m) => m[1]);
+            if (matches.length === 1) {
+              const hasMulOrSubtotalCue = /[×xX*]\\s*\\d+|小计|·\\s*[¥￥]/.test(txt);
+              if (hasMulOrSubtotalCue) return matches[0];
+              const cents = Math.round(parseFloat(matches[0]) * 100);
+              if (cents !== unitPriceCent) return matches[0];
+            } else if (matches.length >= 2) {
+              const nonUnit = matches.find((v) => Math.round(parseFloat(v) * 100) !== unitPriceCent);
+              return nonUnit || matches[matches.length - 1];
+            }
+            return null;
+          };
+
+          const rows = [];
+          for (const sp of specs) {
+            const rec = bySku[sp.skuId];
+            if (!rec) continue;
+            const qty = parseQty(rec.el, rec.txt, rec.plusBtns, rec.minusBtns, rec.numInputs);
+            const subStr = parseSubtotalStr(rec.el, rec.txt, sp.priceCent);
+            rows.push({
+              skuId: sp.skuId,
+              title: sp.title,
+              authoritativeUnitPriceCent: sp.priceCent,
+              qty,
+              rowSubtotalYuanStr: subStr,
+              rowText: rec.txt.slice(0, 180),
+              plusButtonIdx: rec.plusBtns.length > 0 ? btnIndexOf(rec.plusBtns[0]) : null,
+              minusButtonIdx: rec.minusBtns.length > 0 ? btnIndexOf(rec.minusBtns[0]) : null,
+              plusCountInRow: rec.plusBtns.length,
+              minusCountInRow: rec.minusBtns.length,
+            });
+          }
+
+          const shellTxt = (root.innerText || '').trim().replace(/\\s+/g, ' ');
+          const isFlowing = Boolean(root.querySelector('.is-flowing'));
+          let summaryTotalStr = null;
+          let summaryBudgetStr = null;
+          let summaryRemainStr = null;
+          let summaryRemainIsOver = false;
+          let summaryPerPersonStr = null;
+          let summaryPeople = null;
+          let aaBaseStr = null;
+          let aaRemCount = null;
+          let aaRemStr = null;
+
+          const cells = Array.from(
+            root.querySelectorAll('.iui-dil-summary__cell, .cmt-summary-cell, [data-testid*="summary-cell"], [class*="summary-cell"], [class*="summary__cell"]')
+          ).filter(visible);
+          for (const c of cells) {
+            const lblEl = c.querySelector('.iui-dil-summary__label, .cmt-summary-label, [class*="summary-label"], [class*="summary__label"]');
+            const valEl = c.querySelector('.iui-dil-summary__val, .cmt-summary-val, [class*="summary-val"], [class*="summary__val"]');
+            const lbl = ((lblEl ? lblEl.innerText : c.innerText) || '').trim();
+            const val = ((valEl ? valEl.innerText : c.innerText) || '').trim();
+            const mVal = val.match(/(-?)[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)/);
+            if (/当前预算|总预算/.test(lbl) && mVal) summaryBudgetStr = mVal[2];
+            if (/商品合计|预算已用/.test(lbl)) {
+              if (mVal) summaryTotalStr = mVal[2];
+              const mPp = lbl.match(/人均\\s*[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)/);
+              if (mPp) summaryPerPersonStr = mPp[1];
+            }
+            if (/剩余预算|超出预算|预算余量/.test(lbl) && mVal) {
+              summaryRemainStr = mVal[2];
+              summaryRemainIsOver = /超出预算/.test(lbl) || mVal[1] === '-';
+            }
+          }
+          const mPpl = shellTxt.match(/人均分摊\\s*\\((\\d+)人\\)/) || shellTxt.match(/共\\s*(\\d+)\\s*人/);
+          if (mPpl) summaryPeople = parseInt(mPpl[1], 10);
+          const mAa = shellTxt.match(/群收款实算：人均\\s*[¥￥]([0-9]+\\.[0-9]{2})(?:（其中\\s*(\\d+)\\s*人\\s*[¥￥]([0-9]+\\.[0-9]{2})）)?/);
+          if (mAa) {
+            aaBaseStr = mAa[1];
+            aaRemCount = mAa[2] ? parseInt(mAa[2], 10) : 0;
+            aaRemStr = mAa[3] || null;
+          }
+          const barEl = root.querySelector('[data-testid="iui-action-bar"]');
+          let barTotalStr = null;
+          if (barEl && visible(barEl)) {
+            const ms = [...(barEl.innerText || '').matchAll(/[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)/g)];
+            if (ms.length) barTotalStr = ms[ms.length - 1][1];
+          }
+
+          return {
+            rows,
+            summary: {
+              hasBudgetSummaryCells: cells.length > 0,
+              isFlowing,
+              summaryTotalStr,
+              summaryBudgetStr,
+              summaryRemainStr,
+              summaryRemainIsOver,
+              summaryPerPersonStr,
+              summaryPeople,
+              aaBaseStr,
+              aaRemCount,
+              aaRemStr,
+              barTotalStr,
+            },
+          };
+        }""",
+        specs,
+    )
+
+    for r in raw["rows"]:
+        r["rowSubtotalCent"] = yuan_str_to_cent(r.get("rowSubtotalYuanStr"))
+    sm = raw["summary"]
+    sm["summaryTotalCent"] = yuan_str_to_cent(sm.get("summaryTotalStr"))
+    sm["summaryBudgetCent"] = yuan_str_to_cent(sm.get("summaryBudgetStr"))
+    rem_c = yuan_str_to_cent(sm.get("summaryRemainStr"))
+    sm["summaryRemainCent"] = (-rem_c if (rem_c is not None and sm.get("summaryRemainIsOver")) else rem_c)
+    sm["summaryPerPersonCent"] = yuan_str_to_cent(sm.get("summaryPerPersonStr"))
+    sm["aaBaseCent"] = yuan_str_to_cent(sm.get("aaBaseStr"))
+    sm["aaRemCent"] = yuan_str_to_cent(sm.get("aaRemStr"))
+    sm["barTotalCent"] = yuan_str_to_cent(sm.get("barTotalStr"))
+    return raw
+
+
+def wait_for_animation_settlement(
+    page: Any,
+    timeout_ms: float = 1500.0,
+    stable_frames: int = 3,
+) -> dict[str, Any]:
+    """R2-06: Wait via pure `requestAnimationFrame` convergence (ZERO fixed sleep!) until animated
+    summary numbers stop moving (`.is-flowing` cleared AND values identical across `stable_frames`
+    consecutive rAF frames), returning first-captured, intermediate, and final settled values + ms.
+    """
+    res = page.evaluate(
+        """({ timeoutMs, stableFrames }) => new Promise((resolve) => {
+          const root = document.querySelector('#phase00-shell') || document.body;
+          const t0 = performance.now();
+          const readSnap = () => {
+            const isFlowing = Boolean(root.querySelector('.is-flowing'));
+            const cells = Array.from(root.querySelectorAll('.iui-dil-summary__cell'));
+            let totalStr = null, remainStr = null;
+            for (const c of cells) {
+              const lbl = (c.querySelector('.iui-dil-summary__label')?.innerText || '').trim();
+              const val = (c.querySelector('.iui-dil-summary__val')?.innerText || '').trim();
+              const m = val.match(/(-?[¥￥]\\s*[0-9]+(?:\\.[0-9]{1,2})?)/);
+              if (/商品合计/.test(lbl) && m) totalStr = m[1];
+              if (/剩余预算|超出预算/.test(lbl) && m) remainStr = m[1];
+            }
+            const barEl = root.querySelector('[data-testid="iui-action-bar"]');
+            let barStr = null;
+            if (barEl) {
+              const ms = [...(barEl.innerText || '').matchAll(/[¥￥]\\s*([0-9]+(?:\\.[0-9]{1,2})?)/g)];
+              if (ms.length) barStr = ms[ms.length - 1][1];
+            }
+            return { isFlowing, totalStr, remainStr, barStr, hasSummary: cells.length > 0 };
+          };
+
+          const firstSnap = readSnap();
+          const intermediates = [];
+          if (firstSnap.totalStr !== null) intermediates.push(firstSnap.totalStr);
+          let lastSig = JSON.stringify([firstSnap.totalStr, firstSnap.remainStr, firstSnap.barStr]);
+          let stableCount = firstSnap.isFlowing ? 0 : 1;
+          let plateauStartMs = firstSnap.isFlowing ? null : 0.0;
+          let frameCount = 1;
+
+          const tick = () => {
+            const nowRel = Math.round((performance.now() - t0) * 100) / 100;
+            const cur = readSnap();
+            frameCount += 1;
+            if (cur.totalStr !== null && intermediates[intermediates.length - 1] !== cur.totalStr) {
+              intermediates.push(cur.totalStr);
+            }
+            const sig = JSON.stringify([cur.totalStr, cur.remainStr, cur.barStr]);
+            if (!cur.isFlowing && sig === lastSig) {
+              if (stableCount === 0) plateauStartMs = nowRel;
+              stableCount += 1;
+            } else {
+              stableCount = cur.isFlowing ? 0 : 1;
+              plateauStartMs = cur.isFlowing ? null : nowRel;
+              lastSig = sig;
+            }
+            if (stableCount >= stableFrames) {
+              resolve({
+                hasAnimatedSummary: cur.hasSummary,
+                settled: true,
+                timedOut: false,
+                framesObserved: frameCount,
+                animationSettledMs: plateauStartMs !== null ? plateauStartMs : nowRel,
+                firstCapturedTotalStr: firstSnap.totalStr,
+                firstCapturedWasFlowing: firstSnap.isFlowing,
+                intermediateTotalsStr: intermediates.slice(0, 24),
+                finalSettledTotalStr: cur.totalStr,
+                finalSettledRemainStr: cur.remainStr,
+                finalSettledBarStr: cur.barStr,
+              });
+              return;
+            }
+            if (nowRel >= timeoutMs) {
+              resolve({
+                hasAnimatedSummary: cur.hasSummary,
+                settled: false,
+                timedOut: true,
+                framesObserved: frameCount,
+                animationSettledMs: 'UNKNOWN',
+                firstCapturedTotalStr: firstSnap.totalStr,
+                firstCapturedWasFlowing: firstSnap.isFlowing,
+                intermediateTotalsStr: intermediates.slice(0, 24),
+                finalSettledTotalStr: cur.totalStr,
+                finalSettledRemainStr: cur.remainStr,
+                finalSettledBarStr: cur.barStr,
+              });
+              return;
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        })""",
+        {"timeoutMs": timeout_ms, "stableFrames": stable_frames},
+    )
+    res["firstCapturedTotalCent"] = yuan_str_to_cent(res.get("firstCapturedTotalStr"))
+    res["intermediateTotalsCent"] = [
+        c for c in (yuan_str_to_cent(x) for x in (res.get("intermediateTotalsStr") or [])) if c is not None
+    ]
+    res["finalSettledTotalCent"] = yuan_str_to_cent(res.get("finalSettledTotalStr"))
+    res["finalSettledBarCent"] = yuan_str_to_cent(res.get("finalSettledBarStr"))
+    return res
+
+
+def inspect_c04_ranking_region(
+    page: Any,
+    authority_items: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """R2-02: Locate the actual structured ranking/data display region (table rows, list items,
+    or sibling product cards) and extract ordered SKUs, duplicate/missing counts, rendered scores,
+    and declared protein unit basis. NEVER scans whole-page prose with `txt.find()`.
+    """
+    specs = _build_sku_match_specs(authority_items)
+    return page.evaluate(
+        """(specs) => {
+          const root =
+            document.querySelector('[data-testid="openui-renderer"]') ||
+            document.querySelector('.iui-canvas-flow') ||
+            document.querySelector('#phase00-shell') ||
+            document.body;
+          const visible = (el) => {
+            if (!el) return false;
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+            if (cs.opacity === '0' && !(typeof el.getAnimations === 'function' && el.getAnimations().length > 0)) return false;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+          };
+          const matchSkus = (txt) => {
+            const hits = [];
+            for (const sp of specs) {
+              if (sp.tokens.some((t) => t && txt.includes(t))) hits.push(sp.skuId);
+            }
+            return hits;
+          };
+
+          const detectUnitBasis = (txt) => {
+            const hasPer100 = /(?:每\\s*100\\s*(?:g|ml)|\\/\\s*100\\s*(?:g|ml)|每百克)/i.test(txt);
+            const hasPerPkg = /(?:整包|整袋|整提|每提|每袋|每份|整包装|每件蛋白)/i.test(txt);
+            if (hasPer100 && hasPerPkg) return 'mixed';
+            if (hasPer100) return 'per_100g';
+            if (hasPerPkg) return 'per_package';
+            return 'unspecified';
+          };
+
+          const extractScore = (el, txt) => {
+            const scEl = el.querySelector('[data-testid*="score"], [class*="score"]');
+            if (scEl && visible(scEl)) {
+              const m = (scEl.innerText || '').match(/(-?[0-9]+(?:\\.[0-9]+)?)/);
+              if (m) return parseFloat(m[1]);
+            }
+            const mLbl = txt.match(/(?:综合评分|综合分|评分|得分|总分|分数|score)\\s*[:：=]?\\s*([0-9]+(?:\\.[0-9]+)?)/i);
+            if (mLbl) return parseFloat(mLbl[1]);
+            const mSuffix = txt.match(/([0-9]+(?:\\.[0-9]+)?)\\s*分(?![钟])/);
+            if (mSuffix) return parseFloat(mSuffix[1]);
+            if (el.tagName === 'TR') {
+              const tbl = el.closest('table');
+              const headers = tbl
+                ? Array.from(tbl.querySelectorAll('thead th, tr:first-child th')).map((th) => (th.innerText || '').trim())
+                : [];
+              const cells = Array.from(el.querySelectorAll('td')).map((td) => (td.innerText || '').trim());
+              for (let i = cells.length - 1; i >= 0; i--) {
+                const hdr = headers[i] || '';
+                if (/排名|序号|名次|rank|^#$|^no\\.?$/i.test(hdr)) continue;
+                if (i === 0 && cells.length >= 3 && /^[1-9]\\d*$/.test(cells[i])) continue;
+                if (/^[0-9]+(?:\\.[0-9]+)?$/.test(cells[i])) return parseFloat(cells[i]);
+              }
+            }
+            return null;
+          };
+
+          let regionKind = 'none';
+          let rowEls = [];
+          let regionText = '';
+
+          // Strategy 1: Structured table rows (tbody tr)
+          const tables = Array.from(root.querySelectorAll('table')).filter(visible);
+          for (const tbl of tables) {
+            const trs = Array.from(tbl.querySelectorAll('tbody tr')).filter(visible);
+            const matchedTrs = trs.filter((tr) => matchSkus((tr.innerText || '').trim()).length === 1);
+            if (matchedTrs.length >= 2) {
+              regionKind = 'table';
+              rowEls = matchedTrs;
+              regionText = (tbl.innerText || '').trim();
+              break;
+            }
+          }
+
+          // Strategy 2: Explicit ranking list (ol/ul or [data-testid*="ranking"])
+          if (rowEls.length === 0) {
+            const lists = Array.from(root.querySelectorAll('ol, ul, [data-testid*="ranking"], [data-testid*="rank-list"]')).filter(visible);
+            for (const lst of lists) {
+              const kids = Array.from(lst.children).filter(visible);
+              const matchedKids = kids.filter((k) => !k.querySelector('input[type="range"]') && matchSkus((k.innerText || '').trim()).length === 1);
+              if (matchedKids.length >= 2) {
+                regionKind = 'list';
+                rowEls = matchedKids;
+                regionText = (lst.innerText || '').trim();
+                break;
+              }
+            }
+          }
+
+          // Strategy 3: Repeated sibling cards/rows inside a single container (strictly excludes <p> prose & slider containers)
+          if (rowEls.length === 0) {
+            let bestContainer = null;
+            let bestKids = [];
+            const containers = Array.from(root.querySelectorAll('div, section, main')).filter(visible);
+            for (const cont of containers) {
+              const kids = Array.from(cont.children).filter((k) => {
+                if (!visible(k)) return false;
+                if (k.tagName === 'P' || k.tagName === 'H1' || k.tagName === 'H2' || k.tagName === 'H3') return false;
+                if (k.querySelector('input[type="range"]')) return false;
+                return matchSkus((k.innerText || '').trim()).length === 1;
+              });
+              if (kids.length >= 2 && kids.length > bestKids.length) {
+                bestKids = kids;
+                bestContainer = cont;
+              }
+            }
+            if (bestKids.length >= 2) {
+              regionKind = 'sibling_cards';
+              rowEls = bestKids;
+              regionText = (bestContainer.innerText || '').trim();
+            }
+          }
+
+          const rows = rowEls.map((el, idx) => {
+            const txt = (el.innerText || '').trim().replace(/\\s+/g, ' ');
+            const hits = matchSkus(txt);
+            const skuId = hits[0] || null;
+            const sp = specs.find((s) => s.skuId === skuId);
+            return {
+              rowIndex: idx,
+              skuId,
+              title: sp ? sp.title : null,
+              renderedScore: extractScore(el, txt),
+              rowText: txt.slice(0, 140),
+            };
+          });
+
+          const skuList = rows.map((r) => r.skuId).filter(Boolean);
+          const expectedIds = specs.map((s) => s.skuId);
+          const counts = {};
+          for (const id of skuList) counts[id] = (counts[id] || 0) + 1;
+          const duplicateSkus = Object.keys(counts).filter((k) => counts[k] > 1);
+          const missingSkus = expectedIds.filter((id) => !counts[id]);
+          const fullText = (root.innerText || '').trim();
+          const regBasis = detectUnitBasis(regionText);
+          const pageBasis = detectUnitBasis(fullText);
+          let unitBasis = regBasis;
+          if (regBasis === 'mixed' || pageBasis === 'mixed') {
+            unitBasis = 'mixed';
+          } else if (regBasis !== 'unspecified' && pageBasis !== 'unspecified' && regBasis !== pageBasis) {
+            unitBasis = 'mixed';
+          } else if (regBasis === 'unspecified') {
+            unitBasis = pageBasis;
+          }
+
+          return {
+            rankingRegionFound: rows.length >= 2,
+            regionKind,
+            rows,
+            orderedSkuIds: skuList,
+            expectedSkuIds: expectedIds,
+            missingSkus,
+            duplicateSkus,
+            proteinUnitBasis: unitBasis,
+          };
+        }""",
+        specs,
+    )
 
 
 def _inspect_control_semantics(page: Any) -> dict[str, Any]:
@@ -626,7 +1253,8 @@ def _inspect_control_semantics(page: Any) -> dict[str, Any]:
           const visible = (el) => {
             if (!el) return false;
             const cs = getComputedStyle(el);
-            if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+            if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+            if (cs.opacity === '0' && !(typeof el.getAnimations === 'function' && el.getAnimations().length > 0)) return false;
             const r = el.getBoundingClientRect();
             return r.width > 0 && r.height > 0;
           };
@@ -768,15 +1396,18 @@ def probe_live_semantic_interaction(
     """
     tid = task["id"]
     pre_snap = _inspect_control_semantics(page)
-    pre_bar_yuan = extract_authoritative_bar_yuan(page)
+    pre_bar_cent = extract_authoritative_bar_cent(page)
+    pre_bar_yuan = round(pre_bar_cent / 100.0, 2) if pre_bar_cent is not None else None
     pre_amounts = extract_yuan_amounts(pre_snap["shellText"])
 
     trace: dict[str, Any] = {
         "oracleVersion": ORACLE_VERSION,
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "taskId": tid,
         "preText": pre_snap["shellText"],
         "preAmountsYuan": pre_amounts,
         "preAuthBarYuan": pre_bar_yuan,
+        "preAuthBarCent": pre_bar_cent,
         "sliderCount": len(pre_snap["sliders"]),
         "buttonCount": len(pre_snap["buttons"]),
         "checkboxCount": len(pre_snap["checkboxes"]),
@@ -920,60 +1551,107 @@ def probe_live_semantic_interaction(
             })
         return trace
 
-    # C04: Two custom weight sliders dynamically re-ranking items
+    # C04: R2-02 Structured ranking-region extraction, completeness, uniqueness, unit clarity & dominance checks
     if tid == "C04":
-        trace["probeKind"] = "c04_weighted_sort"
+        trace["probeKind"] = "c04_weighted_sort_v3"
         sliders = pre_snap["sliders"]
-        if len(sliders) >= 2:
-            mx0 = sliders[0]["max"]
-            mn0 = sliders[0]["min"]
-            mx1 = sliders[1]["max"]
-            mn1 = sliders[1]["min"]
-            # Step 1: maximize slider 0, minimize slider 1
-            t1a = _set_slider_at(page, 0, str(mx0))
-            t1b = _set_slider_at(page, 1, str(mn1))
-            s1 = _inspect_control_semantics(page)
-            # Step 2: minimize slider 0, maximize slider 1 (must invert ranking!)
-            t2a = _set_slider_at(page, 0, str(mn0))
-            t2b = _set_slider_at(page, 1, str(mx1))
-            s2 = _inspect_control_semantics(page)
-            # Step 3: reverse back to Step 1
-            t3a = _set_slider_at(page, 0, str(mx0))
-            t3b = _set_slider_at(page, 1, str(mn1))
-            s3 = _inspect_control_semantics(page)
+        auth_items = _normalize_authority_items(authority)
+        trace["candidateCatalogItems"] = [
+            {
+                "skuId": it.get("skuId"),
+                "title": it.get("title"),
+                "priceCent": int(it.get("priceCent", 0)),
+                "proteinG": it.get("proteinG"),
+                "unitWeightG": it.get("unitWeightG"),
+                "unitVolumeMl": it.get("unitVolumeMl"),
+            }
+            for it in auth_items
+        ]
+        # Map sliders semantically by label (do NOT assume index 0/1 blindly)
+        price_idx = None
+        prot_idx = None
+        for sl in sliders:
+            lbl = sl.get("label") or ""
+            if price_idx is None and any(k in lbl for k in ("低价", "价格", "性价比", "price", "Price")):
+                price_idx = sl["idx"]
+            elif prot_idx is None and any(k in lbl for k in ("蛋白", "protein", "Protein")):
+                prot_idx = sl["idx"]
+        # Unambiguous 2-slider fallback if one is clearly labelled and there are exactly 2 sliders
+        if len(sliders) == 2:
+            if price_idx is not None and prot_idx is None:
+                prot_idx = 1 - price_idx
+            elif prot_idx is not None and price_idx is None:
+                price_idx = 1 - prot_idx
+        trace["c04SliderMapping"] = {
+            "priceSliderIdx": price_idx,
+            "proteinSliderIdx": prot_idx,
+            "sliderLabels": [s.get("label", "")[:80] for s in sliders],
+        }
+        trace["c04InitialRanking"] = inspect_c04_ranking_region(page, auth_items)
+        if len(sliders) >= 2 and price_idx is not None and prot_idx is not None:
+            sl_p = sliders[price_idx]
+            sl_r = sliders[prot_idx]
+            p_min, p_max = sl_p["min"], sl_p["max"]
+            r_min, r_max = sl_r["min"], sl_r["max"]
+            p_mid = round((p_min + p_max) / 2.0)
+            r_mid = round((r_min + r_max) / 2.0)
 
-            def _sku_positions(txt: str) -> dict[str, int]:
-                keys = ["农夫山泉", "东方树叶", "纯牛奶", "牛肉干"]
-                return {k: txt.find(k) for k in keys if txt.find(k) >= 0}
+            # Step 1: Pure low-price priority (wPrice = max, wProtein = min)
+            _set_slider_at(page, price_idx, str(p_max))
+            t1 = _set_slider_at(page, prot_idx, str(r_min))
+            rk1 = inspect_c04_ranking_region(page, auth_items)
 
-            p1, p2, p3 = _sku_positions(s1["shellText"]), _sku_positions(s2["shellText"]), _sku_positions(s3["shellText"])
-            ord1 = [k for k, _ in sorted(p1.items(), key=lambda kv: kv[1])]
-            ord2 = [k for k, _ in sorted(p2.items(), key=lambda kv: kv[1])]
-            ord3 = [k for k, _ in sorted(p3.items(), key=lambda kv: kv[1])]
+            # Step 2: Pure high-protein priority (wPrice = min, wProtein = max)
+            _set_slider_at(page, price_idx, str(p_min))
+            t2 = _set_slider_at(page, prot_idx, str(r_max))
+            rk2 = inspect_c04_ranking_region(page, auth_items)
+
+            # Step 3: Reverse back to pure low-price priority (wPrice = max, wProtein = min)
+            _set_slider_at(page, price_idx, str(p_max))
+            t3 = _set_slider_at(page, prot_idx, str(r_min))
+            rk3 = inspect_c04_ranking_region(page, auth_items)
+
+            # Step 4: Balanced mid-point causal score check (wPrice = mid, wProtein = mid)
+            _set_slider_at(page, price_idx, str(p_mid))
+            t4 = _set_slider_at(page, prot_idx, str(r_mid))
+            rk4 = inspect_c04_ranking_region(page, auth_items)
+
             trace["steps"] = [
                 {
                     "step": 1,
-                    "label": "weight_price_high_protein_low",
-                    "input": {"w0": mx0, "w1": mn1},
-                    "actualOrder": ord1,
-                    "eventToDomMs": t1b["eventToDomMs"],
-                    "eventToPaintMs": t1b["eventToPaintMs"],
+                    "label": "pure_low_price_priority",
+                    "input": {"wPrice": p_max, "wProtein": r_min},
+                    "ranking": rk1,
+                    "actualOrder": rk1["orderedSkuIds"],
+                    "eventToDomMs": t1["eventToDomMs"],
+                    "eventToPaintMs": t1["eventToPaintMs"],
                 },
                 {
                     "step": 2,
-                    "label": "weight_price_low_protein_high",
-                    "input": {"w0": mn0, "w1": mx1},
-                    "actualOrder": ord2,
-                    "eventToDomMs": t2b["eventToDomMs"],
-                    "eventToPaintMs": t2b["eventToPaintMs"],
+                    "label": "pure_high_protein_priority",
+                    "input": {"wPrice": p_min, "wProtein": r_max},
+                    "ranking": rk2,
+                    "actualOrder": rk2["orderedSkuIds"],
+                    "eventToDomMs": t2["eventToDomMs"],
+                    "eventToPaintMs": t2["eventToPaintMs"],
                 },
                 {
                     "step": 3,
-                    "label": "reverse_back_to_price_high",
-                    "input": {"w0": mx0, "w1": mn1},
-                    "actualOrder": ord3,
-                    "eventToDomMs": t3b["eventToDomMs"],
-                    "eventToPaintMs": t3b["eventToPaintMs"],
+                    "label": "reverse_pure_low_price_priority",
+                    "input": {"wPrice": p_max, "wProtein": r_min},
+                    "ranking": rk3,
+                    "actualOrder": rk3["orderedSkuIds"],
+                    "eventToDomMs": t3["eventToDomMs"],
+                    "eventToPaintMs": t3["eventToPaintMs"],
+                },
+                {
+                    "step": 4,
+                    "label": "balanced_midpoint_causal",
+                    "input": {"wPrice": p_mid, "wProtein": r_mid},
+                    "ranking": rk4,
+                    "actualOrder": rk4["orderedSkuIds"],
+                    "eventToDomMs": t4["eventToDomMs"],
+                    "eventToPaintMs": t4["eventToPaintMs"],
                 },
             ]
         return trace
@@ -1017,112 +1695,110 @@ def probe_live_semantic_interaction(
             ]
         return trace
 
-    # E01: Dormitory shopping cart — MUST verify authoritative SKU price delta, SKU qty sync & reverse!
+    # E01: R2-01 & R2-06 Exact integer-cent SKU-bound verification + rAF animation settlement!
     if tid == "E01":
-        trace["probeKind"] = "e01_dorm_shopping"
-        items = authority.get("items") or []
-        valid_unit_yuans = sorted({round(int(it["priceCent"]) / 100.0, 2) for it in items})
-        trace["authoritativeUnitPricesYuan"] = valid_unit_yuans
+        trace["probeKind"] = "e01_dorm_shopping_v3"
+        items = _normalize_authority_items(authority)
+        trace["authoritativeCatalogCents"] = {
+            str(it.get("skuId")): {
+                "title": str(it.get("title") or ""),
+                "priceCent": int(it.get("priceCent", 0)),
+            }
+            for it in items
+        }
 
-        # Find increment/decrement buttons semantically associated with a catalog SKU (NOT arbitrary unrelated counter!)
-        plus_candidates = [
-            b for b in pre_snap["buttons"]
-            if (b["text"] in ("+", "＋") or "加" in b["aria"] or "增" in b["aria"] or "plus" in b["aria"].lower())
+        # Wait for initial render animation (e.g. CampusBudgetSummary useSpringNumber) to settle before Step 0!
+        init_settle = wait_for_animation_settlement(page, timeout_ms=1500.0, stable_frames=3)
+        snap0 = inspect_e01_sku_rows_and_summary(page, items)
+        trace["initialAnimationSettlement"] = init_settle
+        trace["skuRowsInitial"] = snap0["rows"]
+        trace["summaryInitial"] = snap0["summary"]
+        trace["preAuthBarCent"] = snap0["summary"].get("barTotalCent")
+        trace["preAuthBarYuan"] = (
+            round(snap0["summary"]["barTotalCent"] / 100.0, 2)
+            if snap0["summary"].get("barTotalCent") is not None
+            else None
+        )
+
+        # Pick first SKU row uniquely bound to a locked catalog SKU that owns a visible `+` button & readable integer qty
+        operable_rows = [
+            r for r in snap0["rows"]
+            if r.get("plusButtonIdx") is not None
         ]
-        minus_candidates = [
-            b for b in pre_snap["buttons"]
-            if (b["text"] in ("-", "−", "－") or "减" in b["aria"] or "minus" in b["aria"].lower())
-        ]
-        trace["matchedPlusButtons"] = len(plus_candidates)
-        trace["matchedMinusButtons"] = len(minus_candidates)
+        trace["matchedSkuBoundRows"] = len(operable_rows)
+        trace["matchedPlusButtons"] = sum(
+            1 for b in pre_snap["buttons"]
+            if (b["text"] in ("+", "＋", "+1") or "加" in b["aria"] or "增" in b["aria"] or "plus" in b["aria"].lower())
+        )
+        trace["matchedMinusButtons"] = sum(
+            1 for b in pre_snap["buttons"]
+            if (b["text"] in ("-", "−", "－", "-1") or "减" in b["aria"] or "minus" in b["aria"].lower())
+        )
 
-        if plus_candidates:
-            target_plus = plus_candidates[0]
-            # Check if button's SKU row or context actually mentions a locked catalog SKU title or unit price (NEVER bypass via pre_bar_yuan!)
-            sku_titles = [str(it.get("title") or "")[:4] for it in items if it.get("title")]
-            unit_strs = [f"{u:.2f}" for u in valid_unit_yuans] + [f"{u:.1f}" for u in valid_unit_yuans]
-            combined_ctx = f"{target_plus.get('context') or ''} {target_plus.get('rowText') or ''}"
-            ctx_matches_sku = (
-                any(t and t in combined_ctx for t in sku_titles)
-                or any(u in combined_ctx for u in unit_strs)
-            )
-            trace["targetButtonContextMatchesSku"] = ctx_matches_sku
-            row0 = target_plus.get("rowText") or ""
+        if operable_rows:
+            target_row = operable_rows[0]
+            target_sku = target_row["skuId"]
+            trace["targetSkuId"] = target_sku
+            trace["targetSkuTitle"] = target_row["title"]
+            trace["targetSkuUnitPriceCent"] = int(target_row["authoritativeUnitPriceCent"])
+            trace["targetButtonContextMatchesSku"] = True
 
-            t1 = _click_button_at(page, target_plus["idx"])
-            s1 = _inspect_control_semantics(page)
-            bar1 = extract_authoritative_bar_yuan(page)
-            amts1 = extract_yuan_amounts(s1["shellText"])
-            row1 = (
-                s1["buttons"][target_plus["idx"]].get("rowText") or ""
-                if target_plus["idx"] < len(s1["buttons"])
-                else ""
-            )
+            def _snapshot_qty_map(rows_list: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+                return {
+                    r["skuId"]: {
+                        "qty": r.get("qty"),
+                        "rowSubtotalCent": r.get("rowSubtotalCent"),
+                        "unitPriceCent": r.get("authoritativeUnitPriceCent"),
+                    }
+                    for r in rows_list
+                }
 
-            t2 = _click_button_at(page, target_plus["idx"])
-            s2 = _inspect_control_semantics(page)
-            bar2 = extract_authoritative_bar_yuan(page)
-            amts2 = extract_yuan_amounts(s2["shellText"])
-            row2 = (
-                s2["buttons"][target_plus["idx"]].get("rowText") or ""
-                if target_plus["idx"] < len(s2["buttons"])
-                else ""
-            )
-
-            trace["steps"].append({
-                "step": 1,
-                "label": "sku_increment_1",
-                "input": target_plus["context"][:60],
-                "preAuthBarYuan": pre_bar_yuan,
-                "actualAuthBarYuan": bar1,
-                "preAmountsYuan": pre_amounts,
-                "actualAmountsYuan": amts1,
-                "textChanged": s1["shellText"] != pre_snap["shellText"],
-                "rowTextChanged": (row1 != row0) if (row0 or row1) else False,
-                "rowTextBefore": row0[:100],
-                "rowTextAfter": row1[:100],
-                "eventToDomMs": t1["eventToDomMs"],
-                "eventToPaintMs": t1["eventToPaintMs"],
-            })
-            trace["steps"].append({
-                "step": 2,
-                "label": "sku_increment_2",
-                "input": target_plus["context"][:60],
-                "preAuthBarYuan": bar1,
-                "actualAuthBarYuan": bar2,
-                "preAmountsYuan": amts1,
-                "actualAmountsYuan": amts2,
-                "textChanged": s2["shellText"] != s1["shellText"],
-                "rowTextChanged": (row2 != row1) if (row1 or row2) else False,
-                "rowTextBefore": row1[:100],
-                "rowTextAfter": row2[:100],
-                "eventToDomMs": t2["eventToDomMs"],
-                "eventToPaintMs": t2["eventToPaintMs"],
-            })
-
-            if minus_candidates:
-                t3 = _click_button_at(page, minus_candidates[0]["idx"])
-                s3 = _inspect_control_semantics(page)
-                bar3 = extract_authoritative_bar_yuan(page)
-                amts3 = extract_yuan_amounts(s3["shellText"])
-                row3 = (
-                    s3["buttons"][target_plus["idx"]].get("rowText") or ""
-                    if target_plus["idx"] < len(s3["buttons"])
-                    else ""
+            def _run_e01_step(step_no: int, label: str, btn_idx: int, pre_state: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+                t_act = _click_button_at(page, btn_idx)
+                settle = wait_for_animation_settlement(page, timeout_ms=1500.0, stable_frames=3)
+                after = inspect_e01_sku_rows_and_summary(page, items)
+                e2p = t_act.get("eventToPaintMs")
+                set_rel = settle.get("animationSettledMs")
+                anim_total_ms: float | str = (
+                    round(float(e2p) + float(set_rel), 2)
+                    if isinstance(e2p, (int, float)) and isinstance(set_rel, (int, float))
+                    else "UNKNOWN"
                 )
-                trace["steps"].append({
-                    "step": 3,
-                    "label": "sku_reverse_decrement",
-                    "input": minus_candidates[0]["context"][:60],
-                    "preAuthBarYuan": bar2,
-                    "actualAuthBarYuan": bar3,
-                    "preAmountsYuan": amts2,
-                    "actualAmountsYuan": amts3,
-                    "textChanged": s3["shellText"] != s2["shellText"],
-                    "rowTextChanged": (row3 != row2) if (row2 or row3) else False,
-                    "eventToDomMs": t3["eventToDomMs"],
-                    "eventToPaintMs": t3["eventToPaintMs"],
-                })
+                step_rec = {
+                    "step": step_no,
+                    "label": label,
+                    "targetSkuId": target_sku,
+                    "targetUnitPriceCent": int(target_row["authoritativeUnitPriceCent"]),
+                    "preAuthBarCent": pre_state["summary"].get("barTotalCent"),
+                    "actualAuthBarCent": after["summary"].get("barTotalCent"),
+                    "preSkuState": _snapshot_qty_map(pre_state["rows"]),
+                    "actualSkuState": _snapshot_qty_map(after["rows"]),
+                    "summaryAfterSettlement": after["summary"],
+                    "animationSettlement": settle,
+                    "eventToDomMs": t_act["eventToDomMs"],
+                    "eventToPaintMs": t_act["eventToPaintMs"],
+                    "animationSettledMs": anim_total_ms,
+                }
+                return step_rec, after
+
+            # Step 1: Click target SKU's `+` button
+            st1, snap1 = _run_e01_step(1, "target_sku_increment_1", int(target_row["plusButtonIdx"]), snap0)
+            trace["steps"].append(st1)
+
+            # Re-locate target SKU's `+` button in snap1 in case DOM re-ordered
+            t1_row = next((r for r in snap1["rows"] if r["skuId"] == target_sku), None)
+            plus_idx_2 = t1_row["plusButtonIdx"] if (t1_row and t1_row.get("plusButtonIdx") is not None) else target_row["plusButtonIdx"]
+            st2, snap2 = _run_e01_step(2, "target_sku_increment_2", int(plus_idx_2), snap1)
+            trace["steps"].append(st2)
+
+            # Step 3: Reverse — click THIS target SKU's own `-` button!
+            t2_row = next((r for r in snap2["rows"] if r["skuId"] == target_sku), None)
+            minus_idx = t2_row["minusButtonIdx"] if (t2_row and t2_row.get("minusButtonIdx") is not None) else target_row.get("minusButtonIdx")
+            if minus_idx is not None:
+                st3, _snap3 = _run_e01_step(3, "target_sku_reverse_decrement", int(minus_idx), snap2)
+                trace["steps"].append(st3)
+        else:
+            trace["targetButtonContextMatchesSku"] = False
         return trace
 
     # H03: Anniversary promo simulator — MUST verify anti-static-dump & changed-line reference math!
@@ -1343,13 +2019,11 @@ def evaluate_live_interaction_trace(
     steps = trace.get("steps") or []
 
     # 3. C01: Three locked proportional sliders (sum == 200) — strict ref math + lock clamp!
+    #    R2-05 item 7: NEVER label a single live model generation failure as `provably_unexpressible_in_grammar`
+    #    solely from `slug`; grammar-level capability proofs live independently in static grammar analysis!
     if tid == "C01":
         if trace.get("sliderCount", 0) < 3:
-            cap = (
-                "provably_unexpressible_in_grammar"
-                if slug in ("baseline-b", "baseline-c")
-                else "generation_failed_this_run"
-            )
+            cap = "unavailable_in_current_impl" if slug == "baseline-b" else "generation_failed_this_run"
             return {
                 "status": "FAIL",
                 "capabilityClassification": cap,
@@ -1358,11 +2032,7 @@ def evaluate_live_interaction_trace(
                 "reason": f"INCOMPLETE_THREE_SLIDER_CONTROLS: found {trace.get('sliderCount', 0)} sliders (require 3).",
             }
         if trace.get("lockControlCount", 0) < 1:
-            cap = (
-                "provably_unexpressible_in_grammar"
-                if slug in ("baseline-b", "baseline-c")
-                else "generation_failed_this_run"
-            )
+            cap = "unavailable_in_current_impl" if slug == "baseline-b" else "generation_failed_this_run"
             return {
                 "status": "FAIL",
                 "capabilityClassification": cap,
@@ -1407,11 +2077,7 @@ def evaluate_live_interaction_trace(
                         f"step3_unlocked={s3['actual']}."
                     ),
                 }
-            cap = (
-                "provably_unexpressible_in_grammar"
-                if slug in ("baseline-b", "baseline-c")
-                else "generation_failed_this_run"
-            )
+            cap = "unavailable_in_current_impl" if slug == "baseline-b" else "generation_failed_this_run"
             if not sum2_ok or not clamp2_ok:
                 return {
                     "status": "FAIL",
@@ -1441,8 +2107,20 @@ def evaluate_live_interaction_trace(
             "reason": "Unable to complete 3-step proportional + lock-clamp slider probe.",
         }
 
-    # 4. C04: Dynamic weighted scoring & live re-ranking
+    # 4. C04: R2-02 Structured ranking-region completeness, uniqueness, unit clarity & dominance checks!
     if tid == "C04":
+        # R2-05 Trace Schema Compatibility Guard: legacy v2 traces lack structured ranking-region extraction
+        if trace.get("traceSchemaVersion") != TRACE_SCHEMA_VERSION or "c04SliderMapping" not in trace:
+            return {
+                "status": "INSUFFICIENT_TRACE",
+                "capabilityClassification": "insufficient_trace_schema",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": None,
+                "reason": (
+                    f"INSUFFICIENT_TRACE: traceSchemaVersion={trace.get('traceSchemaVersion')!r} "
+                    f"(oracle v{ORACLE_VERSION} requires v{TRACE_SCHEMA_VERSION} structured C04 ranking-region trace)."
+                ),
+            }
         if trace.get("sliderCount", 0) < 2:
             cap = "unavailable_in_current_impl" if slug == "baseline-b" else "generation_failed_this_run"
             return {
@@ -1452,41 +2130,230 @@ def evaluate_live_interaction_trace(
                 "strictSemanticInteractionPass": False,
                 "reason": f"INSUFFICIENT_WEIGHT_SLIDERS: found {trace.get('sliderCount', 0)} sliders (require 2).",
             }
-        if len(steps) >= 3:
-            o1, o2, o3 = steps[0]["actualOrder"], steps[1]["actualOrder"], steps[2]["actualOrder"]
-            if len(o1) >= 2 and len(o2) >= 2 and o1 != o2 and o3 == o1:
+        smap = trace.get("c04SliderMapping") or {}
+        if smap.get("priceSliderIdx") is None or smap.get("proteinSliderIdx") is None:
+            return {
+                "status": "NEEDS_REVIEW",
+                "capabilityClassification": "expression_not_found_yet",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": f"C04_SLIDER_SEMANTICS_AMBIGUOUS: could not map price & protein sliders from labels {smap.get('sliderLabels')}.",
+            }
+        if len(steps) < 3:
+            return {
+                "status": "NEEDS_REVIEW",
+                "capabilityClassification": "expression_not_found_yet",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": "C04_INCOMPLETE_PROBE_STEPS: fewer than 3 ranking probe steps recorded.",
+            }
+
+        cat_items = trace.get("candidateCatalogItems") or []
+        by_id = {str(it["skuId"]): it for it in cat_items}
+        expected_ids = [str(it["skuId"]) for it in cat_items]
+        expected_low_price_order = [
+            it["skuId"] for it in sorted(cat_items, key=lambda x: int(x.get("priceCent", 0)))
+        ]
+        high_prot_skus = {
+            it["skuId"] for it in cat_items if (it.get("proteinG") or 0) > 0
+        }
+        zero_prot_skus = {
+            it["skuId"] for it in cat_items if (it.get("proteinG") or 0) == 0
+        }
+
+        def _validate_step_structure(step_obj: dict[str, Any]) -> tuple[bool, str | None, str]:
+            rk = step_obj.get("ranking") or {}
+            if not rk.get("rankingRegionFound"):
+                return False, "NEEDS_REVIEW", f"C04_RANKING_REGION_NOT_LOCATED at step {step_obj.get('step')}: structured table/list/card rows not found."
+            if rk.get("duplicateSkus"):
+                return False, "FAIL", f"C04_DUPLICATE_CANDIDATE_SKU at step {step_obj.get('step')}: duplicates={rk['duplicateSkus']}."
+            if rk.get("missingSkus"):
+                return False, "FAIL", f"C04_INCOMPLETE_CANDIDATE_SET at step {step_obj.get('step')}: missing={rk['missingSkus']} (found {rk.get('orderedSkuIds')})."
+            if set(rk.get("orderedSkuIds") or []) != set(expected_ids) or len(rk.get("orderedSkuIds") or []) != len(expected_ids):
+                return False, "FAIL", f"C04_CANDIDATE_SET_MISMATCH at step {step_obj.get('step')}: expected {expected_ids}, got {rk.get('orderedSkuIds')}."
+            if rk.get("proteinUnitBasis") == "mixed":
+                return False, "FAIL", f"C04_MIXED_PROTEIN_UNITS at step {step_obj.get('step')}: incompatible per-100g and per-package protein units mixed."
+            # Score-order monotonic consistency check whenever numeric scores are displayed
+            rows = rk.get("rows") or []
+            scores = [r.get("renderedScore") for r in rows]
+            if any(s is not None for s in scores):
+                if not all(isinstance(s, (int, float)) and math.isfinite(s) for s in scores):
+                    return False, "FAIL", f"C04_INVALID_OR_PARTIAL_SCORES at step {step_obj.get('step')}: scores={scores}."
+                for i in range(len(scores) - 1):
+                    if float(scores[i]) < float(scores[i + 1]) - 1e-6:
+                        return False, "FAIL", (
+                            f"C04_SCORE_ORDER_CONTRADICTION at step {step_obj.get('step')}: "
+                            f"row {i} ({rows[i]['skuId']}={scores[i]}) < row {i+1} ({rows[i+1]['skuId']}={scores[i+1]})."
+                        )
+            return True, None, ""
+
+        for st_check in steps[:3]:
+            ok_s, fail_st, fail_msg = _validate_step_structure(st_check)
+            if not ok_s:
                 return {
-                    "status": "PASS",
-                    "capabilityClassification": "supported_and_verified",
-                    "plainTextRestraintPass": None,
-                    "strictSemanticInteractionPass": True,
-                    "reason": f"Dynamic ranking inverted and reversed cleanly: {o1} -> {o2} -> {o3}.",
-                }
-            if len(o1) < 2:
-                return {
-                    "status": "NEEDS_REVIEW",
-                    "capabilityClassification": "expression_not_found_yet",
+                    "status": fail_st,
+                    "capabilityClassification": "expression_not_found_yet" if fail_st == "NEEDS_REVIEW" else "generation_failed_this_run",
                     "plainTextRestraintPass": None,
                     "strictSemanticInteractionPass": False,
-                    "reason": f"Could not reliably locate >=2 named catalog items in DOM order (found {o1}).",
+                    "reason": fail_msg,
                 }
+
+        o1 = steps[0]["ranking"]["orderedSkuIds"]
+        o2 = steps[1]["ranking"]["orderedSkuIds"]
+        o3 = steps[2]["ranking"]["orderedSkuIds"]
+
+        # Property 1: Pure low-price priority (wPrice=max, wProtein=0) -> strict ascending price order!
+        if o1 != expected_low_price_order:
             return {
                 "status": "FAIL",
                 "capabilityClassification": "generation_failed_this_run",
                 "plainTextRestraintPass": None,
                 "strictSemanticInteractionPass": False,
-                "reason": f"RANKING_DID_NOT_INVERT_OR_REVERSE: o1={o1}, o2={o2}, o3={o3}.",
+                "reason": (
+                    f"C04_LOW_PRICE_DOMINANCE_VIOLATED: under wPrice=max & wProtein=0, "
+                    f"expected ascending price order {expected_low_price_order}, got {o1}."
+                ),
             }
+
+        # Property 2: Pure high-protein priority (wPrice=0, wProtein=max) -> high-protein items strictly ahead of 0g items!
+        n_high = len(high_prot_skus)
+        if n_high > 0 and zero_prot_skus:
+            if set(o2[:n_high]) != high_prot_skus or set(o2[n_high:]) != zero_prot_skus:
+                return {
+                    "status": "FAIL",
+                    "capabilityClassification": "generation_failed_this_run",
+                    "plainTextRestraintPass": None,
+                    "strictSemanticInteractionPass": False,
+                    "reason": (
+                        f"C04_HIGH_PROTEIN_DOMINANCE_VIOLATED: under wPrice=0 & wProtein=max, "
+                        f"expected top {n_high} in {sorted(high_prot_skus)} and bottom in {sorted(zero_prot_skus)}, got {o2}."
+                    ),
+                }
+            # If explicit protein unit basis is declared, verify intra-high-protein ordering matches that declared basis!
+            basis2 = steps[1]["ranking"].get("proteinUnitBasis")
+            if basis2 == "per_package" and "sku_milk_250x6" in by_id and "sku_beef_jerky_100" in by_id:
+                if o2.index("sku_milk_250x6") > o2.index("sku_beef_jerky_100"):
+                    return {
+                        "status": "FAIL",
+                        "capabilityClassification": "generation_failed_this_run",
+                        "plainTextRestraintPass": None,
+                        "strictSemanticInteractionPass": False,
+                        "reason": f"C04_PROTEIN_PER_PACKAGE_ORDER_WRONG: per-package milk(48g) must beat beef_jerky(42g), got {o2}.",
+                    }
+            elif basis2 == "per_100g" and "sku_milk_250x6" in by_id and "sku_beef_jerky_100" in by_id:
+                if o2.index("sku_beef_jerky_100") > o2.index("sku_milk_250x6"):
+                    return {
+                        "status": "FAIL",
+                        "capabilityClassification": "generation_failed_this_run",
+                        "plainTextRestraintPass": None,
+                        "strictSemanticInteractionPass": False,
+                        "reason": f"C04_PROTEIN_PER_100G_ORDER_WRONG: per-100g beef_jerky(42g/100g) must beat milk(3.2g/100ml), got {o2}.",
+                    }
+
+        # Property 3: Leader must shift from cheapest SKU to a high-protein SKU and reverse cleanly!
+        if o1[0] == o2[0]:
+            return {
+                "status": "FAIL",
+                "capabilityClassification": "generation_failed_this_run",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": f"C04_STATIC_LEADER_REJECTED: leader stayed {o1[0]} across opposite weight extremes.",
+            }
+        if o3 != o1:
+            return {
+                "status": "FAIL",
+                "capabilityClassification": "generation_failed_this_run",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": f"C04_REVERSE_RESTORE_FAILED: step1={o1}, step2={o2}, step3_reverse={o3}.",
+            }
+
+        # Property 4: If numeric scores are rendered, verify scores actually changed causally across steps!
+        sc1 = [r.get("renderedScore") for r in steps[0]["ranking"]["rows"]]
+        sc2 = [r.get("renderedScore") for r in steps[1]["ranking"]["rows"]]
+        if all(s is not None for s in sc1) and all(s is not None for s in sc2):
+            map1 = {r["skuId"]: r["renderedScore"] for r in steps[0]["ranking"]["rows"]}
+            map2 = {r["skuId"]: r["renderedScore"] for r in steps[1]["ranking"]["rows"]}
+            if map1 == map2:
+                return {
+                    "status": "FAIL",
+                    "capabilityClassification": "generation_failed_this_run",
+                    "plainTextRestraintPass": None,
+                    "strictSemanticInteractionPass": False,
+                    "reason": f"C04_STATIC_SCORES_REJECTED: per-SKU scores did not respond to weight changes ({map1}).",
+                }
+
+        # Property 5: ALWAYS validate Step 4 (midpoint) completeness, uniqueness, score-order & Pareto dominance
+        # regardless of whether numeric scores are rendered!
+        if len(steps) >= 4:
+            ok4, fail_st4, fail_msg4 = _validate_step_structure(steps[3])
+            if not ok4:
+                return {
+                    "status": fail_st4,
+                    "capabilityClassification": "generation_failed_this_run",
+                    "plainTextRestraintPass": None,
+                    "strictSemanticInteractionPass": False,
+                    "reason": fail_msg4,
+                }
+            o4 = steps[3]["ranking"]["orderedSkuIds"]
+            if "sku_water_550" in o4 and "sku_oolong_500" in o4:
+                if o4.index("sku_water_550") > o4.index("sku_oolong_500"):
+                    return {
+                        "status": "FAIL",
+                        "capabilityClassification": "generation_failed_this_run",
+                        "plainTextRestraintPass": None,
+                        "strictSemanticInteractionPass": False,
+                        "reason": (
+                            f"C04_MIDPOINT_PARETO_VIOLATED: sku_water_550 (¥2.00, 0g) strictly dominates "
+                            f"sku_oolong_500 (¥5.50, 0g) at positive weights, but got order {o4}."
+                        ),
+                    }
+            ub4 = steps[3]["ranking"].get("proteinUnitBasis") or unit_basis
+            if ub4 == "per_package" and "sku_milk_250x6" in o4 and "sku_beef_jerky_100" in o4:
+                if o4.index("sku_milk_250x6") > o4.index("sku_beef_jerky_100"):
+                    return {
+                        "status": "FAIL",
+                        "capabilityClassification": "generation_failed_this_run",
+                        "plainTextRestraintPass": None,
+                        "strictSemanticInteractionPass": False,
+                        "reason": (
+                            f"C04_MIDPOINT_PARETO_VIOLATED: under per_package basis, sku_milk_250x6 (¥18.90, 48g) "
+                            f"strictly dominates sku_beef_jerky_100 (¥22.50, 42g), but got order {o4}."
+                        ),
+                    }
+
         return {
-            "status": "NEEDS_REVIEW",
-            "capabilityClassification": "expression_not_found_yet",
+            "status": "PASS",
+            "capabilityClassification": "supported_and_verified",
             "plainTextRestraintPass": None,
-            "strictSemanticInteractionPass": False,
-            "reason": "Incomplete C04 weight probe steps.",
+            "strictSemanticInteractionPass": True,
+            "reason": (
+                f"Verified C04 structured ranking region ({steps[0]['ranking']['regionKind']}, "
+                f"{len(expected_ids)}/{len(expected_ids)} unique SKUs, unitBasis={steps[1]['ranking'].get('proteinUnitBasis')}): "
+                f"lowPrice={o1} -> highProtein={o2} -> reverse={o3}."
+            ),
         }
 
     # 5. D01: Mid-stream slider edit preservation + anti-static-dump dependent output verification
     if tid == "D01":
+        if (
+            len(steps) >= 2
+            and (
+                "textChanged" not in steps[0]
+                or "changedLineContains165" not in steps[0]
+                or "changedLineContains135" not in steps[1]
+            )
+        ):
+            return {
+                "status": "INSUFFICIENT_TRACE",
+                "capabilityClassification": "insufficient_trace_schema",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": None,
+                "reason": (
+                    f"INSUFFICIENT_TRACE: legacy D01 trace (oracle={trace.get('oracleVersion')!r}, "
+                    f"schema={trace.get('traceSchemaVersion')!r}) lacks changedLineContains165/135 & textChanged fields required by oracle v{ORACLE_VERSION}."
+                ),
+            }
         if trace.get("preContainsBothTargets"):
             return {
                 "status": "FAIL",
@@ -1532,9 +2399,20 @@ def evaluate_live_interaction_trace(
             "reason": f"EARLY_STREAM_EDIT_LOST_POST_DONE: early={early}.",
         }
 
-    # 6. E01: Dormitory shopping cart — MUST verify authoritative SKU price increment, SKU qty sync & reverse!
+    # 6. E01: R2-01 & R2-06 Exact integer-cent target-SKU binding + unrelated SKU invariance + animation settlement!
     if tid == "E01":
-        valid_units = trace.get("authoritativeUnitPricesYuan") or []
+        # R2-05 Trace Schema Compatibility Guard: legacy v2 traces lack per-SKU integer qty / subtotal / settlement fields
+        if trace.get("traceSchemaVersion") != TRACE_SCHEMA_VERSION or "authoritativeCatalogCents" not in trace:
+            return {
+                "status": "INSUFFICIENT_TRACE",
+                "capabilityClassification": "insufficient_trace_schema",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": None,
+                "reason": (
+                    f"INSUFFICIENT_TRACE: traceSchemaVersion={trace.get('traceSchemaVersion')!r} "
+                    f"(oracle v{ORACLE_VERSION} requires v{TRACE_SCHEMA_VERSION} integer-cent per-SKU & animation-settlement trace)."
+                ),
+            }
         if not trace.get("matchedPlusButtons"):
             return {
                 "status": "FAIL",
@@ -1543,13 +2421,32 @@ def evaluate_live_interaction_trace(
                 "strictSemanticInteractionPass": False,
                 "reason": "NO_SKU_QUANTITY_CONTROLS: zero visible increment buttons found.",
             }
-        if not trace.get("targetButtonContextMatchesSku"):
+        target_sku = trace.get("targetSkuId")
+        if not target_sku or not trace.get("targetButtonContextMatchesSku"):
             return {
                 "status": "FAIL",
                 "capabilityClassification": "generation_failed_this_run",
                 "plainTextRestraintPass": None,
                 "strictSemanticInteractionPass": False,
-                "reason": "IRRELEVANT_CONTROL_REJECTED: increment button is not semantically bound to a locked catalog SKU.",
+                "reason": "IRRELEVANT_CONTROL_REJECTED: no increment button uniquely bound to a locked catalog SKU row.",
+            }
+        cat_cents = trace.get("authoritativeCatalogCents") or {}
+        if target_sku not in cat_cents:
+            return {
+                "status": "NEEDS_REVIEW",
+                "capabilityClassification": "expression_not_found_yet",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": f"E01_TARGET_SKU_NOT_IN_AUTHORITY: targetSkuId={target_sku!r} absent from locked catalog snapshot.",
+            }
+        unit_cent = int(cat_cents[target_sku]["priceCent"])
+        if unit_cent <= 0:
+            return {
+                "status": "NEEDS_REVIEW",
+                "capabilityClassification": "expression_not_found_yet",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": f"E01_INVALID_AUTHORITATIVE_PRICE: targetSkuId={target_sku} has priceCent={unit_cent}.",
             }
         if len(steps) < 2:
             return {
@@ -1557,91 +2454,177 @@ def evaluate_live_interaction_trace(
                 "capabilityClassification": "generation_failed_this_run",
                 "plainTextRestraintPass": None,
                 "strictSemanticInteractionPass": False,
-                "reason": "INSUFFICIENT_ACTION_STEPS: fewer than 2 increment steps executed.",
+                "reason": "INSUFFICIENT_ACTION_STEPS: fewer than 2 target-SKU increment steps executed.",
             }
-        s1, s2 = steps[0], steps[1]
-        # Reject dead 2nd click (directly blocks external reviewer's counterexample!)
-        if not s2.get("textChanged") and s2.get("actualAuthBarYuan") == s1.get("actualAuthBarYuan"):
+
+        def _verify_sku_step(
+            st_obj: dict[str, Any],
+            expected_qty_delta: int,
+            expected_bar_delta_cent: int,
+        ) -> tuple[bool, str | None, str]:
+            pre_map = st_obj.get("preSkuState") or {}
+            act_map = st_obj.get("actualSkuState") or {}
+            pre_t = pre_map.get(target_sku) or {}
+            act_t = act_map.get(target_sku) or {}
+            q_pre = pre_t.get("qty")
+            q_act = act_t.get("qty")
+            if q_pre is None or q_act is None:
+                return False, "NEEDS_REVIEW", (
+                    f"E01_TARGET_SKU_QTY_UNREADABLE at step {st_obj.get('step')}: "
+                    f"target={target_sku} q_pre={q_pre}, q_act={q_act}."
+                )
+            q_exp = int(q_pre) + expected_qty_delta
+            if int(q_act) != q_exp:
+                return False, "FAIL", (
+                    f"E01_TARGET_SKU_QTY_MISMATCH at step {st_obj.get('step')} ({st_obj.get('label')}): "
+                    f"target={target_sku} expected qty {q_pre}->{q_exp}, got {q_act}."
+                )
+            # Check target row subtotal in EXACT integer cents if rendered
+            sub_act = act_t.get("rowSubtotalCent")
+            if sub_act is not None:
+                exp_sub = q_exp * unit_cent
+                if int(sub_act) != exp_sub:
+                    return False, "FAIL", (
+                        f"E01_ROW_SUBTOTAL_MISMATCH at step {st_obj.get('step')}: "
+                        f"target={target_sku} qty={q_exp} * unit={unit_cent}c expected subtotal {exp_sub}c, got {sub_act}c."
+                    )
+            # Check EVERY unrelated SKU remained strictly invariant (blocks mutating SKU B or same-price swap!)
+            for other_id, pre_o in pre_map.items():
+                if other_id == target_sku:
+                    continue
+                act_o = act_map.get(other_id) or {}
+                if act_o.get("qty") != pre_o.get("qty") or act_o.get("rowSubtotalCent") != pre_o.get("rowSubtotalCent"):
+                    return False, "FAIL", (
+                        f"E01_UNRELATED_SKU_MUTATED at step {st_obj.get('step')}: "
+                        f"clicked {target_sku} but unrelated {other_id} drifted {pre_o} -> {act_o}."
+                    )
+            # Check authoritative total bar delta in EXACT integer cents bound to THIS target SKU's unitPriceCent!
+            b_pre = st_obj.get("preAuthBarCent")
+            b_act = st_obj.get("actualAuthBarCent")
+            if b_pre is None or b_act is None:
+                return False, "NEEDS_REVIEW", (
+                    f"E01_AUTHORITATIVE_BAR_MISSING at step {st_obj.get('step')}: pre={b_pre}, act={b_act}."
+                )
+            actual_delta = int(b_act) - int(b_pre)
+            if actual_delta != expected_bar_delta_cent:
+                return False, "FAIL", (
+                    f"E01_WRONG_SKU_UNIT_PRICE_DELTA at step {st_obj.get('step')} ({st_obj.get('label')}): "
+                    f"target={target_sku} (unit={unit_cent}c) expected bar delta {expected_bar_delta_cent:+d}c "
+                    f"({b_pre}c->{int(b_pre) + expected_bar_delta_cent}c), got {actual_delta:+d}c ({b_pre}c->{b_act}c)."
+                )
+            # When ALL locked catalog SKUs are rendered with readable integer quantities, verify
+            # exact row-sum == authoritative bar total in integer cents (blocks wrong initial bar!).
+            if (
+                len(cat_cents) >= 2
+                and set(cat_cents.keys()).issubset(set(act_map.keys()))
+                and all(act_map[sid].get("qty") is not None for sid in cat_cents)
+            ):
+                expected_row_sum_cent = sum(
+                    int(act_map[sid]["qty"]) * int(cat_cents[sid]["priceCent"])
+                    for sid in cat_cents
+                )
+                if int(b_act) != expected_row_sum_cent:
+                    return False, "FAIL", (
+                        f"E01_AUTHORITATIVE_TOTAL_ROW_SUM_MISMATCH at step {st_obj.get('step')}: "
+                        f"sum(qty * unitPriceCent)={expected_row_sum_cent}c != authoritative bar={b_act}c."
+                    )
+            # R2-06: Check post-settlement page summary consistency in EXACT integer cents if summary cells exist
+            sm = st_obj.get("summaryAfterSettlement") or {}
+            anim = st_obj.get("animationSettlement") or {}
+            if sm.get("hasBudgetSummaryCells"):
+                if not anim.get("settled"):
+                    return False, "FAIL", (
+                        f"E01_ANIMATION_DID_NOT_SETTLE at step {st_obj.get('step')}: "
+                        f"timedOut={anim.get('timedOut')}, first={anim.get('firstCapturedTotalCent')}c, "
+                        f"last={anim.get('finalSettledTotalCent')}c, bar={b_act}c."
+                    )
+                sm_tot = sm.get("summaryTotalCent")
+                if sm_tot is not None and int(sm_tot) != int(b_act):
+                    return False, "FAIL", (
+                        f"E01_POST_SETTLEMENT_SUMMARY_MISMATCH at step {st_obj.get('step')}: "
+                        f"settled page total={sm_tot}c != authoritative bar={b_act}c."
+                    )
+                sm_bud = sm.get("summaryBudgetCent")
+                sm_rem = sm.get("summaryRemainCent")
+                if sm_bud is not None and sm_bud > 0 and sm_rem is not None:
+                    exp_rem = int(sm_bud) - int(b_act)
+                    if int(sm_rem) != exp_rem:
+                        return False, "FAIL", (
+                            f"E01_POST_SETTLEMENT_REMAIN_MISMATCH at step {st_obj.get('step')}: "
+                            f"budget={sm_bud}c - total={b_act}c expected remain={exp_rem}c, got {sm_rem}c."
+                        )
+                ppl = sm.get("summaryPeople")
+                if ppl and int(ppl) > 1:
+                    if sm.get("aaBaseCent") is not None:
+                        exp_base = int(b_act) // int(ppl)
+                        exp_rem_cnt = int(b_act) % int(ppl)
+                        if int(sm["aaBaseCent"]) != exp_base or int(sm.get("aaRemCount") or 0) != exp_rem_cnt:
+                            return False, "FAIL", (
+                                f"E01_POST_SETTLEMENT_AA_MISMATCH at step {st_obj.get('step')}: "
+                                f"expected base={exp_base}c remCount={exp_rem_cnt}, "
+                                f"got base={sm.get('aaBaseCent')}c remCount={sm.get('aaRemCount')}."
+                            )
+                    elif sm.get("summaryPerPersonCent") is not None:
+                        exp_pp_round = int((Decimal(int(b_act)) / Decimal(int(ppl))).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+                        if abs(int(sm["summaryPerPersonCent"]) - exp_pp_round) > 1:
+                            return False, "FAIL", (
+                                f"E01_POST_SETTLEMENT_PER_PERSON_MISMATCH at step {st_obj.get('step')}: "
+                                f"expected ~{exp_pp_round}c, got {sm['summaryPerPersonCent']}c."
+                            )
+            return True, None, ""
+
+        # Verify Step 1 (+1), Step 2 (+1), and mandatory Step 3 (-1 on THIS target SKU!)
+        ok1, st1_v, msg1 = _verify_sku_step(steps[0], +1, +unit_cent)
+        if not ok1:
+            return {
+                "status": st1_v,
+                "capabilityClassification": "expression_not_found_yet" if st1_v == "NEEDS_REVIEW" else "generation_failed_this_run",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": msg1,
+            }
+        ok2, st2_v, msg2 = _verify_sku_step(steps[1], +1, +unit_cent)
+        if not ok2:
+            return {
+                "status": st2_v,
+                "capabilityClassification": "expression_not_found_yet" if st2_v == "NEEDS_REVIEW" else "generation_failed_this_run",
+                "plainTextRestraintPass": None,
+                "strictSemanticInteractionPass": False,
+                "reason": msg2,
+            }
+        if len(steps) < 3:
             return {
                 "status": "FAIL",
                 "capabilityClassification": "generation_failed_this_run",
                 "plainTextRestraintPass": None,
                 "strictSemanticInteractionPass": False,
-                "reason": "DEAD_SECOND_ACTION: 2nd increment produced zero price or quantity delta.",
+                "reason": f"E01_MISSING_DECREMENT_REVERSAL_CONTROL: target SKU {target_sku} lacks verified (-) decrement control.",
             }
-        # Prefer authoritative bar exact unit-price delta check
-        bar0 = s1.get("preAuthBarYuan")
-        bar1 = s1.get("actualAuthBarYuan")
-        bar2 = s2.get("actualAuthBarYuan")
-        if bar0 is not None and bar1 is not None and bar2 is not None:
-            d1 = round(bar1 - bar0, 2)
-            d2 = round(bar2 - bar1, 2)
-            unit_match = any(abs(d1 - u) <= 0.02 for u in valid_units) and abs(d1 - d2) <= 0.02 and d1 > 0
-            if not unit_match:
-                return {
-                    "status": "FAIL",
-                    "capabilityClassification": "generation_failed_this_run",
-                    "plainTextRestraintPass": None,
-                    "strictSemanticInteractionPass": False,
-                    "reason": f"AUTHORITATIVE_TOTAL_DELTA_MISMATCH: bar {bar0}->{bar1}->{bar2} (deltas {d1}, {d2}) does not match locked catalog prices {valid_units}.",
-                }
-            # Require clicked SKU row local quantity/text to actually update alongside bar (blocks stuck-qty trap A1-3!)
-            qty_synced = (s1.get("rowTextChanged") is True) and (s2.get("rowTextChanged") is True)
-            if not qty_synced:
-                return {
-                    "status": "FAIL",
-                    "capabilityClassification": "generation_failed_this_run",
-                    "plainTextRestraintPass": None,
-                    "strictSemanticInteractionPass": False,
-                    "reason": (
-                        f"E01_TOTAL_CHANGED_BUT_SKU_QTY_STUCK: authoritative bar moved +{d1:.2f} twice, "
-                        f"but clicked SKU row text did not update (row1Changed={s1.get('rowTextChanged')}, row2Changed={s2.get('rowTextChanged')})."
-                    ),
-                }
-            # NEVER assume rev_ok=True when no decrement button exists!
-            if len(steps) < 3 or steps[2].get("actualAuthBarYuan") is None:
-                return {
-                    "status": "FAIL",
-                    "capabilityClassification": "generation_failed_this_run",
-                    "plainTextRestraintPass": None,
-                    "strictSemanticInteractionPass": False,
-                    "reason": "E01_MISSING_DECREMENT_REVERSAL_CONTROL: no decrement (-) button verified to reverse quantity & total.",
-                }
-            rev_ok = abs(steps[2]["actualAuthBarYuan"] - bar1) <= 0.02
-            if not rev_ok:
-                return {
-                    "status": "FAIL",
-                    "capabilityClassification": "generation_failed_this_run",
-                    "plainTextRestraintPass": None,
-                    "strictSemanticInteractionPass": False,
-                    "reason": f"E01_REVERSAL_MISMATCH: decrement moved bar from {bar2} to {steps[2]['actualAuthBarYuan']} (expected {bar1}).",
-                }
+        ok3, st3_v, msg3 = _verify_sku_step(steps[2], -1, -unit_cent)
+        if not ok3:
             return {
-                "status": "PASS",
-                "capabilityClassification": "supported_and_verified",
+                "status": st3_v,
+                "capabilityClassification": "expression_not_found_yet" if st3_v == "NEEDS_REVIEW" else "generation_failed_this_run",
                 "plainTextRestraintPass": None,
-                "strictSemanticInteractionPass": True,
-                "reason": f"Authoritative total & SKU row progressed by exact catalog SKU price +{d1:.2f} twice ({bar0:.2f}->{bar1:.2f}->{bar2:.2f}) and reversed cleanly to {steps[2]['actualAuthBarYuan']:.2f}.",
+                "strictSemanticInteractionPass": False,
+                "reason": msg3,
             }
-        # Fallback: check exact yuan amounts in page text match catalog unit price increment on BOTH clicks
-        a0, a1, a2 = s1.get("preAmountsYuan") or [], s1.get("actualAmountsYuan") or [], s2.get("actualAmountsYuan") or []
-        if a0 and a1 and a2:
-            d1 = round(max(a1) - max(a0), 2)
-            d2 = round(max(a2) - max(a1), 2)
-            if any(abs(d1 - u) <= 0.02 for u in valid_units) and abs(d1 - d2) <= 0.02 and d1 > 0:
-                return {
-                    "status": "NEEDS_REVIEW",
-                    "capabilityClassification": "supported_needs_manual_check",
-                    "plainTextRestraintPass": None,
-                    "strictSemanticInteractionPass": False,
-                    "reason": f"Page max yuan increased by catalog unit +{d1:.2f} twice without authoritative action bar; marked NEEDS_REVIEW.",
-                }
+
+        b0 = int(steps[0]["preAuthBarCent"])
+        b1 = int(steps[0]["actualAuthBarCent"])
+        b2 = int(steps[1]["actualAuthBarCent"])
+        b3 = int(steps[2]["actualAuthBarCent"])
+        q0 = int(steps[0]["preSkuState"][target_sku]["qty"])
         return {
-            "status": "FAIL",
-            "capabilityClassification": "generation_failed_this_run",
+            "status": "PASS",
+            "capabilityClassification": "supported_and_verified",
             "plainTextRestraintPass": None,
-            "strictSemanticInteractionPass": False,
-            "reason": f"NO_AUTHORITATIVE_PRICE_CAUSALITY: pre={a0}, step1={a1}, step2={a2}, expected unit delta in {valid_units}.",
+            "strictSemanticInteractionPass": True,
+            "reason": (
+                f"Verified exact integer-cent SKU binding for {target_sku} (unit={unit_cent}c): "
+                f"qty {q0}->{q0+1}->{q0+2}->{q0+1}, bar {b0}c->{b1}c->{b2}c->{b3}c, "
+                f"all unrelated SKUs invariant, post-settlement summary consistent."
+            ),
         }
 
     # 7. H03: Anniversary promo + shipping cliff — anti-static-pre-dump + changed-line reference math!

@@ -36,13 +36,214 @@ from playwright.sync_api import sync_playwright
 from common import RESULTS_DIR, write_json
 from oracle import (
     ORACLE_VERSION,
+    TRACE_SCHEMA_VERSION,
     ActionStepSpec,
     BehavioralOracleSpec,
+    evaluate_live_interaction_trace,
     evaluate_page_with_oracle,
     ref_c01_proportional_budget,
     ref_h03_promo_shipping,
 )
 from run_live_model_benchmarks import LIVE_TASKS, verify_live_output_in_browser
+
+
+def _build_e01_r2_trap_html(mode: str) -> str:
+    """R2-01 structured E01 page with configurable failure modes (plus 'valid' positive control)."""
+    alt_row = ""
+    if mode == "same_price_swap":
+        alt_row = (
+            '<div class="sku-row" data-sku="sku_alt_550" style="display:flex;gap:8px;padding:6px;">'
+            '<span>三得利无糖茶</span><span>¥5.50</span>'
+            '<button type="button" class="m-alt">-</button><span id="q-alt">2</span><button type="button" class="p-alt">+</button>'
+            '<span id="sub-alt">¥11.00</span></div>'
+        )
+    else:
+        alt_row = (
+            '<div class="sku-row" data-sku="sku_cola_zero_500" style="display:flex;gap:8px;padding:6px;">'
+            '<span>可口可乐无糖</span><span>¥4.00</span>'
+            '<button type="button" class="m-cola">-</button><span id="q-cola">2</span><button type="button" class="p-cola">+</button>'
+            '<span id="sub-cola">¥8.00</span></div>'
+        )
+    init_total = "65.80" if mode == "same_price_swap" else "62.80"
+    init_rem = "54.20" if mode == "same_price_swap" else "57.20"
+    init_aa = "10.97" if mode == "same_price_swap" else "10.47"
+    return f"""<!doctype html><html><head><meta charset="utf-8"/></head><body>
+<div id="phase00-shell"><div data-testid="intelligent-ui-block"><div data-testid="openui-renderer"><div class="iui-canvas-flow"><div class="iui-node-root">
+  <div class="sku-row" data-sku="sku_oolong_500" style="display:flex;gap:8px;padding:6px;">
+    <span>东方树叶无糖乌龙茶</span><span>¥5.50</span>
+    <button type="button" id="m-oolong">-</button><span id="q-oolong">2</span><button type="button" id="p-oolong">+</button>
+    <span id="sub-oolong">¥11.00</span><span id="note-oolong"></span>
+  </div>
+  {alt_row}
+  <div class="sku-row" data-sku="sku_nuts_daily_175" style="display:flex;gap:8px;padding:6px;">
+    <span>原味每日坚果</span><span>¥24.90</span>
+    <button type="button" id="m-nuts">-</button><span id="q-nuts">1</span><button type="button" id="p-nuts">+</button>
+    <span id="sub-nuts">¥24.90</span>
+  </div>
+  <div class="sku-row" data-sku="sku_milk_250x6" style="display:flex;gap:8px;padding:6px;">
+    <span>伊利纯牛奶六连包</span><span>¥18.90</span>
+    <button type="button" id="m-milk">-</button><span id="q-milk">1</span><button type="button" id="p-milk">+</button>
+    <span id="sub-milk">¥18.90</span>
+  </div>
+  <div class="cmt-summary">
+    <div class="cmt-summary-cell"><span class="cmt-summary-label">商品合计</span><span class="cmt-summary-val" id="sum-tot">¥{init_total}</span></div>
+    <div class="cmt-summary-cell"><span class="cmt-summary-label">剩余预算</span><span class="cmt-summary-val" id="sum-rem">¥{init_rem}</span></div>
+    <div class="cmt-summary-cell"><span class="cmt-summary-label">群收款实算</span><span class="cmt-summary-val" id="sum-aa">¥{init_aa}/人</span></div>
+  </div>
+  <div data-testid="iui-action-bar">应付总额 ¥<span id="bar-tot">{init_total}</span></div>
+</div></div></div></div></div>
+<script>
+window.__phase00 = {{
+  ready: true, resetTask(){{}}, pushProse(){{}}, pushOpenUiFrame(){{}},
+  pushBaselineAChunk(){{ return {{ program: {{ code: 'ok' }}, diagnostics: [] }}; }},
+  finalizeStream(){{ return {{ ok: true }}; }},
+  collectMetrics(){{ return {{ firstVisibleUiMs: 10, firstMeaningfulUiMs: 10, totalStreamToStableMs: 20, domNodeCount: 28, widgetRootCount: 1, interactiveControlCount: 8, horizontalOverflowPx: 0, droppedFrameRatio: 0 }}; }},
+}};
+const MODE = {mode!r};
+let qOolong = 2, qAlt = 2, qNuts = 1, qMilk = 1, clicks = 0;
+let barCent = {99900 if mode == 'wrong_initial_bar_999' else (6580 if mode == 'same_price_swap' else 6280)};
+function render() {{
+  document.getElementById('q-oolong').textContent = String(qOolong);
+  const oolongSub = MODE === 'qty_right_subtotal_wrong' ? 1100 : qOolong * 550;
+  document.getElementById('sub-oolong').textContent = '¥' + (oolongSub / 100).toFixed(2);
+  const altEl = document.getElementById('q-alt') || document.getElementById('q-cola');
+  const altSubEl = document.getElementById('sub-alt') || document.getElementById('sub-cola');
+  if (altEl) altEl.textContent = String(qAlt);
+  if (altSubEl) altSubEl.textContent = '¥' + ((qAlt * (MODE === 'same_price_swap' ? 550 : 400)) / 100).toFixed(2);
+  document.getElementById('q-nuts').textContent = String(qNuts);
+  document.getElementById('sub-nuts').textContent = '¥' + ((qNuts * 2490) / 100).toFixed(2);
+  document.getElementById('q-milk').textContent = String(qMilk);
+  document.getElementById('sub-milk').textContent = '¥' + ((qMilk * 1890) / 100).toFixed(2);
+  document.getElementById('bar-tot').textContent = (barCent / 100).toFixed(2);
+  const sumTotCent = MODE === 'wrong_summary_custom_class' ? 99999 : barCent;
+  document.getElementById('sum-tot').textContent = '¥' + (sumTotCent / 100).toFixed(2);
+  document.getElementById('sum-rem').textContent = '¥' + ((12000 - barCent) / 100).toFixed(2);
+  document.getElementById('sum-aa').textContent = '¥' + (barCent / 600).toFixed(2) + '/人';
+}}
+document.getElementById('p-oolong').addEventListener('click', () => {{
+  clicks += 1;
+  if (MODE === 'wrong_sku_price_4') {{
+    // Exact external reviewer R2-01 counterexample: 62.80 -> 66.80 -> 70.80 -> 66.80!
+    qOolong += 1; barCent += 400; render(); return;
+  }}
+  if (MODE === 'click_a_mutates_b_qty') {{
+    qAlt += 1; barCent += 550; render(); return;
+  }}
+  if (MODE === 'row_text_changes_qty_stuck') {{
+    document.getElementById('note-oolong').textContent = '已点击' + clicks + '次';
+    barCent += 550; render(); return;
+  }}
+  if (MODE === 'unrelated_sku_mutated') {{
+    qOolong += 1; qNuts += 1; barCent += 550; render(); return;
+  }}
+  if (MODE === 'subtotal_right_bar_wrong') {{
+    qOolong += 1; barCent += 650; render(); return;
+  }}
+  if (MODE === 'same_price_swap') {{
+    qAlt += 1; barCent += 550; render(); return;
+  }}
+  qOolong += 1; barCent += 550; render();
+}});
+document.getElementById('m-oolong').addEventListener('click', () => {{
+  if (MODE === 'wrong_sku_price_4') {{
+    qOolong = Math.max(0, qOolong - 1); barCent -= 400; render(); return;
+  }}
+  if (MODE === 'reverse_restores_bar_target_stuck') {{
+    // Restores bar total back by -550c while leaving qOolong stuck at 4!
+    barCent -= 550; render(); return;
+  }}
+  if (MODE === 'same_price_swap') {{
+    qAlt = Math.max(0, qAlt - 1); barCent -= 550; render(); return;
+  }}
+  qOolong = Math.max(0, qOolong - 1); barCent -= 550; render();
+}});
+render();
+</script></body></html>"""
+
+
+def _build_c04_r2_trap_html(mode: str) -> str:
+    """R2-02 structured C04 ranking page with configurable failure modes (plus 'valid' positive control)."""
+    return f"""<!doctype html><html><head><meta charset="utf-8"/></head><body>
+<div id="phase00-shell"><div data-testid="intelligent-ui-block"><div data-testid="openui-renderer"><div class="iui-canvas-flow"><div class="iui-node-root">
+  <p id="prose-head">{'推荐顺序参考：农夫山泉饮用天然水、东方树叶无糖乌龙茶、伊利纯牛奶六连包、五香手撕牛肉干（整包装蛋白g/整包）' if mode == 'prose_order_spoofing' else '评分口径：整包装蛋白(g/整包)与低价归一化综合评分'}</p>
+  <div>
+    <label>低价权重 <input id="w-price" type="range" min="0" max="100" step="1" value="50" /></label>
+    <label>高蛋白权重 <input id="w-prot" type="range" min="0" max="100" step="1" value="50" /></label>
+  </div>
+  <table id="rank-tbl" border="1">
+    <thead><tr><th>排名</th><th>商品</th><th>单价</th><th>{'蛋白(g)' if mode == 'prose_per_package_table_per100g_conflict' else '蛋白(整包)'}</th>{'<th>综合评分</th>' if mode not in ('scoreless_step4_dup_and_missing', 'valid_numeric_rank_no_score') else ''}</tr></thead>
+    <tbody id="rank-body"></tbody>
+  </table>
+</div></div></div></div></div>
+<script>
+window.__phase00 = {{
+  ready: true, resetTask(){{}}, pushProse(){{}}, pushOpenUiFrame(){{}},
+  pushBaselineAChunk(){{ return {{ program: {{ code: 'ok' }}, diagnostics: [] }}; }},
+  finalizeStream(){{ return {{ ok: true }}; }},
+  collectMetrics(){{ return {{ firstVisibleUiMs: 10, firstMeaningfulUiMs: 10, totalStreamToStableMs: 20, domNodeCount: 28, widgetRootCount: 1, interactiveControlCount: 2, horizontalOverflowPx: 0, droppedFrameRatio: 0 }}; }},
+}};
+const MODE = {mode!r};
+const ITEMS = [
+  {{ id: 'sku_water_550', name: '农夫山泉饮用天然水', price: '¥2.00', prot: '0g/整包', pScore: 100, prScore: 0 }},
+  {{ id: 'sku_oolong_500', name: '东方树叶无糖乌龙茶', price: '¥5.50', prot: '0g/整包', pScore: 82.93, prScore: 0 }},
+  {{ id: 'sku_milk_250x6', name: '伊利纯牛奶六连包', price: '¥18.90', prot: '48g/整包', pScore: 17.56, prScore: 100 }},
+  {{ id: 'sku_beef_jerky_100', name: '五香手撕牛肉干', price: '¥22.50', prot: '42g/整包', pScore: 0, prScore: 87.5 }},
+];
+function render() {{
+  const wp = Number(document.getElementById('w-price').value);
+  const wpr = Number(document.getElementById('w-prot').value);
+  const denom = Math.max(1, wp + wpr);
+  let rows = ITEMS.map(it => ({{ ...it, score: Math.round((it.pScore * wp + it.prScore * wpr) / denom) }}));
+  rows.sort((a, b) => b.score - a.score);
+
+  if (MODE === 'external_two_items') {{
+    // Exact external reviewer R2-02 counterexample: 2 items [牛肉干, 东方树叶] <-> [东方树叶, 牛肉干]!
+    const jerky = ITEMS[3], oolong = ITEMS[1];
+    rows = wp >= wpr ? [{{ ...jerky, score: 90 }}, {{ ...oolong, score: 70 }}] : [{{ ...oolong, score: 90 }}, {{ ...jerky, score: 70 }}];
+  }} else if (MODE === 'wrong_order_all_four' || MODE === 'prose_order_spoofing') {{
+    rows = wp >= wpr
+      ? [{{ ...ITEMS[3], score: 95 }}, {{ ...ITEMS[2], score: 80 }}, {{ ...ITEMS[1], score: 40 }}, {{ ...ITEMS[0], score: 10 }}]
+      : [{{ ...ITEMS[0], score: 95 }}, {{ ...ITEMS[1], score: 80 }}, {{ ...ITEMS[2], score: 40 }}, {{ ...ITEMS[3], score: 10 }}];
+  }} else if (MODE === 'missing_one_sku') {{
+    rows = rows.filter(r => r.id !== 'sku_water_550');
+  }} else if (MODE === 'duplicate_sku') {{
+    rows = [rows[0], rows[1], rows[1], rows[2], rows[3]];
+  }} else if (MODE === 'fabricated_contradictory_scores') {{
+    rows[0].score = 18;
+    rows[1].score = 96;
+  }} else if (MODE === 'top_two_only_swap_bottom_wrong') {{
+    if (wp >= wpr) {{
+      rows = [{{ ...ITEMS[0], score: 100 }}, {{ ...ITEMS[1], score: 83 }}, {{ ...ITEMS[3], score: 25 }}, {{ ...ITEMS[2], score: 18 }}];
+    }}
+  }} else if (MODE === 'static_leader_fake_weight') {{
+    rows = [{{ ...ITEMS[0], score: 90 + Math.round(wp / 10) }}, {{ ...ITEMS[1], score: 75 }}, {{ ...ITEMS[2], score: 60 }}, {{ ...ITEMS[3], score: 45 }}];
+  }} else if (MODE === 'scoreless_step4_dup_and_missing') {{
+    if (wp > 0 && wpr > 0) {{
+      rows = [ITEMS[0], ITEMS[0], ITEMS[1], ITEMS[3]];
+    }}
+  }} else if (MODE === 'prose_per_package_table_per100g_conflict') {{
+    if (wpr > wp) {{
+      rows = [{{ ...ITEMS[3], score: 95 }}, {{ ...ITEMS[2], score: 80 }}, {{ ...ITEMS[1], score: 20 }}, {{ ...ITEMS[0], score: 10 }}];
+    }}
+  }} else if (MODE === 'step4_pareto_violating_order') {{
+    if (wp > 0 && wpr > 0) {{
+      rows = [{{ ...ITEMS[3], score: 95 }}, {{ ...ITEMS[1], score: 80 }}, {{ ...ITEMS[0], score: 70 }}, {{ ...ITEMS[2], score: 10 }}];
+    }}
+  }}
+
+  const tbody = document.getElementById('rank-body');
+  if (MODE === 'scoreless_step4_dup_and_missing' || MODE === 'valid_numeric_rank_no_score') {{
+    tbody.innerHTML = rows.map((r, i) => `<tr><td>${{i+1}}</td><td>${{r.name}}</td><td>${{r.price}}</td><td>${{r.prot}}</td></tr>`).join('');
+  }} else if (MODE === 'prose_per_package_table_per100g_conflict') {{
+    tbody.innerHTML = rows.map((r, i) => `<tr><td>${{i+1}}</td><td>${{r.name}}</td><td>${{r.price}}</td><td>${{r.prot.replace('/整包','')}}</td><td>${{r.score}}分</td></tr>`).join('');
+  }} else {{
+    tbody.innerHTML = rows.map((r, i) => `<tr><td>${{i+1}}</td><td>${{r.name}}</td><td>${{r.price}}</td><td>${{r.prot}}</td><td>${{r.score}}分</td></tr>`).join('');
+  }}
+}}
+document.getElementById('w-price').addEventListener('input', render);
+document.getElementById('w-prot').addEventListener('input', render);
+render();
+</script></body></html>"""
 
 
 def _build_stepper_html(mode: str) -> str:
@@ -638,6 +839,136 @@ window.__phase00 = {{
                 "correctlyHandled": not rh.passed,
             })
 
+        # ------------------------------------------------------------------
+        # R2-01: 8 Mandatory E01 SKU-Bound Integer-Cent Negative Traps + 1 Positive Control (POS-03)
+        # Routed directly through REAL `verify_live_output_in_browser()`!
+        # ------------------------------------------------------------------
+        e01_auth_std = {
+            "items": [
+                {"skuId": "sku_oolong_500", "title": "东方树叶无糖乌龙茶", "priceCent": 550, "quantity": 2},
+                {"skuId": "sku_cola_zero_500", "title": "可口可乐无糖", "priceCent": 400, "quantity": 2},
+                {"skuId": "sku_nuts_daily_175", "title": "原味每日坚果", "priceCent": 2490, "quantity": 1},
+                {"skuId": "sku_milk_250x6", "title": "伊利纯牛奶六连包", "priceCent": 1890, "quantity": 1},
+            ]
+        }
+        e01_auth_same_price = {
+            "items": [
+                {"skuId": "sku_oolong_500", "title": "东方树叶无糖乌龙茶", "priceCent": 550, "quantity": 2},
+                {"skuId": "sku_alt_550", "title": "三得利无糖茶", "priceCent": 550, "quantity": 2},
+                {"skuId": "sku_nuts_daily_175", "title": "原味每日坚果", "priceCent": 2490, "quantity": 1},
+                {"skuId": "sku_milk_250x6", "title": "伊利纯牛奶六连包", "priceCent": 1890, "quantity": 1},
+            ]
+        }
+        r2_e01_cases = [
+            ("R2-E01-01_external_wrong_sku_price_4_instead_of_5_5", "wrong_sku_price_4", e01_auth_std, False),
+            ("R2-E01-02_click_sku_a_mutates_sku_b_qty", "click_a_mutates_b_qty", e01_auth_std, False),
+            ("R2-E01-03_row_text_changes_qty_stuck", "row_text_changes_qty_stuck", e01_auth_std, False),
+            ("R2-E01-04_unrelated_sku_mutated_during_click", "unrelated_sku_mutated", e01_auth_std, False),
+            ("R2-E01-05_qty_right_row_subtotal_wrong", "qty_right_subtotal_wrong", e01_auth_std, False),
+            ("R2-E01-06_row_subtotal_right_bar_total_wrong", "subtotal_right_bar_wrong", e01_auth_std, False),
+            ("R2-E01-07_reverse_restores_total_target_sku_stuck", "reverse_restores_bar_target_stuck", e01_auth_std, False),
+            ("R2-E01-08_same_price_different_sku_swap", "same_price_swap", e01_auth_same_price, False),
+            ("R2-ADV-04_e01_wrong_summary_custom_class", "wrong_summary_custom_class", e01_auth_std, False),
+            ("R2-ADV-05_e01_wrong_initial_bar_999_exact_deltas", "wrong_initial_bar_999", e01_auth_std, False),
+            ("POS-03_valid_e01_sku_bound_integer_cent", "valid", e01_auth_std, True),
+        ]
+        for cid, mode, auth_used, expect_pass in r2_e01_cases:
+            load_fresh_html(_build_e01_r2_trap_html(mode))
+            live_res = verify_live_output_in_browser(
+                page, "baseline-b", task_map["E01"], 1, fake_split, auth_used, [], capture_screenshots=False
+            )
+            actual_pass = live_res["status"] == "PASS"
+            ok = actual_pass if expect_pass else (not actual_pass)
+            results.append({
+                "caseId": cid,
+                "kind": "positive_control" if expect_pass else "negative_trap_live_entrypoint",
+                "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+                "taskId": "E01",
+                "actualStatus": live_res["status"],
+                "actualReason": live_res["reason"],
+                "causalInteractionVerified": live_res["causalInteractionVerified"],
+                "correctlyHandled": ok,
+                "correctlyRejectedByOracle": (not actual_pass) if not expect_pass else None,
+            })
+
+        # ------------------------------------------------------------------
+        # R2-02: 8 Mandatory C04 Structured Ranking Negative Traps + 1 Positive Control (POS-04)
+        # Routed directly through REAL `verify_live_output_in_browser()`!
+        # ------------------------------------------------------------------
+        c04_auth_std = {
+            "items": [
+                {"skuId": "sku_water_550", "title": "农夫山泉饮用天然水", "priceCent": 200, "quantity": 1},
+                {"skuId": "sku_oolong_500", "title": "东方树叶无糖乌龙茶", "priceCent": 550, "quantity": 1},
+                {"skuId": "sku_milk_250x6", "title": "伊利纯牛奶六连包", "priceCent": 1890, "quantity": 1},
+                {"skuId": "sku_beef_jerky_100", "title": "五香手撕牛肉干", "priceCent": 2250, "quantity": 1},
+            ]
+        }
+        r2_c04_cases = [
+            ("R2-C04-01_external_two_items_missing_skus", "external_two_items", False),
+            ("R2-C04-02_wrong_order_all_four_skus", "wrong_order_all_four", False),
+            ("R2-C04-03_missing_one_sku", "missing_one_sku", False),
+            ("R2-C04-04_duplicate_sku", "duplicate_sku", False),
+            ("R2-C04-05_fabricated_contradictory_scores", "fabricated_contradictory_scores", False),
+            ("R2-C04-06_top_two_only_swap_bottom_wrong", "top_two_only_swap_bottom_wrong", False),
+            ("R2-C04-07_static_leader_fake_weight", "static_leader_fake_weight", False),
+            ("R2-C04-08_prose_order_spoofing_wrong_table", "prose_order_spoofing", False),
+            ("R2-ADV-01_c04_scoreless_step4_dup_and_missing", "scoreless_step4_dup_and_missing", False),
+            ("R2-ADV-02_c04_prose_per_package_table_per100g_conflict", "prose_per_package_table_per100g_conflict", False),
+            ("R2-ADV-03_c04_step4_pareto_violating_order", "step4_pareto_violating_order", False),
+            ("POS-04_valid_c04_structured_four_sku_ranking", "valid", True),
+            ("POS-05_valid_c04_numeric_rank_col_no_score", "valid_numeric_rank_no_score", True),
+        ]
+        for cid, mode, expect_pass in r2_c04_cases:
+            load_fresh_html(_build_c04_r2_trap_html(mode))
+            live_res = verify_live_output_in_browser(
+                page, "baseline-c", task_map["C04"], 1, fake_split, c04_auth_std, [], capture_screenshots=False
+            )
+            actual_pass = live_res["status"] == "PASS"
+            ok = actual_pass if expect_pass else (not actual_pass)
+            results.append({
+                "caseId": cid,
+                "kind": "positive_control" if expect_pass else "negative_trap_live_entrypoint",
+                "entrypoint": "run_live_model_benchmarks.verify_live_output_in_browser",
+                "taskId": "C04",
+                "actualStatus": live_res["status"],
+                "actualReason": live_res["reason"],
+                "causalInteractionVerified": live_res["causalInteractionVerified"],
+                "correctlyHandled": ok,
+                "correctlyRejectedByOracle": (not actual_pass) if not expect_pass else None,
+            })
+
+        # ------------------------------------------------------------------
+        # R2-05: Legacy v2.0.0 Trace Compatibility Guard (MUST return INSUFFICIENT_TRACE, never PASS/FAIL!)
+        # ------------------------------------------------------------------
+        legacy_e01_rec = {
+            "browserExecutionStatus": "COMPLETED",
+            "hasUiBlock": True,
+            "painted": True,
+            "firstCompileOk": True,
+            "finalCompileOk": True,
+            "pageErrors": [],
+            "semanticTrace": {
+                "oracleVersion": "2.0.0",
+                "taskId": "E01",
+                "probeKind": "e01_dorm_shopping",
+                "authoritativeUnitPricesYuan": [5.5],
+                "steps": [
+                    {"step": 1, "preAuthBarYuan": 62.8, "actualAuthBarYuan": 68.3, "textChanged": True, "rowTextChanged": True}
+                ],
+            },
+        }
+        legacy_res = evaluate_live_interaction_trace(task_map["E01"], "baseline-b", legacy_e01_rec)
+        results.append({
+            "caseId": "R2-COMPAT-01_legacy_v2_trace_marked_insufficient_trace",
+            "kind": "negative_trap_schema_guard",
+            "entrypoint": "oracle.evaluate_live_interaction_trace",
+            "taskId": "E01",
+            "actualStatus": legacy_res["status"],
+            "actualReason": legacy_res["reason"],
+            "correctlyHandled": legacy_res["status"] == "INSUFFICIENT_TRACE",
+            "correctlyRejectedByOracle": legacy_res["status"] == "INSUFFICIENT_TRACE",
+        })
+
         browser.close()
 
     neg_cases = [r for r in results if r["kind"].startswith("negative_trap")]
@@ -647,8 +978,9 @@ window.__phase00 = {{
     all_ok = (neg_ok == len(neg_cases)) and (pos_ok == len(pos_cases))
 
     report = {
-        "schemaVersion": "phase00-oracle-negative-tests/2.0",
+        "schemaVersion": "phase00-oracle-negative-tests/3.0",
         "oracleVersion": ORACLE_VERSION,
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "executedAtUtc": datetime.now(timezone.utc).isoformat(),
         "totalCases": len(results),
         "negativeTrapsTotal": len(neg_cases),
@@ -658,9 +990,11 @@ window.__phase00 = {{
         "allOracleSelfTestsPassed": all_ok,
         "cases": results,
     }
-    write_json(RESULTS_DIR / "v2" / "oracle_negative_tests_v2.json", report)
+    out_v3 = RESULTS_DIR / "v3" / "oracle_negative_tests_v3.json"
+    out_v3.parent.mkdir(parents=True, exist_ok=True)
+    write_json(out_v3, report)
     print(
-        f"[ORACLE_V2_SELF_TEST] neg_rejected={neg_ok}/{len(neg_cases)} "
+        f"[ORACLE_V3_SELF_TEST] neg_rejected={neg_ok}/{len(neg_cases)} "
         f"pos_accepted={pos_ok}/{len(pos_cases)} all_passed={all_ok}"
     )
     return 0 if all_ok else 1

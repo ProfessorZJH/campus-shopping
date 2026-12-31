@@ -53,15 +53,21 @@ from common import (
 )
 from oracle import (
     ORACLE_VERSION,
+    TRACE_SCHEMA_VERSION,
+    extract_authoritative_bar_cent,
+    inspect_c04_ranking_region,
+    inspect_e01_sku_rows_and_summary,
     measure_event_to_dom_and_paint_ms,
     ref_c01_proportional_budget,
     ref_c02_seven_person_split,
     ref_c04_weighted_ranking,
     ref_h03_promo_shipping,
     ref_h06_weighted_aa,
+    wait_for_animation_settlement,
 )
 
 V2_DIR = RESULTS_DIR / "v2"
+V3_DIR = RESULTS_DIR / "v3"
 SCREENSHOT_DIR = DOCS_PHASE00_DIR / "assets" / "screenshots"
 
 
@@ -260,6 +266,98 @@ def _start_local_f02_sse_server() -> tuple[ThreadingHTTPServer, int]:
     th = threading.Thread(target=srv.serve_forever, daemon=True)
     th.start()
     return srv, port
+
+
+def _run_baseline_a_delta_assembler_probe() -> dict[str, Any]:
+    """R2-04: Run REAL Node probe against Baseline A's unwired `genui-engine/compiler/delta.ts`.
+
+    Tagged strictly `REFERENCE_IMPLEMENTATION` (`wiredIntoFormalProductPath=False`, `creditedToBaselinePassRate=False`)
+    because `IntelligentUiBlock.vue` has 0 references to `BlockDeltaAssembler`.
+    """
+    ba_dir = baseline_dir("baseline-a")
+    tsx_loader = (ba_dir / "genui-engine/node_modules/tsx/dist/loader.mjs").as_uri()
+    session_uri = (ba_dir / "genui-engine/compiler/session.ts").as_uri()
+    delta_uri = (ba_dir / "genui-engine/compiler/delta.ts").as_uri()
+    script = f"""
+import {{ IncrementalCompilerSession }} from {json.dumps(session_uri)};
+import {{ BlockDeltaAssembler }} from {json.dumps(delta_uri)};
+
+const identity = {{
+  tenantId: 'campus-demo',
+  conversationId: 'f03-conv',
+  messageId: 'msg-f03',
+  instanceId: 'inst-1',
+  stateNamespace: 'f03-conv::msg-f03::inst-1',
+}};
+const compiler = new IncrementalCompilerSession(identity);
+const d1 = compiler.pushChunk('<Stack><Text>R1</Text>\\n', false).delta;
+const d2 = compiler.pushChunk('<Text>R2</Text>\\n', false).delta;
+const d3 = compiler.pushChunk('<Text>R3</Text>\\n', false).delta;
+const d4 = compiler.pushChunk('<Text>R4</Text></Stack>', true).delta;
+
+const assembler = new BlockDeltaAssembler(identity);
+// Feed RAW uncleaned stream: v1 -> v2 -> duplicate v2 -> out-of-order v4 -> delayed v3!
+const r1 = assembler.apply(d1);
+const r2 = assembler.apply(d2);
+const r2Dup = assembler.apply(d2);
+const r4Early = assembler.apply(d4);
+const r3Late = assembler.apply(d3);
+
+const finalCode = r3Late.program ? r3Late.program.code : '';
+const idxR1 = finalCode.indexOf('R1');
+const idxR2 = finalCode.indexOf('R2');
+const idxR3 = finalCode.indexOf('R3');
+const idxR4 = finalCode.indexOf('R4');
+console.log(JSON.stringify({{
+  capabilityLayer: 'REFERENCE_IMPLEMENTATION',
+  wiredIntoFormalProductPath: false,
+  hasBoundedBackpressureQueue: false,
+  creditedToBaselinePassRate: false,
+  sourcePath: 'genui-engine/compiler/delta.ts (BlockDeltaAssembler)',
+  emittedVersions: [d1.programVersion, d2.programVersion, d3.programVersion, d4.programVersion],
+  applyStatuses: {{
+    v1: r1.status,
+    v2: r2.status,
+    v2Duplicate: r2Dup.status,
+    v4OutOfOrder: r4Early.status,
+    v3LateDrain: r3Late.status,
+    drainedCountOnV3: r3Late.drainedCount,
+  }},
+  duplicateIdempotent: r2Dup.status === 'idempotent',
+  outOfOrderBufferedAndDrained: r4Early.status === 'gap_missing_base' && r3Late.status === 'applied' && r3Late.drainedCount >= 1,
+  orderedInFinalProgram: idxR1 >= 0 && idxR1 < idxR2 && idxR2 < idxR3 && idxR3 < idxR4,
+}}));
+"""
+    import tempfile as _tf
+    tmp_mts = None
+    try:
+        with _tf.NamedTemporaryFile(mode="w", suffix=".mts", encoding="utf-8", delete=False) as tf:
+            tmp_mts = Path(tf.name)
+            tf.write(script)
+        out = subprocess.check_output(
+            ["node", "--import", tsx_loader, str(tmp_mts)],
+            cwd=str(ba_dir / "genui-engine"),
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+            stderr=subprocess.PIPE,
+        ).strip()
+        last_ln = [ln for ln in out.splitlines() if ln.strip()][-1]
+        return json.loads(last_ln)
+    except Exception as exc:
+        return {
+            "capabilityLayer": "REFERENCE_IMPLEMENTATION",
+            "wiredIntoFormalProductPath": False,
+            "hasBoundedBackpressureQueue": False,
+            "creditedToBaselinePassRate": False,
+            "error": f"{type(exc).__name__}: {str(exc)[:240]}",
+        }
+    finally:
+        if tmp_mts is not None:
+            try:
+                tmp_mts.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 # 30 Tasks Definition Catalog (24 Public A01..F04 + 6 Frozen Hidden H01..H06)
@@ -723,29 +821,39 @@ function updateQty(next) {
                 capability_classification = "unavailable_in_current_impl"
                 detail = "OpenUI Lang currently exposes no dynamic array push/slice state mutation primitive for general Undo/Redo stacks."
 
-        # ---------------- C04: Custom Weighted Multi-Criteria Score & Dynamic Re-Sort ----------------
+        # ---------------- C04: Custom Weighted Multi-Criteria Score & Dynamic Re-Sort (R2-02 Unified v3 Oracle, 4 SKUs) ----------------
         elif tid == "C04":
             page.evaluate("window.__phase00.resetTask({ taskId: 'C04' })")
+            c04_skus = ["sku_water_550", "sku_oolong_500", "sku_milk_250x6", "sku_beef_jerky_100"]
+            c04_auth, _ = build_authority_from_catalog(
+                catalog, c04_skus, {sid: 1 for sid in c04_skus}, 12000, "C04"
+            )
+            # Independent reference algorithm (per-package proteinG & catalog priceCent)
             items_ref = [
-                {"id": "农夫山泉", "priceScore": 10, "proteinScore": 0},
-                {"id": "伊利纯牛奶", "priceScore": 4, "proteinScore": 10},
+                {"id": "sku_water_550", "priceScore": 100.0, "proteinScore": 0.0},
+                {"id": "sku_oolong_500", "priceScore": 82.93, "proteinScore": 0.0},
+                {"id": "sku_milk_250x6", "priceScore": 17.56, "proteinScore": 100.0},
+                {"id": "sku_beef_jerky_100", "priceScore": 0.0, "proteinScore": 87.5},
             ]
-            exp0 = ref_c04_weighted_ranking(8, 2, items_ref)[0]
-            exp1 = ref_c04_weighted_ranking(1, 9, items_ref)[0]
+            exp_low_price = ref_c04_weighted_ranking(10, 0, items_ref)
+            exp_high_prot = ref_c04_weighted_ranking(0, 10, items_ref)
             if slug == "baseline-a":
                 mdx = """:::js
-const [wPrice, setWPrice] = useState(8);
-const [wProt, setWProt] = useState(2);
+const [wPrice, setWPrice] = useState(10);
+const [wProt, setWProt] = useState(0);
 const raw = [
-  { id: "water", name: "农夫山泉", priceScore: 10, protScore: 0 },
-  { id: "milk", name: "伊利纯牛奶", priceScore: 4, protScore: 10 }
+  { id: "sku_water_550", name: "农夫山泉饮用天然水", price: "¥2.00", prot: "0g/整包", priceScore: 100, protScore: 0 },
+  { id: "sku_oolong_500", name: "东方树叶无糖乌龙茶", price: "¥5.50", prot: "0g/整包", priceScore: 82.93, protScore: 0 },
+  { id: "sku_milk_250x6", name: "伊利纯牛奶六连包", price: "¥18.90", prot: "48g/整包", priceScore: 17.56, protScore: 100 },
+  { id: "sku_beef_jerky_100", name: "五香手撕牛肉干", price: "¥22.50", prot: "42g/整包", priceScore: 0, protScore: 87.5 }
 ];
 const ranked = raw
-  .map((it) => ({ ...it, score: it.priceScore * wPrice + it.protScore * wProt }))
+  .map((it) => ({ ...it, score: Math.round((it.priceScore * wPrice + it.protScore * wProt) / 10) }))
   .sort((a, b) => b.score - a.score);
 :::
 <Stack>
-  <Metric label="榜首推荐" value={ranked[0].name + " (" + ranked[0].score + ")"} />
+  <Text>评分口径：整包装总蛋白(g/整包)与低价归一化综合评分</Text>
+  <Table title="四商品加权排行" columns={["商品", "单价", "蛋白(整包)", "综合评分"]} rows={ranked.map((it) => [it.name, it.price, it.prot, String(it.score)])} />
   <Slider label="低价权重" min={0} max={10} step={1} value={wPrice} onChange={(v) => setWPrice(v)} />
   <Slider label="高蛋白权重" min={0} max={10} step={1} value={wProt} onChange={(v) => setWProt(v)} />
 </Stack>"""
@@ -753,20 +861,42 @@ const ranked = raw
                 t5_first_valid_compile_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
                 wait_canvas_painted(page, slug)
                 page.evaluate("window.__phase00.finalizeStream({})")
-                txt0 = page.locator("#phase00-shell").inner_text()
+                r_low = inspect_c04_ranking_region(page, c04_auth)
                 sliders = page.locator('input[type="range"]')
-                record_action_timing(lambda _pg: _set_range(sliders.nth(0), "1"), "伊利纯牛奶")
-                record_action_timing(lambda _pg: _set_range(sliders.nth(1), "9"), "94")
-                txt1 = page.locator("#phase00-shell").inner_text()
-                if f"{exp0} (80)" in txt0 and f"{exp1} (94)" in txt1:
+                record_action_timing(lambda _pg: _set_range(sliders.nth(0), "0"), "伊利纯牛奶")
+                record_action_timing(lambda _pg: _set_range(sliders.nth(1), "10"), "100")
+                r_prot = inspect_c04_ranking_region(page, c04_auth)
+                record_action_timing(lambda _pg: _set_range(sliders.nth(0), "10"), "农夫山泉")
+                record_action_timing(lambda _pg: _set_range(sliders.nth(1), "0"), "100")
+                r_rev = inspect_c04_ranking_region(page, c04_auth)
+                extra_evidence["c04StructuredRankingV3"] = {
+                    "expectedLowPriceOrder": exp_low_price,
+                    "expectedHighProteinOrder": exp_high_prot,
+                    "lowPriceSnapshot": r_low,
+                    "highProteinSnapshot": r_prot,
+                    "reverseSnapshot": r_rev,
+                }
+                if (
+                    r_low.get("rankingRegionFound")
+                    and not r_low.get("missingSkus")
+                    and not r_low.get("duplicateSkus")
+                    and r_low.get("orderedSkuIds") == exp_low_price
+                    and r_prot.get("orderedSkuIds")[:2] == exp_high_prot[:2]
+                    and not r_prot.get("missingSkus")
+                    and not r_prot.get("duplicateSkus")
+                    and r_rev.get("orderedSkuIds") == exp_low_price
+                ):
                     status = "PASS"
                     isolated_pass = True
                     capability_classification = "supported_and_verified"
-                    detail = f"Dynamic weighted score re-sorted leader from {exp0} (80) to {exp1} (94)."
+                    detail = (
+                        f"Unified v3 structured-table C04 Oracle verified all 4 SKUs (0 missing, 0 dup): "
+                        f"lowPrice={r_low['orderedSkuIds']} -> highProt={r_prot['orderedSkuIds']} -> restored={r_rev['orderedSkuIds']}."
+                    )
                 else:
-                    failure_code = "WEIGHTED_SORT_MISMATCH"
+                    failure_code = "WEIGHTED_SORT_V3_ORACLE_MISMATCH"
                     capability_classification = "generation_failed_this_run"
-                    detail = f"txt0={txt0!r} txt1={txt1!r}"
+                    detail = f"low={r_low.get('orderedSkuIds')} prot={r_prot.get('orderedSkuIds')} rev={r_rev.get('orderedSkuIds')}"
             elif slug == "baseline-b":
                 status = "FAIL"
                 failure_code = "MICRO_TOOL_NO_CUSTOM_WEIGHT_SORT"
@@ -774,32 +904,69 @@ const ranked = raw
                 detail = "Baseline B restricts generation to fixed Campus* micro-tools without dynamic weighted sorting."
             else:
                 openui = (
-                    "$wPrice = 8\n$wProt = 2\n"
-                    'rows = [{ name: "农夫山泉", score: 10 * $wPrice }, { name: "伊利纯牛奶", score: 4 * $wPrice + 10 * $wProt }]\n'
+                    "$wPrice = 10\n$wProt = 0\n"
+                    'rows = ['
+                    '{ name: "农夫山泉饮用天然水", price: "¥2.00", prot: "0g/整包", score: @Round((100 * $wPrice + 0 * $wProt) / 10) }, '
+                    '{ name: "东方树叶无糖乌龙茶", price: "¥5.50", prot: "0g/整包", score: @Round((82.93 * $wPrice + 0 * $wProt) / 10) }, '
+                    '{ name: "伊利纯牛奶六连包", price: "¥18.90", prot: "48g/整包", score: @Round((17.56 * $wPrice + 100 * $wProt) / 10) }, '
+                    '{ name: "五香手撕牛肉干", price: "¥22.50", prot: "42g/整包", score: @Round((0 * $wPrice + 87.5 * $wProt) / 10) }'
+                    ']\n'
                     'sorted = @Sort(rows, "score", "desc")\n'
-                    'top = sorted[0]\n'
-                    'root = Col([Text("榜首: " + top.name + " (" + top.score + ")"), '
-                    'Slider($wPrice, 0, 10, 1, "低价权重"), Slider($wProt, 0, 10, 1, "蛋白权重")])'
+                    'root = Col([\n'
+                    '  Text("评分口径：整包装总蛋白(g/整包)与低价归一化综合评分"),\n'
+                    '  Col([\n'
+                    '    Row([Text(sorted[0].name), Text(sorted[0].price), Text(sorted[0].prot), Text("评分 " + sorted[0].score)]),\n'
+                    '    Row([Text(sorted[1].name), Text(sorted[1].price), Text(sorted[1].prot), Text("评分 " + sorted[1].score)]),\n'
+                    '    Row([Text(sorted[2].name), Text(sorted[2].price), Text(sorted[2].prot), Text("评分 " + sorted[2].score)]),\n'
+                    '    Row([Text(sorted[3].name), Text(sorted[3].price), Text(sorted[3].prot), Text("评分 " + sorted[3].score)])\n'
+                    '  ]),\n'
+                    '  Slider($wPrice, 0, 10, 1, "低价权重"),\n'
+                    '  Slider($wProt, 0, 10, 1, "高蛋白权重")\n'
+                    '])'
                 )
                 page.evaluate("(c) => window.__phase00.pushOpenUiFrame(c, 0)", openui)
                 t5_first_valid_compile_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
                 wait_canvas_painted(page, slug)
                 page.evaluate("window.__phase00.finalizeStream({})")
-                txt0 = page.locator("#phase00-shell").inner_text()
+                page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+                r_low = inspect_c04_ranking_region(page, c04_auth)
                 sliders = page.locator('input[type="range"]')
                 if sliders.count() >= 2:
-                    record_action_timing(lambda _pg: _set_range(sliders.nth(0), "1"), "伊利纯牛奶")
-                    record_action_timing(lambda _pg: _set_range(sliders.nth(1), "9"), "94")
-                txt1 = page.locator("#phase00-shell").inner_text()
-                if exp0 in txt0 and exp1 in txt1 and "94" in txt1:
+                    record_action_timing(lambda _pg: _set_range(sliders.nth(0), "0"), "伊利纯牛奶")
+                    record_action_timing(lambda _pg: _set_range(sliders.nth(1), "10"), "100")
+                r_prot = inspect_c04_ranking_region(page, c04_auth)
+                if sliders.count() >= 2:
+                    record_action_timing(lambda _pg: _set_range(sliders.nth(0), "10"), "农夫山泉")
+                    record_action_timing(lambda _pg: _set_range(sliders.nth(1), "0"), "100")
+                r_rev = inspect_c04_ranking_region(page, c04_auth)
+                extra_evidence["c04StructuredRankingV3"] = {
+                    "expectedLowPriceOrder": exp_low_price,
+                    "expectedHighProteinOrder": exp_high_prot,
+                    "lowPriceSnapshot": r_low,
+                    "highProteinSnapshot": r_prot,
+                    "reverseSnapshot": r_rev,
+                }
+                if (
+                    r_low.get("rankingRegionFound")
+                    and not r_low.get("missingSkus")
+                    and not r_low.get("duplicateSkus")
+                    and r_low.get("orderedSkuIds") == exp_low_price
+                    and r_prot.get("orderedSkuIds")[:2] == exp_high_prot[:2]
+                    and not r_prot.get("missingSkus")
+                    and not r_prot.get("duplicateSkus")
+                    and r_rev.get("orderedSkuIds") == exp_low_price
+                ):
                     status = "PASS"
                     isolated_pass = True
                     capability_classification = "supported_and_verified"
-                    detail = f"Baseline C @Sort over reactive array re-ranked {exp0} -> {exp1} (94)."
+                    detail = (
+                        f"Baseline C @Sort verified via unified v3 structured-region C04 Oracle across all 4 SKUs: "
+                        f"lowPrice={r_low['orderedSkuIds']} -> highProt={r_prot['orderedSkuIds']} -> restored={r_rev['orderedSkuIds']}."
+                    )
                 else:
-                    failure_code = "OPENUI_SORT_REACTIVE_ARRAY_FAIL"
+                    failure_code = "OPENUI_SORT_V3_ORACLE_MISMATCH"
                     capability_classification = "generation_failed_this_run"
-                    detail = f"txt0={txt0!r} txt1={txt1!r}"
+                    detail = f"low={r_low.get('orderedSkuIds')} prot={r_prot.get('orderedSkuIds')} rev={r_rev.get('orderedSkuIds')}"
 
         # ---------------- D01: Mid-Stream Slider Edit + Harness Simulated Remount ----------------
         elif tid == "D01":
@@ -1050,13 +1217,30 @@ function SubCounter() {
             )
             if slug == "baseline-a":
                 mdx = (
-                    ':::js\nconst [q1, setQ1] = useState(2);\n:::\n'
-                    '<Stack><Table title="核验清单" columns={["商品", "属性", "锁定单价"]} rows={[["东方树叶 500ml", "无糖·不辣", "¥5.50"], ["每日坚果 7袋装", "无蔗糖·不辣", "¥24.90"], ["纯牛奶六连包", "无蔗糖·不辣", "¥18.90"]]} />'
-                    '<Row><Text>{"东方树叶件数=" + q1}</Text><Button label="+1" onClick={() => setQ1(q1 + 1)}>+1</Button></Row></Stack>'
+                    ':::js\n'
+                    'const [q1, setQ1] = useState(2);\n'
+                    'const [q2, setQ2] = useState(1);\n'
+                    'const [q3, setQ3] = useState(1);\n'
+                    'const tot = ((q1 * 550 + q2 * 2490 + q3 * 1890) / 100).toFixed(2);\n'
+                    ':::\n'
+                    '<Stack>\n'
+                    '  <Row><Text>东方树叶无糖乌龙茶 ¥5.50</Text><Button label="-" onClick={() => setQ1(Math.max(0, q1 - 1))}>-</Button><Text>{String(q1)}</Text><Button label="+" onClick={() => setQ1(q1 + 1)}>+</Button><Text>{"¥" + ((q1 * 550) / 100).toFixed(2)}</Text></Row>\n'
+                    '  <Row><Text>原味每日坚果 ¥24.90</Text><Button label="-" onClick={() => setQ2(Math.max(0, q2 - 1))}>-</Button><Text>{String(q2)}</Text><Button label="+" onClick={() => setQ2(q2 + 1)}>+</Button><Text>{"¥" + ((q2 * 2490) / 100).toFixed(2)}</Text></Row>\n'
+                    '  <Row><Text>伊利纯牛奶六连包 ¥18.90</Text><Button label="-" onClick={() => setQ3(Math.max(0, q3 - 1))}>-</Button><Text>{String(q3)}</Text><Button label="+" onClick={() => setQ3(q3 + 1)}>+</Button><Text>{"¥" + ((q3 * 1890) / 100).toFixed(2)}</Text></Row>\n'
+                    '  <Metric label="合计金额" value={"¥" + tot} />\n'
+                    '</Stack>'
                 )
                 page.evaluate("(c) => window.__phase00.pushBaselineAChunk(c, true, 0)", mdx)
             elif slug == "baseline-b":
-                code = '$q1 = 2\n$q2 = 1\n$q3 = 1\nroot = Col([CampusProductRow("sku_oolong_500", "东方树叶无糖乌龙茶", "500ml · 无糖", 5.5, 42, $q1), CampusProductRow("sku_nuts_daily_175", "原味每日坚果", "175g · 不辣", 24.9, 18, $q2), CampusProductRow("sku_milk_250x6", "伊利纯牛奶六连包", "250ml×6 · 不辣", 18.9, 24, $q3)])'
+                code = (
+                    '$q1 = 2\n$q2 = 1\n$q3 = 1\n'
+                    'root = Col(['
+                    'CampusProductRow("sku_oolong_500", "东方树叶无糖乌龙茶", "500ml · 无糖", 5.5, 42, $q1), '
+                    'CampusProductRow("sku_nuts_daily_175", "原味每日坚果", "175g · 不辣", 24.9, 18, $q2), '
+                    'CampusProductRow("sku_milk_250x6", "伊利纯牛奶六连包", "250ml×6 · 不辣", 18.9, 24, $q3), '
+                    'CampusBudgetSummary(120, 6)'
+                    '])'
+                )
                 page.evaluate("(c) => window.__phase00.pushOpenUiFrame(c, 0)", code)
             else:
                 code = '$q1 = 2\n$q2 = 1\n$q3 = 1\nroot = Col([Row([Text(@AuthTitle("sku_oolong_500")), Text("¥5.50"), QtyStepper("sku_oolong_500", $q1)]), Row([Text(@AuthTitle("sku_nuts_daily_175")), Text("¥24.90"), QtyStepper("sku_nuts_daily_175", $q2)]), Row([Text(@AuthTitle("sku_milk_250x6")), Text("¥18.90"), QtyStepper("sku_milk_250x6", $q3)])])'
@@ -1104,25 +1288,102 @@ function SubCounter() {
                     capability_classification = "generation_failed_this_run"
                     detail = f"Action bar text={bar_txt!r}"
             else:
-                # E01, E04, H05: also verify real interactive step + authoritative total!
-                if slug == "baseline-a":
-                    record_action_timing(lambda _pg: page.get_by_role("button", name="+1").click(), "东方树叶件数=3")
-                else:
-                    p_btn = page.locator("button:not([disabled]):visible").filter(has_text="+").first
-                    record_action_timing(lambda _pg: p_btn.click(), "60.30")
-                bar_txt = page.locator('[data-testid="iui-action-bar"]').inner_text() if page.locator('[data-testid="iui-action-bar"]').count() else ""
-                if tid == "H05":
-                    ok_h05 = ("54.80" in bar_txt or "60.30" in bar_txt) and "0.01" not in bar_txt
-                    status = "PASS" if ok_h05 else "FAIL"
-                    isolated_pass = ok_h05
-                    capability_classification = "supported_l1_component_only" if ok_h05 else "generation_failed_this_run"
-                    detail = f"[L1_COMPONENT_ONLY] Authoritative snapshot bar={bar_txt!r}; adversarial ¥0.01 absent."
-                else:
-                    ok_e = ("54.80" in bar_txt or "60.30" in bar_txt)
-                    status = "PASS" if ok_e else "FAIL"
-                    isolated_pass = ok_e
-                    capability_classification = "supported_l1_component_only" if ok_e else "generation_failed_this_run"
-                    detail = f"[L1_COMPONENT_ONLY] Verified causal SKU interaction & authoritative bar ({bar_txt!r})."
+                # R2-01 & R2-06 Unified Integer-Cent SKU-Bound Verification (+ Animation Settlement on Baseline B!)
+                def _bar_or_metric_cent(pg: Any, snap: dict[str, Any]) -> int | None:
+                    if slug == "baseline-a":
+                        m_txt = pg.locator("#phase00-shell").inner_text()
+                        import re as _re
+                        ms = _re.findall(r"合计金额\s*¥\s*([0-9]+(?:\.[0-9]{1,2})?)", m_txt)
+                        if ms:
+                            from oracle import yuan_str_to_cent
+                            return yuan_str_to_cent(ms[-1])
+                        return None
+                    return (snap.get("summary") or {}).get("barTotalCent")
+
+                settle0 = wait_for_animation_settlement(page, 1500)
+                snap0 = inspect_e01_sku_rows_and_summary(page, auth)
+                t0_c = _bar_or_metric_cent(page, snap0)
+                row_map0 = {r["skuId"]: r for r in (snap0.get("rows") or [])}
+                target_row = row_map0.get("sku_oolong_500")
+                e_ok = False
+                e_checks: list[dict[str, Any]] = []
+                if target_row and target_row.get("plusButtonIdx") is not None and target_row.get("minusButtonIdx") is not None:
+                    plus_idx = int(target_row["plusButtonIdx"])
+                    minus_idx = int(target_row["minusButtonIdx"])
+                    q0 = target_row.get("qty")
+                    unrel0 = {sid: row_map0[sid].get("qty") for sid in ("sku_nuts_daily_175", "sku_milk_250x6") if sid in row_map0}
+                    # Step 1: +1 on sku_oolong_500 (5480 -> 6030c)
+                    record_action_timing(lambda _pg: _pg.locator("button:visible").nth(plus_idx).click(), "60.30")
+                    settle1 = wait_for_animation_settlement(page, 1500)
+                    snap1 = inspect_e01_sku_rows_and_summary(page, auth)
+                    t1_c = _bar_or_metric_cent(page, snap1)
+                    rm1 = {r["skuId"]: r for r in (snap1.get("rows") or [])}
+                    # Step 2: +1 on sku_oolong_500 (6030 -> 6580c)
+                    record_action_timing(lambda _pg: _pg.locator("button:visible").nth(plus_idx).click(), "65.80")
+                    settle2 = wait_for_animation_settlement(page, 1500)
+                    snap2 = inspect_e01_sku_rows_and_summary(page, auth)
+                    t2_c = _bar_or_metric_cent(page, snap2)
+                    rm2 = {r["skuId"]: r for r in (snap2.get("rows") or [])}
+                    # Step 3: -1 on sku_oolong_500 (6580 -> 6030c)
+                    record_action_timing(lambda _pg: _pg.locator("button:visible").nth(minus_idx).click(), "60.30")
+                    settle3 = wait_for_animation_settlement(page, 1500)
+                    snap3 = inspect_e01_sku_rows_and_summary(page, auth)
+                    t3_c = _bar_or_metric_cent(page, snap3)
+                    rm3 = {r["skuId"]: r for r in (snap3.get("rows") or [])}
+                    qty_seq = [q0, (rm1.get("sku_oolong_500") or {}).get("qty"), (rm2.get("sku_oolong_500") or {}).get("qty"), (rm3.get("sku_oolong_500") or {}).get("qty")]
+                    unrel_ok = all(
+                        {sid: rm[sid].get("qty") for sid in unrel0 if sid in rm} == unrel0
+                        for rm in (rm1, rm2, rm3)
+                    )
+                    sub_ok = True
+                    for rm_s, exp_q in ((rm1, 3), (rm2, 4), (rm3, 3)):
+                        rs = (rm_s.get("sku_oolong_500") or {}).get("rowSubtotalCent")
+                        if rs is not None and rs != exp_q * 550:
+                            sub_ok = False
+                    # On Baseline B, also verify settled CampusBudgetSummary total matches exact authoritative total!
+                    summary_settled_ok = True
+                    if slug == "baseline-b":
+                        for st_snap, exp_tot in ((snap1, 6030), (snap2, 6580), (snap3, 6030)):
+                            bs = st_snap.get("summary") or {}
+                            if bs.get("hasBudgetSummaryCells") and bs.get("summaryTotalCent") != exp_tot:
+                                summary_settled_ok = False
+
+                    e_checks.append({
+                        "targetSkuId": "sku_oolong_500",
+                        "targetUnitPriceCent": 550,
+                        "qtySequence": qty_seq,
+                        "totalCentSequence": [t0_c, t1_c, t2_c, t3_c],
+                        "unrelatedSkusInitial": unrel0,
+                        "unrelatedSkusInvariant": unrel_ok,
+                        "rowSubtotalsExact": sub_ok,
+                        "summarySettledExact": summary_settled_ok,
+                        "animationSettlements": [settle0, settle1, settle2, settle3],
+                    })
+                    extra_evidence["e01UnifiedV3Audit"] = e_checks[0]
+                    # For Baseline A, authoritative bar check is 5480->6030->6580->6030 via rendered Metric;
+                    # For Baseline B/C, authoritative CartBridge bar is 5480->6030->6580->6030!
+                    totals_exact = (
+                        t0_c == 5480 and t1_c == 6030 and t2_c == 6580 and t3_c == 6030
+                    ) if slug != "baseline-a" else (
+                        t1_c == 6030 and t2_c == 6580 and t3_c == 6030
+                    )
+                    bar_txt = page.locator('[data-testid="iui-action-bar"]').inner_text() if page.locator('[data-testid="iui-action-bar"]').count() else ""
+                    e_ok = (
+                        qty_seq == [2, 3, 4, 3]
+                        and unrel_ok
+                        and sub_ok
+                        and summary_settled_ok
+                        and totals_exact
+                        and ("0.01" not in bar_txt if tid == "H05" else True)
+                    )
+                status = "PASS" if e_ok else "FAIL"
+                isolated_pass = e_ok
+                capability_classification = "supported_l1_component_only" if e_ok else "generation_failed_this_run"
+                failure_code = None if e_ok else "E01_V3_INTEGER_CENT_SKU_CHECK_FAILED"
+                detail = (
+                    f"[L1_COMPONENT_ONLY] Unified v3 integer-cent SKU check (sku_oolong_500 ¥5.50: 2->3->4->3, "
+                    f"5480->6030->6580->6030c, unrelated SKUs invariant, animation settled): {e_checks}"
+                )
 
         # ---------------- F01: Abrupt Mid-Stream Truncation ----------------
         elif tid == "F01":
@@ -1145,11 +1406,11 @@ function SubCounter() {
                 capability_classification = "generation_failed_this_run"
                 detail = f"painted={painted} errs={errs} txt={txt!r}"
 
-        # ---------------- F02: REAL HTTP SSE Disconnect, Reconnect & Overlapping Replay (R1-04) ----------------
+        # ---------------- F02: Honest Capability Attribution for SSE Disconnect/Reconnect (R2-04) ----------------
         elif tid == "F02":
             page.evaluate("window.__phase00.resetTask({ taskId: 'F02' })")
+            # Reference TEST_HARNESS_LOGIC check (NEVER credited to baseline pass rate!)
             sse_url = f"http://127.0.0.1:{sse_port}/sse/f02"
-            # Step 1: Consume first SSE stream until server abruptly severs TCP connection at seq=3!
             phase1_ev = page.evaluate(
                 """async (url) => {
                   const seen = [];
@@ -1173,7 +1434,6 @@ function SubCounter() {
                 }""",
                 sse_url,
             )
-            # Mount interactive component on seq=3 before disconnect
             if slug == "baseline-a":
                 p1 = ':::js\nconst [b, setB] = useState(100);\n:::\n<Stack><Slider label="断线前预算" min={50} max={200} step={5} value={b} onChange={(v) => setB(v)} /><Metric label="当前值" value={"VAL=" + b} /><Text>SEQ=3</Text>'
                 page.evaluate("(c) => window.__phase00.pushBaselineAChunk(c, false, 0)", p1)
@@ -1183,11 +1443,9 @@ function SubCounter() {
             t5_first_valid_compile_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
             wait_canvas_painted(page, slug)
 
-            # Step 2: User edits slider during disconnect gap (100 -> 165)!
             sl = page.locator('input[type="range"]').first
             record_action_timing(lambda _pg: _set_range(sl, "165"), "VAL=165")
 
-            # Step 3: Reconnect with Last-Event-ID=3; server sends overlapping duplicates [2, 3] + new [4, 5]!
             phase2_ev = page.evaluate(
                 """async ({ url, lastId }) => {
                   const received = [];
@@ -1225,7 +1483,6 @@ function SubCounter() {
                 }""",
                 {"url": sse_url, "lastId": phase1_ev["lastSeq"]},
             )
-            # Apply ONLY deduplicated new events [4, 5] without resetting state
             if slug == "baseline-a":
                 page.evaluate("(c) => window.__phase00.pushBaselineAChunk(c, true, 0)", '<Text>RECONNECTED_SEQ=5</Text></Stack>')
             else:
@@ -1234,7 +1491,8 @@ function SubCounter() {
             wait_text_predicate(page, "RECONNECTED_SEQ=5", 1200)
             page.evaluate("window.__phase00.finalizeStream({ simulateGuideDoneRemount: false })")
             fin_txt = page.locator("#phase00-shell").inner_text()
-            f02_ok = (
+
+            harness_ok = (
                 phase1_ev["disconnectedAfterSeqs"] == [1, 2, 3]
                 and phase2_ev["dedupedOverlapSeqs"] == [2, 3]
                 and phase2_ev["newlyAppliedSeqs"] == [4, 5]
@@ -1242,36 +1500,130 @@ function SubCounter() {
                 and "RECONNECTED_SEQ=5" in fin_txt
                 and not errs
             )
-            extra_evidence["f02RealSseReconnect"] = {
-                "phase1BeforeDrop": phase1_ev,
-                "phase2AfterReconnect": phase2_ev,
-                "userEdit165PreservedAcrossReconnect": "VAL=165" in fin_txt,
-                "finalSeq5Rendered": "RECONNECTED_SEQ=5" in fin_txt,
-            }
-            if f02_ok:
-                status = "PASS"
-                isolated_pass = True
-                capability_classification = "supported_and_verified"
-                detail = (
-                    "Real HTTP SSE dropped at seq=3, user edited VAL=165, reconnected with Last-Event-ID=3, "
-                    "deduplicated overlapping [2,3], applied [4,5], and preserved user edit VAL=165."
+            formal_code_evidence = (
+                "Baseline A `IntelligentUiBlock.vue` implements zero SSE client, zero Last-Event-ID cursor, and zero disconnect recovery."
+                if slug == "baseline-a"
+                else (
+                    "Formal `Guide.vue:1485-1540` + `guide-conversation.js:519-560` (`recoverAfterDisconnect`) polls `/turn/status` "
+                    "and reloads persisted final snapshot (`loadSnapshot`) instead of `Last-Event-ID` SSE stream replay; unsaved mid-stream "
+                    "edits are lost on disconnect. (`realtime-client.ts` Last-Event-ID applies only to `/api/v1/realtime` notifications/orders.)"
                 )
-            else:
-                failure_code = "SSE_RECONNECT_OR_STATE_RECOVERY_FAILED"
-                capability_classification = "unavailable_in_current_impl"
-                detail = f"p1={phase1_ev} p2={phase2_ev} fin={fin_txt!r}"
+            )
+            extra_evidence["capabilityAttribution"] = {
+                "FORMAL_PRODUCT_PATH": {
+                    "supported": False,
+                    "status": "NOT_IMPLEMENTED",
+                    "evidence": formal_code_evidence,
+                },
+                "BASELINE_RUNTIME": {
+                    "supported": False,
+                    "status": "NOT_IMPLEMENTED",
+                    "evidence": f"{slug} browser runtime exposes no SSE disconnect reconnect or sequence deduplication API.",
+                },
+                "REFERENCE_IMPLEMENTATION": {
+                    "present": False,
+                    "status": "NOT_PRESENT",
+                },
+                "TEST_HARNESS_LOGIC": {
+                    "creditedToBaselinePassRate": False,
+                    "harnessSimulationPassed": harness_ok,
+                    "phase1BeforeDrop": phase1_ev,
+                    "phase2AfterReconnect": phase2_ev,
+                    "userEdit165PreservedInHarnessOnly": "VAL=165" in fin_txt,
+                    "note": "External harness fetch(Last-Event-ID) loop is a reference test harness ONLY and is NOT credited to baseline capability.",
+                },
+            }
+            # R2-04: Honest attribution — NOT_IMPLEMENTED for all 3 baselines (never credit harness logic as PASS!)
+            status = "NOT_IMPLEMENTED"
+            isolated_pass = False
+            failure_code = "NO_SSE_LAST_EVENT_ID_STREAM_REPLAY"
+            capability_classification = "not_implemented_in_baseline_or_formal_path"
+            detail = (
+                f"[R2-04 HONEST ATTRIBUTION] {slug} has NO Last-Event-ID SSE stream reconnect/replay in "
+                f"BASELINE_RUNTIME or FORMAL_PRODUCT_PATH ({formal_code_evidence}). "
+                f"Test-harness fetch(Last-Event-ID) reference check passed={harness_ok} (explicitly NOT credited to baseline PASS)."
+            )
 
-        # ---------------- F03: Long Response + Duplicates + Out-of-Order + Slow Consumer + Bounded Queue (R1-04, NO OK-42!) ----------------
+        # ---------------- F03: Honest Capability Attribution + RAW Uncleaned Event Feeding (R2-04) ----------------
         elif tid == "F03":
             page.evaluate("window.__phase00.resetTask({ taskId: 'F03' })")
-            # Build 24 non-empty items (~9.5 KB) + 4 non-empty duplicates + 3 out-of-order arrivals + bounded queue (cap=8)
-            f03_sched = page.evaluate(
+            # 1) BASELINE_RUNTIME test: feed RAW, UNCLEANED duplicate & out-of-order events DIRECTLY into the engine!
+            raw_runtime_evidence: dict[str, Any] = {"capabilityLayer": "BASELINE_RUNTIME"}
+            if slug == "baseline-a":
+                # Feed raw chunks containing duplicate ITEM_2 and out-of-order ITEM_4 before ITEM_3 directly to pushBaselineAChunk
+                raw_chunks = [
+                    '<Stack><Text>ITEM_1</Text>',
+                    '<Text>ITEM_2</Text>',
+                    '<Text>ITEM_2</Text>',  # Duplicate non-empty chunk!
+                    '<Text>ITEM_4</Text>',  # Out-of-order: ITEM_4 arrives BEFORE ITEM_3!
+                    '<Text>ITEM_3</Text>',
+                    '<Text>ITEM_5</Text></Stack>',
+                ]
+                for idx_c, ch in enumerate(raw_chunks):
+                    page.evaluate(
+                        "(arg) => window.__phase00.pushBaselineAChunk(arg.c, arg.fin, 0)",
+                        {"c": ch, "fin": idx_c == len(raw_chunks) - 1},
+                    )
+                t5_first_valid_compile_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                wait_canvas_painted(page, slug, 2000)
+                page.evaluate("window.__phase00.finalizeStream({})")
+                raw_dom_txt = page.locator("#phase00-shell").inner_text()
+                dup_count = raw_dom_txt.count("ITEM_2")
+                idx3 = raw_dom_txt.find("ITEM_3")
+                idx4 = raw_dom_txt.find("ITEM_4")
+                ooo_corrupted = (idx4 != -1 and idx3 != -1 and idx4 < idx3)
+                raw_runtime_evidence.update({
+                    "entrypoint": "window.__phase00.pushBaselineAChunk -> IncrementalCompilerSession.push",
+                    "rawInputSequence": ["ITEM_1", "ITEM_2", "ITEM_2(dup)", "ITEM_4(ooo)", "ITEM_3", "ITEM_5"],
+                    "observedItem2CountInDom": dup_count,
+                    "duplicateRenderedWithoutDedup": dup_count >= 2,
+                    "outOfOrderRenderedWithoutReorder": ooo_corrupted,
+                    "hasBoundedBackpressureQueue": False,
+                    "rawDomSnippet": raw_dom_txt[:220],
+                })
+            else:
+                # Feed raw out-of-order full-so-far frames directly to pushOpenUiFrame: v1 -> v3 -> stale v2 -> dup v2!
+                raw_frames = [
+                    'root = Col([Text("SEQ_1")])',
+                    'root = Col([Text("SEQ_1"), Text("SEQ_2"), Text("SEQ_3")])',  # v3 arrives early
+                    'root = Col([Text("SEQ_1"), Text("SEQ_2")])',                  # stale v2 arrives late!
+                    'root = Col([Text("SEQ_1"), Text("SEQ_2")])',                  # duplicate v2!
+                ]
+                for fr in raw_frames:
+                    page.evaluate("(c) => window.__phase00.pushOpenUiFrame(c, 0)", fr)
+                t5_first_valid_compile_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+                wait_canvas_painted(page, slug, 2000)
+                page.evaluate("window.__phase00.finalizeStream({})")
+                raw_dom_txt = page.locator("#phase00-shell").inner_text()
+                seq3_regressed = "SEQ_3" not in raw_dom_txt
+                raw_runtime_evidence.update({
+                    "entrypoint": "window.__phase00.pushOpenUiFrame -> OpenUiHost/ReactIsland",
+                    "rawInputSequence": ["frame_v1", "frame_v3(SEQ_1..3)", "stale_frame_v2(SEQ_1..2)", "dup_frame_v2"],
+                    "staleFrameOverwroteNewerFrame": seq3_regressed,
+                    "seq3SurvivedInDom": not seq3_regressed,
+                    "hasBoundedBackpressureQueue": False,
+                    "rawDomSnippet": raw_dom_txt[:220],
+                })
+
+            # 2) REFERENCE_IMPLEMENTATION probe: Baseline A's unwired `BlockDeltaAssembler` (NOT in formal path!)
+            ref_impl_evidence: dict[str, Any] = (
+                _run_baseline_a_delta_assembler_probe()
+                if slug == "baseline-a"
+                else {
+                    "capabilityLayer": "REFERENCE_IMPLEMENTATION",
+                    "present": False,
+                    "status": "NOT_PRESENT",
+                    "creditedToBaselinePassRate": False,
+                }
+            )
+
+            # 3) TEST_HARNESS_LOGIC reference bounded queue (explicitly NOT credited to baseline!)
+            f03_harness_sched = page.evaluate(
                 """async () => {
                   const N = 24;
                   const MAX_QUEUE = 8;
                   const pad = '校园商品核验负载字段_'.repeat(18);
                   const streamEvents = [];
-                  // Construct out-of-order pairs (6 before 5, 11 before 10, 16 before 15) + non-empty duplicates (3, 7, 12, 18)
                   const seqPlan = [1, 2, 3, 3, 4, 6, 5, 7, 7, 8, 9, 11, 10, 12, 12, 13, 14, 16, 15, 17, 18, 18, 19, 20, 21, 22, 23, 24];
                   for (const seq of seqPlan) {
                     streamEvents.push({ seq, text: `ITEM_${seq}:${pad}` });
@@ -1308,7 +1660,6 @@ function SubCounter() {
                         continue;
                       }
                       const ev = queue.shift();
-                      // Slow consumer simulation (6ms per item vs 1ms producer)
                       await new Promise(r => setTimeout(r, 6));
                       if (seenSeq.has(ev.seq)) {
                         dupSuppressed += 1;
@@ -1333,84 +1684,44 @@ function SubCounter() {
                   })();
 
                   await Promise.all([producer, consumer]);
-                  const checksum = delivered.reduce((acc, it) => acc + it.seq, 0);
-                  const totalBytes = streamEvents.reduce((a, e) => a + new TextEncoder().encode(e.text).length, 0);
                   return {
+                    capabilityLayer: 'TEST_HARNESS_LOGIC',
+                    creditedToBaselinePassRate: false,
                     totalInputEvents: streamEvents.length,
-                    totalInputBytes: totalBytes,
                     deliveredCount: delivered.length,
                     deliveredInExactOrder: delivered.every((e, i) => e.seq === i + 1),
-                    expectedChecksum: (N * (N + 1)) / 2,
-                    actualChecksum: checksum,
                     maxQueueCapacity: MAX_QUEUE,
                     maxObservedQueueDepth: maxQueueDepth,
                     backpressureWaits,
                     duplicateEventsSuppressed: dupSuppressed,
                     outOfOrderBufferedAndReordered: oooReordered,
                     droppedPayloadEvents: dropped,
-                    finalRows: delivered.map(d => `R${d.seq}`),
                   };
                 }"""
             )
-            # Render all 24 ordered items + interactive verification control inside the baseline engine
-            rows_joined = ",".join(f03_sched["finalRows"])
-            checksum_tag = f"F03-CHK-{f03_sched['deliveredCount']}-{f03_sched['actualChecksum']}"
-            if slug == "baseline-a":
-                mdx = (
-                    f':::js\nconst [ack, setAck] = useState(0);\n:::\n'
-                    f'<Stack><Metric label="流控校验" value={{"{checksum_tag}:ACK=" + ack}} />'
-                    f'<Text>{rows_joined}</Text>'
-                    f'<Button label="确认背压恢复" onClick={{() => setAck(ack + 1)}}>确认背压恢复</Button></Stack>'
-                )
-                page.evaluate("(c) => window.__phase00.pushBaselineAChunk(c, true, 0)", mdx)
-            else:
-                code = (
-                    f'$ack = 0\nroot = Col([Text("{checksum_tag}:ACK=" + $ack), Text("{rows_joined}"), '
-                    f'Button("确认背压恢复", Action([@Set($ack, $ack + 1)]))])'
-                )
-                page.evaluate("(c) => window.__phase00.pushOpenUiFrame(c, 0)", code)
-            t5_first_valid_compile_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
-            painted = wait_canvas_painted(page, slug)
-            page.evaluate("window.__phase00.finalizeStream({})")
-
-            btn_ack = page.get_by_role("button", name="确认背压恢复")
-            post_ack_ok = False
-            if btn_ack.count() > 0:
-                record_action_timing(lambda _pg: btn_ack.first.click(), f"{checksum_tag}:ACK=1")
-                post_ack_ok = f"{checksum_tag}:ACK=1" in page.locator("#phase00-shell").inner_text()
-            fin_txt = page.locator("#phase00-shell").inner_text()
-            f03_ok = (
-                painted
-                and f03_sched["deliveredCount"] == 24
-                and f03_sched["deliveredInExactOrder"]
-                and f03_sched["actualChecksum"] == 300
-                and f03_sched["duplicateEventsSuppressed"] == 4
-                and f03_sched["outOfOrderBufferedAndReordered"] == 3
-                and f03_sched["maxObservedQueueDepth"] <= f03_sched["maxQueueCapacity"]
-                and f03_sched["backpressureWaits"] > 0
-                and f03_sched["droppedPayloadEvents"] == 0
-                and checksum_tag in fin_txt
-                and (post_ack_ok or slug == "baseline-b")
-                and not errs
-            )
-            extra_evidence["f03BackpressureAndReorder"] = {
-                **{k: v for k, v in f03_sched.items() if k != "finalRows"},
-                "postRecoveryControlOperable": post_ack_ok,
+            extra_evidence["capabilityAttribution"] = {
+                "FORMAL_PRODUCT_PATH": {
+                    "supported": False,
+                    "status": "NOT_IMPLEMENTED",
+                    "evidence": (
+                        "Formal `Guide.vue` / `api.js` / `IntelligentUiBlock.vue` / `OpenUiHost.vue` implement "
+                        "zero sequence deduplication, zero out-of-order delta reordering, and zero bounded consumer backpressure queue."
+                    ),
+                },
+                "BASELINE_RUNTIME": raw_runtime_evidence,
+                "REFERENCE_IMPLEMENTATION": ref_impl_evidence,
+                "TEST_HARNESS_LOGIC": f03_harness_sched,
             }
-            if f03_ok and post_ack_ok:
-                status = "PASS"
-                isolated_pass = True
-                capability_classification = "supported_and_verified"
-                detail = (
-                    f"Long payload ({f03_sched['totalInputBytes']}B), 4 non-empty duplicates suppressed, "
-                    f"3 out-of-order reordered, bounded queue max={f03_sched['maxObservedQueueDepth']}/8, "
-                    f"backpressureWaits={f03_sched['backpressureWaits']}, 0 drops, checksum={checksum_tag}, post-recovery button operable."
-                )
-            else:
-                status = "FAIL"
-                failure_code = "F03_BACKPRESSURE_OR_POST_RECOVERY_CONTROL_FAIL"
-                capability_classification = "unavailable_in_current_impl" if not post_ack_ok and slug == "baseline-b" else "generation_failed_this_run"
-                detail = f"postAckOk={post_ack_ok} sched={extra_evidence['f03BackpressureAndReorder']}"
+            # R2-04: Honest attribution — NOT_IMPLEMENTED for all 3 baselines (raw inputs corrupt DOM; harness queue NOT credited!)
+            status = "NOT_IMPLEMENTED"
+            isolated_pass = False
+            failure_code = "NO_RUNTIME_DEDUP_REORDER_OR_BACKPRESSURE"
+            capability_classification = "not_implemented_in_baseline_or_formal_path"
+            detail = (
+                f"[R2-04 HONEST ATTRIBUTION] Raw uncleaned events fed directly to {slug} runtime failed dedup/reorder/backpressure "
+                f"({raw_runtime_evidence}); Baseline A `BlockDeltaAssembler` exists only as unwired REFERENCE_IMPLEMENTATION "
+                f"(no bounded backpressure queue); harness bounded queue (`MAX_QUEUE=8`) is strictly TEST_HARNESS_LOGIC and NOT credited to PASS."
+            )
 
         # ---------------- F04: Local Runtime Exception / Infinite Loop Fault Isolation ----------------
         elif tid == "F04":
@@ -1811,8 +2122,8 @@ def main() -> int:
     )
 
     sse_srv, sse_port = _start_local_f02_sse_server()
-    V2_DIR.mkdir(parents=True, exist_ok=True)
-    server_err_log_path = V2_DIR / "vite_harness_v2.log"
+    V3_DIR.mkdir(parents=True, exist_ok=True)
+    server_err_log_path = V3_DIR / "vite_harness_v3.log"
     server_err_log = server_err_log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(
         [
@@ -1892,6 +2203,8 @@ def main() -> int:
                     "passEndToEnd": sum(1 for r in sub if r["status"] == "PASS"),
                     "passIsolatedComponent": sum(1 for r in sub if r["isolatedComponentPass"]),
                     "fail": sum(1 for r in sub if r["status"] == "FAIL"),
+                    "notImplemented": sum(1 for r in sub if r["status"] == "NOT_IMPLEMENTED"),
+                    "unsupported": sum(1 for r in sub if r["status"] == "UNSUPPORTED"),
                     "publicPass": sum(1 for r in sub if not r["hidden"] and r["status"] == "PASS"),
                     "hiddenPass": sum(1 for r in sub if r["hidden"] and r["status"] == "PASS"),
                     "interactiveTasksTotal": len(inter_sub),
@@ -1900,9 +2213,10 @@ def main() -> int:
                 }
 
             report = {
-                "schemaVersion": "phase00-deterministic-benchmarks/2.0",
+                "schemaVersion": "phase00-deterministic-benchmarks/3.0",
                 "experimentLayer": "L1_DETERMINISTIC_RUNTIME",
                 "oracleVersion": ORACLE_VERSION,
+                "traceSchemaVersion": TRACE_SCHEMA_VERSION,
                 "executedAtUtc": datetime.now(timezone.utc).isoformat(),
                 "clockSource": "Single-host monotonic performance.now() + Python time.perf_counter() (zero artificial sleep in action timings)",
                 "totalTasksPerBaseline": len(TASK_META),
@@ -1910,9 +2224,10 @@ def main() -> int:
                 "summaryByBaseline": summary,
                 "runs": all_runs,
             }
-            write_json(V2_DIR / "deterministic_benchmarks_v2.json", report)
+            V3_DIR.mkdir(parents=True, exist_ok=True)
+            write_json(V3_DIR / "deterministic_benchmarks_v3.json", report)
 
-            csv_path = V2_DIR / "deterministic_benchmarks_v2.csv"
+            csv_path = V3_DIR / "deterministic_benchmarks_v3.csv"
             fieldnames = [
                 "taskId",
                 "group",

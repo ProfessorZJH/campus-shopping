@@ -44,9 +44,10 @@ from common import (
 )
 
 V2_DIR = RESULTS_DIR / "v2"
+V3_DIR = RESULTS_DIR / "v3"
 RAW_CAPTURES_DIR = V2_DIR / "raw_captures"
 SAMPLE67_RAW_PATH = RAW_CAPTURES_DIR / "sample67_raw.json"
-SAMPLE67_REPORT_PATH = V2_DIR / "sample67_reproduction.json"
+SAMPLE67_REPORT_PATH = V3_DIR / "sample67_reproduction_v3.json"
 
 
 def analyze_openui_syntax_metrics(text: str) -> dict[str, Any]:
@@ -229,17 +230,20 @@ def run_child_with_os_watchdog(
     payload: dict[str, Any],
     timeout_sec: float,
 ) -> dict[str, Any]:
-    """Run an isolated worker subprocess governed by an external OS-level watchdog."""
+    """Run an isolated worker subprocess governed by an external OS-level watchdog + flushed checkpoints."""
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".json", encoding="utf-8", delete=False
     ) as tf_in, tempfile.NamedTemporaryFile(
         mode="w", suffix=".json", encoding="utf-8", delete=False
-    ) as tf_out:
+    ) as tf_out, tempfile.NamedTemporaryFile(
+        mode="w", suffix=".jsonl", encoding="utf-8", delete=False
+    ) as tf_ckpt:
         in_path = Path(tf_in.name)
         out_path = Path(tf_out.name)
+        ckpt_path = Path(tf_ckpt.name)
         json.dump(payload, tf_in, ensure_ascii=False)
 
-    full_cmd = cmd + ["--in", str(in_path), "--out", str(out_path)]
+    full_cmd = cmd + ["--in", str(in_path), "--out", str(out_path), "--checkpoint", str(ckpt_path)]
     t0 = time.perf_counter()
     peak_rss_mb: float | None = None
     timed_out = False
@@ -281,12 +285,27 @@ def run_child_with_os_watchdog(
                     result_data = json.loads(raw_out)
                 except Exception:
                     result_data = {"parseError": raw_out[:300]}
+        checkpoints: list[dict[str, Any]] = []
+        if ckpt_path.exists():
+            for ln in ckpt_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.strip():
+                    try:
+                        checkpoints.append(json.loads(ln))
+                    except Exception:
+                        pass
+        last_ckpt = checkpoints[-1]["stage"] if checkpoints else None
+        stalled_stage: str | None = None
+        if timed_out and checkpoints:
+            stalled_stage = checkpoints[-1].get("inFlightStage") or last_ckpt
         return {
             "watchdogTimeoutSec": timeout_sec,
             "timedOutByWatchdog": timed_out,
             "exitCode": proc.returncode,
             "wallClockMs": elapsed_ms,
             "peakProcessTreeRssMb": peak_rss_mb,
+            "stageCheckpoints": checkpoints,
+            "lastCompletedCheckpoint": last_ckpt,
+            "stalledDuringStage": stalled_stage,
             "workerResult": result_data,
             "stdoutTail": (stdout_txt or "")[-400:],
             "stderrTail": (stderr_txt or "")[-400:],
@@ -296,12 +315,17 @@ def run_child_with_os_watchdog(
         try:
             in_path.unlink(missing_ok=True)
             out_path.unlink(missing_ok=True)
+            ckpt_path.unlink(missing_ok=True)
         except OSError:
             pass
 
 
-def _run_browser_worker_mode(in_file: Path, out_file: Path) -> int:
-    """Child process entrypoint: isolated Chromium evaluation of a single Sample #67 payload."""
+def _run_browser_worker_mode(
+    in_file: Path,
+    out_file: Path,
+    checkpoint_file: Path | None = None,
+) -> int:
+    """Child process entrypoint: isolated Chromium evaluation with fsync'd stage checkpoints (R2-07)."""
     from playwright.sync_api import sync_playwright
 
     cfg = json.loads(in_file.read_text(encoding="utf-8"))
@@ -316,9 +340,34 @@ def _run_browser_worker_mode(in_file: Path, out_file: Path) -> int:
     console_errors: list[str] = []
     crashed = False
     t_start = time.perf_counter()
+    ckpt_seq = 0
+
+    def _emit_ckpt(stage: str, *, in_flight: str | None = None, extra: dict[str, Any] | None = None) -> None:
+        nonlocal ckpt_seq
+        if checkpoint_file is None:
+            return
+        ckpt_seq += 1
+        rec = {
+            "seq": ckpt_seq,
+            "stage": stage,
+            "inFlightStage": in_flight,
+            "elapsedMs": round((time.perf_counter() - t_start) * 1000.0, 2),
+            "utc": datetime.now(timezone.utc).isoformat(),
+            **(extra or {}),
+        }
+        with checkpoint_file.open("a", encoding="utf-8") as cfh:
+            cfh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            cfh.flush()
+            try:
+                os.fsync(cfh.fileno())
+            except OSError:
+                pass
+
+    _emit_ckpt("00_worker_started", in_flight="launching_chromium", extra={"mode": mode, "frameCount": len(frames)})
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True, args=["--enable-precise-memory-info"])
+        _emit_ckpt("01_browser_launched", in_flight="loading_page")
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         page.set_default_timeout(12000)
         page.on("pageerror", lambda e: page_errors.append(str(e)[:400]))
@@ -326,7 +375,6 @@ def _run_browser_worker_mode(in_file: Path, out_file: Path) -> int:
             "console",
             lambda m: console_errors.append(m.text[:300]) if m.type == "error" else None,
         )
-        page.on("crash", lambda: globals().__setitem__("_unused_crash", True))
 
         def _mark_crash() -> None:
             nonlocal crashed
@@ -334,22 +382,55 @@ def _run_browser_worker_mode(in_file: Path, out_file: Path) -> int:
 
         page.on("crash", _mark_crash)
         page.goto(url, wait_until="load", timeout=15000)
+        _emit_ckpt("02_page_loaded", in_flight="waiting_host_ready", extra={"url": url})
         page.wait_for_function("() => Boolean(window.__phase00 && window.__phase00.ready)", timeout=10000)
+        _emit_ckpt("03_host_ready", in_flight="resetting_task")
 
         page.evaluate(
             "(arg) => window.__phase00.resetTask({ taskId: arg.tid, authority: arg.auth, displayItems: arg.items, budgetMaxCent: 12000 })",
             {"tid": f"sample67_{mode}", "auth": authority, "items": display_items},
+        )
+        _emit_ckpt(
+            "04_raw_payload_received",
+            in_flight="preparing_frames",
+            extra={
+                "frameCount": len(frames),
+                "firstFrameChars": len(frames[0]) if frames else 0,
+                "lastFrameChars": len(frames[-1]) if frames else 0,
+                "finalCodeChars": len(final_code) if final_code is not None else 0,
+            },
         )
 
         frames_pushed = 0
         frame_push_ms: list[float] = []
         render_exc: str | None = None
         try:
-            for code_str in frames:
+            for f_idx, code_str in enumerate(frames):
+                _emit_ckpt(
+                    f"05_parse_and_render_push_started_frame_{f_idx}",
+                    in_flight=f"browser_pushOpenUiFrame_parse_and_render_frame_{f_idx}",
+                    extra={
+                        "frameIndex": f_idx,
+                        "chars": len(code_str),
+                        "utf8Bytes": len(code_str.encode("utf-8")),
+                        "note": "Inside frozen Baseline C OpenUiHost/reactIsland, @openuidev/react-lang runs parse+render inside the same synchronous browser render cycle.",
+                    },
+                )
                 tf0 = time.perf_counter()
                 page.evaluate("(c) => window.__phase00.pushOpenUiFrame(c, 0)", code_str)
-                frame_push_ms.append(round((time.perf_counter() - tf0) * 1000.0, 2))
+                dt_ms = round((time.perf_counter() - tf0) * 1000.0, 2)
+                frame_push_ms.append(dt_ms)
                 frames_pushed += 1
+                _emit_ckpt(
+                    f"06_parse_and_render_push_completed_frame_{f_idx}",
+                    in_flight="next_frame_or_finalize",
+                    extra={"frameIndex": f_idx, "pushMs": dt_ms},
+                )
+            _emit_ckpt(
+                "07_finalize_started",
+                in_flight="browser_finalizeStream_parse_and_render",
+                extra={"hasFinalCode": final_code is not None, "finalCodeChars": len(final_code or "")},
+            )
             if final_code is not None:
                 page.evaluate(
                     "(fin) => window.__phase00.finalizeStream({ finalOpenUi: fin })",
@@ -357,8 +438,11 @@ def _run_browser_worker_mode(in_file: Path, out_file: Path) -> int:
                 )
             else:
                 page.evaluate("() => window.__phase00.finalizeStream({})")
+            _emit_ckpt("08_finalize_completed", in_flight="waiting_raf_paint")
             page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+            _emit_ckpt("09_raf_paint_completed", in_flight="collecting_metrics_call")
             metrics = page.evaluate("() => window.__phase00.collectMetrics()")
+            _emit_ckpt("09b_collect_metrics_completed", in_flight="walking_dom_info")
             dom_info = page.evaluate(
                 """() => {
                   const host = document.querySelector('[data-testid="openui-renderer"]');
@@ -377,13 +461,16 @@ def _run_browser_worker_mode(in_file: Path, out_file: Path) -> int:
                   };
                 }"""
             )
+            _emit_ckpt("10_metrics_and_dom_collected", in_flight="closing_browser", extra={"domInfo": dom_info})
         except Exception as exc:
             render_exc = f"{type(exc).__name__}: {str(exc)[:300]}"
+            _emit_ckpt("error_during_render", in_flight=None, extra={"renderException": render_exc})
             metrics = {}
             dom_info = {}
 
         total_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
         browser.close()
+        _emit_ckpt("11_browser_closed", in_flight=None, extra={"totalWorkerMs": total_ms})
 
     if crashed:
         status = "BROWSER_CRASH"
@@ -495,11 +582,13 @@ def main() -> int:
     ap.add_argument("--worker", action="store_true", help="Internal isolated browser worker mode")
     ap.add_argument("--in", dest="in_file", type=Path)
     ap.add_argument("--out", dest="out_file", type=Path)
-    ap.add_argument("--timeout-sec", type=float, default=25.0)
+    ap.add_argument("--checkpoint", dest="checkpoint_file", type=Path, default=None)
+    ap.add_argument("--out-report", dest="out_report", type=Path, default=SAMPLE67_REPORT_PATH)
+    ap.add_argument("--timeout-sec", type=float, default=20.0)
     args = ap.parse_args()
 
     if args.worker:
-        return _run_browser_worker_mode(args.in_file, args.out_file)
+        return _run_browser_worker_mode(args.in_file, args.out_file, args.checkpoint_file)
 
     sample = load_or_extract_sample67()
     llm = sample.get("llm") or {}
@@ -562,8 +651,8 @@ def main() -> int:
     tsx_loader = (
         baseline_dir("baseline-a") / "genui-engine/node_modules/tsx/dist/loader.mjs"
     ).as_uri()
-    V2_DIR.mkdir(parents=True, exist_ok=True)
-    err_log_path = V2_DIR / "sample67_server.log"
+    V3_DIR.mkdir(parents=True, exist_ok=True)
+    err_log_path = V3_DIR / "sample67_server.log"
     err_log = err_log_path.open("w", encoding="utf-8")
     server_proc = subprocess.Popen(
         [
@@ -656,7 +745,7 @@ def main() -> int:
     status_67d = _classify_run(run_67d)
 
     report = {
-        "schemaVersion": "phase00-sample67-reproduction/2.0",
+        "schemaVersion": "phase00-sample67-reproduction/3.0",
         "executedAtUtc": datetime.now(timezone.utc).isoformat(),
         "sampleIdentity": {
             "sampleNumber": 67,
@@ -684,6 +773,28 @@ def main() -> int:
                 "replaced by the bounded isolated measurements below."
             ),
         },
+        "rootCauseFramingR2_07": {
+            "verifiedScope": (
+                "Bounded isolated Chromium runs with synchronously fsync'd stage checkpoints confirm the exact "
+                "checkpoint reached before OS watchdog termination (browser launched -> page loaded -> host ready -> "
+                "raw payload received -> in-browser pushOpenUiFrame / finalizeStream)."
+            ),
+            "conservativeConclusion": (
+                "Browser execution path timed out under the external OS watchdog after payload ingestion into "
+                "Baseline C's browser host; standalone Node `@openuidev/lang-core` parsed both `rawUi` and `finalUi` "
+                "in milliseconds (`run67C`), showing the bottleneck lies downstream inside the browser runtime/render path. "
+                "Exact internal attribution between `@openuidev/react-lang` reconciliation, React fiber tree construction, "
+                "and Chromium DOM/layout work remains to be profiled without modifying frozen Baseline C."
+            ),
+            "stageCheckpointsSummary": {
+                "67A_lastCompletedCheckpoint": run_67a.get("lastCompletedCheckpoint"),
+                "67A_stalledDuringStage": run_67a.get("stalledDuringStage"),
+                "67B_lastCompletedCheckpoint": run_67b.get("lastCompletedCheckpoint"),
+                "67B_stalledDuringStage": run_67b.get("stalledDuringStage"),
+                "67D_lastCompletedCheckpoint": run_67d.get("lastCompletedCheckpoint"),
+                "67D_stalledDuringStage": run_67d.get("stalledDuringStage"),
+            },
+        },
         "fourStageSyntaxMetrics": stage_metrics,
         "isolatedExperiments": {
             "run67C_nodeLangCoreParseOnly": lang_core_probe,
@@ -701,13 +812,12 @@ def main() -> int:
             },
         },
     }
-    write_json(SAMPLE67_REPORT_PATH, report)
+    write_json(args.out_report, report)
     print(
-        f"[SAMPLE67_DONE] 67A={status_67a} ({run_67a.get('wallClockMs')}ms) | "
-        f"67B={status_67b} ({run_67b.get('wallClockMs')}ms) | "
-        f"67D={status_67d} ({run_67d.get('wallClockMs')}ms) | "
-        f"67C_langCore_timedOut={lang_core_probe.get('timedOutByWatchdog')} "
-        f"rawOk={((lang_core_probe.get('workerResult') or {}).get('rawUiParse') or {}).get('ok')}",
+        f"[SAMPLE67_V3_DONE] 67A={status_67a} ({run_67a.get('wallClockMs')}ms, last={run_67a.get('lastCompletedCheckpoint')}, stall={run_67a.get('stalledDuringStage')}) | "
+        f"67B={status_67b} ({run_67b.get('wallClockMs')}ms, last={run_67b.get('lastCompletedCheckpoint')}, stall={run_67b.get('stalledDuringStage')}) | "
+        f"67D={status_67d} ({run_67d.get('wallClockMs')}ms, last={run_67d.get('lastCompletedCheckpoint')}, stall={run_67d.get('stalledDuringStage')}) | "
+        f"67C_langCore_timedOut={lang_core_probe.get('timedOutByWatchdog')}",
         flush=True,
     )
     return 0

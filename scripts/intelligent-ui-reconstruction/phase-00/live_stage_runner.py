@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
-"""Decoupled Three-Stage Live Model Pipeline (v2.0 — R1-02, R1-03, R1-05).
+"""Decoupled Three-Stage Live Model Pipeline (v3.0 — R1-02/03/05 + R2-03/05).
 
 Stages:
   Stage 1 (`--stage capture`):
     - Pure Python (ZERO Node.js / Chromium processes).
-    - Caches ONLY raw model streams + chunk timestamps + metadata to `results/v2/raw_captures/<file>.jsonl`.
+    - Caches ONLY raw model streams + chunk timestamps + content integrity digests (`rawResponseSha256`,
+      `chunkStreamSha256`, `guardOutputSha256`) to `results/v2/raw_captures/<file>.jsonl` (or custom path).
     - NEVER caches or reuses final evaluation verdicts.
   Stage 2 (`--stage replay`):
+    - Always recomputes content digests directly from raw model `fullText`, normalized streaming
+      `uiFrames`/`chunks` (content + order + normalized relative timestamps), and Guard/Hotpatch
+      payloads — NEVER trusts stored `rawResponseSha256` without verification (`INTEGRITY_MISMATCH`).
     - Boots static baseline harness servers once and executes REAL Chromium replay on EVERY
       captured stream (unless `--resume` is explicitly passed AND the run manifest hashes match).
     - Pathological deep-nesting samples (`realComponentNestingDepth > 64`, e.g. Sample #67) run
       inside a dedicated isolated Chromium child process with an external OS watchdog (`taskkill /F /T`)
-      so they yield authentic `BROWSER_TIMEOUT` / `COMPLETED` evidence with ZERO fabricated metrics.
-    - Missing / unrecoverable v1 streams are marked `UNREPRODUCIBLE` + `NOT_EXECUTED` (never fake PASS).
-    - Writes raw browser observation traces to `results/v2/runs/<run-id>/replay_traces.jsonl`.
+      and staged checkpointing so they yield authentic `BROWSER_TIMEOUT` / `COMPLETED` evidence.
+    - Writes raw browser observation traces to `<runs-dir>/<run-id>/replay_traces.jsonl` and binds
+      `replayTracesSha256` + `traceSchemaVersion` into `manifest.json`.
   Stage 3 (`--stage evaluate`):
     - Pure offline Python (ZERO API calls, ZERO browser processes).
-    - Re-evaluates `replay_traces.jsonl` from scratch using the current unified `oracle.py` (`ORACLE_VERSION`).
-    - Writes `evaluations.jsonl`, `summary.json` (with all 14 R1-05 metrics & 6-bucket B01 stats),
-      `summary.csv`, and updates `manifest.json` (binding all 12 mandatory R1-03 hashes/versions).
+    - REQUIRES an existing `manifest.json` (`MISSING_MANIFEST` if absent) and strictly verifies
+      content digests (`rawFullTextHash`, `rawChunksHash`, `guardHotpatchHash`, `replayTracesSha256`,
+      `fixtureHash`, `taskHash`, `promptHash`, `provider`, `requestedModel`, `samplingConfig`)
+      before allowing Oracle upgrades (`oracleVersion`/`oracleSha256`) to re-evaluate traces.
+    - Re-evaluates `replay_traces.jsonl` from scratch using the current unified `oracle.py`.
 """
 from __future__ import annotations
 
@@ -54,6 +60,7 @@ from common import (
 )
 from oracle import (
     ORACLE_VERSION,
+    TRACE_SCHEMA_VERSION,
     evaluate_live_interaction_trace,
 )
 from reproduce_sample67_isolated import (
@@ -62,11 +69,12 @@ from reproduce_sample67_isolated import (
     run_child_with_os_watchdog,
 )
 
-PIPELINE_VERSION = "2.0.0"
-BROWSER_HARNESS_VERSION = "2.0.0"
+PIPELINE_VERSION = "3.0.0"
+BROWSER_HARNESS_VERSION = "3.0.0"
 V2_RESULTS_DIR = RESULTS_DIR / "v2"
+V3_RESULTS_DIR = RESULTS_DIR / "v3"
 RAW_CAPTURES_DIR = V2_RESULTS_DIR / "raw_captures"
-RUNS_DIR = V2_RESULTS_DIR / "runs"
+RUNS_DIR = V3_RESULTS_DIR / "runs"
 
 ROTATIONS = [
     ("baseline-a", "baseline-b", "baseline-c"),
@@ -113,6 +121,146 @@ def _runtime_versions() -> dict[str, str]:
     }
 
 
+def _normalize_entry_chunks(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Deterministic canonical representation of streaming chunk/frame content, order & relative timestamps."""
+    sp = entry.get("split") if isinstance(entry.get("split"), dict) else {}
+    llm = entry.get("llm") if isinstance(entry.get("llm"), dict) else {}
+    norm: list[dict[str, Any]] = []
+    if isinstance(llm.get("chunks"), list) and llm["chunks"]:
+        for idx, ch in enumerate(llm["chunks"]):
+            if isinstance(ch, (list, tuple)) and len(ch) >= 2:
+                rel_ms = round(float(ch[0] or 0.0), 3)
+                delta = str(ch[1] or "")
+            elif isinstance(ch, dict):
+                rel_ms = round(float(ch.get("relMs") or 0.0), 3)
+                delta = str(ch.get("delta") or ch.get("content") or "")
+            else:
+                rel_ms = 0.0
+                delta = str(ch)
+            norm.append({"kind": "llm_chunk", "idx": idx, "relMs": rel_ms, "delta": delta})
+    ui_frames = sp.get("uiFrames") if isinstance(sp.get("uiFrames"), list) else []
+    for idx, fr in enumerate(ui_frames):
+        if isinstance(fr, dict):
+            norm.append(
+                {
+                    "kind": "ui_frame",
+                    "idx": idx,
+                    "relMs": round(float(fr.get("relMs") or 0.0), 3),
+                    "delta": str(fr.get("delta") or ""),
+                    "fullSoFar": str(fr.get("fullSoFar") or ""),
+                }
+            )
+        else:
+            norm.append({"kind": "ui_frame", "idx": idx, "relMs": 0.0, "delta": str(fr), "fullSoFar": str(fr)})
+    return norm
+
+
+def _normalize_entry_guard_payload(entry: dict[str, Any]) -> dict[str, Any]:
+    """Deterministic canonical representation of Guard/Hotpatch rendered outputs."""
+    sp = entry.get("split") if isinstance(entry.get("split"), dict) else {}
+    return {
+        "lead": str(sp.get("lead") or ""),
+        "rawUi": str(sp.get("rawUi") or ""),
+        "finalUi": str(sp.get("finalUi") or ""),
+        "tail": str(sp.get("tail") or ""),
+        "hotpatchOk": sp.get("hotpatchOk"),
+        "firstSyntaxRelMs": (
+            round(float(sp["firstSyntaxRelMs"]), 3)
+            if isinstance(sp.get("firstSyntaxRelMs"), (int, float))
+            else None
+        ),
+    }
+
+
+def compute_entry_content_digests(entry: dict[str, Any]) -> dict[str, str]:
+    """Recompute ALL content digests strictly from actual entry payloads (never trusting stored hashes)."""
+    if entry.get("unreproducible"):
+        return {
+            "fullTextSha256": "UNREPRODUCIBLE",
+            "chunkStreamSha256": "UNREPRODUCIBLE",
+            "guardOutputSha256": "UNREPRODUCIBLE",
+        }
+    llm = entry.get("llm") if isinstance(entry.get("llm"), dict) else {}
+    sp = entry.get("split") if isinstance(entry.get("split"), dict) else {}
+    full_text = str(llm.get("fullText") if llm.get("fullText") is not None else (sp.get("rawModelText") or ""))
+    full_text_sha = sha256_text(full_text) if full_text else "EMPTY"
+    norm_chunks = _normalize_entry_chunks(entry)
+    chunks_sha = sha256_text(
+        json.dumps(norm_chunks, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    )
+    norm_guard = _normalize_entry_guard_payload(entry)
+    guard_sha = sha256_text(
+        json.dumps(norm_guard, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    )
+    return {
+        "fullTextSha256": full_text_sha,
+        "chunkStreamSha256": chunks_sha,
+        "guardOutputSha256": guard_sha,
+    }
+
+
+def verify_and_hash_raw_entries(raw_entries: list[dict[str, Any]]) -> dict[str, str]:
+    """R2-03: Always recompute digests from actual raw response content, chunk stream, and guard output.
+
+    Immediately raises `ValueError("INTEGRITY_MISMATCH: ...")` if any stored digest
+    (`rawResponseSha256`, `chunkStreamSha256`, `guardOutputSha256`) disagrees with actual content.
+    """
+    full_lines: list[str] = []
+    chunk_lines: list[str] = []
+    guard_lines: list[str] = []
+
+    for e in raw_entries:
+        rep = e.get("repetition")
+        tid = e.get("taskId")
+        slug = e.get("baseline")
+        key_lbl = f"rep={rep}:{tid}:{slug}"
+        digests = compute_entry_content_digests(e)
+
+        if not e.get("unreproducible"):
+            recorded_raw_sha = e.get("rawResponseSha256")
+            actual_raw_sha = digests["fullTextSha256"]
+            if recorded_raw_sha is not None and actual_raw_sha != "EMPTY" and recorded_raw_sha != actual_raw_sha:
+                raise ValueError(
+                    f"INTEGRITY_MISMATCH: {key_lbl} stored rawResponseSha256={recorded_raw_sha!r} "
+                    f"does not match recomputed fullText sha256={actual_raw_sha!r}."
+                )
+            if recorded_raw_sha is not None and actual_raw_sha == "EMPTY":
+                raise ValueError(
+                    f"INTEGRITY_MISMATCH: {key_lbl} stored rawResponseSha256={recorded_raw_sha!r} "
+                    "but actual llm.fullText is empty/missing."
+                )
+            recorded_chunk_sha = e.get("chunkStreamSha256")
+            if recorded_chunk_sha is not None and recorded_chunk_sha != digests["chunkStreamSha256"]:
+                raise ValueError(
+                    f"INTEGRITY_MISMATCH: {key_lbl} stored chunkStreamSha256={recorded_chunk_sha!r} "
+                    f"does not match recomputed chunk/frame digest={digests['chunkStreamSha256']!r}."
+                )
+            recorded_guard_sha = e.get("guardOutputSha256")
+            if recorded_guard_sha is not None and recorded_guard_sha != digests["guardOutputSha256"]:
+                raise ValueError(
+                    f"INTEGRITY_MISMATCH: {key_lbl} stored guardOutputSha256={recorded_guard_sha!r} "
+                    f"does not match recomputed Guard/Hotpatch digest={digests['guardOutputSha256']!r}."
+                )
+
+        full_lines.append(f"{rep}:{tid}:{slug}:{digests['fullTextSha256']}")
+        chunk_lines.append(f"{rep}:{tid}:{slug}:{digests['chunkStreamSha256']}")
+        guard_lines.append(f"{rep}:{tid}:{slug}:{digests['guardOutputSha256']}")
+
+    full_lines.sort()
+    chunk_lines.sort()
+    guard_lines.sort()
+    raw_full_text_hash = sha256_text("\n".join(full_lines))
+    raw_chunks_hash = sha256_text("\n".join(chunk_lines))
+    guard_hotpatch_hash = sha256_text("\n".join(guard_lines))
+    combined = sha256_text(f"{raw_full_text_hash}|{raw_chunks_hash}|{guard_hotpatch_hash}")
+    return {
+        "rawFullTextHash": raw_full_text_hash,
+        "rawChunksHash": raw_chunks_hash,
+        "guardHotpatchHash": guard_hotpatch_hash,
+        "rawResponseHash": combined,
+    }
+
+
 def _compute_manifest(
     *,
     run_id: str,
@@ -137,15 +285,12 @@ def _compute_manifest(
             ensure_ascii=False,
         )
     )
-    raw_hashes = sorted(
-        f"{e.get('repetition')}:{e.get('taskId')}:{e.get('baseline')}:{e.get('rawResponseSha256') or 'NONE'}"
-        for e in raw_entries
-    )
-    raw_response_hash = sha256_text("\n".join(raw_hashes))
+    content_hashes = verify_and_hash_raw_entries(raw_entries)
     return {
-        "schemaVersion": "phase00-run-manifest/2.0",
+        "schemaVersion": "phase00-run-manifest/3.0",
         "runId": run_id,
         "pipelineVersion": PIPELINE_VERSION,
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "stage": stage,
         "createdAtUtc": datetime.now(timezone.utc).isoformat(),
         "baselineCommits": {k: v["commit"] for k, v in FIXED_BASELINES.items()},
@@ -161,7 +306,10 @@ def _compute_manifest(
         "captureFile": str(capture_file.relative_to(REPO_ROOT)).replace("\\", "/")
         if capture_file.is_relative_to(REPO_ROOT)
         else str(capture_file.name),
-        "rawResponseHash": raw_response_hash,
+        "rawFullTextHash": content_hashes["rawFullTextHash"],
+        "rawChunksHash": content_hashes["rawChunksHash"],
+        "guardHotpatchHash": content_hashes["guardHotpatchHash"],
+        "rawResponseHash": content_hashes["rawResponseHash"],
         "rawCaptureCount": len(raw_entries),
         "browserHarnessVersion": BROWSER_HARNESS_VERSION,
         "harnessSha256": sha256_file(PHASE00_SCRIPTS_DIR / "run_live_model_benchmarks.py"),
@@ -174,14 +322,18 @@ def _compute_manifest(
 
 
 def validate_resume_manifest(existing: dict[str, Any], current: dict[str, Any], stage: str) -> None:
-    """Strictly verify parameter & code-hash consistency before permitting `--resume` or `--stage evaluate`."""
+    """Strictly verify parameter & content-digest consistency before permitting `--resume`."""
     check_fields = [
         "baselineCommits",
         "taskHash",
         "fixtureHash",
         "promptHash",
         "provider",
+        "requestedModel",
         "samplingConfig",
+        "rawFullTextHash",
+        "rawChunksHash",
+        "guardHotpatchHash",
         "rawResponseHash",
         "browserHarnessVersion",
         "harnessSha256",
@@ -194,28 +346,55 @@ def validate_resume_manifest(existing: dict[str, Any], current: dict[str, Any], 
             mismatches.append(f"{fld}: existing={existing.get(fld)!r} != current={current.get(fld)!r}")
     if mismatches:
         raise ValueError(
-            "RESUME_MANIFEST_MISMATCH: Refusing to reuse previous run artifacts because parameters changed:\n  - "
+            "INTEGRITY_MISMATCH (RESUME_MANIFEST_MISMATCH): Refusing to reuse previous run artifacts because inputs/content changed:\n  - "
             + "\n  - ".join(mismatches)
         )
 
 
-def validate_evaluate_manifest(existing: dict[str, Any], current: dict[str, Any]) -> None:
-    """Stage 3 `--stage evaluate` permits updated Oracle code, but MUST reject stale fixture/tasks/prompts."""
+def validate_evaluate_manifest(
+    existing: dict[str, Any],
+    current: dict[str, Any],
+    *,
+    traces_path: Path | None = None,
+) -> None:
+    """R2-03: Stage 3 `--stage evaluate` permits updated Oracle code ONLY when ALL capture,
+    model/sampling, fixture, prompt, chunk, Guard/Hotpatch, and replay-trace digests match.
+    """
     check_fields = [
         "baselineCommits",
         "taskHash",
         "fixtureHash",
         "promptHash",
+        "provider",
+        "requestedModel",
+        "samplingConfig",
+        "rawFullTextHash",
+        "rawChunksHash",
+        "guardHotpatchHash",
         "rawResponseHash",
     ]
     mismatches = []
     for fld in check_fields:
         if existing.get(fld) != current.get(fld):
             mismatches.append(f"{fld}: replay_manifest={existing.get(fld)!r} != current={current.get(fld)!r}")
+    if traces_path is not None:
+        if not traces_path.exists():
+            mismatches.append(f"replayTracesSha256: traces file missing at {traces_path}")
+        else:
+            recorded_trace_sha = existing.get("replayTracesSha256")
+            actual_trace_sha = sha256_file(traces_path)
+            if not recorded_trace_sha:
+                mismatches.append(
+                    "replayTracesSha256: missing in manifest.json (unregistered replay_traces.jsonl cannot be trusted)"
+                )
+            elif recorded_trace_sha != actual_trace_sha:
+                mismatches.append(
+                    f"replayTracesSha256: manifest={recorded_trace_sha!r} != actual={actual_trace_sha!r}"
+                )
     if mismatches:
         raise ValueError(
-            "EVALUATE_MANIFEST_MISMATCH: Inputs changed since replay_traces.jsonl was recorded; "
-            "re-run `--stage replay --fresh` before `--stage evaluate`:\n  - "
+            "INTEGRITY_MISMATCH (EVALUATE_MANIFEST_MISMATCH): Inputs or replay traces changed since "
+            "`--stage replay` was recorded; re-run `--stage replay --fresh` before `--stage evaluate`:\n  - "
             + "\n  - ".join(mismatches)
         )
 
@@ -386,6 +565,7 @@ def compute_r1_05_summary(
                 "PASS": sum(1 for r in sub if r["status"] == "PASS"),
                 "FAIL": sum(1 for r in sub if r["status"] == "FAIL"),
                 "NEEDS_REVIEW": sum(1 for r in sub if r["status"] == "NEEDS_REVIEW"),
+                "INSUFFICIENT_TRACE": sum(1 for r in sub if r["status"] == "INSUFFICIENT_TRACE"),
                 "UNSUPPORTED": sum(1 for r in sub if r["status"] == "UNSUPPORTED"),
                 "BLOCKED": sum(1 for r in sub if r["status"] == "BLOCKED"),
                 "UNREPRODUCIBLE": sum(1 for r in sub if r["status"] == "UNREPRODUCIBLE"),
@@ -461,6 +641,7 @@ def compute_r1_05_summary(
                     "BLOCKED": sum(1 for r in sub if r["status"] == "BLOCKED"),
                     "NOT_RUN": sum(1 for r in sub if r["status"] == "NOT_RUN"),
                     "UNREPRODUCIBLE": sum(1 for r in sub if r["status"] == "UNREPRODUCIBLE"),
+                    "INSUFFICIENT_TRACE": sum(1 for r in sub if r["status"] == "INSUFFICIENT_TRACE"),
                 },
                 "13_unsupportedAndCapabilityClassification": cap_breakdown,
                 "14_needsReviewCount": sum(1 for r in sub if r["status"] == "NEEDS_REVIEW"),
@@ -551,8 +732,10 @@ def run_stage_evaluate(
 
     _write_jsonl(run_dir / "evaluations.jsonl", evaluations)
     summary_payload = {
-        "schemaVersion": "phase00-live-model-benchmarks/2.0",
+        "schemaVersion": "phase00-live-model-benchmarks/3.0",
         "experimentLayer": "L2_LIVE_MODEL_BROWSER_REPLAY",
+        "oracleVersion": ORACLE_VERSION,
+        "traceSchemaVersion": manifest.get("traceSchemaVersion", TRACE_SCHEMA_VERSION),
         "manifest": manifest,
         "summaryByBaseline": summary_by_baseline,
         "runs": evaluations,
@@ -611,7 +794,13 @@ def run_stage_evaluate(
 def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Phase 00 R1 Three-Stage Live Benchmark Runner")
     ap.add_argument("--stage", choices=("all", "capture", "replay", "evaluate"), default="all")
-    ap.add_argument("--run-id", default="v2-live-1400tok")
+    ap.add_argument("--run-id", default="v3-live-1400tok")
+    ap.add_argument(
+        "--runs-dir",
+        type=Path,
+        default=None,
+        help="Optional override for output runs directory (defaults to results/v3/runs)",
+    )
     ap.add_argument(
         "--capture-file",
         type=Path,
@@ -675,7 +864,10 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
     capture_file: Path = args.capture_file
     if not capture_file.is_absolute():
         capture_file = (REPO_ROOT / capture_file).resolve()
-    run_dir = RUNS_DIR / args.run_id
+    runs_root = RUNS_DIR
+    if args.runs_dir is not None:
+        runs_root = args.runs_dir if args.runs_dir.is_absolute() else (REPO_ROOT / args.runs_dir).resolve()
+    run_dir = runs_root / args.run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     sampling_config = {"temperature": 0.2, "max_tokens": args.max_tokens, "stream": True}
 
@@ -765,14 +957,14 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
                         slug, llm_res["chunks"], auth
                     )
                 full_text = str(llm_res.get("fullText") or "")
-                return {
+                new_ent = {
                     "repetition": jb["rep"],
                     "taskId": task["id"],
                     "baseline": slug,
                     "rotationOrder": jb["order"],
                     "startMode": jb["startMode"],
                     "maxTokens": args.max_tokens,
-                    "sourceArchive": f"v2_capture_{args.max_tokens}tok",
+                    "sourceArchive": f"v3_capture_{args.max_tokens}tok",
                     "unreproducible": False,
                     "systemPromptSha256": s_info["sha256"],
                     "systemPromptChars": s_info["charLength"],
@@ -780,6 +972,10 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
                     "llm": {k: v for k, v in llm_res.items() if k != "chunks"},
                     "split": split_res,
                 }
+                dig = compute_entry_content_digests(new_ent)
+                new_ent["chunkStreamSha256"] = dig["chunkStreamSha256"]
+                new_ent["guardOutputSha256"] = dig["guardOutputSha256"]
+                return new_ent
 
             write_lock = threading.Lock()
             for i in range(0, len(jobs), 3):
@@ -880,15 +1076,20 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
     )
 
     if args.stage == "evaluate":
-        if manifest_path.exists():
-            prev_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            validate_evaluate_manifest(prev_manifest, manifest)
-            # Preserve capture/replay timing & model metadata while updating Oracle hashes
-            prev_manifest["oracleVersion"] = ORACLE_VERSION
-            prev_manifest["oracleSha256"] = manifest["oracleSha256"]
-            prev_manifest["runnerSha256"] = manifest["runnerSha256"]
-            prev_manifest["stage"] = "evaluate"
-            manifest = prev_manifest
+        if not manifest_path.exists():
+            raise FileNotFoundError(
+                f"MISSING_MANIFEST: Formal `--stage evaluate` requires {manifest_path} produced by `--stage replay`. "
+                "Refusing to evaluate unregistered replay_traces.jsonl without manifest integrity verification."
+            )
+        traces_path = run_dir / "replay_traces.jsonl"
+        prev_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        validate_evaluate_manifest(prev_manifest, manifest, traces_path=traces_path)
+        # Preserve capture/replay timing, model & trace digest metadata while allowing Oracle upgrades
+        prev_manifest["oracleVersion"] = ORACLE_VERSION
+        prev_manifest["oracleSha256"] = manifest["oracleSha256"]
+        prev_manifest["runnerSha256"] = manifest["runnerSha256"]
+        prev_manifest["stage"] = "evaluate"
+        manifest = prev_manifest
         run_stage_evaluate(run_dir=run_dir, tasks=tasks, manifest=manifest)
         return 0
 
@@ -1183,6 +1384,9 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
                                 "timedOutByWatchdog": iso.get("timedOutByWatchdog"),
                                 "peakProcessTreeRssMb": iso.get("peakProcessTreeRssMb"),
                                 "exitCode": iso.get("exitCode"),
+                                "lastCompletedCheckpoint": iso.get("lastCompletedCheckpoint"),
+                                "stalledDuringStage": iso.get("stalledDuringStage"),
+                                "stageCheckpoints": iso.get("stageCheckpoints") or [],
                             },
                             "browserMetrics": wr.get("metrics") if wr else None,
                             "pageErrorCount": wr.get("pageErrorCount") if wr else None,
@@ -1257,6 +1461,7 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
                         "unnecessaryUiEmitted": b_ver["unnecessaryUiEmitted"],
                         "leakedSecondFenceToTail": b_ver["leakedSecondFenceToTail"],
                         "firstInteractiveUiMs": first_inter_ms,
+                        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
                         "semanticTrace": sem,
                         "screenshots": b_ver["screenshots"],
                     }
@@ -1278,7 +1483,16 @@ def run_three_stage_main(bench_mod: Any, argv: list[str] | None = None) -> int:
             pass
 
     _write_jsonl(traces_path, ordered_traces)
-    print(f"[REPLAY_DONE] {len(ordered_traces)} replay traces written to {traces_path}", flush=True)
+    manifest["replayTracesSha256"] = sha256_file(traces_path)
+    manifest["replayTraceCount"] = len(ordered_traces)
+    manifest["traceSchemaVersion"] = TRACE_SCHEMA_VERSION
+    manifest["replayedAtUtc"] = datetime.now(timezone.utc).isoformat()
+    write_json(manifest_path, manifest)
+    print(
+        f"[REPLAY_DONE] {len(ordered_traces)} replay traces written to {traces_path} "
+        f"(sha256={manifest['replayTracesSha256'][:12]}...)",
+        flush=True,
+    )
 
     if args.stage in ("all", "replay"):
         # Always run Stage 3 evaluate right after replay when stage=="all",

@@ -44,6 +44,7 @@ from common import (
 )
 from oracle import (
     ORACLE_VERSION,
+    TRACE_SCHEMA_VERSION,
     evaluate_live_interaction_trace,
     probe_live_semantic_interaction,
 )
@@ -577,6 +578,7 @@ def verify_live_output_in_browser(
     unnecessary_ui = bool(task.get("expectPlainTextOnly") and has_ui_code)
     leaked_second_iui = ":::iui" in (split_res.get("tail") or "")
     replay_record = {
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "browserExecutionStatus": browser_exec_status,
         "browserExecutionDetail": browser_exec_detail,
         "hasUiBlock": has_ui_code,
@@ -590,6 +592,7 @@ def verify_live_output_in_browser(
 
     return {
         "oracleVersion": ORACLE_VERSION,
+        "traceSchemaVersion": TRACE_SCHEMA_VERSION,
         "browserExecutionStatus": browser_exec_status,
         "browserExecutionDetail": browser_exec_detail,
         "status": eval_res["status"],

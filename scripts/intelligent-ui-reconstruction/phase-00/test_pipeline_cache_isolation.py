@@ -29,7 +29,8 @@ import run_live_model_benchmarks as bench_mod
 from common import RESULTS_DIR, write_json
 
 V2_DIR = RESULTS_DIR / "v2"
-OUT_PATH = V2_DIR / "pipeline_cache_tests.json"
+V3_DIR = RESULTS_DIR / "v3"
+OUT_PATH = V3_DIR / "pipeline_cache_tests_v3.json"
 
 
 def _sample_tasks() -> list[dict[str, Any]]:
@@ -75,20 +76,71 @@ def _fake_trace(task_id: str, baseline: str, *, unreproducible: bool = False) ->
         "firstCompileOk": task_id != "A02",
         "finalCompileOk": task_id != "A02",
         "firstInteractiveUiMs": 22.0 if task_id != "A02" else "UNKNOWN",
+        "traceSchemaVersion": oracle_mod.TRACE_SCHEMA_VERSION,
         "semanticTrace": {
             "oracleVersion": oracle_mod.ORACLE_VERSION,
+            "traceSchemaVersion": oracle_mod.TRACE_SCHEMA_VERSION,
             "taskId": task_id,
             "probeKind": "plain_text_only" if task_id == "A02" else "e01_dorm_shopping",
             "plainTextChars": 18,
-            "hasUiBlock": False,
-            "authoritativeUnitPricesYuan": [5.5],
+            "preText": "学校超市晚上 22:30 关门，请注意时间。" if task_id == "A02" else "",
+            "hasUiBlock": task_id != "A02",
+            "targetSkuId": "sku_oolong_500",
+            "targetSkuTitle": "东方树叶无糖乌龙茶",
+            "authoritativeCatalogCents": {
+                "sku_oolong_500": {"title": "东方树叶无糖乌龙茶", "priceCent": 550},
+                "sku_nuts_daily_175": {"title": "原味每日坚果", "priceCent": 2490},
+            },
+            "authoritativeUnitPricesYuan": [5.5, 24.9],
             "matchedPlusButtons": 1,
             "matchedMinusButtons": 1,
             "targetButtonContextMatchesSku": True,
             "steps": [
-                {"step": 1, "preAuthBarYuan": 30.4, "actualAuthBarYuan": 35.9, "textChanged": True, "rowTextChanged": True, "eventToPaintMs": 22.0},
-                {"step": 2, "preAuthBarYuan": 35.9, "actualAuthBarYuan": 41.4, "textChanged": True, "rowTextChanged": True, "eventToPaintMs": 21.0},
-                {"step": 3, "preAuthBarYuan": 41.4, "actualAuthBarYuan": 35.9, "textChanged": True, "rowTextChanged": True, "eventToPaintMs": 20.0},
+                {
+                    "step": 1, "label": "inc_1",
+                    "preSkuState": {
+                        "sku_oolong_500": {"qty": 2, "rowSubtotalCent": 1100},
+                        "sku_nuts_daily_175": {"qty": 1, "rowSubtotalCent": 2490},
+                    },
+                    "actualSkuState": {
+                        "sku_oolong_500": {"qty": 3, "rowSubtotalCent": 1650},
+                        "sku_nuts_daily_175": {"qty": 1, "rowSubtotalCent": 2490},
+                    },
+                    "preAuthBarCent": 3590, "actualAuthBarCent": 4140,
+                    "textChanged": True, "eventToPaintMs": 22.0,
+                    "animationSettlement": {"settled": True, "animationSettledMs": 10.0},
+                    "summaryAfterSettlement": {"hasBudgetSummaryCells": False},
+                },
+                {
+                    "step": 2, "label": "inc_2",
+                    "preSkuState": {
+                        "sku_oolong_500": {"qty": 3, "rowSubtotalCent": 1650},
+                        "sku_nuts_daily_175": {"qty": 1, "rowSubtotalCent": 2490},
+                    },
+                    "actualSkuState": {
+                        "sku_oolong_500": {"qty": 4, "rowSubtotalCent": 2200},
+                        "sku_nuts_daily_175": {"qty": 1, "rowSubtotalCent": 2490},
+                    },
+                    "preAuthBarCent": 4140, "actualAuthBarCent": 4690,
+                    "textChanged": True, "eventToPaintMs": 21.0,
+                    "animationSettlement": {"settled": True, "animationSettledMs": 10.0},
+                    "summaryAfterSettlement": {"hasBudgetSummaryCells": False},
+                },
+                {
+                    "step": 3, "label": "dec_1",
+                    "preSkuState": {
+                        "sku_oolong_500": {"qty": 4, "rowSubtotalCent": 2200},
+                        "sku_nuts_daily_175": {"qty": 1, "rowSubtotalCent": 2490},
+                    },
+                    "actualSkuState": {
+                        "sku_oolong_500": {"qty": 3, "rowSubtotalCent": 1650},
+                        "sku_nuts_daily_175": {"qty": 1, "rowSubtotalCent": 2490},
+                    },
+                    "preAuthBarCent": 4690, "actualAuthBarCent": 4140,
+                    "textChanged": True, "eventToPaintMs": 20.0,
+                    "animationSettlement": {"settled": True, "animationSettledMs": 10.0},
+                    "summaryAfterSettlement": {"hasBudgetSummaryCells": False},
+                },
             ],
         },
     }
@@ -114,7 +166,11 @@ def main() -> int:
             "fixtureHash": "fh1",
             "promptHash": "ph1",
             "provider": "openai",
+            "requestedModel": "gpt-4.1",
             "samplingConfig": {"temperature": 0.2, "max_tokens": 1400, "stream": True},
+            "rawFullTextHash": "rfh1",
+            "rawChunksHash": "rch1",
+            "guardHotpatchHash": "ghh1",
             "rawResponseHash": "rh1",
             "browserHarnessVersion": runner.BROWSER_HARNESS_VERSION,
             "harnessSha256": "hsha1",
@@ -222,8 +278,64 @@ def main() -> int:
             "explicitUnreproducibleTombstones": len(unrep_rows),
         })
 
+        # Helper to build a valid manifest matching a capture file + replay_traces.jsonl
+        from common import PHASE00_SCRIPTS_DIR, sha256_file, sha256_text
+
+        def _build_real_manifest_for_run(
+            run_id_str: str,
+            cap_file: Path,
+            traces_file: Path,
+            task_list: list[dict[str, Any]],
+            rep_list: list[int],
+            *,
+            model_name: str = "gpt-4.1",
+            max_tok: int = 1400,
+        ) -> dict[str, Any]:
+            catalog = bench_mod.load_catalog()
+            fixture_path = PHASE00_SCRIPTS_DIR / "catalog_fixture.json"
+            p_vers: dict[str, Any] = {}
+            for t in task_list:
+                auth_t, _ = bench_mod.build_authority_from_catalog(
+                    catalog, t["skuIds"], {sid: 1 for sid in t["skuIds"]}, 12000, t["id"]
+                )
+                for sl in ("baseline-a", "baseline-b", "baseline-c"):
+                    si = bench_mod.build_authentic_system_prompt(sl, t["prompt"], auth_t)
+                    p_vers[f"{sl}:{t['id']}"] = {
+                        "baseline": sl,
+                        "taskId": t["id"],
+                        "sha256": si["sha256"],
+                        "charLength": si["charLength"],
+                    }
+            raw_map = {
+                (int(e["repetition"]), str(e["taskId"]), str(e["baseline"])): e
+                for e in runner._load_jsonl(cap_file)
+            }
+            ordered = []
+            for rp in rep_list:
+                order = runner.ROTATIONS[(rp - 1) % len(runner.ROTATIONS)]
+                for t in task_list:
+                    for sl in order:
+                        k = (rp, t["id"], sl)
+                        ordered.append(raw_map.get(k) or {"repetition": rp, "taskId": t["id"], "baseline": sl, "unreproducible": True})
+            m = runner._compute_manifest(
+                run_id=run_id_str,
+                stage="replay",
+                capture_file=cap_file,
+                tasks=task_list,
+                reps=rep_list,
+                provider="openai",
+                requested_model=model_name,
+                actual_model="gpt-4.1-2025-04-14",
+                sampling_config={"temperature": 0.2, "max_tokens": max_tok, "stream": True},
+                prompt_versions=p_vers,
+                fixture_path=fixture_path,
+                raw_entries=ordered,
+            )
+            m["replayTracesSha256"] = sha256_file(traces_file)
+            return m
+
         # ------------------------------------------------------------------
-        # Test 5: Stage 3 evaluate (and Stage 2 replay guard) executes ZERO paid API calls
+        # Test 5: Stage 3 evaluate with valid manifest executes ZERO paid API calls
         # ------------------------------------------------------------------
         api_calls_attempted = 0
 
@@ -237,8 +349,10 @@ def main() -> int:
         ), patch.object(runner, "RUNS_DIR", tmp_path / "runs_no_api"):
             run_dir_5 = tmp_path / "runs_no_api" / "offline-eval-check"
             run_dir_5.mkdir(parents=True)
-            runner._write_jsonl(run_dir_5 / "replay_traces.jsonl", [_fake_trace("A02", "baseline-c")])
-            # Do NOT seed stale mismatched manifest so fresh offline evaluate runs cleanly
+            tr5 = run_dir_5 / "replay_traces.jsonl"
+            runner._write_jsonl(tr5, [_fake_trace("A02", "baseline-c")])
+            m5 = _build_real_manifest_for_run("offline-eval-check", committed_v1, tr5, tasks, [1])
+            write_json(run_dir_5 / "manifest.json", m5)
             rc5 = runner.run_three_stage_main(
                 bench_mod,
                 [
@@ -358,17 +472,234 @@ def main() -> int:
             "passed": t8_ok,
         })
 
+        # ------------------------------------------------------------------
+        # R2-03 Mandatory 8 Tamper / Manifest Integrity Tests!
+        # Prepare a clean synthetic capture file with 2 streaming uiFrames + valid manifest
+        # ------------------------------------------------------------------
+        clean_full_text = "说明文字\n:::iui\nroot = Col([Text(\"A\"), Text(\"B\")])\n:::end\n"
+        clean_ent = {
+            "repetition": 1,
+            "taskId": "E01",
+            "baseline": "baseline-b",
+            "unreproducible": False,
+            "rawResponseSha256": sha256_text(clean_full_text),
+            "llm": {"ok": True, "fullText": clean_full_text, "upstreamResponseModel": "gpt-4.1-2025-04-14"},
+            "split": {
+                "rawModelText": clean_full_text,
+                "lead": "说明文字\n",
+                "rawUi": 'root = Col([Text("A"), Text("B")])\n',
+                "finalUi": 'root = Col([Text("A"), Text("B")])\n',
+                "tail": "",
+                "hotpatchOk": True,
+                "firstSyntaxRelMs": 42.5,
+                "uiFrames": [
+                    {"relMs": 42.5, "delta": 'root = Col([Text("A")])\n', "fullSoFar": 'root = Col([Text("A")])\n'},
+                    {"relMs": 95.25, "delta": 'Text("B")\n', "fullSoFar": 'root = Col([Text("A"), Text("B")])\n'},
+                ],
+            },
+        }
+        dig0 = runner.compute_entry_content_digests(clean_ent)
+        clean_ent["chunkStreamSha256"] = dig0["chunkStreamSha256"]
+        clean_ent["guardOutputSha256"] = dig0["guardOutputSha256"]
+
+        clean_cap_path = tmp_path / "r2_clean_capture.jsonl"
+        runner._write_jsonl(clean_cap_path, [clean_ent])
+        r2_tasks = [t for t in bench_mod.LIVE_TASKS if t["id"] == "E01"]
+
+        # R2-CACHE-01: Modify llm.fullText while KEEPING old rawResponseSha256 -> MUST raise INTEGRITY_MISMATCH!
+        tampered_full_ent = json.loads(json.dumps(clean_ent))
+        tampered_full_ent["llm"]["fullText"] = clean_full_text + "\nTAMPERED_BY_REVIEWER"
+        # Intentionally keep old rawResponseSha256 unchanged!
+        r2_01_err = ""
+        r2_01_ok = False
+        try:
+            runner.verify_and_hash_raw_entries([tampered_full_ent])
+        except ValueError as exc:
+            r2_01_err = str(exc)
+            r2_01_ok = "INTEGRITY_MISMATCH" in r2_01_err
+        results.append({
+            "testId": "R2-CACHE-01_tamper_fulltext_keep_old_sha256_rejected",
+            "passed": r2_01_ok,
+            "errorRaised": r2_01_err[:200],
+        })
+
+        # R2-CACHE-02: Swap two streaming chunks/frames -> MUST raise INTEGRITY_MISMATCH!
+        swapped_ent = json.loads(json.dumps(clean_ent))
+        swapped_ent["split"]["uiFrames"] = list(reversed(swapped_ent["split"]["uiFrames"]))
+        r2_02_err = ""
+        r2_02_ok = False
+        try:
+            runner.verify_and_hash_raw_entries([swapped_ent])
+        except ValueError as exc:
+            r2_02_err = str(exc)
+            r2_02_ok = "INTEGRITY_MISMATCH" in r2_02_err
+        # Also test when chunkStreamSha256 is absent (legacy v2 capture format): manifest digest MUST still differ!
+        swapped_no_tag = json.loads(json.dumps(swapped_ent))
+        swapped_no_tag.pop("chunkStreamSha256", None)
+        clean_no_tag = json.loads(json.dumps(clean_ent))
+        clean_no_tag.pop("chunkStreamSha256", None)
+        h_clean = runner.verify_and_hash_raw_entries([clean_no_tag])
+        h_swap = runner.verify_and_hash_raw_entries([swapped_no_tag])
+        r2_02_ok = r2_02_ok and (h_clean["rawChunksHash"] != h_swap["rawChunksHash"])
+        results.append({
+            "testId": "R2-CACHE-02_swap_two_streaming_chunks_rejected",
+            "passed": r2_02_ok,
+            "errorRaised": r2_02_err[:200],
+            "legacyDigestChangedOnSwap": h_clean["rawChunksHash"] != h_swap["rawChunksHash"],
+        })
+
+        # R2-CACHE-03: Delete one streaming chunk/frame -> MUST raise INTEGRITY_MISMATCH!
+        deleted_ent = json.loads(json.dumps(clean_ent))
+        deleted_ent["split"]["uiFrames"] = deleted_ent["split"]["uiFrames"][:1]
+        r2_03_err = ""
+        r2_03_ok = False
+        try:
+            runner.verify_and_hash_raw_entries([deleted_ent])
+        except ValueError as exc:
+            r2_03_err = str(exc)
+            r2_03_ok = "INTEGRITY_MISMATCH" in r2_03_err
+        deleted_no_tag = json.loads(json.dumps(deleted_ent))
+        deleted_no_tag.pop("chunkStreamSha256", None)
+        h_del = runner.verify_and_hash_raw_entries([deleted_no_tag])
+        r2_03_ok = r2_03_ok and (h_clean["rawChunksHash"] != h_del["rawChunksHash"])
+        results.append({
+            "testId": "R2-CACHE-03_delete_one_streaming_chunk_rejected",
+            "passed": r2_03_ok,
+            "errorRaised": r2_03_err[:200],
+            "legacyDigestChangedOnDelete": h_clean["rawChunksHash"] != h_del["rawChunksHash"],
+        })
+
+        # R2-CACHE-04: Tamper replay_traces.jsonl after manifest creation -> MUST raise INTEGRITY_MISMATCH!
+        r2_04_ok = False
+        r2_04_err = ""
+        with patch.object(runner, "RUNS_DIR", tmp_path / "runs_r2_tamper_trace"), patch.object(
+            runner, "load_private_env", return_value={}
+        ):
+            rd4 = tmp_path / "runs_r2_tamper_trace" / "tamper-trace"
+            rd4.mkdir(parents=True)
+            tr4 = rd4 / "replay_traces.jsonl"
+            runner._write_jsonl(tr4, [_fake_trace("E01", "baseline-b")])
+            m4 = _build_real_manifest_for_run("tamper-trace", clean_cap_path, tr4, r2_tasks, [1])
+            write_json(rd4 / "manifest.json", m4)
+            # Tamper replay_traces.jsonl AFTER manifest was written!
+            tr4.write_text(tr4.read_text(encoding="utf-8").replace("4140", "9999"), encoding="utf-8")
+            try:
+                runner.run_three_stage_main(
+                    bench_mod,
+                    ["--stage", "evaluate", "--run-id", "tamper-trace", "--capture-file", str(clean_cap_path), "--tasks", "E01", "--reps", "1"],
+                )
+            except ValueError as exc:
+                r2_04_err = str(exc)
+                r2_04_ok = "INTEGRITY_MISMATCH" in r2_04_err and "replayTracesSha256" in r2_04_err
+        results.append({
+            "testId": "R2-CACHE-04_tamper_replay_traces_jsonl_rejected",
+            "passed": r2_04_ok,
+            "errorRaised": r2_04_err[:200],
+        })
+
+        # R2-CACHE-05: Modify model / sampling config -> MUST raise INTEGRITY_MISMATCH on evaluate!
+        r2_05_ok = False
+        r2_05_err = ""
+        with patch.object(runner, "RUNS_DIR", tmp_path / "runs_r2_model_cfg"), patch.object(
+            runner, "load_private_env", return_value={}
+        ):
+            rd5 = tmp_path / "runs_r2_model_cfg" / "model-cfg"
+            rd5.mkdir(parents=True)
+            tr5b = rd5 / "replay_traces.jsonl"
+            runner._write_jsonl(tr5b, [_fake_trace("E01", "baseline-b")])
+            m5b = _build_real_manifest_for_run("model-cfg", clean_cap_path, tr5b, r2_tasks, [1], max_tok=1400)
+            write_json(rd5 / "manifest.json", m5b)
+            try:
+                runner.run_three_stage_main(
+                    bench_mod,
+                    [
+                        "--stage", "evaluate", "--run-id", "model-cfg", "--capture-file", str(clean_cap_path),
+                        "--tasks", "E01", "--reps", "1", "--max-tokens", "3000",
+                    ],
+                )
+            except ValueError as exc:
+                r2_05_err = str(exc)
+                r2_05_ok = "INTEGRITY_MISMATCH" in r2_05_err and "samplingConfig" in r2_05_err
+        results.append({
+            "testId": "R2-CACHE-05_modify_model_or_sampling_config_rejected",
+            "passed": r2_05_ok,
+            "errorRaised": r2_05_err[:200],
+        })
+
+        # R2-CACHE-06: Missing manifest.json on `--stage evaluate` -> MUST raise MISSING_MANIFEST!
+        r2_06_ok = False
+        r2_06_err = ""
+        with patch.object(runner, "RUNS_DIR", tmp_path / "runs_r2_no_manifest"), patch.object(
+            runner, "load_private_env", return_value={}
+        ):
+            rd6 = tmp_path / "runs_r2_no_manifest" / "no-manifest"
+            rd6.mkdir(parents=True)
+            runner._write_jsonl(rd6 / "replay_traces.jsonl", [_fake_trace("E01", "baseline-b")])
+            # Intentionally NO manifest.json!
+            try:
+                runner.run_three_stage_main(
+                    bench_mod,
+                    ["--stage", "evaluate", "--run-id", "no-manifest", "--capture-file", str(clean_cap_path), "--tasks", "E01", "--reps", "1"],
+                )
+            except FileNotFoundError as exc:
+                r2_06_err = str(exc)
+                r2_06_ok = "MISSING_MANIFEST" in r2_06_err
+        results.append({
+            "testId": "R2-CACHE-06_missing_manifest_rejected_on_evaluate",
+            "passed": r2_06_ok,
+            "errorRaised": r2_06_err.replace(str(tmp_path), "<TEMP_DIR>").replace("\\", "/")[:200],
+        })
+
+        # R2-CACHE-07: Legitimate Oracle upgrade on intact traces/manifest succeeds with 0 API calls!
+        r2_07_ok = False
+        r2_07_reason = ""
+        with patch.object(httpx, "Client", side_effect=_forbid_http), patch.object(
+            runner, "RUNS_DIR", tmp_path / "runs_r2_oracle_upgrade"
+        ), patch.object(runner, "load_private_env", return_value={}):
+            rd7 = tmp_path / "runs_r2_oracle_upgrade" / "oracle-upgrade"
+            rd7.mkdir(parents=True)
+            tr7 = rd7 / "replay_traces.jsonl"
+            runner._write_jsonl(tr7, [_fake_trace("E01", "baseline-b")])
+            m7 = _build_real_manifest_for_run("oracle-upgrade", clean_cap_path, tr7, r2_tasks, [1])
+            m7["oracleVersion"] = "2.9.9-old"
+            m7["oracleSha256"] = "old_oracle_sha"
+            write_json(rd7 / "manifest.json", m7)
+            with patch.object(
+                runner,
+                "evaluate_live_interaction_trace",
+                return_value={
+                    "status": "PASS",
+                    "capabilityClassification": "oracle_v3_upgraded",
+                    "plainTextRestraintPass": None,
+                    "strictSemanticInteractionPass": True,
+                    "reason": "LEGITIMATE_ORACLE_UPGRADE_EXECUTED",
+                },
+            ):
+                rc7 = runner.run_three_stage_main(
+                    bench_mod,
+                    ["--stage", "evaluate", "--run-id", "oracle-upgrade", "--capture-file", str(clean_cap_path), "--tasks", "E01", "--reps", "1"],
+                )
+            ev7 = runner._load_jsonl(rd7 / "evaluations.jsonl")
+            r2_07_reason = ev7[0]["reason"] if ev7 else ""
+            r2_07_ok = rc7 == 0 and r2_07_reason == "LEGITIMATE_ORACLE_UPGRADE_EXECUTED"
+        results.append({
+            "testId": "R2-CACHE-07_legitimate_oracle_upgrade_reevaluates_cleanly",
+            "passed": r2_07_ok,
+            "reasonAfterUpgrade": r2_07_reason,
+        })
+
     all_passed = all(r["passed"] for r in results)
     report = {
-        "schemaVersion": "phase00-pipeline-cache-tests/2.0",
+        "schemaVersion": "phase00-pipeline-cache-tests/3.0",
         "executedAtUtc": datetime.now(timezone.utc).isoformat(),
         "totalTests": len(results),
         "passedTests": sum(1 for r in results if r["passed"]),
         "allPassed": all_passed,
         "tests": results,
     }
+    V3_DIR.mkdir(parents=True, exist_ok=True)
     write_json(OUT_PATH, report)
-    print(f"[PIPELINE_CACHE_TESTS] passed={report['passedTests']}/{report['totalTests']} all_passed={all_passed}")
+    print(f"[PIPELINE_CACHE_TESTS_V3] passed={report['passedTests']}/{report['totalTests']} all_passed={all_passed}")
     return 0 if all_passed else 1
 
 
