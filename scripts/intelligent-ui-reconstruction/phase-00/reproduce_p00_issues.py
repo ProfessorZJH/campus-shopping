@@ -381,9 +381,38 @@ def main() -> int:
     py_c = run_python_probe("baseline-c")
     browser_probes = run_playwright_p00_03_and_05()
 
+    # Add mathematical & empirical complexity proof metadata (R1-07 #7-#10)
+    a_rows = js_results.get("p00_04_scaling_js", {}).get("baselineA_openRootContainer", [])
+    slopes = []
+    for i in range(1, len(a_rows)):
+        p, c = a_rows[i - 1], a_rows[i]
+        if p.get("abortedAt12sSafetyCap") or c.get("abortedAt12sSafetyCap"):
+            continue
+        import math
+        r_bytes = c["actualBytes"] / max(1, p["actualBytes"])
+        r_ops = c["exactScannerCharVisits"] / max(1, p["exactScannerCharVisits"])
+        r_ms = c["totalCompileMs"] / max(0.01, p["totalCompileMs"])
+        slopes.append({
+            "pair": f"{p['scale']}->{c['scale']}",
+            "sizeRatio": round(r_bytes, 3),
+            "opCountRatio": round(r_ops, 3),
+            "empiricalOpExponent": round(math.log(r_ops) / math.log(r_bytes), 3) if r_bytes > 1 else None,
+            "compileTimeRatio": round(r_ms, 3),
+            "empiricalTimeExponent": round(math.log(r_ms) / math.log(r_bytes), 3) if r_bytes > 1 and r_ms > 0 else None,
+        })
+
     combined = {
-        "schemaVersion": "phase00-p00-reproductions/1.0",
+        "schemaVersion": "phase00-p00-reproductions/2.0",
         "executedAtUtc": datetime.now(timezone.utc).isoformat(),
+        "r1_07_complexityAndWireProof": {
+            "analyticalBound": "Theta(N^3 / (B * c)) for open-root JSX container of N bytes (line len c, fixed chunk size B): outer loop K=N/B chunks x middle loop scanner.ts:498-509 l_k lines x inner loop analyzeJsxFragment(L112-244) scanning 0..collected.length.",
+            "empiricalLogLogSlopes": slopes,
+            "wireMetricDistinction": (
+                "v1's 351.45 MB figure at 256KB was `cumulativeSerializedProgramJsonBytes` (in-process sum of "
+                "JSON.stringify(program) across chunks), NOT measured TCP/HTTP bytes. Real loopback HTTP/TCP "
+                "measurements are recorded in `measuredLoopbackHttpWire` for 1KB/4KB/16KB."
+            ),
+        },
         "jsCompilerAndOpenUiCore": js_results,
         "pythonBaselines": {
             "baseline-a": py_a,
@@ -392,8 +421,9 @@ def main() -> int:
         },
         "playwrightBrowserProbes": browser_probes,
     }
-    write_json(RESULTS_DIR / "p00_reproductions.json", combined)
-    print("[OK] P00-01..P00-07 reproductions completed -> results/p00_reproductions.json")
+    v2_out = RESULTS_DIR / "v2" / "p00_reproductions_v2.json"
+    write_json(v2_out, combined)
+    print(f"[OK] P00-01..P00-07 v2 reproductions completed -> {v2_out.name}")
     return 0
 
 

@@ -5,6 +5,7 @@
  * Baselines B/C (@openuidev/lang-core + @openuidev/intelligent-ui-library) without modifying them.
  */
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
@@ -241,6 +242,74 @@ function buildOpenUiPayload(targetBytes) {
   return `root = Col([${refs.join(', ')}])\n` + lines.join('\n') + '\n';
 }
 
+// Algorithmic operation-count mirror of baseline-a scanner.ts:498-509 + analyzeJsxFragment(L112-244)
+// Computes exact character-visit count without modifying the immutable baseline-a source tree.
+function countScannerOpenRootCharOps(fullSource, chunkBytes) {
+  const chunks = chunkString(fullSource, chunkBytes);
+  let buf = '';
+  let totalCharVisits = 0;
+  let totalAnalyzeCalls = 0;
+  for (const ch of chunks) {
+    buf += ch;
+    const lines = buf.split('\n');
+    let collectedLen = 0;
+    for (let m = 0; m < lines.length; m++) {
+      collectedLen += (m === 0 ? 0 : 1) + lines[m].length;
+      totalAnalyzeCalls += 1;
+      totalCharVisits += collectedLen; // analyzeJsxFragment scans 0..collected.length-1 on every line
+    }
+  }
+  return { totalAnalyzeCalls, totalCharVisits, totalChunks: chunks.length };
+}
+
+// Measure REAL loopback HTTP/TCP wire bytes (distinct from in-process JSON.stringify cumulative sum)
+async function measureLoopbackHttpWireBytes(payloadChunks) {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'close',
+    });
+    for (const p of payloadChunks) {
+      res.write(`event: program\ndata: ${p}\n\n`);
+    }
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  let rawBodyBytes = 0;
+  let socketBytesRead = 0;
+  try {
+    await new Promise((resolve, reject) => {
+      const req = http.get(
+        { hostname: '127.0.0.1', port, path: '/stream', agent: false, headers: { Connection: 'close' } },
+        (res) => {
+          res.on('data', (chunk) => {
+            rawBodyBytes += chunk.length;
+          });
+          res.on('end', () => {
+            socketBytesRead = res.socket?.bytesRead ?? rawBodyBytes;
+            resolve();
+          });
+        },
+      );
+      req.on('error', reject);
+    });
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  return {
+    sseFrameCount: payloadChunks.length,
+    measuredHttpBodyBytes: rawBodyBytes,
+    measuredTcpSocketBytesRead: socketBytesRead,
+    theoreticalSsePayloadBytes: payloadChunks.reduce(
+      (acc, p) => acc + Buffer.byteLength(`event: program\ndata: ${p}\n\n`, 'utf8'),
+      0,
+    ),
+  };
+}
+
 async function testP00_04_Scaling() {
   const sizes = [
     { label: '1KB', bytes: 1024 },
@@ -275,6 +344,7 @@ async function testP00_04_Scaling() {
     let timedOutAbort = false;
     let processedChunksA = 0;
     let lastCompileA = null;
+    const serializedProgramStrings = [];
     for (let i = 0; i < chunksAOpen.length; i++) {
       const c0 = performance.now();
       lastCompileA = sessionOpen.pushChunk(chunksAOpen[i], i === chunksAOpen.length - 1);
@@ -282,6 +352,9 @@ async function testP00_04_Scaling() {
       if (cMs > maxChunkMsA) maxChunkMsA = cMs;
       if (cMs > 500 && firstExceed500MsChunk === null) firstExceed500MsChunk = i + 1;
       processedChunksA += 1;
+      if (s.bytes <= 16384 && lastCompileA?.program) {
+        serializedProgramStrings.push(JSON.stringify(lastCompileA.program));
+      }
       if (performance.now() - t0A > 12000 && i < chunksAOpen.length - 1) {
         timedOutAbort = true;
         break;
@@ -290,6 +363,14 @@ async function testP00_04_Scaling() {
     const totalMsA = performance.now() - t0A;
     const memDeltaA = Math.max(0, process.memoryUsage().heapUsed - memBeforeA);
     const metricsA = sessionOpen.metrics;
+    const exactOps = countScannerOpenRootCharOps(
+      chunksAOpen.slice(0, processedChunksA).join(''),
+      chunkBytes,
+    );
+    const loopbackWire =
+      serializedProgramStrings.length > 0
+        ? await measureLoopbackHttpWireBytes(serializedProgramStrings)
+        : null;
 
     // Measure QuickJS + HostReconciler on final compiled program if completed
     let qjsExecMs = null;
@@ -317,7 +398,12 @@ async function testP00_04_Scaling() {
       actualBytes: Buffer.byteLength(srcAOpen, 'utf8'),
       totalChunks: chunksAOpen.length,
       processedChunks: processedChunksA,
-      abortedAt12sCap: timedOutAbort,
+      abortedAt12sSafetyCap: timedOutAbort,
+      terminationCategory: timedOutAbort
+        ? 'HARNESS_12S_SAFETY_ABORT_NOT_BROWSER_FREEZE_OR_CRASH'
+        : firstExceed500MsChunk !== null
+          ? 'EXCEEDED_DEFAULT_500MS_COMPILER_BUDGET_UNDER_RELAXED_CAP'
+          : 'COMPLETED_WITHIN_BUDGET',
       totalCompileMs: Number(totalMsA.toFixed(2)),
       avgChunkMs: Number((totalMsA / processedChunksA).toFixed(3)),
       maxChunkMs: Number(maxChunkMsA.toFixed(3)),
@@ -325,8 +411,13 @@ async function testP00_04_Scaling() {
       exceedsDefault64KBProtocolMaxSourceBytes: Buffer.byteLength(srcAOpen, 'utf8') > 65536,
       totalReparsedChars: metricsA.totalReparsedChars,
       reparseAmplificationRatio: Number((metricsA.totalReparsedChars / Math.max(1, srcAOpen.length)).toFixed(2)),
-      cumulativeFullProgramWireBytes: metricsA.totalFullWireBytes,
-      cumulativeDeltaWireBytes: metricsA.totalDeltaWireBytes,
+      exactScannerAnalyzeCalls: exactOps.totalAnalyzeCalls,
+      exactScannerCharVisits: exactOps.totalCharVisits,
+      cumulativeSerializedProgramJsonBytes: metricsA.totalFullWireBytes,
+      cumulativeSerializedDeltaJsonBytes: metricsA.totalDeltaWireBytes,
+      measuredLoopbackHttpWire: loopbackWire,
+      wireMetricNote:
+        'cumulativeSerializedProgramJsonBytes is an in-process sum of utf8ByteLength(JSON.stringify(program)) across chunks (NOT measured TCP bytes unless measuredLoopbackHttpWire is populated).',
       heapDeltaBytes: memDeltaA,
       quickJsFinalExecMs: qjsExecMs,
       reconcilerApplyMs: reconcilerMs,
@@ -408,36 +499,58 @@ async function testP00_04_Scaling() {
 async function testP00_06_DynamicLogic() {
   const qjsHost = await genuiRuntime.QuickJsSandboxHost.create();
 
-  // Proof 1: C01 Proportional 3-Slider Redistribution with Lock (Total = 200)
+  // Proof 1: C01 TRUE 3-Slider Proportional Redistribution with Lock + Clamp Counterexample (Total = 200)
   const c01Mdx = `
 :::js
-const [s1, setS1] = useState(80);
-const [s2, setS2] = useState(70);
-const [s3, setS3] = useState(50);
-const [lock2, setLock2] = useState(false);
+const [vals, setVals] = useState([80, 70, 50]);
+const [locks, setLocks] = useState([false, false, false]);
 
-function updateS1(nextVal) {
-  const v1 = Math.max(0, Math.min(200, Number(nextVal)));
-  if (lock2) {
-    const rem = Math.max(0, 200 - v1 - s2);
-    setS1(v1);
-    setS3(rem);
-  } else {
-    const rem = Math.max(0, 200 - v1);
-    const oldOther = s2 + s3;
-    const next2 = oldOther > 0 ? Math.round((rem * s2) / oldOther) : Math.round(rem / 2);
-    setS1(v1);
-    setS2(next2);
-    setS3(rem - next2);
+function setSlider(idx, reqRaw) {
+  const req = Math.round(Number(reqRaw));
+  const v = [vals[0], vals[1], vals[2]];
+  let otherLocked = 0;
+  const free = [];
+  for (let i = 0; i < 3; i++) {
+    if (i === idx) continue;
+    if (locks[i]) otherLocked += v[i];
+    else free.push(i);
   }
+  const maxAllowed = Math.max(0, 200 - otherLocked);
+  const clamped = Math.max(0, Math.min(maxAllowed, req));
+  v[idx] = clamped;
+  const rem = 200 - otherLocked - clamped;
+  if (free.length === 1) {
+    v[free[0]] = rem;
+  } else if (free.length === 2) {
+    const i0 = free[0], i1 = free[1];
+    const w0 = Math.max(0, v[i0]), w1 = Math.max(0, v[i1]);
+    const ws = w0 + w1;
+    if (ws === 0) {
+      const h = Math.floor(rem / 2);
+      v[i0] = h;
+      v[i1] = rem - h;
+    } else {
+      const a0 = Math.max(0, Math.min(rem, Math.round((rem * w0) / ws)));
+      v[i0] = a0;
+      v[i1] = rem - a0;
+    }
+  }
+  setVals(v);
+}
+function toggleLock(idx, c) {
+  const n = [locks[0], locks[1], locks[2]];
+  n[idx] = Boolean(c);
+  setLocks(n);
 }
 :::
 
 <Stack>
-  <Metric label="Total" value={String(s1 + s2 + s3)} />
-  <Metric label="Summary" value={"S1=" + s1 + ",S2=" + s2 + ",S3=" + s3} />
-  <Slider label="S1" min={0} max={200} step={1} value={s1} onChange={(v) => updateS1(v)} />
-  <Switch label="LockS2" checked={lock2} onChange={(v) => setLock2(v)} />
+  <Metric label="Total" value={String(vals[0] + vals[1] + vals[2])} />
+  <Metric label="Summary" value={"S1=" + vals[0] + ",S2=" + vals[1] + ",S3=" + vals[2]} />
+  <Slider label="S1" min={0} max={200} step={1} value={vals[0]} onChange={(v) => setSlider(0, v)} />
+  <Slider label="S2" min={0} max={200} step={1} value={vals[1]} onChange={(v) => setSlider(1, v)} />
+  <Slider label="S3" min={0} max={200} step={1} value={vals[2]} onChange={(v) => setSlider(2, v)} />
+  <Switch label="LockS2" checked={locks[1]} onChange={(v) => toggleLock(1, v)} />
 </Stack>
 `;
   const idC01 = makeIdentity('p00-06-c01');
@@ -445,7 +558,6 @@ function updateS1(nextVal) {
   const compC01 = sessC01.pushChunk(c01Mdx, true);
   const inst0Res = qjsHost.loadProgram({ ...compC01.program, identity: idC01, completed: true });
   const inst0 = inst0Res.value;
-  // Find Slider onChange eventId and dispatch two distinct inputs (110, then lock S2 and set 100)
   const findByType = (node, t, propLabel) => {
     if (!node) return null;
     const compName = String(node.component || node.type || '');
@@ -461,43 +573,27 @@ function updateS1(nextVal) {
     }
     return null;
   };
-  const sliderNode = findByType(inst0?.tree, 'Slider');
-  const inst1 = sliderNode
-    ? qjsHost.dispatchEvent({
-        protocolVersion: 'genui-proto/1.0.0',
-        identity: idC01,
-        programVersion: compC01.program.programVersion,
-        eventId: sliderNode.events.onChange,
-        eventSequence: 1,
-        dispatchedAt: Date.now(),
-        payload: 110,
-      }).value
-    : null;
-  const switchNode = findByType(inst1?.tree, 'Switch');
-  const inst2 = switchNode
-    ? qjsHost.dispatchEvent({
-        protocolVersion: 'genui-proto/1.0.0',
-        identity: idC01,
-        programVersion: compC01.program.programVersion,
-        eventId: switchNode.events.onChange,
-        eventSequence: 2,
-        dispatchedAt: Date.now(),
-        payload: true,
-      }).value
-    : null;
-  const sliderNode2 = findByType(inst2?.tree, 'Slider');
-  const inst3 = sliderNode2
-    ? qjsHost.dispatchEvent({
-        protocolVersion: 'genui-proto/1.0.0',
-        identity: idC01,
-        programVersion: compC01.program.programVersion,
-        eventId: sliderNode2.events.onChange,
-        eventSequence: 3,
-        dispatchedAt: Date.now(),
-        payload: 100,
-      }).value
-    : null;
-  const textAfter = findByType(inst3?.tree, 'Metric', 'Summary')?.props?.value ?? null;
+  const dispatch = (node, evName, seq, payload) =>
+    node
+      ? qjsHost.dispatchEvent({
+          protocolVersion: 'genui-proto/1.0.0',
+          identity: idC01,
+          programVersion: compC01.program.programVersion,
+          eventId: node.events[evName],
+          eventSequence: seq,
+          dispatchedAt: Date.now(),
+          payload,
+        }).value
+      : null;
+
+  const inst1 = dispatch(findByType(inst0?.tree, 'Slider', 'S1'), 'onChange', 1, 110);
+  const inst2 = dispatch(findByType(inst1?.tree, 'Switch', 'LockS2'), 'onChange', 2, true);
+  // Exact R1-04 counterexample: S2 locked at 53, request S1=200 -> MUST clamp to S1=147,S2=53,S3=0 (never 253!)
+  const inst3 = dispatch(findByType(inst2?.tree, 'Slider', 'S1'), 'onChange', 3, 200);
+  // Drag S3 -> 40 with S2 locked at 53 -> S1=107,S2=53,S3=40
+  const inst4 = dispatch(findByType(inst3?.tree, 'Slider', 'S3'), 'onChange', 4, 40);
+  const textAfterClamp = findByType(inst3?.tree, 'Metric', 'Summary')?.props?.value ?? null;
+  const textAfterS3 = findByType(inst4?.tree, 'Metric', 'Summary')?.props?.value ?? null;
   sessC01.dispose();
 
   // Counterexample in Baseline A: Unkeyed .map() ID/state collision
@@ -534,10 +630,11 @@ const items = [{ name: "A" }, { name: "B" }];
 
   return {
     baselineA_QuickJs_C01_ProportionalLockSliders: {
-      supported: textAfter === 'S1=100,S2=53,S3=47',
+      supported: textAfterClamp === 'S1=147,S2=53,S3=0' && textAfterS3 === 'S1=107,S2=53,S3=40',
       initialSummary: 'S1=80,S2=70,S3=50',
-      afterSet110ThenLockS2ThenSet100: textAfter,
-      invariantSumEquals200: textAfter === 'S1=100,S2=53,S3=47',
+      afterLockS2_53_RequestS1_200_Clamped: textAfterClamp,
+      afterDragS3_40_WithS2Locked: textAfterS3,
+      invariantSumEquals200: textAfterClamp === 'S1=147,S2=53,S3=0' && textAfterS3 === 'S1=107,S2=53,S3=40',
     },
     baselineA_UnkeyedMapIdCollisionDefect: {
       childNodeIds: childIds,
