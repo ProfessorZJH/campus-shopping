@@ -25,9 +25,10 @@
 
 1. **参考识别器复杂度非 $O(\Delta n)$**：`scripts/intelligent-ui-reconstruction/phase-01/src/lexer_parser.mjs` 在测试流式前缀时从前缀字节 0 重建结果以作为精确黄金预言机（Oracle），不具备生产流式游标缓存；真正的 $O(\Delta n)$ 增量编译、帧延迟与 256KB 内存上限验收属于 **Phase 02**。
 2. **静态安全校验不覆盖运行时动态计算键**：例如 `const k = "con" + "structor"; obj[k]` 无法被纯静态字面量检查穷尽，必须依赖 **Phase 03** QuickJS-NG WASM 沙箱的冻结原型与零特权隔离环境兜底。
-3. **跨函数间接调用链的纯度分析深度**：当前参考分析器追踪单跳 `derived()` 直接调用的块内变异辅助函数（`IUI-E305`），对深层多跳间接变异与动态回调参数变异需在 **Phase 02** 补齐传递闭包调用图，并由 **Phase 03** 运行时只读跟踪模式强制拦截 `derived` 期间任何 `.value` 写入。
-4. **正则字面量含未转义花括号边缘场景**：JSX `{expr}` 外层括号扫描器已支持字符串、模板字符串与注释内花括号保护；若表达式内出现罕见的含非对称花括号正则字面量（如 `/}/`），在 **Phase 02** 词法游标中需引入完整 JS 词法上下文区分除法 `/` 与正则 `/.../`。
-5. **命名插槽的深度结构校验**：`component-registry.json` 已声明 `Card(header/footer)` 与 `Tabs(panel)` 的 `allowedChildTypes`，参考验证器目前校验 `slot` 属性合法性，子类型白名单的细粒度校验将在 **Phase 02** 静态校验器中补齐。
+3. **静态纯度分析与运行时写屏障边界（R1 更新）**：R1 已将参考分析器升级为**作用域感知调用图 + 单调不动点传播**（覆盖任意深度多层调用、箭头函数、常量别名、跨 `scope="document"` 辅助函数、互相递归环路、局部变量与同名函数遮蔽、局部状态别名数组原地变异，并对静态无法证明纯度的动态调用采取保守拒绝 `IUI-E305`）。即便如此，纯静态分析仍存在保守性（例如将合法纯高阶回调参数 `run(cb)` 视作不可静态证明而保守拒判），且不能替代 **Phase 03** QuickJS-NG 运行时在 `derived()` 与渲染求值期间强制开启的只读写屏障（Runtime Write-Barrier）。
+4. **组件静态类型校验与动态表达式边界（R1 新增）**：R1 已以 `component-registry.json` 为唯一真源实现静态类型校验（`STATIC_VALID` / `STATIC_INVALID` / `RUNTIME_VALIDATION_REQUIRED`）。对无法静态确定运行期值域的动态表达式（如 `budget.value`、动态函数返回值 `cap(budget.value)`、动态对象属性 `row.qty`），静态阶段标注 `RUNTIME_VALIDATION_REQUIRED` 并放行，最终值域安全必须由 **Phase 03 / Phase 05** 运行时校验层兜底。
+5. **正则字面量含未转义花括号边缘场景**：JSX `{expr}` 外层括号扫描器已支持字符串、模板字符串与注释内花括号保护；若表达式内出现罕见的含非对称花括号正则字面量（如 `/}/`），在 **Phase 02** 词法游标中需引入完整 JS 词法上下文区分除法 `/` 与正则 `/.../`。
+6. **命名插槽的深度结构校验**：`component-registry.json` 已声明 `Card(header/footer)` 与 `Tabs(panel)` 的 `allowedChildTypes`，参考验证器目前校验 `slot` 属性合法性，子类型白名单的细粒度校验将在 **Phase 02** 静态校验器中补齐。
 
 ---
 

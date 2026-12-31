@@ -1,0 +1,673 @@
+{
+  "specVersion": "1.0.0",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "sourceDigest": {
+    "algorithm": "sha256",
+    "fileCount": 18,
+    "digest": "2bdf26552d84c6786c52db48fbd43ca70f33abdf553a374fd4598c90a0770214"
+  },
+  "dependencyVersions": {
+    "node": "v22.16.0",
+    "acorn": "8.14.1",
+    "acorn-jsx": "5.3.2",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  },
+  "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_node_validator.mjs",
+  "generatedAtUtc": "2026-12-31T14:27:27.459Z",
+  "unverifiedScope": [
+    "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
+    "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",
+    "Phase 04 custom Reconciler runtime state preservation, focus/scroll preservation & live DOM diffing",
+    "Phase 05 Vue 3 / SwiftUI / Compose native atomic UI component rendering & visual themes",
+    "Phase 06-07 real LLM streaming generation & live browser early-interaction benchmarks",
+    "Phase 08 isolated HTML sandbox runtime (HtmlSandbox remains statically disabled in v1.0)",
+    "Phase 09-12 formal Campus Shopping Java/Python/MySQL production integration & end-to-end acceptance"
+  ],
+  "reportKind": "assertion-field-coverage-audit",
+  "allPassed": true,
+  "sampleCounts": {
+    "corpusCasesAudited": 126,
+    "totalFieldPathsObserved": 48,
+    "normativeFieldPaths": 39,
+    "nonNormativeFieldPaths": 9,
+    "unconsumedNormativeCount": 0,
+    "skipped": 0
+  },
+  "beforeAfterComparison": {
+    "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+    "beforeUnconsumedNormativeFields": [
+      "continuation",
+      "expectedRecovery.mode",
+      "finalExpectation.uiBlockCount",
+      "finalExpectation.jsBlockCount"
+    ],
+    "afterUnconsumedNormativeFields": []
+  },
+  "failedSamples": [],
+  "skippedSamples": [],
+  "totalFieldPathsObserved": 48,
+  "normativeFieldPaths": 39,
+  "nonNormativeFieldPaths": 9,
+  "unconsumedNormativeCount": 0,
+  "unconsumedNormativeFields": [],
+  "fields": [
+    {
+      "fieldPath": "category",
+      "classification": "input_definition",
+      "declaredInCases": 126,
+      "actualCheckCount": 0,
+      "consumers": [
+        "runFullNodeValidation (routing & category counts)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "continuation",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyStreamingPrefixAndContinuation"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-23",
+        "MUT-24",
+        "E2E-MUT-CONTINUATION"
+      ]
+    },
+    {
+      "fieldPath": "coverageTags",
+      "classification": "coverage_metadata",
+      "declaredInCases": 126,
+      "actualCheckCount": 0,
+      "consumers": [
+        "verify_cross_language.py (34-tag coverage gate)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "description",
+      "classification": "informational",
+      "declaredInCases": 126,
+      "actualCheckCount": 0,
+      "consumers": [
+        "informational_only"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "expectedAstAssertions.allJsExecutionEligibility",
+      "classification": "normative_assertion",
+      "declaredInCases": 13,
+      "actualCheckCount": 13,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-10"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.componentNames",
+      "classification": "normative_assertion",
+      "declaredInCases": 24,
+      "actualCheckCount": 24,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-02"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.derivedNames",
+      "classification": "normative_assertion",
+      "declaredInCases": 17,
+      "actualCheckCount": 17,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-34"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.distinctBlockScopeCount",
+      "classification": "normative_assertion",
+      "declaredInCases": 9,
+      "actualCheckCount": 9,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-09"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.documentScopeSymbols",
+      "classification": "normative_assertion",
+      "declaredInCases": 2,
+      "actualCheckCount": 2,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-09"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.jsBlockCount",
+      "classification": "normative_assertion",
+      "declaredInCases": 71,
+      "actualCheckCount": 71,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-27"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.markdownCount",
+      "classification": "normative_assertion",
+      "declaredInCases": 29,
+      "actualCheckCount": 29,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-06"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.resourceKinds",
+      "classification": "normative_assertion",
+      "declaredInCases": 3,
+      "actualCheckCount": 3,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-14"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.stateNames",
+      "classification": "normative_assertion",
+      "declaredInCases": 25,
+      "actualCheckCount": 25,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-08"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.topLevelTypes",
+      "classification": "normative_assertion",
+      "declaredInCases": 29,
+      "actualCheckCount": 29,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-06"
+      ]
+    },
+    {
+      "fieldPath": "expectedAstAssertions.uiBlockCount",
+      "classification": "normative_assertion",
+      "declaredInCases": 92,
+      "actualCheckCount": 92,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-05",
+        "MUT-06",
+        "MUT-11"
+      ]
+    },
+    {
+      "fieldPath": "expectedCommitBoundary.minCommittedNodes",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-20",
+        "MUT-30"
+      ]
+    },
+    {
+      "fieldPath": "expectedCommitBoundary.pendingTailKind",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-30"
+      ]
+    },
+    {
+      "fieldPath": "expectedDiagnostics",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-14",
+        "MUT-16"
+      ]
+    },
+    {
+      "fieldPath": "expectedDiagnostics[].code",
+      "classification": "normative_assertion",
+      "declaredInCases": 37,
+      "actualCheckCount": 37,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-16"
+      ]
+    },
+    {
+      "fieldPath": "expectedDiagnostics[].minCount",
+      "classification": "normative_assertion",
+      "declaredInCases": 14,
+      "actualCheckCount": 14,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-16"
+      ]
+    },
+    {
+      "fieldPath": "expectedDiagnostics[].recoverable",
+      "classification": "normative_assertion",
+      "declaredInCases": 37,
+      "actualCheckCount": 37,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-14"
+      ]
+    },
+    {
+      "fieldPath": "expectedDiagnostics[].severity",
+      "classification": "normative_assertion",
+      "declaredInCases": 37,
+      "actualCheckCount": 37,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-16"
+      ]
+    },
+    {
+      "fieldPath": "expectedRecovery.mode",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "deriveActualRecoveryMode"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-25",
+        "E2E-MUT-RECOVERY"
+      ]
+    },
+    {
+      "fieldPath": "expectedRecovery.preservedCommittedBlocksMin",
+      "classification": "normative_assertion",
+      "declaredInCases": 11,
+      "actualCheckCount": 11,
+      "consumers": [
+        "getHealthyCommittedTopLevelNodes"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-20",
+        "MUT-29"
+      ]
+    },
+    {
+      "fieldPath": "expectedSourceSpans.firstNodeStartByte",
+      "classification": "normative_assertion",
+      "declaredInCases": 1,
+      "actualCheckCount": 1,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-07"
+      ]
+    },
+    {
+      "fieldPath": "expectedSourceSpans.hasBom",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-12"
+      ]
+    },
+    {
+      "fieldPath": "expectedSourceSpans.lineEndingStyle",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-12"
+      ]
+    },
+    {
+      "fieldPath": "expectedSourceSpans.totalBytes",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-12"
+      ]
+    },
+    {
+      "fieldPath": "expectedStatus",
+      "classification": "normative_assertion",
+      "declaredInCases": 126,
+      "actualCheckCount": 126,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-14",
+        "MUT-20"
+      ]
+    },
+    {
+      "fieldPath": "finalExpectation.hasSyntheticAutoClose",
+      "classification": "normative_assertion",
+      "declaredInCases": 18,
+      "actualCheckCount": 18,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-15"
+      ]
+    },
+    {
+      "fieldPath": "finalExpectation.identityPreservedForPreviewedNodes",
+      "classification": "normative_assertion",
+      "declaredInCases": 16,
+      "actualCheckCount": 16,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-28"
+      ]
+    },
+    {
+      "fieldPath": "finalExpectation.jsBlockCount",
+      "classification": "normative_assertion",
+      "declaredInCases": 22,
+      "actualCheckCount": 22,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-27"
+      ]
+    },
+    {
+      "fieldPath": "finalExpectation.pendingTailKind",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-30"
+      ]
+    },
+    {
+      "fieldPath": "finalExpectation.status",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-23"
+      ]
+    },
+    {
+      "fieldPath": "finalExpectation.uiBlockCount",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-26"
+      ]
+    },
+    {
+      "fieldPath": "id",
+      "classification": "identifier",
+      "declaredInCases": 126,
+      "actualCheckCount": 0,
+      "consumers": [
+        "verifyCorpusMetadata (unique ID check)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "input",
+      "classification": "input_definition",
+      "declaredInCases": 126,
+      "actualCheckCount": 0,
+      "consumers": [
+        "runFullNodeValidation (parser input across 5 chunkings)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "intermediateExpectation.diagnosticCodes",
+      "classification": "normative_assertion",
+      "declaredInCases": 16,
+      "actualCheckCount": 16,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-16"
+      ]
+    },
+    {
+      "fieldPath": "intermediateExpectation.hasSyntheticAutoClose",
+      "classification": "normative_assertion",
+      "declaredInCases": 19,
+      "actualCheckCount": 19,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-15"
+      ]
+    },
+    {
+      "fieldPath": "intermediateExpectation.jsExecutionForbidden",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-10"
+      ]
+    },
+    {
+      "fieldPath": "intermediateExpectation.minCommittedNodes",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-30"
+      ]
+    },
+    {
+      "fieldPath": "intermediateExpectation.pendingTailKind",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-30"
+      ]
+    },
+    {
+      "fieldPath": "intermediateExpectation.status",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyCaseAgainstExpectations"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-15"
+      ]
+    },
+    {
+      "fieldPath": "prefix",
+      "classification": "normative_assertion",
+      "declaredInCases": 30,
+      "actualCheckCount": 30,
+      "consumers": [
+        "verifyStreamingPrefixAndContinuation"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": [
+        "MUT-23",
+        "MUT-24"
+      ]
+    },
+    {
+      "fieldPath": "resourceLimitsOverride.maxDocumentBytes",
+      "classification": "input_definition",
+      "declaredInCases": 1,
+      "actualCheckCount": 0,
+      "consumers": [
+        "analyzeDocument(options.resourceLimits)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "resourceLimitsOverride.maxJsxDepth",
+      "classification": "input_definition",
+      "declaredInCases": 1,
+      "actualCheckCount": 0,
+      "consumers": [
+        "analyzeDocument(options.resourceLimits)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "specVersion",
+      "classification": "schema_metadata",
+      "declaredInCases": 126,
+      "actualCheckCount": 0,
+      "consumers": [
+        "Ajv + Python Draft202012Validator (const 1.0.0)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    },
+    {
+      "fieldPath": "streamTermination",
+      "classification": "input_definition",
+      "declaredInCases": 2,
+      "actualCheckCount": 0,
+      "consumers": [
+        "analyzeDocument(options.streamTermination)"
+      ],
+      "unconsumed": false,
+      "mutationCoverage": []
+    }
+  ]
+}

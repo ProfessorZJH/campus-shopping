@@ -1,0 +1,301 @@
+{
+  "specVersion": "1.0.0",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "sourceDigest": {
+    "algorithm": "sha256",
+    "fileCount": 18,
+    "digest": "2bdf26552d84c6786c52db48fbd43ca70f33abdf553a374fd4598c90a0770214"
+  },
+  "dependencyVersions": {
+    "node": "v22.16.0",
+    "acorn": "8.14.1",
+    "acorn-jsx": "5.3.2",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  },
+  "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_static_semantics_tests.mjs",
+  "generatedAtUtc": "2026-12-31T14:27:27.783Z",
+  "unverifiedScope": [
+    "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
+    "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",
+    "Phase 04 custom Reconciler runtime state preservation, focus/scroll preservation & live DOM diffing",
+    "Phase 05 Vue 3 / SwiftUI / Compose native atomic UI component rendering & visual themes",
+    "Phase 06-07 real LLM streaming generation & live browser early-interaction benchmarks",
+    "Phase 08 isolated HTML sandbox runtime (HtmlSandbox remains statically disabled in v1.0)",
+    "Phase 09-12 formal Campus Shopping Java/Python/MySQL production integration & end-to-end acceptance"
+  ],
+  "reportKind": "grammar-conformance-matrix",
+  "ebnfVsAcornBoundaryStatement": "language.ebnf defines outer mixed-mode transitions, block boundaries, JSX structure, and declarative reactive statement forms; ECMA-262 expression/statement syntax inside :::js and {...} is parsed by version-locked Acorn + acorn-jsx; arity, zero-param derived, const immutability, scoped call-graph purity, component static typing, and security allowlists are enforced by static_analyzer.mjs.",
+  "allPassed": true,
+  "sampleCounts": {
+    "totalProductionGroups": 17,
+    "passedGroups": 17,
+    "failedGroups": 0,
+    "skipped": 0
+  },
+  "failedSamples": [],
+  "skippedSamples": [],
+  "matrix": [
+    {
+      "id": "GCM-01",
+      "production": "Document / UTF8_BOM",
+      "specRef": "spec/language.ebnf:L42",
+      "enforcementLayer": "LexicalParser (StreamingUtf8Decoder + parseDocumentStructure)",
+      "implementationPath": "src/utf8_source.mjs::StreamingUtf8Decoder.finish; src/lexer_parser.mjs::parseDocumentStructure",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E504",
+      "negativeActualCodes": [
+        "IUI-E504"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-02",
+      "production": "MarkdownFencedCode",
+      "specRef": "spec/language.ebnf:L59",
+      "enforcementLayer": "LexicalParser (MODE_MD_FENCED_CODE)",
+      "implementationPath": "src/lexer_parser.mjs::matchFenceOpen / matchFenceClose",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E102",
+      "negativeActualCodes": [
+        "IUI-E102",
+        "IUI-E102"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-03",
+      "production": "MarkdownInlineCode & MarkdownEscape",
+      "specRef": "spec/language.ebnf:L68-L73",
+      "enforcementLayer": "LexicalParser (MODE_MD_INLINE_CODE + escape)",
+      "implementationPath": "src/lexer_parser.mjs::parseDocumentStructure (steps 2-3)",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E102",
+      "negativeActualCodes": [
+        "IUI-E102"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-04",
+      "production": "MarkdownRawHtmlTag",
+      "specRef": "spec/language.ebnf:L80",
+      "enforcementLayer": "LexicalParser (Raw HTML policy)",
+      "implementationPath": "src/lexer_parser.mjs::parseDocumentStructure (step 7c)",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E405",
+      "negativeActualCodes": [
+        "IUI-E405"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-05",
+      "production": "JavaScriptBlock / JsBlockOpen / JsBlockHeader / JsBlockClose",
+      "specRef": "spec/language.ebnf:L89-L110",
+      "enforcementLayer": "LexicalParser (MODE_JS_HEADER + MODE_JS_BODY)",
+      "implementationPath": "src/lexer_parser.mjs::parseJsBlock",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E102",
+      "negativeActualCodes": [
+        "IUI-E102"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-06",
+      "production": "StateDeclStmt",
+      "specRef": "spec/language.ebnf:L138",
+      "enforcementLayer": "Acorn ESTree (syntax) + StaticSemanticAnalyzer (const, arity===1, serializable)",
+      "implementationPath": "src/static_analyzer.mjs::analyzeJsBlock (Pass 1 state)",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E304",
+      "negativeActualCodes": [
+        "IUI-E304"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-07",
+      "production": "DerivedDeclStmt & ArrowOrFnZeroArg",
+      "specRef": "spec/language.ebnf:L139,L149",
+      "enforcementLayer": "Acorn ESTree (syntax) + StaticSemanticAnalyzer (const, arity===1, 0 params, pure call-graph, DAG)",
+      "implementationPath": "src/static_analyzer.mjs::analyzeJsBlock (Pass 2) + propagateFnGraphFixedPoint",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E304",
+      "negativeActualCodes": [
+        "IUI-E304"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-08",
+      "production": "ResourceDeclStmt",
+      "specRef": "spec/language.ebnf:L140",
+      "enforcementLayer": "Acorn ESTree (syntax) + StaticSemanticAnalyzer (const, arity 1..2, allowlisted kind, static params, no URL)",
+      "implementationPath": "src/static_analyzer.mjs::analyzeJsBlock (Pass 1 resource)",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E406",
+      "negativeActualCodes": [
+        "IUI-E406"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-09",
+      "production": "ConstOrLetDeclStmt",
+      "specRef": "spec/language.ebnf:L142-L147",
+      "enforcementLayer": "Acorn ESTree (parsing) + StaticSemanticAnalyzer (forbid var, forbid const reassignment)",
+      "implementationPath": "src/static_analyzer.mjs::walkEstree (VariableDeclaration / AssignmentExpression)",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E401",
+      "negativeActualCodes": [
+        "IUI-E401"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-10",
+      "production": "FunctionDeclStmt & ParamList",
+      "specRef": "spec/language.ebnf:L148-L151",
+      "enforcementLayer": "Acorn ESTree (parsing) + StaticSemanticAnalyzer (forbid async/generator, build call-graph)",
+      "implementationPath": "src/static_analyzer.mjs::walkEstree (FunctionDeclaration) + analyzeFunctionBodyForGraph",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E401",
+      "negativeActualCodes": [
+        "IUI-E401"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-11",
+      "production": "ControlFlowStmts (If/Switch/For/ForOf/While/Try)",
+      "specRef": "spec/language.ebnf:L155-L165",
+      "enforcementLayer": "Acorn ESTree (strict ES2022 syntax) + StaticSemanticAnalyzer (block scoping & safety)",
+      "implementationPath": "src/static_analyzer.mjs::walkEstree (ForStatement/ForOfStatement/SwitchCase/TryStatement)",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E401",
+      "negativeActualCodes": [
+        "IUI-E401"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-12",
+      "production": "JsExpr (Safe Subset + Embedded JSX)",
+      "specRef": "spec/language.ebnf:L171",
+      "enforcementLayer": "Acorn+acorn-jsx (ESTree) + StaticSemanticAnalyzer (allowlist, no eval/Proxy/__proto__, render purity)",
+      "implementationPath": "src/static_analyzer.mjs::walkEstree + analyzeEmbeddedEstreeJsx",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E305",
+      "negativeActualCodes": [
+        "IUI-E305"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-13",
+      "production": "JSXElement / JSXSelfClosingElement / JSXClosingElement",
+      "specRef": "spec/language.ebnf:L180-L188",
+      "enforcementLayer": "LexicalParser (MODE_JSX_OPEN_TAG/CHILDREN) + StaticSemanticAnalyzer (component registry)",
+      "implementationPath": "src/lexer_parser.mjs::parseJsxNode; src/static_analyzer.mjs::analyzeJsxNode",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E202",
+      "negativeActualCodes": [
+        "IUI-E202",
+        "IUI-E202"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-14",
+      "production": "JSXFragment",
+      "specRef": "spec/language.ebnf:L183",
+      "enforcementLayer": "LexicalParser (parseJsxNode fragment branch) + StaticSemanticAnalyzer",
+      "implementationPath": "src/lexer_parser.mjs::parseJsxNode (Fragment); src/static_analyzer.mjs::analyzeJsxNode",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E202",
+      "negativeActualCodes": [
+        "IUI-E202",
+        "IUI-E201"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-15",
+      "production": "JSXAttribute & JSXAttributeValue",
+      "specRef": "spec/language.ebnf:L192-L197",
+      "enforcementLayer": "LexicalParser (attribute parsing) + StaticSemanticAnalyzer (registry static typing & duplicate/disallowed check)",
+      "implementationPath": "src/lexer_parser.mjs::parseJsxNode; src/static_analyzer.mjs::validatePropStaticType",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E204",
+      "negativeActualCodes": [
+        "IUI-E204",
+        "IUI-E204"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-16",
+      "production": "JSXExpressionContainer & JSXComment",
+      "specRef": "spec/language.ebnf:L199-L200",
+      "enforcementLayer": "LexicalParser (scanBalancedBraces + comment strip) + StaticSemanticAnalyzer (Acorn + purity)",
+      "implementationPath": "src/lexer_parser.mjs::scanBalancedBraces / parseJsxChild; src/static_analyzer.mjs::analyzeJsxExpression",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "COMMITTED",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E206",
+      "negativeActualCodes": [
+        "IUI-E206"
+      ],
+      "passed": true
+    },
+    {
+      "id": "GCM-17",
+      "production": "SyntheticAutoClose (Streaming Prefix)",
+      "specRef": "spec/language.ebnf:L209",
+      "enforcementLayer": "LexicalParser (STREAMING auto-close + lexical boundary confirmation)",
+      "implementationPath": "src/lexer_parser.mjs::parseJsxNode (syntheticAutoClosed)",
+      "positiveSamplePassed": true,
+      "positiveActualStatus": "PREVIEWABLE",
+      "negativeSamplePassed": true,
+      "negativeExpectedCode": "IUI-E201",
+      "negativeActualCodes": [
+        "IUI-E201",
+        "IUI-E201"
+      ],
+      "passed": true
+    }
+  ]
+}

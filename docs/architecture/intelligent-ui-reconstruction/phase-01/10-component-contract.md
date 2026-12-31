@@ -46,3 +46,18 @@
 | **`AuthoritativeItem`** | `commerce_authority` | `skuRef`, `quantity` *(无默认值)* | `selected=true`, `showStock=true` | `onQuantityChange(number)`, `onToggleSelect(boolean)` (`discrete`) | 能力：`readonly_catalog_snapshot`；只读展示权威价与库存 |
 | **`CommerceIntentBar`** | `commerce_authority` | `proposalRef`, `items` *(无默认值)* | `label="核对权威报价并加入购物车"` | — | `isCommerceAction=true`；能力：`commerce_draft_intent`（仅唤起宿主确认，零直接交易写入） |
 | **`HtmlSandbox`** *(v1 禁用)* | `isolated_extension` | `srcDoc`, `title` | `height=320` | — | `enabledInV1=false`；能力：`isolated_html_extension`（Phase 08 专用，v1 报 `IUI-E404`） |
+
+---
+
+## 3. R1 新增：基于注册表唯一真源的静态与动态属性类型验证策略（P01-04）
+
+所有属性类型校验均**严格以 `spec/component-registry.json` 为唯一权威来源（SSOT）**，严禁按反例硬编码特判。离线静态分析器为每个完整属性节点标注 `Attribute.staticTypeStatus`（见 [spec/ast.schema.json](spec/ast.schema.json)）：
+
+| 状态枚举 | 判定语义 | 处理行为 | 典型样例 |
+| :--- | :--- | :--- | :--- |
+| **`STATIC_VALID`** | 字面量、常量标识符、纯算术/布尔表达式或三元联合成员全部可静态证明符合注册表 `valueType` / `enumValues` / `bindValueType` | 静态放行，标记 `COMMITTED` | `<Slider min={0} max={100 + 50} />`, `<Button variant={ok.value ? "primary" : "danger"} />` |
+| **`STATIC_INVALID`** | 静态阶段即可确定与注册表类型不兼容（含错误数字/布尔/枚举/数组/对象/非允许 `null`/`undefined`、错误 `bind` 目标或绑定值类型不匹配、非 `resource()` 字面量传给 `resource_handle`、三元联合含非法分支） | 立即拒绝并产出规范错误诊断（`IUI-E204` / `IUI-E304` / `IUI-E406`），`executionEligibility="BLOCKED_INVALID"` | `<Slider min="abc" max={false} />`, `<Select options="bad" />`, `<ResourceView resource={123} />` |
+| **`RUNTIME_VALIDATION_REQUIRED`** | 属性值为动态状态读取（如 `budget.value`）、运行期函数返回值（如 `cap(limit.value)`）或动态对象成员，静态阶段无法穷尽其运行期值域 | 静态阶段允许通过，同时在 AST `staticTypeStatus` 中显式登记“需 Phase 03/05 运行时复核”，**不得误宣称已静态类型安全** | `<Slider value={budget.value} max={cap(budget.value)} />`, `<AuthoritativeItem skuRef={resolveRef(row.skuId)} quantity={row.qty} />` |
+| **`NOT_APPLICABLE`** | `key` 标识属性、未闭合流式 `PENDING` 属性或未知组件回退路径 | 按各自专用规则处理 | `key={item.id}` |
+
+> **嵌入 JSX 一致性**：位于 `.map((r) => <Slider key={r.id} min="bad" />)` 表达式内的嵌套 JSX 组件执行与顶层 JSX **完全相同**的注册表静态类型校验。

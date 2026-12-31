@@ -1,5 +1,7 @@
 {
   "specVersion": "1.0.0",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "generatedAtUtc": "2026-12-31T14:27:28.762870+00:00",
   "validatorRuntime": "python 3.11.9 (jsonschema Draft202012Validator)",
   "ebnfVerification": {
     "productionCount": 112,
@@ -30,7 +32,9 @@
     "totalAstsValidatedByPython": 168,
     "astSchemaFailures": 0,
     "utf8SpanAndInvariantFailures": 0,
-    "independentMarkdownCrossChecked": 8
+    "independentMarkdownCrossChecked": 8,
+    "independentContinuationChecksPassed": 30,
+    "independentRecoveryModeChecksPassed": 126
   },
   "hygiene": {
     "absolutePathLeaks": []

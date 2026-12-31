@@ -1,6 +1,8 @@
 {
   "specVersion": "1.0.0",
-  "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "generatedAtUtc": "2026-12-31T14:28:31.136696+00:00",
+  "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification (R1 Remediated)",
   "offlineOnly": true,
   "executesModelJs": false,
   "allPassed": true,
@@ -11,17 +13,32 @@
       "passed": true
     },
     {
+      "name": "exhaustive_valid_prefix_suite",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "static_semantics_and_grammar_suite",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
       "name": "python_cross_language_verifier",
       "exitCode": 0,
       "passed": true
     },
     {
-      "name": "mutation_test_suite_22",
+      "name": "mutation_test_suite_38",
       "exitCode": 0,
       "passed": true
     },
     {
       "name": "capability_matrix_13phase_gate",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "e2e_verify_all_mutation_proof",
       "exitCode": 0,
       "passed": true
     }
@@ -35,13 +52,24 @@
     "corpusStreamingPrefix": 30,
     "corpusPassedBaseCases": "126/126",
     "corpusChunkVariantsChecked": 630,
+    "corpusContinuationStitchedRuns": 30,
     "chunkInvarianceFailures": 0,
+    "assertionNormativeFieldsTotal": 39,
+    "assertionUnconsumedNormativeCount": 0,
+    "exhaustivePrefixesTotalABC": 95319,
+    "exhaustiveExamples12PrematureErrorsBeforeAfter": "425 -> 0",
+    "exhaustiveNegativeControlsPassed": "18/18",
+    "staticSemanticsPassed": "51/51",
+    "grammarConformanceMatrixPassed": "17/17",
     "pythonIndependentAstsValidated": 168,
+    "pythonIndependentContinuationChecks": 30,
+    "pythonIndependentRecoveryModeChecks": 126,
     "pythonCoverageTags": "34/34",
     "pythonDeduplicationStructuralDups": 0,
     "ebnfProductions": 112,
     "ebnfValid": true,
-    "mutationTestsKilled": "22/22"
+    "mutationTestsKilled": "38/38",
+    "e2eVerifyAllMutationProofsPassed": "2/2"
   },
   "failedStepDetails": []
 }

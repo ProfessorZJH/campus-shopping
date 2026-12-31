@@ -67,3 +67,21 @@ flowchart LR
 ```
 
 全部 3 组 14 步逐前缀黄金测试（含无换行 `STR-GOLD-02` 与 UTF-8 跨字节 `STR-GOLD-03`）均已通过离线参考识别器实测验证（`14/14 PASS`）。
+
+---
+
+## 4. R1 新增：词法边界确认机制（Lexical Boundary Confirmation，P01-01）
+
+流式前缀解析 **`MUST NOT`** 在词法单元尚未看到明确界定符时就提前执行注册表或语法终裁，亦 **`MUST NOT`** 在 `STREAMING` 模式下笼统屏蔽全部错误。规范强制区分以下九类词法边界态（见 [spec/ast.schema.json](spec/ast.schema.json) `PendingNode.lexicalBoundaryState` 与 [20-exhaustive-prefix-analysis.md](20-exhaustive-prefix-analysis.md)）：
+
+| 词法边界态 | 触发条件（仅 `STREAMING` 态且恰好抵达当前流尾） | 规范行为 | 一旦遇到后续确定字符（非合法延伸） |
+| :--- | :--- | :--- | :--- |
+| **`IDENTIFIER_IN_PROGRESS`** | `<But`（`<` + 标识符字符后立即到流尾，未见空白/`/`/`>`） | 产出 `PendingNode(PENDING, DEFERRED_INCOMPLETE, IUI-I003)`，**禁止**提前报 `IUI-E203` | `<UnknownWidget ` / `<UnknownWidget />` 立即确认并报 **`IUI-E203`** |
+| **`IDENTIFIER_COMPLETE`** | 组件名后已出现空白、`/` 或 `>` | 立即对照 `component-registry.json` 校验 | 未注册组件即刻报 **`IUI-E203`**（绝不延迟） |
+| **`ATTRIBUTE_NAME_IN_PROGRESS`** | `<Slider min={0} ma`（属性名后仅余空白或直抵流尾，未见 `=`/`>`/`/`） | 暂不写入 `attrs`、不伪造布尔简写、不提前报 `IUI-E204` | `<Slider unknownProperty=` / `unknownProperty />` 立即报 **`IUI-E204`** |
+| **`ATTRIBUTE_VALUE_IN_PROGRESS`** | `<Slider min=` / `<Card title="预算` / `<Slider min={1 + ` | 属性标记 `PENDING`、`DEFERRED_INCOMPLETE`，零伪造属性值 | 闭合后按注册表静态类型立即校验 |
+| **`PENDING_SELF_CLOSE`** | `<Slider min={0} /`（开标签内 `/` 恰好位于流尾，等待 `>`） | 保持开标签 `PREVIEWABLE`（`IUI-I003`），**禁止**提前报 `IUI-E101` | `<Slider min={0} /x>` 立即报 **`IUI-E101`** |
+| **`PENDING_CLOSING_TAG`** | `<Card></Ca` 或 `<></`（闭合标签尚未收到 `>`） | 保持外层元素合成闭合 `PREVIEWABLE`，**禁止**提前报 `IUI-E202` | `<Card></Row>` 收到 `>` 后立即报 **`IUI-E202`** |
+| **`PENDING_BLOCK_HEADER`** | `:::js sco` / `:::js blo`（头属性名前缀抵达流尾） | JS 块保持 `PENDING` + `DEFERRED_INCOMPLETE`（`IUI-I004`） | 非法完整头属性立即报 **`IUI-E102`** |
+| **`PENDING_SCOPE_VALUE`** | `:::js scope=` / `:::js scope="doc`（等待引号闭合） | JS 块保持 `PENDING` + `DEFERRED_INCOMPLETE`（`IUI-I004`） | `:::js scope="global"` / `:::js scope=bad` 立即报 **`IUI-E102`** |
+| **`PENDING_DELIMITER`** | 顶层或 JSX 子节点末尾出现 `:` / `::` / `:::` / `:::j` / `<` | 暂扣 `PendingNode(DELIMITER_PREFIX, IUI-I002)` | 后续组成孤立 `:::` 或 `:::iui` 时立即报 **`IUI-E102`** |

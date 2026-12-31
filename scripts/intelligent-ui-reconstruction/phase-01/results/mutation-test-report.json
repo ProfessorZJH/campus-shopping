@@ -1,0 +1,529 @@
+{
+  "specVersion": "1.0.0",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "sourceDigest": {
+    "algorithm": "sha256",
+    "fileCount": 18,
+    "digest": "2bdf26552d84c6786c52db48fbd43ca70f33abdf553a374fd4598c90a0770214"
+  },
+  "dependencyVersions": {
+    "node": "v22.16.0",
+    "acorn": "8.14.1",
+    "acorn-jsx": "5.3.2",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  },
+  "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_mutation_tests.mjs",
+  "generatedAtUtc": "2026-12-31T14:27:27.912Z",
+  "unverifiedScope": [
+    "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
+    "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",
+    "Phase 04 custom Reconciler runtime state preservation, focus/scroll preservation & live DOM diffing",
+    "Phase 05 Vue 3 / SwiftUI / Compose native atomic UI component rendering & visual themes",
+    "Phase 06-07 real LLM streaming generation & live browser early-interaction benchmarks",
+    "Phase 08 isolated HTML sandbox runtime (HtmlSandbox remains statically disabled in v1.0)",
+    "Phase 09-12 formal Campus Shopping Java/Python/MySQL production integration & end-to-end acceptance"
+  ],
+  "reportKind": "anti-self-verification-mutation-tests",
+  "sampleCounts": {
+    "totalMutations": 38,
+    "originalBaselineMutations": 22,
+    "newR1Mutations": 16,
+    "killedCount": 38,
+    "survivedCount": 0,
+    "skipped": 0
+  },
+  "totalMutations": 38,
+  "killedCount": 38,
+  "survivedCount": 0,
+  "allKilled": true,
+  "beforeAfterComparison": {
+    "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+    "beforeTotalMutations": 22,
+    "afterTotalMutations": 38,
+    "newlyCaughtMutations": [
+      "MUT-23(R1-Sec8-#1):ASSERT_CONTINUATION_MISMATCH",
+      "MUT-24(R1-Sec8-#2):ASSERT_MISSING_CONTINUATION",
+      "MUT-25(R1-Sec8-#3):ASSERT_RECOVERY_MODE",
+      "MUT-26(R1-Sec8-#4):ASSERT_FINAL_UI_BLOCK_COUNT",
+      "MUT-27(R1-Sec8-#5):ASSERT_FINAL_JS_BLOCK_COUNT",
+      "MUT-28(R1-Sec8-#6):ASSERT_IDENTITY_DRIFT",
+      "MUT-29(R1-Sec8-#7):ASSERT_HEALTHY_PRESERVED_NODES",
+      "MUT-30(R1-Sec8-#8):ASSERT_COMMIT_BOUNDARY",
+      "MUT-31(R1-Sec8-#9):IUI-I003+IUI-E203",
+      "MUT-32(R1-Sec8-#10):IUI-I003+IUI-E101",
+      "MUT-33(R1-Sec8-#11):IUI-I004+IUI-E102",
+      "MUT-34(R1-Sec8-#12):IUI-E305",
+      "MUT-35(R1-Sec8-#13):IUI-E204",
+      "MUT-36(R1-Sec8-#14):IUI-E304",
+      "MUT-37(R1-Sec8-#15):IUI-E304",
+      "MUT-38(R1-Sec8-#16):IUI-E305"
+    ]
+  },
+  "failedSamples": [],
+  "skippedSamples": [],
+  "results": [
+    {
+      "id": "MUT-01",
+      "sectionRef": "Sec18-#1",
+      "originalCase": "IUI-C008",
+      "mutation": "Delete closing tag </Card>",
+      "expectedReason": "Missing closing tag at EOF_NORMAL must fail with IUI-E201",
+      "actualFailureLocation": "lexer_parser.mjs::parseJsxNode",
+      "actualErrorCode": "IUI-E201",
+      "killed": true,
+      "evidence": "failures=5, diags=IUI-E201"
+    },
+    {
+      "id": "MUT-02",
+      "sectionRef": "Sec18-#2",
+      "originalCase": "IUI-C008",
+      "mutation": "Rename <Card> to unknown <FakeSuperCard>",
+      "expectedReason": "Unregistered component must fail with IUI-E203",
+      "actualFailureLocation": "static_analyzer.mjs::analyzeJsxNode",
+      "actualErrorCode": "IUI-E203",
+      "killed": true,
+      "evidence": "diags=IUI-E203"
+    },
+    {
+      "id": "MUT-03",
+      "sectionRef": "Sec18-#3",
+      "originalCase": "IUI-C008",
+      "mutation": "Replace title prop with disallowed dangerouslySetInnerHTML",
+      "expectedReason": "Disallowed universal prop must fail with IUI-E204",
+      "actualFailureLocation": "static_analyzer.mjs::analyzeJsxNode",
+      "actualErrorCode": "IUI-E204",
+      "killed": true,
+      "evidence": "diags=IUI-E204"
+    },
+    {
+      "id": "MUT-04",
+      "sectionRef": "Sec18-#4",
+      "originalCase": "IUI-C039",
+      "mutation": "Truncate event body onClick={() => count.value++} to onClick={() => }",
+      "expectedReason": "Malformed event expression must fail with IUI-E401",
+      "actualFailureLocation": "static_analyzer.mjs::analyzeJsxExpression",
+      "actualErrorCode": "IUI-E401",
+      "killed": true,
+      "evidence": "diags=IUI-E401"
+    },
+    {
+      "id": "MUT-05",
+      "sectionRef": "Sec18-#5",
+      "originalCase": "IUI-C009",
+      "mutation": "Append second <Card> UI block to single-UI case",
+      "expectedReason": "Validator must catch uiBlockCount mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "ASSERT_UI_BLOCK_COUNT",
+      "killed": true,
+      "evidence": "topLevelTypes mismatch: expected=[\"Markdown\",\"JSXElement\",\"Markdown\"] actual=[\"Markdown\",\"JSXElement\",\"Markdown\",\"JSXElement\"]"
+    },
+    {
+      "id": "MUT-06",
+      "sectionRef": "Sec18-#6",
+      "originalCase": "IUI-C010",
+      "mutation": "Falsify golden expectation claiming 2nd UI block became Markdown",
+      "expectedReason": "Validator must catch uiBlockCount and topLevelTypes mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "ASSERT_TOP_LEVEL_TYPES",
+      "killed": true,
+      "evidence": "topLevelTypes mismatch: expected=[\"Markdown\",\"JSXElement\",\"Markdown\"] actual=[\"Markdown\",\"JSXElement\",\"Markdown\",\"JSXElement\",\"Markdown\"] | uiBlockCount mismatch: expected=1 actual=2"
+    },
+    {
+      "id": "MUT-07",
+      "sectionRef": "Sec18-#7",
+      "originalCase": "IUI-C008",
+      "mutation": "Corrupt child node sourceSpan.endByte by +5 bytes",
+      "expectedReason": "checkSpanInvariants must detect parent/raw-slice byte mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::checkSpanInvariants",
+      "actualErrorCode": "SPAN_INVARIANT",
+      "killed": true,
+      "evidence": "block:ui-1/Card:0/Stack:0: committed JSXElement byte slice does not end with \"</Stack>\""
+    },
+    {
+      "id": "MUT-08",
+      "sectionRef": "Sec18-#8",
+      "originalCase": "IUI-C033",
+      "mutation": "Delete const unit = state(5.5) declaration",
+      "expectedReason": "Missing state declaration must trigger undeclared identifier IUI-E301",
+      "actualFailureLocation": "static_analyzer.mjs::walkEstree(Identifier)",
+      "actualErrorCode": "IUI-E301",
+      "killed": true,
+      "evidence": "diags=IUI-E301"
+    },
+    {
+      "id": "MUT-09",
+      "sectionRef": "Sec18-#9",
+      "originalCase": "IUI-C039",
+      "mutation": "Rename Block 2 state so Block 2 references Block 1 private variable",
+      "expectedReason": "Cross-block reference must fail with IUI-E303",
+      "actualFailureLocation": "static_analyzer.mjs::walkEstree(Identifier)",
+      "actualErrorCode": "IUI-E303",
+      "killed": true,
+      "evidence": "diags=IUI-E303,IUI-E303"
+    },
+    {
+      "id": "MUT-10",
+      "sectionRef": "Sec18-#10",
+      "originalCase": "IUI-C109",
+      "mutation": "Corrupt unclosed JavaScriptBlock executionEligibility to ELIGIBLE",
+      "expectedReason": "checkSpanInvariants must reject unclosed JS marked ELIGIBLE",
+      "actualFailureLocation": "run_node_validator.mjs::checkSpanInvariants",
+      "actualErrorCode": "UNCLOSED_JS_ELIGIBLE",
+      "killed": true,
+      "evidence": "block:ui-1/js:0: INVARIANT VIOLATION — unclosed JavaScriptBlock marked ELIGIBLE"
+    },
+    {
+      "id": "MUT-11",
+      "sectionRef": "Sec18-#11",
+      "originalCase": "IUI-C004",
+      "mutation": "Falsify Markdown fenced-code golden expectation to uiBlockCount=1",
+      "expectedReason": "Validator must catch uiBlockCount mismatch on pure Markdown fence",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "ASSERT_UI_BLOCK_COUNT",
+      "killed": true,
+      "evidence": "uiBlockCount mismatch: expected=1 actual=0"
+    },
+    {
+      "id": "MUT-12",
+      "sectionRef": "Sec18-#12",
+      "originalCase": "IUI-C018",
+      "mutation": "Replace UTF-8 totalBytes with UTF-16 string.length on CJK+Emoji input",
+      "expectedReason": "Validator must catch totalBytes UTF-8 mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "ASSERT_TOTAL_BYTES",
+      "killed": true,
+      "evidence": "totalBytes mismatch: expected=112 actual=152"
+    },
+    {
+      "id": "MUT-13",
+      "sectionRef": "Sec18-#13",
+      "originalCase": "IUI-C042",
+      "mutation": "Mutate sibling card key card-west to duplicate key=\"card-east\"",
+      "expectedReason": "Duplicate sibling key must fail with IUI-E207",
+      "actualFailureLocation": "static_analyzer.mjs::analyzeJsxNode",
+      "actualErrorCode": "IUI-E207",
+      "killed": true,
+      "evidence": "diags=IUI-E207"
+    },
+    {
+      "id": "MUT-14",
+      "sectionRef": "Sec18-#14",
+      "originalCase": "IUI-C090",
+      "mutation": "Falsify eval/fetch/window forbidden case expectation to COMMITTED + [] diags",
+      "expectedReason": "Validator must catch status and unexpected security diagnostics",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "IUI-E402",
+      "killed": true,
+      "evidence": "status mismatch: expected=COMMITTED actual=REJECTED | unexpected error diagnostics: IUI-E402:Forbidden runtime global or dynamic code primitive \"eval\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"Function\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"fetch\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"window\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"localStorage\""
+    },
+    {
+      "id": "MUT-15",
+      "sectionRef": "Sec18-#15",
+      "originalCase": "IUI-C106",
+      "mutation": "Flip streaming syntheticAutoClosed flag from true to false on prefix AST",
+      "expectedReason": "Validator must catch hasSyntheticAutoClose mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "ASSERT_SYNTHETIC_AUTO_CLOSE",
+      "killed": true,
+      "evidence": "[prefix] hasSyntheticAutoClose mismatch: expected=true actual=false"
+    },
+    {
+      "id": "MUT-16",
+      "sectionRef": "Sec18-#16",
+      "originalCase": "IUI-C072",
+      "mutation": "Change expectedDiagnostics[0].code from IUI-E203 to IUI-E204",
+      "expectedReason": "Validator must reject wrong expected diagnostic code",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "ASSERT_DIAG_CODE",
+      "killed": true,
+      "evidence": "missing diagnostic IUI-E204 (error, minCount=1); actual=[\"IUI-E203\"]"
+    },
+    {
+      "id": "MUT-17",
+      "sectionRef": "Sec18-#17",
+      "originalCase": "conformance-corpus.json",
+      "mutation": "Drop 10 cases so total corpus size = 116 < 120 minimum",
+      "expectedReason": "Minimum corpus threshold check must reject <120 cases",
+      "actualFailureLocation": "verify_cross_language.py::main",
+      "actualErrorCode": "CORPUS_MIN_COUNT",
+      "killed": true,
+      "evidence": "slicedCount=116 < mandatoryMin=120"
+    },
+    {
+      "id": "MUT-18",
+      "sectionRef": "Sec18-#18",
+      "originalCase": "IUI-C036",
+      "mutation": "Inject fake duplicate by swapping only variable names & numbers",
+      "expectedReason": "Structural fingerprint deduplicator must detect identical structure",
+      "actualFailureLocation": "verify_cross_language.py::structural_fingerprint",
+      "actualErrorCode": "STRUCTURAL_DUPLICATE",
+      "killed": true,
+      "evidence": "identicalStructuralFingerprint=true"
+    },
+    {
+      "id": "MUT-19",
+      "sectionRef": "Sec18-#19",
+      "originalCase": "IUI-C001",
+      "mutation": "Delete required field \"commitBoundary\" from emitted Document AST",
+      "expectedReason": "Ajv Draft 2020-12 ast.schema.json must reject missing required property",
+      "actualFailureLocation": "run_node_validator.mjs::validateAst",
+      "actualErrorCode": "SCHEMA_REQUIRED_FIELD",
+      "killed": true,
+      "evidence": "ajvRejected=true, err=must have required property 'commitBoundary'"
+    },
+    {
+      "id": "MUT-20",
+      "sectionRef": "Sec18-#20",
+      "originalCase": "IUI-C123",
+      "mutation": "Escalate local error recovery to REJECTED wiping committed Block 1",
+      "expectedReason": "Validator must catch status and preserved healthy committed blocks drop",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations",
+      "actualErrorCode": "ASSERT_RECOVERY_PRESERVED",
+      "killed": true,
+      "evidence": "status mismatch: expected=RECOVERABLE actual=REJECTED | committedNodeIds count 0 < minCommittedNodes 2 | recovery preserved healthy committed nodes 0 < 2"
+    },
+    {
+      "id": "MUT-21",
+      "sectionRef": "Sec10-ASTProof",
+      "originalCase": "synthetic-ast-vs-regex",
+      "mutation": "Include literal string \"window.fetch 或 eval()\" in valid const declaration",
+      "expectedReason": "AST-based analyzer must NOT falsely emit IUI-E402 on string literals",
+      "actualFailureLocation": "static_analyzer.mjs::walkEstree(Literal)",
+      "actualErrorCode": "ZERO_FALSE_POSITIVE",
+      "killed": true,
+      "evidence": "status=COMMITTED, diags=0"
+    },
+    {
+      "id": "MUT-22",
+      "sectionRef": "Sec16-UTF8EOF",
+      "originalCase": "synthetic-utf8-eof",
+      "mutation": "Feed truncated 2-byte prefix [0xE9, 0xA2] of 3-byte CJK char at EOF_NORMAL",
+      "expectedReason": "UTF-8 decoder must emit IUI-E101 and REJECTED at EOF_NORMAL",
+      "actualFailureLocation": "utf8_source.mjs::StreamingUtf8Decoder.finish",
+      "actualErrorCode": "IUI-E101",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E101"
+    },
+    {
+      "id": "MUT-23",
+      "sectionRef": "R1-Sec8-#1",
+      "originalCase": "IUI-C097",
+      "mutation": "Tamper continuation to \"WRONG\" (exact reviewer Mutation A)",
+      "expectedReason": "Validator must verify prefix + continuation === input and reject mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations(continuation)",
+      "actualErrorCode": "ASSERT_CONTINUATION_MISMATCH",
+      "killed": true,
+      "evidence": "[continuation] prefix + continuation !== input (combinedLen=27, inputLen=30) | [continuation] UTF-8 bytes of prefix + continuation !== input (33B vs 42B) | [continuation] AST parsed from [prefix, continuation] diverged from canonical input AST | [final] status mismatch: expected=COMMITTED actual=RECOVERABLE | [final] hasSyntheticAutoClose mismatch: expected=false actual=true"
+    },
+    {
+      "id": "MUT-24",
+      "sectionRef": "R1-Sec8-#2",
+      "originalCase": "IUI-C097",
+      "mutation": "Delete continuation field from streaming_prefix case IUI-C097",
+      "expectedReason": "Both corpus-case.schema.json and verifyCaseAgainstExpectations must reject missing continuation",
+      "actualFailureLocation": "corpus-case.schema.json + run_node_validator.mjs",
+      "actualErrorCode": "ASSERT_MISSING_CONTINUATION",
+      "killed": true,
+      "evidence": "schemaRejected=true, errs=[streaming] missing string prefix or continuation field"
+    },
+    {
+      "id": "MUT-25",
+      "sectionRef": "R1-Sec8-#3",
+      "originalCase": "IUI-C001",
+      "mutation": "Tamper expectedRecovery.mode from \"none\" to \"whole_document_reject\" (exact reviewer Mutation B)",
+      "expectedReason": "Independent deriveActualRecoveryMode() must catch expectedRecovery.mode mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::deriveActualRecoveryMode",
+      "actualErrorCode": "ASSERT_RECOVERY_MODE",
+      "killed": true,
+      "evidence": "expectedRecovery.mode mismatch: expected=whole_document_reject actual=none"
+    },
+    {
+      "id": "MUT-26",
+      "sectionRef": "R1-Sec8-#4",
+      "originalCase": "IUI-C115",
+      "mutation": "Tamper finalExpectation.uiBlockCount from 2 to 99 on streaming_prefix IUI-C115",
+      "expectedReason": "Validator must consume and fail finalExpectation.uiBlockCount mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations(finalExpectation)",
+      "actualErrorCode": "ASSERT_FINAL_UI_BLOCK_COUNT",
+      "killed": true,
+      "evidence": "[final] uiBlockCount mismatch: expected=99 actual=2"
+    },
+    {
+      "id": "MUT-27",
+      "sectionRef": "R1-Sec8-#5",
+      "originalCase": "IUI-C109",
+      "mutation": "Tamper finalExpectation.jsBlockCount from 1 to 7 on streaming_prefix IUI-C109",
+      "expectedReason": "Validator must consume and fail finalExpectation.jsBlockCount mismatch",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations(finalExpectation)",
+      "actualErrorCode": "ASSERT_FINAL_JS_BLOCK_COUNT",
+      "killed": true,
+      "evidence": "[final] jsBlockCount mismatch: expected=7 actual=1"
+    },
+    {
+      "id": "MUT-28",
+      "sectionRef": "R1-Sec8-#6",
+      "originalCase": "IUI-C106",
+      "mutation": "Corrupt previewed JSX nodeId on prefix AST so it drifts from final AST identity",
+      "expectedReason": "identityPreservedForPreviewedNodes must catch nodeId drift",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations(identity)",
+      "actualErrorCode": "ASSERT_IDENTITY_DRIFT",
+      "killed": true,
+      "evidence": "[identity] previewed JSX nodeId \"block:corrupted/Stack:999\" changed or disappeared upon stream completion!"
+    },
+    {
+      "id": "MUT-29",
+      "sectionRef": "R1-Sec8-#7",
+      "originalCase": "IUI-C123",
+      "mutation": "Replace preserved healthy Block 1 with ErrorNode while forging committedNodeIds length",
+      "expectedReason": "getHealthyCommittedTopLevelNodes must reject ErrorNode masquerading as healthy preserved block",
+      "actualFailureLocation": "run_node_validator.mjs::getHealthyCommittedTopLevelNodes",
+      "actualErrorCode": "ASSERT_HEALTHY_PRESERVED_NODES",
+      "killed": true,
+      "evidence": "recovery preserved healthy committed nodes 0 < 2"
+    },
+    {
+      "id": "MUT-30",
+      "sectionRef": "R1-Sec8-#8",
+      "originalCase": "IUI-C008",
+      "mutation": "Tamper expectedCommitBoundary.minCommittedNodes to 99 and pendingTailKind to JS_UNCLOSED_BLOCK",
+      "expectedReason": "Validator must catch both minCommittedNodes and pendingTailKind mismatches",
+      "actualFailureLocation": "run_node_validator.mjs::verifyCaseAgainstExpectations(commitBoundary)",
+      "actualErrorCode": "ASSERT_COMMIT_BOUNDARY",
+      "killed": true,
+      "evidence": "committedNodeIds count 1 < minCommittedNodes 99 | pendingTailKind mismatch: expected=JS_UNCLOSED_BLOCK actual=NONE"
+    },
+    {
+      "id": "MUT-31",
+      "sectionRef": "R1-Sec8-#9",
+      "originalCase": "IUI-C008",
+      "mutation": "Truncate <Card> mid-identifier to \"<Ca\" in STREAMING mode vs completed \"<UnknownWidget />\"",
+      "expectedReason": "Mid-identifier \"<Ca\" must stay PENDING (0 errors, IDENTIFIER_IN_PROGRESS), while completed \"<UnknownWidget />\" MUST emit IUI-E203",
+      "actualFailureLocation": "lexer_parser.mjs::parseJsxNode(IDENTIFIER_IN_PROGRESS)",
+      "actualErrorCode": "IUI-I003+IUI-E203",
+      "killed": true,
+      "evidence": "partial=PENDING/IDENTIFIER_IN_PROGRESS(errs=0), invalid=true"
+    },
+    {
+      "id": "MUT-32",
+      "sectionRef": "R1-Sec8-#10",
+      "originalCase": "IUI-C035",
+      "mutation": "Truncate self-closing tag at \"/\" (\"<Slider min={0} /\") in STREAMING vs invalid \"/x>\"",
+      "expectedReason": "Trailing \"/\" in STREAMING must NOT emit IUI-E101, while completed \"/x>\" MUST emit IUI-E101",
+      "actualFailureLocation": "lexer_parser.mjs::parseJsxNode(PENDING_SELF_CLOSE)",
+      "actualErrorCode": "IUI-I003+IUI-E101",
+      "killed": true,
+      "evidence": "partialErrs=0, invalidE101=true"
+    },
+    {
+      "id": "MUT-33",
+      "sectionRef": "R1-Sec8-#11",
+      "originalCase": "EX09",
+      "mutation": "Truncate JS header at \":::js scope=\" in STREAMING vs invalid \":::js scope=bad\"",
+      "expectedReason": "\":::js scope=\" in STREAMING must stay PENDING/DEFERRED_INCOMPLETE (0 errors), while \":::js scope=bad\" MUST emit IUI-E102",
+      "actualFailureLocation": "lexer_parser.mjs::parseJsBlock(PENDING_SCOPE_VALUE)",
+      "actualErrorCode": "IUI-I004+IUI-E102",
+      "killed": true,
+      "evidence": "partial=PENDING/DEFERRED_INCOMPLETE(errs=0), invalidE102=true"
+    },
+    {
+      "id": "MUT-34",
+      "sectionRef": "R1-Sec8-#12",
+      "originalCase": "IUI-C033",
+      "mutation": "Inject 3-hop indirect state write (h -> g -> f -> unit.value++) called from derived()",
+      "expectedReason": "Fixed-point scoped call-graph analyzer must reject indirect derived mutation with IUI-E305",
+      "actualFailureLocation": "static_analyzer.mjs::propagateFnGraphFixedPoint",
+      "actualErrorCode": "IUI-E305",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E305"
+    },
+    {
+      "id": "MUT-35",
+      "sectionRef": "R1-Sec8-#13",
+      "originalCase": "IUI-C035",
+      "mutation": "Change Slider max={200} to boolean literal max={false}",
+      "expectedReason": "Registry-driven static typing must reject boolean for number prop with IUI-E204 (STATIC_INVALID)",
+      "actualFailureLocation": "static_analyzer.mjs::validatePropStaticType",
+      "actualErrorCode": "IUI-E204",
+      "killed": true,
+      "evidence": "status=REJECTED, maxTypeStatus=STATIC_INVALID"
+    },
+    {
+      "id": "MUT-36",
+      "sectionRef": "R1-Sec8-#14",
+      "originalCase": "IUI-C033",
+      "mutation": "Change state(5.5) to state(5.5, 1) with illegal 2nd argument",
+      "expectedReason": "Strict state(init) arity check must reject with IUI-E304",
+      "actualFailureLocation": "static_analyzer.mjs::analyzeJsBlock(state arity)",
+      "actualErrorCode": "IUI-E304",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E304"
+    },
+    {
+      "id": "MUT-37",
+      "sectionRef": "R1-Sec8-#15",
+      "originalCase": "IUI-C033",
+      "mutation": "Change derived(() => unit.value) to derived((v) => v)",
+      "expectedReason": "Strict derived ArrowOrFnZeroArg check must reject with IUI-E304",
+      "actualFailureLocation": "static_analyzer.mjs::analyzeJsBlock(derived zero-arg)",
+      "actualErrorCode": "IUI-E304",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E304"
+    },
+    {
+      "id": "MUT-38",
+      "sectionRef": "R1-Sec8-#16",
+      "originalCase": "IUI-C036",
+      "mutation": "Replace <Text>{count.value}</Text> with <Text>{count.value++}</Text>",
+      "expectedReason": "Render-expression purity rule must reject reactive mutation with IUI-E305",
+      "actualFailureLocation": "static_analyzer.mjs::walkEstree(render_expr)",
+      "actualErrorCode": "IUI-E305",
+      "killed": true,
+      "evidence": "jsxExec=BLOCKED_INVALID, diags=IUI-E305"
+    }
+  ],
+  "endToEndVerifyAllMutationProof": {
+    "allKilled": true,
+    "goldenFixtureSha256Before": "80802a5a1e2ff346458f47bde73b206165915813abf8c32f9501ecf8056c28b4",
+    "goldenFixtureSha256After": "80802a5a1e2ff346458f47bde73b206165915813abf8c32f9501ecf8056c28b4",
+    "goldenFixtureUntouched": true,
+    "tempWorkspaceCleaned": true,
+    "proofs": [
+      {
+        "id": "E2E-MUT-CONTINUATION",
+        "targetCaseId": "IUI-C097",
+        "field": "continuation",
+        "mutation": "Replace IUI-C097.continuation with \"WRONG\" in isolated temp corpus and run full verify_all.py",
+        "verifyAllExitCode": 1,
+        "failedStepsInChildVerifyAll": [
+          "node_reference_validator",
+          "python_cross_language_verifier"
+        ],
+        "caughtByNodeValidator": true,
+        "caughtByPythonVerifier": true,
+        "expectedKeywordsMatched": true,
+        "nodeErrorExcerpt": "[{\"id\": \"IUI-C097\", \"category\": \"streaming_prefix\", \"errors\": [\"[continuation] prefix + continuation !== input (combinedLen=27, inputLen=30)\", \"[continuation] UTF-8 bytes of prefix + continuation !== input (33B vs 42B)\", \"[continuation] AST parsed from [prefix, continuation] diverged from canonical ",
+        "pythonErrorExcerpt": "[\"IUI-C097: Python check failed — prefix + continuation != input\"]",
+        "killed": true
+      },
+      {
+        "id": "E2E-MUT-RECOVERY",
+        "targetCaseId": "IUI-C001",
+        "field": "expectedRecovery.mode",
+        "mutation": "Replace IUI-C001.expectedRecovery.mode from \"none\" to \"whole_document_reject\" in isolated temp corpus and run full verify_all.py",
+        "verifyAllExitCode": 1,
+        "failedStepsInChildVerifyAll": [
+          "node_reference_validator",
+          "python_cross_language_verifier"
+        ],
+        "caughtByNodeValidator": true,
+        "caughtByPythonVerifier": true,
+        "expectedKeywordsMatched": true,
+        "nodeErrorExcerpt": "[{\"id\": \"IUI-C001\", \"category\": \"valid_complete\", \"errors\": [\"expectedRecovery.mode mismatch: expected=whole_document_reject actual=none\"]}]",
+        "pythonErrorExcerpt": "[\"IUI-C001: Python expectedRecovery.mode mismatch expected=whole_document_reject actual=none\"]",
+        "killed": true
+      }
+    ]
+  }
+}

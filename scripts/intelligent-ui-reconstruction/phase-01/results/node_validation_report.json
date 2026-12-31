@@ -1,6 +1,32 @@
 {
   "specVersion": "1.0.0",
+  "reviewBaselineCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "workingTreeHeadCommit": "bddba1a3bcd0c34c4afe2c546a3bd22afc92c2bb",
+  "sourceDigest": {
+    "algorithm": "sha256",
+    "fileCount": 18,
+    "digest": "2bdf26552d84c6786c52db48fbd43ca70f33abdf553a374fd4598c90a0770214"
+  },
+  "dependencyVersions": {
+    "node": "v22.16.0",
+    "acorn": "8.14.1",
+    "acorn-jsx": "5.3.2",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  },
+  "command": "node scripts/intelligent-ui-reconstruction/phase-01/src/run_node_validator.mjs",
+  "generatedAtUtc": "2026-12-31T14:27:27.102Z",
+  "unverifiedScope": [
+    "Phase 02 production O(delta-n) streaming incremental compiler & incremental AST patch emitter",
+    "Phase 03 QuickJS-NG WASM + Web Worker isolated JS runtime execution & memory/CPU quota enforcement",
+    "Phase 04 custom Reconciler runtime state preservation, focus/scroll preservation & live DOM diffing",
+    "Phase 05 Vue 3 / SwiftUI / Compose native atomic UI component rendering & visual themes",
+    "Phase 06-07 real LLM streaming generation & live browser early-interaction benchmarks",
+    "Phase 08 isolated HTML sandbox runtime (HtmlSandbox remains statically disabled in v1.0)",
+    "Phase 09-12 formal Campus Shopping Java/Python/MySQL production integration & end-to-end acceptance"
+  ],
   "validatorRuntime": "node v22.16.0",
+  "corpusPathUsed": "docs/architecture/intelligent-ui-reconstruction/phase-01/fixtures/conformance-corpus.json",
   "schemaValidation": {
     "componentRegistry": {
       "valid": true,
@@ -885,10 +911,16 @@
     "passedBaseCases": 126,
     "failedBaseCases": 0,
     "chunkVariantsChecked": 630,
+    "continuationStitchedRunsChecked": 30,
     "chunkInvarianceFailures": 0,
     "astSchemaFailures": 0,
     "spanInvariantFailures": 0,
     "failures": []
+  },
+  "assertionFieldCoverageSummary": {
+    "normativeFieldPaths": 39,
+    "unconsumedNormativeCount": 0,
+    "unconsumedNormativeFields": []
   },
   "allPassed": true
 }
