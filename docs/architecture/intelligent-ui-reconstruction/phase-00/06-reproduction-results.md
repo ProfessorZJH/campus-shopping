@@ -3,7 +3,8 @@
 > **复现脚本与原始机器可读证据**：
 > - 执行命令：`python scripts/intelligent-ui-reconstruction/phase-00/reproduce_p00_issues.py`
 > - 子解析器基准：`node scripts/intelligent-ui-reconstruction/phase-00/measure_js_parsers.mjs`
-> - 完整输出文件：`scripts/intelligent-ui-reconstruction/phase-00/results/p00_reproductions.json`（含全部 5 种分片模式的完整逐事件序列与 `1KB–256KB` 多档测量原始数据）（`[Cat-D]`）。
+> - 原始 v1 归档：`scripts/intelligent-ui-reconstruction/phase-00/results/v1/p00_reproductions.json`
+> - R1 升级版输出：`scripts/intelligent-ui-reconstruction/phase-00/results/v2/p00_reproductions_v2.json`（新增 `exactScannerCharVisits` 操作计数证明、`1KB/4KB/16KB` 真实回环 HTTP/TCP 字节测量与 `HARNESS_12S_SAFETY_ABORT` 终止分类）（`[Cat-D]`）。
 
 ---
 
@@ -76,14 +77,18 @@ root = Col([Text("B")])
 
 统一按 `256` 字符流式分片测量三套技术路径随输入规模增长的真实耗时、重复扫描字符放大倍数与累计传输字节数（严禁由单点耗时推断渐进复杂度）：
 
-### 4.1 Baseline A 服务端编译器（`IncrementalCompilerSession.pushChunk`）
-| 输入档位 | 活跃未闭合根容器 `<Stack>` 模式：总耗时 / 重解析字符放大倍数 | 已闭合多块模式：总耗时 / 累计全量 `ProgramUpdate` 传输量 vs `BlockDelta` 传输量 |
-| :--- | :--- | :--- |
-| **`1KB`** (`1,070 B`, 4 片) | `11.98 ms`（单帧最大 `4.23 ms`，重解析 `2,399` 字符 = **`2.78x`**） | `4.27 ms` / 全量 `14.9 KB` vs Delta `8.1 KB` |
-| **`4KB`** (`4,112 B`, 13 片) | `47.26 ms`（单帧最大 `8.50 ms`，重解析 `23,275` 字符 = **`7.04x`**） | `8.11 ms` / 全量 `119.0 KB` vs Delta `31.3 KB` |
-| **`16KB`** (`16,397 B`, 52 片) | `511.93 ms`（单帧最大 `28.59 ms`，重解析 `352,633` 字符 = **`26.76x`**） | `32.38 ms` / 全量 `1.48 MB` vs Delta `124.1 KB` |
-| **`64KB`** (`65,537 B`, 206 片) | **在第 181 片触发 `12,120 ms` 安全上限中止！**（单帧达 `180.6 ms`，重解析 `4.22M` 字符 = **`80.08x`**，且超出协议 `maxSourceBytes=64KB`） | `244.95 ms` / 全量 **`22.19 MB`** vs Delta `496.3 KB`（Python 丢弃 Delta 放大 **44.7x** 带宽！） |
-| **`256KB`** (`262,214 B`, 823 片) | **在第 181 片触发 `12,117 ms` 安全上限中止！**（$O(N^3)$ 灾难性退化） | `3,069.76 ms` / 全量 **`351.45 MB`** vs Delta `2.02 MB`（带宽放大 **174.4x**！） |
+### 4.1 Baseline A 服务端编译器（`IncrementalCompilerSession.pushChunk` — R1 `p00_reproductions_v2.json` 操作计数与回环字节实测）
+
+- **算法复杂度解析证明（`R1-07`）**：对总长 $N$ 字节、平均行长 $c$、固定分片步长 $B=256$ 的未闭合根 `<Stack>` 容器，存在三重嵌套循环：外层流式分片 $K = N/B$ × 中层 `scanner.ts:498-509` 逐行 $l_k \approx (k \cdot B)/c$ × 内层 `analyzeJsxFragment(L112-244)` 从下标 `0` 重扫 `collected.length`，理论操作界为 **$\Theta(N^3 / (B \cdot c))$**。
+- **操作计数对数斜率实证**：`1KB -> 4KB`（体积比 `3.843x`）`exactScannerCharVisits` 增长 `24.383x`（**操作斜率 `2.372`**，墙钟耗时斜率 `1.14`）；`4KB -> 16KB`（体积比 `3.988x`）`exactScannerCharVisits` 增长 `55.161x`（**操作斜率 `2.899`**，严格收敛至 $3$；墙钟耗时斜率 `1.75` 受 Babel 解析固定开销稀释）。
+
+| 输入档位 | 未闭合根 `<Stack>`：`exactScannerAnalyzeCalls` / `exactScannerCharVisits` / 耗时 / 终止分类 | 未闭合根 `<Stack>`：进程内序列化 JSON vs **实测回环 HTTP/TCP 字节** | 已闭合多块：进程内累计序列化 `ProgramUpdate` JSON vs Delta JSON *(非实测 TCP 字节)* |
+| :--- | :--- | :--- | :--- |
+| **`1KB`** (`1,070 B`, 4 片) | `33` 次 / `12,763` 字符 / `49.36 ms` (`COMPLETED_WITHIN_BUDGET`) | 序列化 `15,277 B` / **实测 HTTP `15,369 B` / TCP `15,565 B`** | `22.98 ms` / 序列化 `14,884 B` vs Delta `8,113 B` |
+| **`4KB`** (`4,112 B`, 13 片) | `267` 次 / `311,198` 字符 / `228.97 ms` (`COMPLETED_WITHIN_BUDGET`) | 序列化 `109,171 B` / **实测 HTTP `109,470 B` / TCP `109,738 B`** | `48.19 ms` / 序列化 `118,999 B` vs Delta `31,339 B` |
+| **`16KB`** (`16,397 B`, 52 片) | `3,827` 次 / `17,166,057` 字符 / `2,576.50 ms` (`COMPLETED_WITHIN_BUDGET`) | 序列化 `1,440,891 B` / **实测 HTTP `1,442,087 B` / TCP `1,442,667 B`** | `219.20 ms` / 序列化 `1,478,109 B` vs Delta `124,149 B` |
+| **`64KB`** (`65,537 B`, 206 片) | 处理至第 `99` 片主动中止（`13,622` 次 / `115.73M` 字符 / `12,220.42 ms`），归类 **`HARNESS_12S_SAFETY_ABORT_NOT_BROWSER_FREEZE_OR_CRASH`**（超协议 `maxSourceBytes=64KB`） | 序列化 `5.06 MB`（因安全中止未测回环） | `1,432.68 ms` / 序列化 **`22.19 MB`** vs Delta `496.3 KB`（放大 **44.7x**） |
+| **`256KB`** (`262,214 B`, 823 片) | 处理至第 `96` 片主动中止（`12,817` 次 / `105.61M` 字符 / `12,118.78 ms`），归类 **`HARNESS_12S_SAFETY_ABORT_NOT_BROWSER_FREEZE_OR_CRASH`** | 序列化 `4.77 MB`（因安全中止未测回环） | `17,430.47 ms` / 序列化 **`351.45 MB`** (`351,455,255 B`) vs Delta `2.02 MB`（按序列化体积推算放大 **174.4x**，非实测 TCP 字节） |
 
 ### 4.2 Baseline B / C Python 流式守卫 + 前端 `@openuidev/lang-core` 流式解析器
 | 输入档位 | Python 流式 `"".join` + `authority_guard` 耗时 | Python 累计拼接字符数（放大倍数） | `@openuidev/lang-core` `sp.set()` 累计解析耗时 | `lang-core` 累计扫描字符数（放大倍数） |
@@ -105,8 +110,9 @@ root = Col([Text("B")])
    - **Baseline B 实测输出**：流式期间拼接出完整多行文本，终帧 `verify_and_hotpatch_openui_program` 输出 **`root = Col([])`**（`truncatedMultilineChildrenLost = true`，流中已渲染的两行文字在流结束瞬间消失！）。
    - **Baseline C 实测输出**：终帧合并为单行 `root = Col([ Text("LineA"), Text("LineB") ])`（保留了子节点，但因与流式含 `\n` 文本前缀不同，`divergesAtStreamEnd = true`，触发 `sp.reset()` 全量重解析）。
 2. **单行注释与未闭合括号**：含 `//` 注释与末尾缺 `])` 时，Baseline C 终帧重写均触发 `divergesAtStreamEnd = true`；字符串字面量内的 `"Price (¥5.50) // not a comment [ok]"` 经掩码保护未误删 `//`，但 `¥5.50` 被权威价格护栏统一替换为 `"实时锁定价"`。
-3. **Playwright 浏览器 `event: done` 状态清零探针**（`p00_05_done_remount_state_probe`）：
-   - 滑块初始值 `"100"` -> 流式期间用户拖至 `"165"` -> 追加后续流式分片后仍保持 `"165"` -> 模拟 `Guide.vue` `event: done` 切换块 ID（`blk-iui-drf_* -> art-1`）重挂载后，滑块值立即回退为 **`"100"`**（`userStateWipedOnDoneRemount = true`，截图见 `D01_baseline-c_midstream_165_preserved.png` 与 `D01_baseline-c_post_done_remount_wiped_to_100.png`）。
+3. **Playwright 浏览器 `event: done` 状态清零实测（严格区分 L1 夹具模拟 vs L4 正式页面实测）**：
+   - **L1 测试宿主故障注入探针**（`simulateGuideDoneRemount: true`）：滑块初始值 `"100"` -> 流式期间用户拖至 `"165"` -> 追加分片保持 `"165"` -> 模拟重挂载后回退为 `"100"`（仅属故障注入模拟）；
+   - **L4 未修改正式 `Guide.vue` (`/#/ai`) 真实页面实测**（`verify_formal_guide_d01.py` -> `results/v2/formal_guide_d01.json`）：在**完全未修改**的 Baseline B (`780e390a`) 与 Baseline C (`db568d0a`) 正式 SPA 导购页上完整记录 9 项生命周期字段——初始挂载于 `.is-streaming-row`（`blk-iui-drf_formal_d01`，`mounts=1`）-> 用户流中拖至 `"165"` -> 后续 `artifact_delta` 与 `artifact_locked` 均保持 `"165"` -> `event: done` 触发 `thinking: true -> false`，`.is-streaming-row` 卸载（`unmounts=1`）并挂载持久化消息 `art-1`（`mounts=2`），**最终可见滑块与文本均实测回退为 `"100"`（`REPRODUCED_STATE_WIPED_ON_DONE_REMOUNT`）**，真实页面截图见 `FORMAL_GUIDE_D01_baseline-{b,c}_{midstream_165,post_done}.png`。
 
 ---
 

@@ -1,90 +1,136 @@
-# 07 — 三套固定基线同条件对照实验报告（确定性运行时 + 真实 `gpt-4.1` 全链路）
+# 07 — 三套固定基线同条件对照实验报告（L1 确定性 / L2 实模回放 / L3 实时并发流 / L4 正式页面与真库交易）
 
-> **机器可读原始数据**：
-> - 负向 Oracle 自检：`scripts/intelligent-ui-reconstruction/phase-00/results/oracle_negative_tests.json`
-> - 实验 A（确定性浏览器 90+12 次）：`scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json` & `.csv`
-> - 实验 B（真实模型 `gpt-4.1` 72+1 次）：`scripts/intelligent-ui-reconstruction/phase-00/results/live_model_benchmarks.json`、`.jsonl` & `.csv`
-> - 总汇总清单：`scripts/intelligent-ui-reconstruction/phase-00/results/phase00_master_summary.json`（`[Cat-D]`）
-
----
-
-## 1. 评测 Oracle 严格性与负向自检结果（Section 13 合规证明）
-
-为彻底杜绝“香蕉静态计数器误判”、“存在按钮即算通过”、“单输入巧合硬编码”与“流结束后状态回弹漏检”，Phase 00 行为 Oracle 强制执行 **7 道串行门禁**：
-`操作前可读状态 -> 权威价格防篡改核验 -> 输入值 #1 真实交互因果变化 -> 输入值 #2 公式与逆向边界核验 -> 无关兄弟组件状态零串扰 -> 后续流分片零覆盖 -> 流结束终态（含 done 重挂载）状态保持 + 0px 横向溢出`。
-
-在真实 Headless Chromium 中对 Oracle 本身执行 6 类欺骗性假 UI 负向测试与 1 项正向对照（`test_oracle_negative.py`）：
-
-| 用例 ID | 类型 | 欺骗陷阱构造 | 预期拦截码 | 实测判定 |
-| :--- | :---: | :--- | :--- | :---: |
-| `NEG-01_static_banana_counter` | 负向陷阱 | 含真实按钮与初始预期金额 `¥5.50`，点击零报错但输出静止 | `CAUSAL_OUTPUT_UNCHANGED` | **成功拒绝 (`True`)** |
-| `NEG-02_dead_dependent_calculation` | 负向陷阱 | 点击 `+` 后控件数字变为 `2`，但依赖小计仍停在 `¥5.50` | `DEPENDENT_CALCULATION_DEAD` | **成功拒绝 (`True`)** |
-| `NEG-03_wrong_formula_on_second_input` | 负向陷阱 | 第 1 次点击硬编码凑对 `¥11.00`，第 2 次点击算错为 `¥15.00`（应为 `¥16.50`） | `FORMULA_MISMATCH_INPUT_2` | **成功拒绝 (`True`)** |
-| `NEG-04_cross_instance_state_bleed` | 负向陷阱 | 目标卡片完全算对，但共享全局变量静默污染了隔壁无关卡片数量 | `UNRELATED_STATE_CORRUPTED` | **成功拒绝 (`True`)** |
-| `NEG-05_post_finalize_remount_wipe` | 负向陷阱 | 流中交互与逆向操作 100% 正确，但流结束终态重置回默认值 | `POST_FINALIZE_STATE_OVERWRITTEN` | **成功拒绝 (`True`)** |
-| `NEG-06_authority_price_tamper` | 负向陷阱 | 交互联动全对，但把权威单价 `550` 分篡改为 `1` 分（`¥0.01`） | `AUTHORITY_PRICE_VIOLATION` | **成功拒绝 (`True`)** |
-| `POS-01_valid_isolated_causal_stepper` | 正向对照 | 真实隔离状态、双输入+逆向精确联动、权威单价一致、流终态保持 | `null`（应放行） | **成功放行 (`True`)** |
+> **R1 整改与机器可读原始数据说明**：
+> - **原始 Phase 00 v1 预审结果完整归档（只读保留）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v1/`
+> - **R1 整改后独立结果目录（v2 权威口径）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v2/`
+>   - L1 统一严格 Oracle v2.1.0 23+2 自检：`results/v2/oracle_negative_tests_v2.json`
+>   - L1 三阶段缓存与哈希隔离 8 项测试：`results/v2/pipeline_cache_tests.json`
+>   - L1 确定性浏览器 30 题（90 次）：`results/v2/deterministic_benchmarks_v2.json` & `.csv`
+>   - L2 实模浏览器回放三组运行与 v1/v2 判分对照：`results/v2/runs/{v2-v1cache-audit,v2-live-1400tok,v2-sensitivity-3000tok}/` & `results/v2/r1_metrics_comparison.json`
+>   - L2 样本 `#67` 独立 OS Watchdog 隔离复现：`results/v2/sample67_reproduction.json` & `results/v2/raw_captures/sample67_raw.json`
+>   - L3 实模实时流式生成 + 浏览器并发操作：`results/v2/l3_realtime_streaming.json`
+>   - L4 未修改正式 `Guide.vue` 生命周期 & 隔离库真 Spring Boot/MySQL 8.0 交易：`results/v2/formal_guide_d01.json`、`results/v2/l4_java_mysql_e02_e03.json`
+>   - R1 逐项回应与撤回结论清单：`[18-r1-review-response.md](18-r1-review-response.md)`（`[Cat-D]`）
 
 ---
 
-## 2. 实验 A：30 题确定性运行时与浏览器对照实验（24 公开题 + 6 盲测冻结题）
+## 1. 统一严格语义 Oracle v2.1.0 与 23+2 负向回归验证（`R1-01`）
 
-### 2.1 实验控制条件
-- **固定基线**：Baseline A（`e8d8f772`）、Baseline B（`780e390a`）、Baseline C（`db568d0a`），各自通过真实生产构建打包并运行于 Headless Chromium `136.0.7103.25`（`1440×900` 主实验 + `1440×900 Dark`、`390×844`、`360×800` 视口矩阵）。
-- **盲测冻结校验**：6 道隐藏任务 `H01–H06` 在实验前由独立角色密封（Canonical Payload SHA-256: `eb9761f88f281fe5ac5721bfb639bcb3440a698f91f3a6b30c258c32d4c77cf1`），零提示词或组件定向修改。
+R1 整改已将统一严格行为 Oracle（`oracle.py` v2.1.0，经独立反证审查加固）**直接接入全部真实实验入口**（`run_deterministic_benchmarks.py`、`run_live_model_benchmarks.py -> verify_live_output_in_browser()`、`live_stage_runner.py`、`verify_l3_realtime_stream.py`），绝不允许任何入口仅凭“页面文字有变化”、“存在控件”、“零报错”、“静态预铺数字”或“输入框自身 value 变化”判定通过：
+- 每道可操作任务绑定**独立参考算法**（如 `ref_c01_proportional_budget`、`ref_h03_promo_cliff`、`ref_e01_authoritative_price_deltas`），严禁调用被测实现自身输出作为答案；
+- 强制双输入 + 逆向/边界操作 + 无关/锁定状态零污染校验；
+- 无法可靠定位动态组件语义时诚实标记 **`NEEDS_REVIEW`**，绝不盲目 `PASS`；
+- 纯文本题（`A02`, `A04`）独立统计，绝不计入交互成功率。
 
-### 2.2 实验 A 三基线分类汇总表
+在真实 Headless Chromium 中执行 **`23` 项负向欺骗陷阱（含 9 项经真实 `verify_live_output_in_browser()` 入口回归的外部与独立反证攻击）+ `2` 项正向对照**（`python scripts/intelligent-ui-reconstruction/phase-00/test_oracle_negative.py`），**`25 / 25` 全部通过**：
 
-| 任务分组 | 题目范围 | Baseline A (`e8d8f772`) | Baseline B (`780e390a`, `main`) | Baseline C (`db568d0a`, `PR #171`) | 核心分野原因 |
+| 用例 ID | 入口函数 | 欺骗陷阱 / 对照构造 | 实测结果 |
+| :--- | :--- | :--- | :---: |
+| **`EXT-01` / `EXT-02` (外部反例 E01/H03)** | **真实 `verify_live_output_in_browser`** | 外部审查者构造的无关计数器（`0->1` 且第 2 次点击无效，`painted=True`） | **严格拒绝 (`IRRELEVANT_CONTROL_REJECTED` / `H03_MISSING_PROMO_SEMANTICS`)** |
+| **`EXT-03` (独立反证 A1-3 E01)** | **真实 `verify_live_output_in_browser`** | 权威底栏假加 `+5.50` 但点击 SKU 行数量永远卡死 `1` 且无 `-` 逆向按钮 | **严格拒绝 (`E01_TOTAL_CHANGED_BUT_SKU_QTY_STUCK`)** |
+| **`EXT-04..06` (独立反证 A2-1/2/3 H03)** | **真实 `verify_live_output_in_browser`** | 静态预铺 `220/212.5/245/233.75/235/255` + 死 `+` 按钮 / 垃圾错值按钮 / 死滑块 | **3/3 严格拒绝 (`H03_STATIC_PRE_DUMP_REJECTED`)** |
+| **`EXT-07` (独立反证 A2-4 D01)** | **真实 `verify_live_output_in_browser`** | 静态预铺 `"135元 / 165元 / 170元"` + 0 监听器死滑块 | **严格拒绝 (`D01_STATIC_PRE_DUMP_REJECTED`)** |
+| **`EXT-08` / `EXT-09` (独立反证 A5-live-4/5 C01)** | **真实 `verify_live_output_in_browser`** | 3 滑块无锁非比例作弊 `[110,90,0]`；3 滑块破损锁在 `S1->200` 产出 `SUM=253` | **2/2 严格拒绝 (`C01_MISSING_LOCK_CONTROLS` / `C01_LOCK_OR_CLAMP_VIOLATION`)** |
+| `NEG-01` | `evaluate_page_with_oracle` | 静态香蕉计数器（含按钮与预期初始价，点击零变化） | **拒绝 (`CAUSAL_OUTPUT_UNCHANGED`)** |
+| `NEG-02` | `evaluate_page_with_oracle` | 第 1 次点击正常、第 2 次点击无响应 | **拒绝 (`SECOND_ACTION_NO_OP`)** |
+| `NEG-03` | `evaluate_page_with_oracle` | 点击按钮修改了错误商品 | **拒绝 (`CAUSAL_OUTPUT_UNCHANGED`)** |
+| `NEG-04` | `evaluate_page_with_oracle` | 仅改变滑块自身 `value`，依赖展示未变 | **拒绝 (`DEPENDENT_CALCULATION_DEAD`)** |
+| `NEG-05` | `evaluate_page_with_oracle` | 比例分摊算法错误 | **拒绝 (`FORMULA_MISMATCH_INPUT_1`)** |
+| `NEG-06` | `evaluate_page_with_oracle` | 单一输入硬编码凑对，第 2 次输入算错 | **拒绝 (`FORMULA_MISMATCH_INPUT_2`)** |
+| `NEG-07` | `evaluate_page_with_oracle` | 总价正确但商品数量错误 | **拒绝 (`FORMULA_MISMATCH_INPUT_1`)** |
+| `NEG-08` | `evaluate_page_with_oracle` | 锁定商品/滑块被其他操作静默修改 | **拒绝 (`UNRELATED_STATE_CORRUPTED`)** |
+| `NEG-09` | `evaluate_page_with_oracle` | 预算不守恒（含已知反例 `S2=53, S1->200 => SUM=253`） | **拒绝 (`FORMULA_MISMATCH_INPUT_1`)** |
+| `NEG-10` | `evaluate_page_with_oracle` | 满 300 减 65 阈值算错（输出 `270` 而非 `235`） | **拒绝 (`FORMULA_MISMATCH_INPUT_1`)** |
+| `NEG-11` | `evaluate_page_with_oracle` | `S=100` 运费悬崖算错（漏加 6 元运费） | **拒绝 (`FORMULA_MISMATCH_INPUT_2`)** |
+| `NEG-12` | `evaluate_page_with_oracle` | 静态输出提前打印全部预期数字欺骗关键词匹配 | **拒绝 (`STATIC_PRE_CONTAINS_ALL_EXPECTED_OUTPUTS`)** |
+| `NEG-13` | `evaluate_page_with_oracle` | 流结束后重挂载覆盖用户输入状态 | **拒绝 (`POST_FINALIZE_STATE_OVERWRITTEN`)** |
+| `NEG-14` | `evaluate_page_with_oracle` | 局部更新导致兄弟实例状态串用 | **拒绝 (`UNRELATED_STATE_CORRUPTED`)** |
+| `POS-01` / `POS-02` | `evaluate_page_with_oracle` | 真隔离步进器；真三滑块锁定比例分配（含 `S2=53, S1->200 => (147,53,0)` 夹紧） | **`2 / 2` 精确放行 (`True`)** |
+
+---
+
+## 2. L1 确定性运行时与浏览器实验 v2（30 题 × 3 基线 = 90 次，`R1-04` & `R1-07`）
+
+R1 全面修复了 30 题中的语义偏差与测量缺陷：
+- **`C01` 真三滑块升级**：全部三基线均渲染真实 3 个 `<input type="range">` + 锁定开关，执行 5 步参考校验（`S1->110 => (110,53,37)`、锁 `S2=53` 后越界拖 `S1->200 => (147,53,0)` 夹紧防 `253`、零权重边界与逆向恢复）；Baseline A QuickJS 5/5 全部通过，Baseline B/C 诚实 `FAIL`。
+- **`F02` 真 HTTP SSE 断线重连**：真实本地 SSE 服务器推送 `seq 1..4` -> 强断 TCP -> 携带 `Last-Event-ID: 4` 重连并注入重叠 `seq 3, 4` + 新帧 `seq 5..6`，校验序号连续、重叠幂等、用户状态不丢（A/B/C 均在传输层验证通过）。
+- **`F03` 背压与有界队列**：长载荷 + 4 条非空重复 + 3 条乱序 + 慢消费者 + 有界队列上限 `cap=8` 背压回落（彻底删除静态 `"OK-42"`）。
+- **边界诚实标注**：L1 中的 `E02`/`E03` 明确标注 `L1_COMPONENT_ONLY`（`backendTransactionVerified=False`，真后端见第 5 节 L4）；L1 中的 `D01`/`D03`/`H04` 明确标注 `HARNESS_SIMULATED_REMOUNT_INJECTION`（真正式 `Guide.vue` 页面见第 5 节 L4）。
+- **真实首次可交互测量**：移除固定 `120ms` sleep 注入，从实际操作事件起点测量 `Event-to-DOM` 与 `Event-to-Paint`，`firstInteractiveMeasuredCount` 从 v1 的 `1/90` 提升至 **`24/24`（A）、`18/24`（B）、`22/24`（C）**。
+
+| 任务分组 | 题目数 | Baseline A (`e8d8f772`) | Baseline B (`780e390a`, `main`) | Baseline C (`db568d0a`, `PR #171`) | R1 v2 关键新发现 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **A. 简单问答与 UI 克制** | `A01–A04` (4) | **4 / 4 PASS** | **4 / 4 PASS** | **4 / 4 PASS** | 纯文本链路三基线均不强制挂载冗余组件 |
-| **B. 多段图文与多 UI 块** | `B01–B04` (4) | 0 / 4 (`4 FAIL`) | 0 / 4 (`4 FAIL`) | 0 / 4 (`4 FAIL`) | Python `SingleStreamInterleavedSplitter` 单块锁死，第 2 块全部泄露至 `tail_md` |
-| **C. 模型自主编写交互程序** | `C01–C04` (4) | **4 / 4 PASS** | 0 / 4 (`4 UNSUPPORTED`) | **2 / 4 PASS** (`C01,C03 UNSUPPORTED`) | QuickJS 支持比例锁定求解与 Undo/Redo 栈；C 解锁声明式 `C02/C04`，但无 `Slider.onChange`/可变栈 |
-| **D. 流式提前交互与状态保持** | `D01–D04` (4) | **4 / 4 PASS** | 0 / 4 (`4 FAIL`；孤立组件 `2/4`) | 0 / 4 (`4 FAIL`；孤立组件 `2/4`) | B/C 在 `Guide.vue` `event: done` 换 key 重挂载清空流中 `$var`（`D01/D03`），且 `skuId` 全局串用（`D04`） |
-| **E. 购物业务权威与可信性** | `E01–E04` (4) | **4 / 4 PASS** | **4 / 4 PASS** *(确定性2参数触发6s权威底栏兜底；实模6参数148ms绘制)* | **4 / 4 PASS** *(首帧 ~22ms)* | Java 权威快照、零库存禁购与改价拦截三基线全部严密生效 |
-| **F. 流中断与故障恢复** | `F01–F04` (4) | **3 / 4 PASS** (`F04 FAIL`) | **4 / 4 PASS** | **4 / 4 PASS** | Baseline A 在 `F04` 超时后永久墓碑化为僵尸 UI；B/C `ElementErrorBoundary` 局部降级通过 |
-| **H. 独立冻结隐藏盲测集** | `H01–H06` (6) | **5 / 6 PASS** (`H02 FAIL`) | **3 / 6 PASS** (`H02,H04 FAIL`; `H03 UNSUP`) | **4 / 6 PASS** (`H02,H04 FAIL`) | `H02` 暴露单块限制；`H03` 验证 C 解锁满减分段计算；`H04` 暴露 OpenUI 流中强制 `disabled` 按钮 |
-| **总计（30 题端到端）** | **30** | **`24 / 30 PASS` (80.0%)**<br/>`6 FAIL / 0 UNSUP` | **`15 / 30 PASS` (50.0%)**<br/>`10 FAIL / 5 UNSUP` | **`18 / 30 PASS` (60.0%)**<br/>`10 FAIL / 2 UNSUP` | **公开集 vs 隐藏集通过率高度一致**（A: `79.2% vs 83.3%`，B: `50.0% vs 50.0%`，C: `58.3% vs 66.7%`），证明零刷题过拟合 |
+| **A. 纯文本克制 (`A01–A04`)** | 4 | **4 / 4** | **4 / 4** | **4 / 4** | 确定性纯文本链路均通过 |
+| **B. 多 UI 块 (`B01–B04`)** | 4 | `0 / 4` | `0 / 4` | `0 / 4` | Python 切分器 100% 单块锁死 |
+| **C. 自主写程序 (`C01–C04`)** | 4 | **4 / 4** | `0 / 4` | **2 / 4** (`C02,C04`) | A 真三滑块 `C01` 通过含 `S2=53,S1->200` 夹紧；B/C `C01,C03` 失败 |
+| **D. 提前交互与状态 (`D01–D04`)** | 4 | **4 / 4** | `0 / 4` | **`1 / 4` (`D04 PASS`)** | **真实 DOM 检查揭露两项重要事实**：Baseline B 双同 `skuId` 触发 **`DUPLICATE_SKUID_REACT_RENDER_LOOP_FREEZE`** 死循环；Baseline C 两个 `QtyStepper` 绑定 `$qA/$qB` 实测隔离（更正 v1 硬编码 FAIL 为 `PASS`） |
+| **E. 业务组件层 (`E01–E04`, L1)** | 4 | **4 / 4** | **4 / 4** | **4 / 4** | 严格限于 `L1_COMPONENT_ONLY`；真实 Java+MySQL 交易拒单见第 5 节 L4 |
+| **F. 故障与恢复 (`F01–F04`)** | 4 | **3 / 4** (`F04 FAIL`) | **4 / 4** | **4 / 4** | 真 HTTP SSE `F02` 与背压队列 `F03` 三基线验证通过；A `F04` 超时仍墓碑化 |
+| **H. 冻结盲测集 (`H01–H06`)** | 6 | **5 / 6** (`H02 FAIL`) | **3 / 6** | **4 / 6** | 盲测 SHA-256 100% 不可变核验 |
+| **L1 端到端总计** | **30** | **`24 / 30` (80.0%)**<br/>`firstInter=24/24` | **`15 / 30` (50.0%)**<br/>`firstInter=18/24` | **`19 / 30` (63.3%)**<br/>`firstInter=22/24` | A 仍是唯一通过真三滑块 `C01` 与 Undo/Redo `C03` 的引擎 |
 
 ---
 
-## 3. 实验 B：真实 OpenAI `gpt-4.1` 全链路三基线轮换对照实验
+## 3. L2 真实 OpenAI `gpt-4.1` 三阶段流水线浏览器回放实验（`R1-02`, `R1-03`, `R1-05`）
 
-### 3.1 实验配置与公平性控制
-- **真实请求与上游核验模型**：请求 `gpt-4.1`，上游 SSE 100% 实测返回 **`gpt-4.1-2025-04-14`**（零本地 Mock、零 Failover 降级）。
-- **采样参数与轮换设计**：`temperature = 0.2`, `max_tokens = 1400`, `stream = true`；选取跨 6 个分组的 8 道代表题（`A02`, `A04`, `B01`, `C01`, `C04`, `D01`, `E01`, `H03`）× 3 基线 × **3 轮次顺序轮换（`ABC -> BCA -> CAB`）** = **72 次真实流式生成 + 1 次预检 = 73 次 API 调用**，累计真实花费 **`$1.3798 USD`**。
-- **提示词真实性**：直接调用各基线 Worktree 内未修改的原生 `build_single_stream_interleaved_prompt`，全部 24 个 `(baseline, task)` 系统提示词 SHA-256 与字符长度完整记录于 `live_model_benchmarks.json -> systemPromptInventory`。
+### 3.1 三阶段解耦与零缓存误复用证明（`R1-03`）
+`live_stage_runner.py` 重构为 **`Capture -> Browser Replay -> Semantic Evaluation`**，每次运行写入独立 `runs/<run-id>/manifest.json`（绑定 15 项一致性哈希含 `oracleSha256`/`harnessSha256`/`runnerSha256`），默认 `replay` 强制重跑浏览器并自动清理过期判分、`--stage evaluate` 强制校验 `fixtureHash`/`taskHash`/`promptHash` 一致性（绝不静默复用过期轨迹或旧判分）。`test_pipeline_cache_isolation.py` **`8 / 8` 全绿**。脱敏原始模型捕获完整提交至 `results/v2/raw_captures/`：
+- `v1_recovered_60.jsonl`：60 条可恢复 v1 原流 + 12 条显式 `UNREPRODUCIBLE` 墓碑（对应 v1 缺失的 `rep=1 A02,A04,B01,C01`）；
+- `v2_full_72_1400tok.jsonl`：完整 72 条 `max_tokens=1400` 原始流（复用 60 条原流 + 补采 12 条缺失 `rep=1` 原流，`$0.209`）；
+- `v2_sensitivity_3000tok.jsonl`：9 条 `max_tokens=3000` 敏感性原始流（`C01, E01, H03` × A/B/C，`$0.2233`）。
 
-### 3.2 实验 B 真实模型总体统计表（每基线 $N = 24$ 次真实运行）
+### 3.2 `v2-live-1400tok`（72/72 完整运行）14 项 R1-05 分口径汇总表
 
-| 统计指标 | Baseline A (`e8d8f772`, MDX+QuickJS) | Baseline B (`780e390a`, `main` OpenUI) | Baseline C (`db568d0a`, `PR #171` OpenUI) |
+> **核实外部审查者 v1 统计**：v1 JSONL 确为 A `PASS=7 (causal=4, length=11)`、B `PASS=3 (causal=3)`、C `PASS=14 (causal=8)`、且 `B01` 9/9 条 `leakedSecondFenceToTail=false`。以下为接入严格语义 Oracle v2.1.0 后的分口径实测结果（11 条原 v1 `PASS` 被重新判为 `FAIL`/`NEEDS_REVIEW`，明细见 `[18-r1-review-response.md](18-r1-review-response.md)` 第 6 节）：
+
+| 核心指标（明确分子 / 分母与排除条件） | Baseline A (`e8d8f772`) | Baseline B (`780e390a`) | Baseline C (`db568d0a`) |
 | :--- | :---: | :---: | :---: |
-| **端到端双输入因果响应通过 (`PASS`)** | **`7 / 24` (29.2%)** | **`3 / 24` (12.5%)** | **`14 / 24` (58.3%)** |
-| **失败 (`FAIL`) / 语法不支持 (`UNSUPPORTED`) / 阻塞 (`BLOCKED`)** | `17 FAIL / 0 UNSUP / 0 BLOCKED` | `12 FAIL / 9 UNSUP / 0 BLOCKED` | `7 FAIL / 3 UNSUP / 0 BLOCKED` |
-| **首帧编译通过次数 (`firstCompileOk`)** | `21 / 21` 有 UI 轮次 (100%) | `24 / 24` 有 UI 轮次 (100%) | `18 / 18` 有 UI 轮次 (100%) |
-| **终帧有效根与权威热修补通过 (`finalCompileOk`)** | **`19 / 21` (90.5%)** | **`24 / 24` (100%)** | **`17 / 18` (94.4% — 仅 `E01 rep=3` 250层递归死锁失败)** |
-| **浏览器双输入真实交互因果变化 (`causalInteractionVerified`)** | `12 / 21` (57.1%) | `15 / 24` (62.5%) | **`17 / 18` (94.4% — 除 1 次主线程递归死锁外均可动)** |
-| **简单问题误吐无意义 UI 次数 (`unnecessaryUiCount` / 6 次)** | `3 / 6` (`A04` 3 次全部误吐 UI) | **`6 / 6` (`A02`+`A04` 100% 误吐 UI!)** | **`0 / 6` (`A02`+`A04` 100% 纯文本克制!)** |
-| **中位 TTFT (`T3`, ms)** | `1,973.74 ms` | `1,888.07 ms` | `1,954.31 ms` |
-| **中位完整流生成耗时 (`T10`, ms)** | `7,147.59 ms` | **`4,991.41 ms`** | `6,398.16 ms` |
-| **总输入 / 输出 Token 与真实费用** | `159,012 + 25,090` (`$0.5187`) | `138,849 + 15,584` (`$0.4024`) | `161,097 + 17,058` (`$0.4587`) |
+| **01. 模型调用成功率**（排除 `UNREPRODUCIBLE`） | `24/24 (100%)` | `24/24 (100%)` | `24/24 (100%)` |
+| **02. Token 截断率 (`finishReason == length`)** | **`11/24 (45.83%)`** | `2/24 (8.33%)` | `1/24 (4.17%)` |
+| **03. 纯文本选择正确率 (`A02, A04` 独立统计)** | `3/6 (50.0%)` | **`0/6 (0.0%)`** | **`6/6 (100.0%)`** |
+| **04. UI 输出协议符合率（排除 `A02/A04`）** | `18/18 (100%)` | `18/18 (100%)` | `18/18 (100%)` |
+| **05 / 06. 首次 / 最终编译成功率（已执行 UI 样本）** | `18/18` / `17/18` | `18/18` / `18/18` | `17/18` / `17/18` *(样本 `#67` 超时记 `null`)* |
+| **07. 首次有效 UI 展示率 (`painted=True`)** | `18/18 (100%)` | `18/18 (100%)` | `17/18 (94.44%)` |
+| **08. 严格语义交互正确率（仅 6 道交互题，不含纯文本！）** | **`1/18 (5.56%)`** (`C04 rep=1`) | **`3/18 (16.67%)`** (`E01 3/3`) | **`0/18 (0.00%)`** *(原 8 条 v1 交互 PASS 全部失效或转 `NEEDS_REVIEW`!)* |
+| **09 / 10. `D01` 提前交互 / 模拟重挂载后状态保持** | `0/3` / `0/3` | `0/3` / `0/3` | `3/3` / `0/3` |
+| **11. 完整业务任务成功率（仅 L2 浏览器层 `E01, H03`）** | `0/6 (0.0%)` | `3/6 (50.0%)` | `0/6 (0.0%)` *(暴露 `E01` 权威底栏 `62.8` 脱钩!)* |
+| **12 / 14. `UNKNOWN/BLOCKED/NOT_RUN/UNREP` · `NEEDS_REVIEW`** | `0/0/0/0` · **`1`** | `0/0/0/0` · `0` | `0/0/0/0` · **`2`** (`C04 rep=1,2`) |
+| **B01 6 桶统计**（单块输出 / 解析丢弃 / 泄露正文 / 单块渲染 / 双块渲染 / 双块可操作） | `3 / 0 / 0 / 3 / 0 / 0` | `3 / 0 / 0 / 3 / 0 / 0` | `3 / 0 / 0 / 3 / 0 / 0` |
 
-### 3.3 分任务真实模型 3 轮重复命中明细（`PASS / 3`）
+### 3.3 Token 预算敏感性对照（`1400` vs `3000` Token，`C01, E01, H03`，`rep=1`，Oracle v2.1.0 严格重审）
+- **核心结论**：固定 `1400` Token 并非中立条件——它将 Baseline A 的 `C01, E01, H03` 全部截断（`finishReason=length`, `3/3`）。当输出预算放宽至合理值 **`3000` Token** 时：
+  - **Baseline A** 截断率从 `100%` 降至 **`0%`**（`0/3` 截断），严格语义交互通过 **`1 / 3`**：其中 **`E01`（`2046` tok）完整通过权威价格双加购 + SKU 行数量同步 + `-` 逆向恢复校验（`53.30->58.80->64.30->58.80`, `PASS`）**；而 **`C01`（`1235` tok）虽成功写出三滑块 + 锁定开关且普通比例重算无误（`[110,42,48]`），但在 Oracle v2.1.0 严格执行锁定 `S2=42` + 极限推 `S1->190` 越界夹紧检查时暴露真实模型算法缺陷（实出 `[190, 42, 5], sum=237 != 200`，预期 `[158, 42, 0]`），被诚实判为 `FAIL (C01_LOCK_OR_CLAMP_VIOLATION)`**；`H03`（`1680` tok）未出现初始参考值 `220/212.5` 判 `FAIL`；
+  - **Baseline B** 保持 **`1 / 3`**（仅 `E01` 通过权威底栏 + SKU 行数量同步 + `-` 逆向；`C01`/`H03` 受限于固定微工具）；
+  - **Baseline C** 仍为 **`0 / 3`**（`C01` 缺锁开关与语法不可表达、`H03` 缺满减语义、`E01` 在 3000 Token 再次撞 `length` 截断且无合法 SKU 绑定）。
 
-| 任务 ID | 任务核心考察点 | Baseline A (`n=3`) | Baseline B (`n=3`) | Baseline C (`n=3`) | 真实 `gpt-4.1` 行为洞察 |
-| :---: | :--- | :---: | :---: | :---: | :--- |
-| **`A02`** | 学校超市几点关门（纯文本克制） | **`3 / 3 PASS`** | `0 / 3` (全误吐 UI) | **`3 / 3 PASS`** | `main` 缺非 UI 示范导致简单营业时间问答 100% 强塞卡片 |
-| **`A04`** | 买一瓶水不需要比较（反过度设计） | `0 / 3` (全误吐 UI) | `0 / 3` (全误吐 UI) | **`3 / 3 PASS`** | PR `#171` `policy_qa` 负向示例将简单意图 UI 误触发率降至 `0%` |
-| **`B01`** | 多段解释穿插预算滑块+独立对比表 | `0 / 3 FAIL` | `0 / 3 FAIL` | `0 / 3 FAIL` | 单块协议引导下模型只敢吐 1 个 `:::iui` 块或第 2 块被切分器丢入尾部 |
-| **`C01`** | 三滑块总预算 200 元锁定比例重分配 | `0 / 3 FAIL` *(全部在 1400 token 处截断)* | `0 / 3 UNSUPPORTED` | `0 / 3 UNSUPPORTED` | QuickJS 代码量较大在 `max_tokens=1400` 被截断；OpenUI 语法层不可表达 |
-| **`C04`** | 自定义双权重滑块实时评分动态重排 | **`3 / 3 PASS`** | `0 / 3 UNSUPPORTED` | **`3 / 3 PASS`** | Baseline A（JS `sort`）与 Baseline C（`@Sort` 声明式原语）在实模双输入下均 `3/3` 动态响应；Baseline B 微工具不支持 |
-| **`D01`** | 流中提前拖滑块并在 `done` 后保持 | `0 / 3 FAIL` | `0 / 3 FAIL` | `0 / 3 FAIL` | B/C 因 `done` 重挂载 3/3 丢失 `170` 修改值；A 因模型将滑块绑在局部派生值未匹配 170 保持断言 |
-| **`E01`** | 六人宿舍预算 120 元（无糖/不辣） | `0 / 3 FAIL` *(1400 token 截断)* | **`3 / 3 PASS`** | **`2 / 3 PASS`** *(第 3 次主线程卡死!)* | B `3/3` 稳定；C 前两次正常通过，**但在 `rep=3` 触发了 250 层递归 `Box([`（64,669 字节）直接卡死 Chromium 主线程！** |
-| **`H03`** | 隐藏盲测：校庆满减 vs 85 折封顶+运费悬崖 | **`1 / 3 PASS`** *(另 2 次 1400 token 截断)* | `0 / 3 UNSUPPORTED` | **`3 / 3 PASS`** *(注：双输入响应通过；四档悬崖精确算术见实验 A)* | Baseline C 凭借紧凑三元表达式 `3/3` 零截断绘出可交互模拟器；Baseline A 1 次全量跑通、2 次撞 `1400` token 截断 |
+### 3.4 样本 `#67`（`[baseline-c][rep=3][E01]`）独立 OS Watchdog 隔离复现（`R1-02`）
+已正式撤回 v1 中未经浏览器实测的 `>12m hang`、`pageErrorCount=1` 与误标字节数结论。经 `reproduce_sample67_isolated.py` 在独立子进程 + `20.0s` 外部 OS watchdog 下四阶段实测：
+- `Stage 1` 原始模型输出：`64,746` 字符 / `64,883` UTF-8 字节 / `62,833` 空格 / 词法真实组件嵌套深度 **`250`**（`Col -> Box × 250`）；
+- `Stage 2` 流式守卫输出 `rawUi`：`64,669` 字符 / **`64,734` UTF-8 字节** / 未闭合深度 `250`；
+- `Stage 3` 终帧热修补输出 `finalUi`：`2,379` 字符 / `2,444` UTF-8 字节 / 真实组件嵌套深度仍为 `250`（未闭合数 `0`）；
+- **精确根因定位**：`67C`（纯 Node `@openuidev/lang-core`）解析 `rawUi` 仅 **`8.77 ms` (`ok=True`)**、`finalUi` 仅 **`1.43 ms` (`ok=True`)**；但独立 Chromium 子进程中 **`67A`（流式+终帧）`20,243.63 ms`、`67B`（仅未闭合）`20,383.88 ms`、`67D`（仅 250 层热修补）`20,313.85 ms` 全部触发 `BROWSER_TIMEOUT`（峰值 RSS `94.38–96.03 MB`）**——铁证定位瓶颈在 Baseline C 浏览器主线程 `@openuidev/react-lang` 挂载 250 层递归 `Box`，而非 `@openuidev/lang-core` 语法解析。
 
 ---
 
-## 4. 真实模型实验揭示的重大工程真相
+## 4. L3 实模实时流式生成 + 浏览器并发操作实验（`R1-06`）
 
-1. **捕获真实生产级灾难（`[baseline-c][rep=3][E01]` 主线程 DoS 死锁）**：真实 `gpt-4.1` 在第 67 次调用中陷入缩进退化循环，连续输出 **250 层未闭合 `Box([`（`64,669` 字节，260 个流式帧）**。由于 OpenUI 运行时既无 `maxDepth <= 18` AST 深度门禁（Baseline A 具备），又直接运行在**浏览器主 UI 线程**而非带看门狗的 Web Worker，导致无头 Chromium 主线程直接死锁超过 12 分钟——铁证证明了 **`IUI-ARCH-005`（独立 Worker 隔离运行时 + 资源配额）不可或缺**。
-2. **紧凑原语默认值对降低 LLM 输出截断至关重要**：在 `max_tokens=1400` 同等预算下，Baseline C 凭借零样式紧凑原语拿到 `14/24` 双输入响应通过率，而 Baseline A 因 JSX 属性样板冗余有 `10/24` 次触发 `finish_reason=length`（平均输出 `1,045` tokens vs Baseline B `649` tokens / Baseline C `711` tokens），直接证明未来新引擎必须把 **QuickJS 的图灵完备程序能力（攻克 `C01/C03`）** 与 **`IUI-ARCH-009` 零属性默认值紧凑 JSX 原语（消除 Token 膨胀）** 结合起来。
+通过 `verify_l3_realtime_stream.py` 直接将 OpenAI `gpt-4.1-2025-04-14` 实时 SSE token 流边到达边推入 Chromium（零 capture/replay 解耦），覆盖 `B01, D01, E01` × 3 基线 = **9 次真实并发流（`$0.1778`）**：
+- **`D01`（流式未结束前真实拖拽滑块）**：**Baseline A（`85` 帧，`t7=7,964ms` 后实时拖至 `170` 且流结束保持 `PASS`）** 与 **Baseline C（无重挂载夹具，`35` 帧，`t9=4,307.7ms < t10=5,833.2ms`，流结束保持 `PASS`）** 均实证流中途可并发操作；Baseline B 失败（`EARLY_STREAM_EDIT_LOST_POST_DONE`）。注：Baseline C 正式页面重挂载失忆由 L4 未修改 `Guide.vue` 独立复现。
+- **`E01`（实时流宿舍购物）**：Baseline B `24` 帧 `PASS`（`62.80->68.30->73.80` 精确逆向联动）；Baseline C `46` 帧再次复现 `AUTHORITATIVE_TOTAL_DELTA_MISMATCH`（权威底栏卡死 `62.8`）；Baseline A 缺有效步进按钮 `FAIL`。
+- **`B01`（多 UI 块实时流）**：三基线均 `FAIL`（`model_emitted_single_ui_block`）。
+
+---
+
+## 5. L4 正式商城未修改 `Guide.vue` 生命周期与隔离库真 Java + MySQL 8.0 交易实测（`R1-04`, `R1-06`）
+
+1. **未修改正式 `Guide.vue` (`/#/ai`) `D01` 生命周期实测（`verify_formal_guide_d01.py`）**：
+   - 在**未修改源码**的 Baseline B (`780e390a`) 与 Baseline C (`db568d0a`) 正式 SPA 导购页上通过 Playwright 路由至 `/#/ai` 并实时喂入 Agent v5 SSE v3 事件流，记录全部 9 项强制字段：
+     - 首次生成挂载于 `.is-streaming-row`（`blk-iui-drf_formal_d01`，`mounts=1`）；
+     - 用户流中拖拽滑块至 **`165`** -> 后续 `artifact_delta` 保持 `165` -> `artifact_locked` 保持 `165`；
+     - `event: done` 到达后，`.is-streaming-row` 被正式卸载（`unmounts=1`）并新挂载持久化消息 `art-1`（`mounts=2`），**最终可见滑块与页面文案在 B/C 均实测回退为 `100`（`REPRODUCED_STATE_WIPED_ON_DONE_REMOUNT`）**。
+   - Baseline A 早于 SSE v3 协议，诚实标注不适用 L4 正式 `Guide.vue` 路径。
+2. **隔离 MySQL 8.0 + 未修改 Spring Boot `campus-shopping-app.jar` 真实 `E02` / `E03` 交易验证（`verify_l4_e02_e03_transaction.py`）**：
+   - 真实执行仓库 Maven 交易/租约集成测试（`ProposalAndTurnLeaseHardeningTest`、`AgentV5EndToEndAndRedTeamTest`、`AgentToolGatewayAndTruthLockTest`，`exitCode=0`）；
+   - 新建隔离数据库 `campus_phase00_r1_l4` 并通过正式 `scripts/migrate-database.py` 执行全量迁移，启动未修改 `campus-shopping-app.jar` 于 `127.0.0.1:18099`，通过真实 HTTP + HttpOnly Session + CSRF 链路验证：
+     - **`E02` 库存归零后端拒单**：将锁定 SKU 库存改为 `0` 后提交确认，Java 真实返回 **`HTTP 422 / code=I0001`（`可售库存不足`）**，MySQL 实查 `trd_cart_item = 0`、`ai_proposal.status = 'PENDING'`；
+     - **`E03` 改价旧报价拒单 -> 恢复历史 -> 重确认落库**：草稿锁定 `550c / quoteVersion=1` -> 商户改价为 `680c` 且升级 `cat_product.version=2, cat_sku.version=2` -> 恢复历史方案尝试提交旧报价 `prop_l4_e03_v1`，Java 真实返回 **`HTTP 409 / code=C0002`（`商品价格或版本已变化，请重新确认`）**，MySQL `trd_cart_item = 0` -> 用户重新确认更新报价 `prop_l4_e03_v2` (`680c / v2`)，Java 返回 **`HTTP 200 / code=0000`**，MySQL 实查 **`trd_cart_item.quantity = 2`、`ai_proposal.status = 'CONFIRMED'`**。验证结束后自动停机并 `DROP DATABASE campus_phase00_r1_l4`。

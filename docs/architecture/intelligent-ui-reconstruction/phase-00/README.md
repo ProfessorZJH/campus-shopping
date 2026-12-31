@@ -11,11 +11,11 @@
 - `[../ARCHITECTURE-CHARTER.md](../ARCHITECTURE-CHARTER.md)` — 最高优先级目标架构冻结宪章（6.1–6.9 核心不变量与信息分类纪律）
 - `[../CAPABILITY-MATRIX.md](../CAPABILITY-MATRIX.md)` & `[../CAPABILITY-MATRIX.json](../CAPABILITY-MATRIX.json)` — `IUI-ARCH-001` 至 `IUI-ARCH-016` 长期架构能力追踪矩阵（通过 `verify_capability_matrix.py` 自动一致性门禁）
 - `[../REVIEW-CHECKLIST.md](../REVIEW-CHECKLIST.md)` — 架构防偏移与实验真实性独立审查清单
-- `[../PR-ACCEPTANCE-TEMPLATE.md](../PR-ACCEPTANCE-TEMPLATE.md)` — 后续 Phase 01–05 阶段 PR 强制验收模板
+- `[../PR-ACCEPTANCE-TEMPLATE.md](../PR-ACCEPTANCE-TEMPLATE.md)` — 后续 **Phase 01–12（13 阶段正式治理路线）** PR 强制验收模板
 
 ---
 
-## 2. Phase 00 十八份核心交付文档导航
+## 2. Phase 00 十九份核心交付文档导航（含 R1 整改回应总账）
 
 | 序号 | 文档链接 | 核心内容与包含的强制架构图（Section 18） |
 | :---: | :--- | :--- |
@@ -26,29 +26,30 @@
 | **04** | `[04-legacy-engine-asset-audit.md](04-legacy-engine-asset-audit.md)` | Baseline A (`e8d8f772`) 编译器、QuickJS Worker、协议与渲染器逐文件 10 维审计 · **含图 #2（旧版自研引擎真实调用链 vs 未接入死路径）** |
 | **05** | `[05-current-openui-audit.md](05-current-openui-audit.md)` | Baseline B (`main`) 与 Baseline C (`PR #171`) 全栈源码审计 · **含图 #1（正式系统调用链）、图 #3（OpenUI 路径）、图 #4（PR #171 变化）、图 #11（权威商品与交易写边界）** |
 | **06** | `[06-reproduction-results.md](06-reproduction-results.md)` | `P00-01`–`P00-07` 独立复现：5 种分片完整事件序列、换行阻塞分层、首帧三重误判、`1KB–256KB` 渐进复杂度与 `done` 重挂载清零 |
-| **07** | `[07-three-baseline-experiments.md](07-three-baseline-experiments.md)` | Oracle 6 陷阱负向自检、实验 A（30 题确定性浏览器 90+12 次）与实验 B（真实 `gpt-4.1` 72 次轮换）同条件对照 |
-| **08** | `[08-performance-and-interaction.md](08-performance-and-interaction.md)` | `T0–T12` 测量体系、TTFT / First Visible / First Interactive / Token / 成本 / 主线程死锁与带宽放大分析 |
-| **09** | `[09-visual-evidence.md](09-visual-evidence.md)` | 29 张真实 Headless Chromium 多视口（1440/390/360）、深浅色、实模输出与关键缺陷现场截图索引 |
+| **07** | `[07-three-baseline-experiments.md](07-three-baseline-experiments.md)` | 统一严格 Oracle v2.1.0 23+2 负向回归、L1 确定性（30 题 v2）、L2 实模回放（14 指标 + 3000tok 敏感性 + `#67` 隔离复现）、L3 实时并发流与 L4 正式页面/真库交易 |
+| **08** | `[08-performance-and-interaction.md](08-performance-and-interaction.md)` | `T0–T12` 测量体系、零 sleep 首次可交互与 `Event-to-Paint`、$\Theta(N^3/(B\cdot c))$ op-count 证明与回环 TCP 实测字节 |
+| **09** | `[09-visual-evidence.md](09-visual-evidence.md)` | **33 张**真实 Headless Chromium 截图（含 4 张未修改正式 `Guide.vue` D01 生命周期实测、多视口 1440/390/360 与深浅色矩阵） |
 | **10** | `[10-architecture-gap-matrix.md](10-architecture-gap-matrix.md)` | OpenAI 公开基准 vs Baseline A / B / C 十六维差距矩阵 · **含图 #5（OpenAI 官方公开三层架构）** |
-| **11** | `[11-target-architecture-adr.md](11-target-architecture-adr.md)` | 最终目标架构正式 ADR（全量覆盖 17 项强制决策）· **含图 #6（目标总架构）、图 #7（流式生成时序）、图 #8（提前交互并发时序）、图 #9（状态冲突协调）、图 #10（沙箱与宿主安全边界）** |
-| **12** | `[12-reuse-rebuild-retire.md](12-reuse-rebuild-retire.md)` | `REUSE` / `REFACTOR` / `REBUILD` / `RETIRE` / `UNKNOWN` 五类模块级处置总账 |
+| **11** | `[11-target-architecture-adr.md](11-target-architecture-adr.md)` | 最终目标架构正式 ADR（全量覆盖 17 项强制决策与 13 阶段演进约束）· **含图 #6–#10** |
+| **12** | `[12-reuse-rebuild-retire.md](12-reuse-rebuild-retire.md)` | `REUSE` / `REFACTOR` / `REBUILD` / `RETIRE` / `UNKNOWN` 五类模块级处置总账（13 阶段对齐） |
 | **13** | `[13-risk-register.md](13-risk-register.md)` | 15 项 P0 / P1 / P2 风险登记册（含精确行号、触发条件、复现步骤与目标解决阶段） |
-| **14** | `[14-phase-roadmap.md](14-phase-roadmap.md)` | Phase 00 – Phase 05 分阶段重建路线图与能力 ID 交付边界 |
-| **15** | `[15-independent-review.md](15-independent-review.md)` | Agent H 独立反证审查：盲测集 SHA-256 完整性核验、10 大预设判断逐一证伪与 17 项验收条件逐条核查 |
-| **16** | `[16-known-limitations.md](16-known-limitations.md)` | OpenAI 闭源未披露边界（`[UNKNOWN]`）、小样本统计口径、时钟误差与盲测集单次生命周期说明 |
-| **17** | `[17-phase-01-entry-criteria.md](17-phase-01-entry-criteria.md)` | Phase 01 准入前置门禁（G01-01..06）与定量性能/正确性红线 |
+| **14** | `[14-phase-roadmap.md](14-phase-roadmap.md)` | **官方 13 阶段重建路线图（`Phase 00` – `Phase 12`）**、切流红线与能力 ID 交付边界 |
+| **15** | `[15-independent-review.md](15-independent-review.md)` | Agent H 独立反证审查：盲测集 SHA-256 核验、10 大预设判断证伪、R1-09 七项独立反证攻击与 17 项验收条件核查 |
+| **16** | `[16-known-limitations.md](16-known-limitations.md)` | OpenAI 闭源未披露边界（`[UNKNOWN]`）、L0–L4 分层边界、小样本统计口径、时钟误差与盲测集单次生命周期说明 |
+| **17** | `[17-phase-01-entry-criteria.md](17-phase-01-entry-criteria.md)` | Phase 01（Markdown + JSX + JS 语言规范）准入前置门禁（G01-01..06） |
+| **18** | `[18-r1-review-response.md](18-r1-review-response.md)` | **独立审查整改 R1（`R1-01`–`R1-09`）逐项回应、v1/v2 判分差异、11 条降级原 PASS 明细、撤回结论清单与可独立重跑命令** |
 
 ---
 
-## 3. 可执行复现脚本与机器可读证据目录
+## 3. 可执行复现脚本与机器可读证据目录（v1 完整保留 + v2 独立目录）
 
 全部复现脚本与脱敏 JSON/JSONL/CSV 实验输出位于：
 - 脚本说明与一键复现命令：`[../../../../scripts/intelligent-ui-reconstruction/phase-00/README.md](../../../../scripts/intelligent-ui-reconstruction/phase-00/README.md)`
-- 机器可读结果集：`scripts/intelligent-ui-reconstruction/phase-00/results/`
-  - `baseline_manifest.json`
-  - `environment_manifest.json`
-  - `oracle_negative_tests.json`
-  - `p00_reproductions.json`
-  - `deterministic_benchmarks.json` & `deterministic_benchmarks.csv`
-  - `live_model_benchmarks.json`、`live_model_benchmarks.jsonl` & `live_model_benchmarks.csv`
-  - `phase00_master_summary.json`
+- **预审原始归档（不可变只读）**：`scripts/intelligent-ui-reconstruction/phase-00/results/v1/`（10 份原始文件完整保留）
+- **R1 整改独立结果集**：`scripts/intelligent-ui-reconstruction/phase-00/results/v2/`
+  - `oracle_negative_tests_v2.json`（23 负向 + 2 正向）、`pipeline_cache_tests.json`（8/8 缓存隔离）
+  - `p00_reproductions_v2.json`（op-count + 回环 TCP 字节）、`deterministic_benchmarks_v2.{json,csv}`
+  - `sample67_reproduction.json`、`formal_guide_d01.json`、`l3_realtime_streaming.json`、`l4_java_mysql_e02_e03.json`
+  - `raw_captures/{v1_recovered_60,v2_full_72_1400tok,v2_sensitivity_3000tok}.jsonl` & `sample67_raw.json`
+  - `runs/{v2-v1cache-audit,v2-live-1400tok,v2-sensitivity-3000tok}/`（各自独立 `manifest.json`, `replay_traces.jsonl`, `evaluations.jsonl`, `summary.{json,csv}`）
+  - `r1_metrics_comparison.json` & `phase00_master_summary_v2.json`

@@ -13,14 +13,17 @@
 
 ---
 
-## 2. 真实模型实验（Experiment B）的统计与链路范围说明
+## 2. 实验分层（L0–L4）、小样本统计口径与真实商城边界（R1 更新）
 
-1. **小样本统计声明（严禁冒充生产级 P95/P99）**：
-   - 真实模型实验采用 `gpt-4.1`（上游实测返回 `gpt-4.1-2025-04-14`），覆盖 8 道跨组代表性任务 × 3 套固定基线 × 3 轮顺序轮换重复 = **72 次真实流式 API 调用**（外加 1 次预检）。
-   - 单任务单基线样本量 $n = 3$（单基线总计 $N = 24$）足以高置信度暴露结构性能力断层（如 `B01` 多块 100% 泄露、`C01` DSL 100% 不可表达、`D01` `done` 重挂载 100% 清零、`A02/A04` Baseline B 无意义 UI 过度触发），并给出样本中位数（Median），但**不构成生产流量下的 P95 / P99 长尾延迟承诺**。
-2. **隔离固定商品快照 vs 完整 MySQL/Redis 分布式压测**：
-   - 为确保三套横跨不同历史时期的基线（其中 Baseline A 依赖已删除的 `genui-engine`，而三套基线的数据库 Schema 与环境一致）在**完全相同的商品价格、库存与候选集**下公平对比，实验 A 与实验 B 统一采用冻结的 12-SKU 权威校园商品快照（`catalog_fixture.json`），通过各基线真实未修改的提示词构建器、Python 流切分器、权威守卫与 Vite 生产构建前端包在真实 Headless Chromium 中执行，而非在高并发多副本 MySQL/Redis 集群上施压。
-   - Java `ProposalConfirmationCaseImpl` 的 MySQL 事务锁序与并发防超卖能力由仓库既有 Java 集成测试与代码审计交叉确认，Phase 00 未修改任何 Java/MySQL 代码。
+1. **严格五层区分（严禁将离线回放或组件模拟冒充正式端到端）**：
+   - **`L0`（静态源码与复杂度证明）**：循环结构推导、精确操作计数与回环 TCP 字节测量（`results/v2/p00_reproductions_v2.json`）。
+   - **`L1`（确定性组件与运行时实验）**：30 题确定性浏览器基线、16+2 严格 Oracle 负向回归与 5 项缓存隔离测试；其中 `E02/E03` 明确标为 `L1_COMPONENT_ONLY`，`D01/D03/H04` 明确标为 `HARNESS_SIMULATED_REMOUNT_INJECTION`。
+   - **`L2`（实模浏览器回放）**：三阶段流水线（`Capture -> Replay -> Evaluate`），覆盖 `v2-live-1400tok`（72 条）、`v2-v1cache-audit`（60 原流 + 12 条显式 `UNREPRODUCIBLE` 墓碑，绝不凭旧判分恢复缺失的 v1 `rep=1` 原文）、`v2-sensitivity-3000tok`（9 条 `C01/E01/H03` 预算敏感性对照）及样本 `#67` 独立 OS Watchdog 隔离复现。
+   - **`L3`（实模实时流并发操作）**：9 次实时流式生成 + 流中并发浏览器操作（`B01, D01, E01` × A/B/C，`$0.1778`，无 capture/replay 解耦）。
+   - **`L4`（正式商城未修改页面 & 隔离库真 Java + MySQL 8.0 交易）**：未修改正式 `Guide.vue` (`/#/ai`) `D01` 生命周期实测（Baseline B & C；Baseline A 早于 Agent v5 SSE v3 协议诚实标为不适用）与隔离库 `campus_phase00_r1_l4` + 未修改 `campus-shopping-app.jar` 真实 `E02`（`HTTP 422 / I0001`）与 `E03`（`HTTP 409 / C0002 -> HTTP 200 / 0000`, `dbCartQty=2`）交易验证。
+2. **小样本统计声明（严禁冒充生产级 P95/P99）**：
+   - L2 主实验每基线每题 $n=3$（总 $N=24$），L2 `3000` Token 敏感性与 L3 实时并发流每基线每题 $n=1$，足以高置信度暴露结构性能力断层并报告样本中位数与精确分子/分母，但**不构成生产流量下的 P95 / P99 长尾延迟承诺**。
+   - 多副本 Java + Redis + MySQL 高并发压测与其余 6 套前端皮肤视觉回归归属后续 `Phase 05`、`Phase 09` 与 `Phase 11`。
 
 ---
 

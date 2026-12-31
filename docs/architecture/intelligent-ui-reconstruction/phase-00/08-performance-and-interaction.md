@@ -1,9 +1,9 @@
 # 08 — 全链路性能指标（`T0`–`T12`）、渐进复杂度与交互延迟实测分析
 
-> **原始指标数据源**：
-> - `scripts/intelligent-ui-reconstruction/phase-00/results/p00_reproductions.json`（`1KB–256KB` 编译/解析/内存/网络字节放大实测）
-> - `scripts/intelligent-ui-reconstruction/phase-00/results/deterministic_benchmarks.json`（浏览器渲染、DOM 节点数、帧间隔、长任务）
-> - `scripts/intelligent-ui-reconstruction/phase-00/results/live_model_benchmarks.json`（真实 OpenAI `gpt-4.1` `T2/T3/T4/T10`、Token 与费用）（`[Cat-D]`）
+> **原始指标数据源（R1 v2 升级版，v1 归档保留于 `results/v1/`）**：
+> - `scripts/intelligent-ui-reconstruction/phase-00/results/v2/p00_reproductions_v2.json`（`1KB–256KB` 精确 op-count、对数斜率、实测回环 HTTP/TCP 字节与序列化 JSON 体积区分）
+> - `scripts/intelligent-ui-reconstruction/phase-00/results/v2/deterministic_benchmarks_v2.json`（L1 零 sleep 真实 `First Interactive UI` 与 `Event-to-Paint`）
+> - `scripts/intelligent-ui-reconstruction/phase-00/results/v2/runs/{v2-live-1400tok,v2-sensitivity-3000tok}/summary.json`、`l3_realtime_streaming.json`、`sample67_reproduction.json`（`[Cat-D]`）
 
 ---
 
@@ -20,10 +20,10 @@
 | **`T6`** | 客户端收到首个程序/界面帧时刻 | Chromium `performance.now()` | 本地回环 `< 1 ms` 注入 `window.__phase00` |
 | **`T7`** | 浏览器首次实际可见 UI（**First Visible UI**） | Chromium `MutationObserver` (`height > 0`) + `rAF` | **实测记录**（误差 `0 ~ 16.7 ms` 1 帧近似）：确定性流下 Baseline A 中位 `~68 ms`（含 Worker QuickJS 执行），Baseline C 中位 `~21 ms` |
 | **`T8`** | 首个符合需求的有效界面（**First Meaningful UI**） | Chromium `MutationObserver` + 非空控件/文本树核验 | **实测记录**：消除 `P00-03` `root = Col(` / `Col([])` 0px 假阳性后的真实非空界面时刻 |
-| **`T9`** | 首个控件完成真实交互并产生正确因果变化（**First Interactive UI**） | Playwright 真实事件注入 -> DOM 依赖结果更新完成时刻 | 在确定性提前交互题（如 `C01`/`D01`/`H04`）实测：Baseline A `~364.7 ms` 可完成复杂多滑块比例重算；Baseline B/C 在 `H04` 流中因 `<button disabled>` **无法在流结束前完成按钮交互** |
-| **`T10`** | 模型最后一个有效 Token 到达时刻 | Python `time.perf_counter()` | **72 次真实 `gpt-4.1` 完整记录**：中位数 Baseline B `4,991 ms`、Baseline C `6,398 ms`、Baseline A `7,148 ms` |
+| **`T9`** | 首个控件完成真实交互并产生正确因果变化（**First Interactive UI**） | Playwright 真实操作事件起点 -> 目标依赖 DOM 节点精确变化 + 下一 `rAF` 完成时刻（**零固定 `120ms` sleep 填充**） | L1 v2 中 `firstInteractiveMeasuredCount` 达 **`24/24`（A）、`18/24`（B）、`22/24`（C）**；L3 实时并发流 `D01` Baseline C 实测 `t9 = 4,307.7 ms < t10 = 5,833.2 ms`；无法测量的非交互或失败样本统一标 **`UNKNOWN`** |
+| **`T10`** | 模型最后一个有效 Token 到达时刻 | Python `time.perf_counter()` | **72 次真实 `gpt-4.1` 完整记录**：中位数 Baseline B `5,476.2 ms`、Baseline C `6,460.9 ms`、Baseline A `7,147.6 ms` |
 | **`T11`** | 浏览器最终渲染稳定时刻 | Chromium `finalizeStream` + `rAF` 稳定点 | **实测记录**（`totalStreamToStableMs`） |
-| **`T12`** | 用户最后一次操作导致的界面更新完成（**Event-to-DOM / Event-to-Paint**） | Chromium `performance.now()` -> 下一帧 `rAF` | Baseline A Worker 往返 `~4 ~ 14 ms`；Baseline C 同步 React `store.set` `~2 ~ 9 ms` |
+| **`T12`** | 用户操作事件到依赖节点可见重绘完成（**Event-to-DOM / Event-to-Paint**） | **严格以实际点击/拖拽事件为起点** -> 依赖节点更新 + 下一 `rAF`（零固定等待注入） | L1 v2 `medianEventToPaintMs`：Baseline A `277.7 ms`（含多步滑块+Worker IPC）、Baseline B `42.5 ms`、Baseline C `276.0 ms`；未观测到有效变化时标 **`UNKNOWN`** |
 
 ---
 
@@ -33,35 +33,33 @@
 
 | 指标维度 | Baseline A (`e8d8f772`, 旧自研引擎) | Baseline B (`780e390a`, 当前 `main`) | Baseline C (`db568d0a`, `PR #171`) |
 | :--- | :---: | :---: | :---: |
-| **确定性实验通过率 ($N=30$)** | **`24 / 30` (80.0%)** | `15 / 30` (50.0%) | `18 / 30` (60.0%) |
-| **真实 `gpt-4.1` 双输入响应通过率 ($N=24$)** | `7 / 24` (29.2% — 10次撞1400 token截断) | `3 / 24` (12.5%) | **`14 / 24` (58.3%)** |
-| **实模首次 / 最终编译通过率（有 UI 轮次）** | `100%` (`21/21`) / `90.5%` (`19/21`) | `100%` (`24/24`) / **`100%` (`24/24`)** | `100%` (`18/18`) / **`94.4%` (`17/18`)** |
-| **实模真实交互因果成功率（有 UI 轮次）** | `57.1%` (`12/21`) | `62.5%` (`15/24`) | **`94.4%` (`17/18`)** |
-| **流式提前交互并保持至 `done` 后成功率 (`D01–D03`, `H04`)** | **确定性 `4/4` (100%)** *(正式宿主未接队列有竞态风险)* | **`0 / 4` (0%)** (`done` 重挂载清零 + 流中禁用按钮) | **`0 / 4` (0%)** (`done` 重挂载清零 + 流中禁用按钮) |
-| **简单查询无意义 UI 误触发率（实模 `A02+A04`, 6 次）** | `50.0%` (`3/6`) | **`100.0%` (`6/6`)** | **`0.0%` (`0/6`)** |
-| **实模中位 TTFT (`T3`) / 中位总生成耗时 (`T10`)** | `1,973.7 ms` / `7,147.6 ms` | `1,888.1 ms` / **`4,991.4 ms`** | `1,954.3 ms` / `6,398.2 ms` |
-| **确定性流浏览器 `First Visible UI (T7)` 中位数** | `69.8 ms`（含 QuickJS Worker 通信与沙箱求值） | `20.3 ms` *(注：确定性 `E01-E04` 2参数夹具触发 `6s` 权威底栏兜底；实模 6参数 `147.7 ms`)* | **`21.8 ms`**（`E01-E04` `18.5 ~ 26.6 ms`） |
-| **平均单次调用输出 Token / 平均单次 API 成本** | `1,045 tokens` / `$0.0216` | **`649 tokens` / `$0.0168`** | `711 tokens` / `$0.0191` |
-| **典型复杂界面 DOM 节点数 / 窄屏 `360×800` 横向溢出** | `30 ~ 83` 节点 / **`0 px`** | `20 ~ 49` 节点 / **`0 px`** | `25 ~ 109` 节点 / **`0 px`** |
-| **主线程长任务（Long Tasks >50ms）与极端退化韧性** | JS 运行在 **Web Worker**，主线程零死锁；但服务端编译器 64KB 超 12s，且 Worker 超时后永久变僵尸 UI | 主线程求值；`CartBridgeContext` 滑块拖动触发全树重绘 | 修复滑块 60fps 局部重绘；**但无 `maxDepth` 与 Worker 隔离，实模 `E01 rep=3` 250 层 `Box([` 直接冻结主线程 >12 分钟！** |
+| **L1 确定性实验通过率 ($N=30$, v2)** | **`24 / 30` (80.0%)** | `15 / 30` (50.0%) | `19 / 30` (63.3%) |
+| **L1 `firstInteractiveMeasuredCount` / `medianEventToPaintMs`** | **`24 / 24`** / `277.7 ms` | `18 / 24` / `42.5 ms` | `22 / 24` / `276.0 ms` |
+| **L2 实模 `1400` Token 严格语义交互率（仅 6 交互题，不含纯文本）** | `1 / 18` (5.56% — `11/24` 截断) | **`3 / 18` (16.67%)** | **`0 / 18` (0.00%, `2 NEEDS_REVIEW`)** |
+| **L2 实模 `3000` Token 敏感性（`C01, E01, H03`，Oracle v2.1.0）** | **`1 / 3`**（`0/3` 截断，`E01 PASS`；`C01` 锁定越界破和 `sum=237` 被严捕） | `1 / 3` (`E01 PASS`) | `0 / 3` (`E01` 3000tok 仍截断) |
+| **L2 实模首次 / 最终编译成功率（已执行 UI 样本）** | `18/18` / `17/18` | `18/18` / `18/18` | `17/18` / `17/18` *(样本 `#67` 记 `null`)* |
+| **L2 简单查询纯文本克制率（`A02+A04`, 6 次）** | `3 / 6` (50.0%) | **`0 / 6` (0.0%)** | **`6 / 6` (100.0%)** |
+| **L4 未修改正式 `Guide.vue` `D01` `done` 后保持率** | 不适用 *(早于 SSE v3)* | **`0 / 1` (实测 `165->100` 清零)** | **`0 / 1` (实测 `165->100` 清零)** |
+| **L2 实模中位 TTFT (`T3`) / 中位总生成耗时 (`T10`)** | `1,961.7 ms` / `7,147.6 ms` | `1,888.1 ms` / **`5,476.2 ms`** | `1,947.0 ms` / `6,460.9 ms` |
+| **L2 总输入 / 输出 Token 与真实费用 (`1400tok`, 72 条)** | `159,012 + 25,137` (`$0.5191`) | **`138,849 + 15,779`** (`$0.4039`) | `161,097 + 16,949` (`$0.4578`) |
+| **极端退化隔离韧性（样本 `#67` 250 层 `Box`）** | JS 在 Web Worker 隔离；但服务端编译器 64KB 触 `12s` 安全中止，Worker 超时永久墓碑化 | 主线程求值；L1 `D04` 双同 `skuId` 触发 React 死循环冻结 | `@openuidev/lang-core` 解析仅 `8.77ms/1.43ms`；**但无 `maxDepth` 与 Worker 隔离，独立 Chromium `67A/67B/67D` 全部触 `20s` OS watchdog `BROWSER_TIMEOUT` (`peakRss ~95MB`)** |
 
 ---
 
-## 3. 渐进复杂度与网络/内存放大实测剖析（`1KB` -> `256KB`）
+## 3. 渐进复杂度数学证明与序列化/回环网络字节严格区分（`R1-07`）
 
-对 `P00-04` 多档扩展实验数据的定量回归拟合表明：
-
-1. **服务端编译/守卫 CPU 与内存复杂度**：
-   - **Baseline A（活跃未闭合根 `<Stack>`）**：`1KB (11.98ms) -> 4KB (47.26ms) -> 16KB (511.93ms) -> 64KB (>12,119ms 中止，堆内存暴涨 +85.1 MB)`。规模每扩大 4 倍，耗时扩大 `3.9x -> 10.8x -> >23.7x`（逼近 $4^2 \sim 4^3$），实证证实 `scanner.ts:508–521` 按行从 0 重跑 `analyzeJsxFragment` 的 **$O(N^3)$ 超二次方退化**。
-   - **Baseline B / C（Python 流式循环 + 前端 `@openuidev/lang-core`）**：在 `256KB` 档位下，Python 累计拼接 `286.6M` 字符（`1,679.31x` 放大，耗时 `1,288 ms`），前端 `lang-core` `sp.set()` 累计重扫 `91.5M` 字符（`423.14x` 放大，耗时 **`2,488 ms`**，单帧最高阻塞主线程 **`29.47 ms`**，直接跌破 60fps `16.7ms` 帧预算造成掉帧）。
-2. **网络传输放大灾难（Baseline A 正式商城链路）**：
-   - 在已闭合多块 `256KB` 基准中，虽然 `genui-engine` 产出的 `BlockDeltaUpdate` 累计仅 `2.02 MB`，但因 Python `agent_loop.py` 丢弃 `delta` 每帧重发完整 `ProgramUpdate`，累计线上传输体积高达 **`351.45 MB`（放大 `1,340 倍`）**！
+1. **Baseline A 未闭合根 `<Stack>` 的 $\Theta(N^3 / (B \cdot c))$ 循环证明与操作计数验证**：
+   - **算法结构**：对 $N$ 字节流按固定 $B=256$ 分片（$K = N/B$），每片进入 `scanner.ts:498-509` 对当前未闭合块逐行（$l_k \approx kB/c$）从下标 `0` 反复调用 `analyzeJsxFragment(L112-244)` 扫描 `collected.length`，总字符访问次数解析界为 $\Theta(N^3/(B \cdot c))$。
+   - **实测操作计数斜率（`p00_reproductions_v2.json`）**：`1KB` (`12,763` 次字符访问) -> `4KB` (`311,198` 次，对数斜率 **`2.372`**) -> `16KB` (`17,166,057` 次，对数斜率 **`2.899`**)；墙钟耗时斜率为 `1.14 -> 1.75`（因 Babel 解析常量因子稀释）。`64KB`（处理至第 99 片）与 `256KB`（处理至第 96 片）均明确标记为 **`HARNESS_12S_SAFETY_ABORT_NOT_BROWSER_FREEZE_OR_CRASH`**，与浏览器主线程冻结或进程崩溃严格区分。
+2. **序列化体积 vs 理论负载 vs 实测回环 HTTP/TCP 字节**：
+   - **`1KB / 4KB / 16KB` 真实回环 HTTP/TCP 实测**：`1KB` 序列化 JSON `15,277 B` / 理论&实测 HTTP Body `15,369 B` / 实测 TCP Socket `15,565 B`；`4KB` `109,171 B` / `109,470 B` / `109,738 B`；`16KB` `1,440,891 B` / `1,442,087 B` / `1,442,667 B`。
+   - **`256KB` 闭合多块 `351.45 MB` 口径更正**：原 v1 报告中的 **`351.45 MB`（`351,455,255 B`）** 实为进程内累计序列化 `ProgramUpdate` JSON 字节和（`cumulativeSerializedProgramJsonBytes`），用于推算当服务端丢弃 `BlockDelta`（`2.02 MB`）时的理论放大倍数（`174.4x`），**不再表述为实测 TCP 网络传输字节**。
 
 ---
 
-## 4. 对目标架构的性能工程约束导出
+## 4. 对目标架构的性能工程约束导出（对应 13 阶段 `Phase 02 / 03 / 11`）
 
-由上述实测数据直接导出 Phase 01–03 的硬性性能验收阈值：
+由上述实测数据直接导出 `Phase 02`（增量编译器）、`Phase 03`（隔离 Runtime）与 `Phase 11`（性能、安全、弱网及故障恢复）的硬性性能验收阈值：
 1. **编译器单分片常数级预算**：256B 分片单次推进耗时须 $< 1.5\text{ms}$，`256KB` 全流累计重扫放大率须 $\le 2.5\times$（从 `423x–1679x` 下降两个数量级以上）。
 2. **线上传输零全量重发**：强制启用 `BlockPatchEnvelope` 增量补丁，严禁在 SSE `artifact_delta` 中重复携带历史已固化代码块或重复携带未变化的 `authority` 大字典。
-3. **主线程绝对保护**：一切模型生成的动态计算与深层树构建必须在独立 Web Worker（配 `maxDepth <= 18`、`maxNodes <= 512` 与 `150ms` 中断）中完成，彻底杜绝 `[baseline-c][rep=3][E01]` 式的主线程卡死事故。
+3. **主线程绝对保护**：一切模型生成的动态计算与深层树构建必须在独立 Web Worker（配 `maxDepth <= 18`、`maxNodes <= 512` 与 `150ms` 中断）中完成，彻底杜绝 `[baseline-c][rep=3][E01]` 式的主线程渲染超时事故（`67A/67B/67D` 实测 `20s BROWSER_TIMEOUT`）。

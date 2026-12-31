@@ -44,7 +44,7 @@ flowchart TB
   2. **Reference 依赖倒置**：虽位于正式 `compiler/`，但 `L29–L30` 直接依赖 `../reference/compiler/markdown.ts` 与 `../reference/compiler/jsTransform.ts`。
   3. **OpenAI 公开架构符合度**：部分符合——支持 `TextDecoder('utf-8', { stream: true })` 跨字节分片安全解码、未闭合 `:::js` 暂缓执行（`JS_INCOMPLETE_DEFERRED`）与未闭合 JSX 自动补全展示；但上游 Python 只喂入单个 `:::iui` 块内部文本，且 `<AsyncResource>` 仅收集元数据未实现服务端提前异步预取。
   4. **伪增量实证**：对已闭合历史块有 `committedBlocks` 缓存，但在**单一活跃根 `<Stack>`/`<Box>` 块流式增长期间（占真实导购 UI 70%–90% 时长）完全退化为全量重解析**，且每帧执行 `utf8ByteLength(this.buffer)`、`wrapAssembledProgram` 全量拼接、`computeContentHash` 全量哈希与 `JSON.stringify(program)`。
-  5. **时间/空间复杂度**：单帧 $O(N + L \cdot M)$，整场流式 $K$ 个分片最坏达 **$O(K \cdot L \cdot M) = O(N^3)$**。实测（`p00_reproductions.json`）：活跃根块下 `1KB = 11.98ms`（重解析放大 `2.78x`）-> `4KB = 47.26ms`（`7.04x`）-> `16KB = 517.23ms`（`26.76x`，堆增量 `150MB`）-> **`64KB` 与 `256KB` 在仅处理 180 个分片时即突破 `12,135ms` 安全阈值中止（放大 `79.2x`）**；多闭合块 `256KB` 模式下累计输出完整程序字符串达 **`351.4 MB`**。
+  5. **时间/空间复杂度**：单帧 $O(N + L \cdot M)$，整场流式 $K = N/B$ 个固定分片在未闭合根标签内经三重嵌套循环（外层分片 $K$ × 中层 `scanner.ts:498-509` 逐行 $l_k$ × 内层 `analyzeJsxFragment(L112-244)` 从 `0..collected.length` 重扫）严格推导为 **$\Theta(N^3 / (B \cdot c))$**。经 R1 `results/v2/p00_reproductions_v2.json` 操作计数实证：`1KB`（`exactScannerCharVisits = 12,763`，`49.36ms`）-> `4KB`（`311,198`，操作对数斜率 `2.372`）-> `16KB`（`17,166,057`，**操作对数斜率 `2.899`**，墙钟耗时斜率 `1.75` 因 Babel 固定开销）-> **`64KB` 与 `256KB` 触发 `12s` 夹具安全上限主动中止（`HARNESS_12S_SAFETY_ABORT_NOT_BROWSER_FREEZE_OR_CRASH`）**；多闭合块 `256KB` 模式下进程内累计序列化 `ProgramUpdate` JSON 体积达 **`351.45 MB`**（与实测回环 TCP 字节严格区分，见 `06-reproduction-results.md`）。
   6. **状态覆盖/冲突风险**：跨块共享扁平 `usedStateKeys` 集合；`measureJsxDepth`（`L255`）使用裸 `raw.indexOf('>', i)` 未追踪 `{...}` 表达式深度，遇到 `<Box tone={a > b ? "danger" : "neutral"}>` 会提前截断标签扫描。
   7. **异常恢复能力**：具备 `preserveLastValid()` 回退上一合法帧，已闭合损坏 JSX 降级为 `<Alert>` 节点。
   8. **测试真实性**：`incremental-compiler.test.ts` 覆盖了 5 种分片等价性，但缺少 `>` 比较符属性测试与大体积渐进复杂度门禁，且 500ms 墙钟 `compileTimeoutMs` 在并发负载下易误触发 `COMPILE_TIMEOUT`。
@@ -56,7 +56,7 @@ flowchart TB
 - **核心符号**：`scanIncrementalTail`（`L409–L717`）、`analyzeJsxFragment`（`L100–L305`）、`autoCloseJsxStream`（`L311–L339`）。
 - **10 维审计关键证据**：
   - **正式路径**：被 `session.ts:605` 正式调用。
-  - **$O(N^3)$ 根因定位（`L508–L521`）**：在扫描未闭合 JSX 块时，`while (true)` 每追加一行就对整个累积字符串 `collected` 从下标 `0` 重新调用 `analyzeJsxFragment(collected)`（单次 `scanIncrementalTail` 即为 $O(L \cdot M)$，叠加 $K$ 次流式分片达 $O(K \cdot L \cdot M)$）。
+  - **$\Theta(N^3 / (B \cdot c))$ 根因定位（`L498–L521`）**：在扫描未闭合 JSX 块时，`while (true)` 每追加一行就对整个累积字符串 `collected` 从下标 `0` 重新调用 `analyzeJsxFragment(collected)`（单次 `scanIncrementalTail` 字符访问量为 $O(L \cdot M)$，叠加 $K = N/B$ 次流式分片即精确构成 $\Theta(N^3 / (B \cdot c))$，已由 `results/v2/p00_reproductions_v2.json` 中 `exactScannerCharVisits` 实测操作计数斜率 `2.899` 证明）。
   - **换行与边界缺陷**：块类型识别（```` ``` ````、`:::js`、顶层 `<Tag`）按行切分，未闭合单行标签虽能无换行调用 `autoCloseJsxStream`，但多段块切换依赖行边界。
 - **处置决策**：**`REBUILD`**（必须用持久化词法/标签栈状态机替代按行从 0 重扫的 `analyzeJsxFragment(collected)` 循环）。
 

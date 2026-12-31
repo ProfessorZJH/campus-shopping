@@ -1,27 +1,38 @@
 # 09 — 真实浏览器多视口、深浅色与关键交互/故障视觉证据集（Visual Evidence）
 
-> **真实性声明**：本报告引用的全部 **29 张 PNG 截图**均由 Headless Chromium（Playwright `136.0.7103.25`）在三套固定基线真实生产构建包运行过程中现场截取，零设计稿、零人工修图。每张截图的字节大小与 SHA-256 校验和均已登记于 `scripts/intelligent-ui-reconstruction/phase-00/results/phase00_master_summary.json`（`[Cat-D]`）。
+> **真实性声明**：本报告引用的全部 **33 张 PNG 截图**（原 29 张 + R1 新增 4 张未修改正式 `Guide.vue` 页面生命周期截图）均由 Headless Chromium（Playwright `136.0.7103.25`）在三套固定基线真实生产构建包运行过程中现场截取，零设计稿、零人工修图。每张截图的字节大小与 SHA-256 校验和均已登记于 `scripts/intelligent-ui-reconstruction/phase-00/results/v2/phase00_master_summary_v2.json`（`[Cat-D]`）。
 
 ---
 
 ## 1. 核心架构差异与关键缺陷实证截图（成功正例 vs 重要失败反例）
 
-### 1.1 `C01` 模型自主编写三滑块锁定比例分配程序（QuickJS 成功 vs OpenUI 恒等式破裂）
-- **Baseline A（QuickJS-NG WASM — 实测 PASS）**：模型编写的 JS 状态逻辑在调节滑块 1 并锁定滑块 2 后，自动将剩余额度按比例精确分配为 `S1=100, S2=53, S3=47`（总和严格保持 `200` 元不变）：
-  - 操作前初始态（`S1=80, S2=70, S3=50`）：
+### 1.1 `C01` 模型自主编写三滑块锁定比例分配程序（QuickJS 通过 vs OpenUI 恒等式破裂）
+- **Baseline A（QuickJS-NG WASM — L1 v2 三滑块实测 PASS）**：真实挂载 3 个可操作滑块 + 3 个锁定开关，先将 `S1` 拖至 `110`（自动按比例分配为 `S1=110, S2=53, S3=37, SUM=200`），随后锁定 `S2=53` 并越界请求 `S1=200`，精确夹紧为 **`S1=147, S2=53, S3=0, SUM=200`**（杜绝 `SUM=253` 违约）：
+  - 操作前初始态（三滑块 `S1=80, S2=70, S3=50, SUM=200`）：
     ![Baseline A C01 操作前初始态](assets/screenshots/C01_baseline-a_before_action.png)
-  - 真实多步交互与锁定重分配后（`S1=100, S2=53, S3=47`，总和恒等于 `200`）：
-    ![Baseline A C01 比例锁定重分配后](assets/screenshots/C01_baseline-a_after_proportional_lock.png)
-- **Baseline C（OpenUI Lang — 实测 UNSUPPORTED / 恒等式失效）**：因 `Slider` 无 `onChange` 回调且 DSL 无循环求解器，拖动第一个滑块后其余滑块静止不动，总预算偏离 200 元约束：
+  - 锁定 `S2=53` 并越界请求 `S1->200` 夹紧后（`S1=147, S2=53, S3=0, SUM=200`）：
+    ![Baseline A C01 比例锁定越界夹紧后](assets/screenshots/C01_baseline-a_after_proportional_lock.png)
+- **Baseline C（OpenUI Lang — L1 v2 三滑块实测 `FAIL` / 归类 `provably_unexpressible_in_grammar`）**：真实挂载 3 个 OpenUI 滑块并拖动 `S1->110` 后，因 `Slider` 无 `onChange` 回调且 DSL 无循环求解器，`S2`/`S3` 静止不动，总预算立即破坏为 **`SUM=230`**：
   ![Baseline C C01 总预算恒等式破裂](assets/screenshots/C01_baseline-c_sum_invariant_broken.png)
 
 ---
 
-### 1.2 `D01` / `P00-05` 流式提前交互在 `event: done` 瞬间被重挂载清零（P0 级缺陷现场证据）
+### 1.2 `D01` / `P00-05` 流式提前交互在 `event: done` 瞬间被重挂载清零（严格区分 L4 未修改正式 `Guide.vue` 实测 vs L1 夹具模拟）
+
+#### (a) L4 未修改正式 `Guide.vue` (`/#/ai`) 真实页面实测（`verify_formal_guide_d01.py`, R1 新增）
+在**完全未修改**的正式商城 SPA 导购页（Baseline B `780e390a` & Baseline C `db568d0a`）上直接验证流中用户拖拽与 `event: done` 持久化切换（`mounts=2, unmounts=1`）：
+- **Baseline B（`main`）流中拖至 `165`（保持）vs `event: done` 后被正式页面重挂载重置回 `100`**：
+  ![Formal Guide B midstream 165](assets/screenshots/FORMAL_GUIDE_D01_baseline-b_midstream_165.png)
+  ![Formal Guide B post-done reset 100](assets/screenshots/FORMAL_GUIDE_D01_baseline-b_post_done.png)
+- **Baseline C（`PR #171`）流中拖至 `165`（保持）vs `event: done` 后被正式页面重挂载重置回 `100`**：
+  ![Formal Guide C midstream 165](assets/screenshots/FORMAL_GUIDE_D01_baseline-c_midstream_165.png)
+  ![Formal Guide C post-done reset 100](assets/screenshots/FORMAL_GUIDE_D01_baseline-c_post_done.png)
+
+#### (b) L1 测试宿主故障注入模拟对照（`simulateGuideDoneRemount: true`）
 - **流式生成中途（`streaming=true`）**：用户提前将预算滑块拖至 `165`，后续流分片到达期间 `createStore()` 的 `pristine` 机制成功保留了 `165`：
-  ![Baseline C D01 流中修改为 165 成功保持](assets/screenshots/D01_baseline-c_midstream_165_preserved.png)
-- **流结束瞬间（`event: done`）**：`Guide.vue` 将临时流消息块 `blk-iui-drf_*` 替换为持久化块 `art-1` 触发组件重挂载，新建空白 Store，用户刚修改的 `165` 被 **100% 重置回初始值 `100`**：
-  ![Baseline C D01 流结束重挂载后被重置回 100](assets/screenshots/D01_baseline-c_post_done_remount_wiped_to_100.png)
+  ![Baseline C D01 夹具模拟流中修改为 165](assets/screenshots/D01_baseline-c_midstream_165_preserved.png)
+- **模拟 `done` 换 Key 重挂载后**：
+  ![Baseline C D01 夹具模拟流结束重挂载回 100](assets/screenshots/D01_baseline-c_post_done_remount_wiped_to_100.png)
 
 ---
 

@@ -1,9 +1,9 @@
-# 15 — 独立反证审查、盲测完整性核验与 Phase 00 终验报告（Independent Falsification Review）
+# 15 — 独立反证审查、盲测完整性核验与 Phase 00 R1 终验报告（Independent Falsification Review）
 
-- **独立审查角色**：Agent H（Independent Evaluation Challenger & Final Falsification Reviewer，独立子会话盲态冻结 + 实验后只读复核）
-- **两轮闭环裁决轨迹**：
-  - **初审（Stage 2 Round 1）**：核心目标架构、10 大预设判断证伪与零生产代码污染 100% 通过，但独立源码审计捕获 **4 项评测脚本/文档局部缺陷（`F-1..F-4`）**，初审挂起为 `BLOCKED_WITH_PARTIAL_EVIDENCE`；
-  - **闭环复验（Stage 2 Round 2，`$0.00` 额外 API 成本）**：`F-1..F-4` 全部按源码真值修正并重跑校验，17 项准出条件 **17 / 17 `PASS`**，终验状态晋升为 **`READY_FOR_INDEPENDENT_REVIEW`**（`[Cat-D]`）。
+- **审查轨迹与诚实披露**：
+  - **预审初版（PR `#172` 基准 `308166c000f4771641fb02492158382703b09f12`）**：Agent H 完成盲测集冻结（SHA-256 校验）与 10 大预设判断证伪；但外部独立审查指出该版本仍存在 9 项严重问题（`R1-01`–`R1-09`：真实入口未接入严格语义 Oracle、样本 `#67` 未进浏览器即虚构 `>12m hang` 与 `pageErrorCount=1`、旧判分缓存复用、30 题语义偏差、指标口径混淆、L0–L4 未分层、性能含 `120ms` sleep、擅自压缩 13 阶段路线为 6 阶段且将 `IUI-ARCH-016` 过早标为 `VERIFIED`），裁决 `CHANGES_REQUESTED / PHASE_01_NOT_APPROVED`。
+  - **R1 独立反证审查 Round 1（全新独立 Subagent 实战 7 项攻击向量）**：主动构造反例实测击穿并捕获 **2 项 P0 级 Live Oracle 漏洞**（H03/D01 静态预铺 + 死控件误放行；Live C01 未测锁开关与越界夹紧且报告误称 3000tok `gpt-4.1` C01 通过夹紧）及 **3 项 P1 级缺陷**（E01 缺 SKU 数量同步/缺 `-` 按钮谎称逆向；`replay_traces.jsonl#67` 残留 `finalCompileOk: false` 与本文件未同步 R1；`live_stage_runner.py` 缓存哈希/过期清理缝隙），当场给出 `NEEDS_FIX_BEFORE_PUSH`。
+  - **R1 闭环加固与 Round 2 复验**：全部 5 项发现已按源码真值逐一修复并升级至 **Oracle v2.1.0（`23/23` 负向 + `2/2` 正向全过）**、**缓存隔离 `8/8` 全过**、**全量 L2 轨迹与评价零虚构遥测重跑**（如实捕获 `3000tok` Baseline A `C01` `SUM=237 != 200` 真实模型越界 Bug），并交由独立反证 Subagent 进行 Round 2 闭环复验（详见第 6 节）。（`[Cat-D]`）
 
 ---
 
@@ -14,75 +14,87 @@
 | Stage 1 实验前盲态冻结原件 | `44,639` B | `d1da56406a5fb3bcf574ac50eee02b4a78a44170e35b66ff3ab0697965690a25` | `eb9761f88f281fe5ac5721bfb639bcb3440a698f91f3a6b30c258c32d4c77cf1` | **基准真值** |
 | Phase 00 提交归档件：`frozen_hidden_tasks.json` | `44,639` B | `d1da56406a5fb3bcf574ac50eee02b4a78a44170e35b66ff3ab0697965690a25` | `eb9761f88f281fe5ac5721bfb639bcb3440a698f91f3a6b30c258c32d4c77cf1` | **100% 字节级一致** |
 
-- **公开集（24 题）vs 冻结盲测集（`H01–H06`，6 题）泛化对比**：
-  - **Baseline A (`e8d8f772`)**：公开集 `19/24 (79.2%)` vs 盲测集 `5/6 (83.3%)`（$\Delta = +4.2\%$，仅 `H02` 败于多块切分器）；
-  - **Baseline B (`780e390a`)**：公开集 `12/24 (50.0%)` vs 盲测集 `3/6 (50.0%)`（$\Delta = 0.0\%$）；
-  - **Baseline C (`db568d0a`)**：公开集 `14/24 (58.3%)` vs 盲测集 `4/6 (66.7%)`（$\Delta = +8.3\%$）。
-  - **结论**：三套基线均锁定于盲测集生成之前的不可变历史 Commit，且盲测集通过率与公开集高度吻合，证明**零定向调参、零刷题过拟合**。
-- **诚实保真度披露**：实验 A 确定性脚本完整还原了 `H01`、`H02`、`H03`（全部 4 处满减与运费悬崖）及 `H06`（`120/0` 除零 + Emoji/引号/XSS/`${7*7}` 自愈），对 `H04`（2 商品升序重排替代 6 商品）、`H05`（3 商品权威价格防篡改替代 2 商品库存上限步进）做了等价机理简化；实验 B 实模抽取了 `H03`（3 轮轮换）代表隐藏集。
+- **L1 v2 公开集（24 题）vs 冻结盲测集（`H01–H06`，6 题）泛化对比**（`results/v2/deterministic_benchmarks_v2.json`）：
+  - **Baseline A (`e8d8f772`)**：公开集 `19/24 (79.2%)` vs 盲测集 `5/6 (83.3%)`（总计 `24/30`）；
+  - **Baseline B (`780e390a`)**：公开集 `12/24 (50.0%)` vs 盲测集 `3/6 (50.0%)`（总计 `15/30`）；
+  - **Baseline C (`db568d0a`)**：公开集 `15/24 (62.5%)` vs 盲测集 `4/6 (66.7%)`（总计 `19/30`，R1 真实 DOM 检查更正了 v1 对 `D04` 的错误硬编码 FAIL）。
+  - **结论**：三套基线均锁定于盲测集生成之前的不可变历史 Commit，且盲测集通过率与公开集高度一致，证明零定向调参、零刷题过拟合。
 
 ---
 
-## 2. 独立审查捕获并闭环修正的 4 项审计发现（`F-1` – `F-4`）
+## 2. 预审历史缺陷（`F-1..F-4`）与 R1 全部撤回结论的透明衔接
 
-1. **`[F-1]` 独立审查报告落盘与索引闭环**：已完成本文件落盘，`phase-00/README.md` 全部相对链接 100% 可解析。
-2. **`[F-2]` 实验 B `hotpatch_ok = bool(hp[1])` 布尔反转 Bug 捕获与修正**：
-   - **发现**：`iui_authority_guard.py` 中 `verify_and_hotpatch_openui_program` 返回 `(patched_code, changed_lines: list[str])`；当 `gpt-4.1` 输出 100% 干净无需修补的 OpenUI 代码时 `changed_lines == []`，原脚本 `bool(hp[1])` 误将其判为 `False`，冤杀了 Baseline C 8 次已正常绘制且双输入有响应的运行（`C04` 3 次、`E01` 2 次、`H03` 3 次）。
-   - **修正与复核**：修正为 `bool(final_ui.strip()) and has_valid_openui_root(final_ui)` 并重算全部 72 条浏览器实测记录后，Baseline C 实模双输入响应通过率更正为 **`14 / 24 (58.3%)`**（高于 Baseline A 的 `7 / 24` 与 Baseline B 的 `3 / 24`）。
-   - **架构影响复核**：修正后**反而提供了更强的反证证据推翻“旧引擎一定比 OpenUI 更好”**（证明紧凑原语在 1400 Token 预算内显著减少截断），同时**丝毫不改变 OpenUI 无法作为最终主架构的结论**——因为 Baseline C 在 `B01`（多块 `0/3`）、`C01`（比例滑块语法不支持 `0/3`）、`D01`（`done` 重挂载丢状态 `0/3`）及 `E01 rep=3`（250 层 `Box([` 卡死 Chromium 主线程 `>12 分钟`）四大结构性断层 100% 独立成立。
-3. **`[F-3]` 实验 A Baseline B 6 参数微工具签名差异核实与脚本修正**：
-   - **发现**：Baseline B `CampusProductRowSchema` 需 6 个必选参数 `(skuId, title, subtitle, priceYuan, maxStock, qty)`，初始确定性夹具传入 2 参数导致 `deterministic_benchmarks.json` 中 `E01–E04` 触发 6s 权威底栏兜底（实模 `LIVE_E01_baseline-b_rep1.png` 则由 `gpt-4.1` 传入完整 6 参数在 `147.7ms` 正常绘制）。
-   - **修正**：已在 `run_deterministic_benchmarks.py` 对齐完整 6 参数签名与 `:visible` 点击防挂起保护，并在 `07`/`08` 报告如实注明确定性 2 参数兜底与实模 6 参数绘制两组对照观测。
-4. **`[F-4]` 文档 `H05` / `H06` 题号引用对齐**：已统一修正 `CAPABILITY-MATRIX.json/.md`、`05`、`10`、`12` 中 `H05`（权威价格防注入）与 `H06`（除零与恶意字符串局部自愈）题号，通过 `verify_capability_matrix.py` 校验。
+预审阶段曾修复 `F-1..F-4`（含 `hotpatch_ok` 布尔反转与 Baseline B 6 参数对齐），但当时因仍沿用宽松的“文字变化即通过”判分与预检短路，导致多项结论失真。**R1 已正式撤回全部失真 v1 结论**（完整 8 项撤回对照表见 `[18-r1-review-response.md](18-r1-review-response.md)` 第 7 节），包括但不限于：
+- 正式撤回样本 `#67` 未经独立实测的“卡死 Chromium 主线程 `>12 分钟`”、“`pageErrorCount=1`”、“`64,669` 字节”与方括号差值冒充嵌套深度，替换为 `reproduce_sample67_isolated.py` 的四阶段词法数据（`rawUi = 64,669 chars / 64,734 UTF-8 bytes`, `realDepth = 250`）与独立 OS watchdog 隔离实测（`67C` Node `lang-core` 解析仅 `8.77ms/1.43ms`，`67A/67B/67D` 独立 Chromium 均触发 `20s BROWSER_TIMEOUT`）；
+- 正式撤回将 Baseline C 纯文本 `6/6` 混入双输入响应的“`14/24 (58.3%)`”，在严格语义 Oracle v2.1.0 下更正为 **纯文本 `6/6 (100%)` + 严格语义交互 `0/18 (0.0%)`（`2 NEEDS_REVIEW`）**；
+- 正式撤回将 Baseline A 截断数写作 `10/24` 的笔误（实为 **`11/24`**），并补齐 `3000` Token 敏感性对照（Baseline A 截断降至 `0/3` 且 `E01` 通过严格语义校验，`C01` 暴露锁定越界破和 `SUM=237 != 200`）；
+- 正式撤回将 `256KB` 进程内累计序列化 JSON `351.45 MB` 表述为实测线上传输字节，补齐 `1KB/4KB/16KB` 实测回环 HTTP/TCP 字节与 `scanner.ts` 三重循环 $\Theta(N^3/(B\cdot c))$ 操作计数斜率 `2.899` 证明；
+- 正式撤回擅自压缩的 6 阶段路线、Phase 05 切流计划及 `IUI-ARCH-016 == VERIFIED`，全量恢复原定 **13 阶段治理路线（`Phase 00` – `Phase 12`）** 并将 `IUI-ARCH-016` 降级为 **`PARTIAL`**。
 
 ---
 
-## 3. Section 19 十大强制预设判断逐一独立证伪（10 / 10 全部推翻）
+## 3. Section 19 十大强制预设判断逐一独立证伪（10 / 10 全部推翻，R1 v2.1.0 实证口径）
 
-| 序号 | 待反证预设判断 | 独立反证裁决 | 核心实证依据（精确源码与实验数据） |
+| 序号 | 待反证预设判断 | 独立反证裁决 | 核心实证依据（R1 v2.1.0 精确源码与实测数据） |
 | :---: | :--- | :---: | :--- |
-| **1** | “旧引擎一定比 OpenUI 更好” | **已推翻 (`FALSIFIED`)** | 1. Baseline A `scanner.ts:508` 在未闭合根 `<Stack>` 下呈 **$O(N^3)$**，`64KB/256KB` 在第 181 片超 `12,120ms` 崩溃（OpenUI `64KB` 仅 `144.4ms`）；<br/>2. Python 丢弃 Delta 致 `256KB` 传输 **`351.45 MB`**；<br/>3. `F04` 超时永久墓碑化为僵尸 UI（`FAIL` vs B/C `PASS`）；<br/>4. 实模 `gpt-4.1` 1400 Token 上限下 Baseline A `10/24` 截断仅过 `7/24 (29.2%)` 且 `A04` `3/3` 误吐 UI，反低于 Baseline C 的 `14/24 (58.3%)` 与 `0/6` 零误吐。 |
-| **2** | “当前引擎已经具备真正增量能力” | **已推翻 (`FALSIFIED`)** | `4KB -> 256KB`（64 倍）时 Python `"".join` 放大 `3,890` 倍（`286.6M` 字符，`1,679.31x`），前端 `lang-core` `sp.set()` 放大 `3,434` 倍（`91.5M` 字符，`423.14x`，`2,488ms`，单帧峰值 `29.47ms` 掉帧）；Python 在 `\n` 前输出 0 字节（`P00-02`）；终帧合并破坏前缀触发 `sp.reset()` 且 `Guide.vue:2062` `done` 整树重挂载。 |
-| **3** | “使用旗舰模型就可以解决运行时问题” | **已推翻 (`FALSIFIED`)** | 真实旗舰 `gpt-4.1-2025-04-14` 在 `B01`（多块）+ `C01`（比例锁定）+ `D01`（流中状态跨 `done` 保持）三基线共 **27 次调用中通过率为 `0 / 27 (0%)`**；且在 `[baseline-c][rep=3][E01]` 吐出 250 层未闭合 `Box([`（64KB）直接卡死无 Worker 隔离的 Chromium 主线程逾 12 分钟。 |
-| **4** | “组件数量足以代表表达能力” | **已推翻 (`FALSIFIED`)** | Baseline C 拥有 **52 个组件 + 14 个宿主函数**（比 Baseline A 的 34 个组件多 `52.9%`），但在 30 题确定性严格基准中以 `18/30 (60%)` 负于 Baseline A `24/30 (80%)`，对 `C01`（比例滑块）与 `C03`（Undo/Redo 栈）在语法层面 100% `UNSUPPORTED`。 |
-| **5** | “UI 渲染成功就代表交互正确” | **已推翻 (`FALSIFIED`)** | `NEG-01..06` 6 类假 UI 全部零报错完美渲染却 100% 交互失真；实模 `D01` 三基线 `9/9` 成功渲染可见滑块却 `0/9` 保住流中修改值；确定性 `H04` B/C `16.5ms` 绘出按钮却因 `disabled` 无法点击。 |
-| **6** | “首帧时间等同于首次可交互时间” | **已推翻 (`FALSIFIED`)** | `_OPENUI_ROOT_RE` 将 `root = Col(` 与 `root = Col([])` 计为有效首帧，浏览器实测高度 **`0 px` / `0` 控件**（`P00-03`）；`H04` Baseline C `T7 = 16.5ms`，但按钮直到整条流结束（`T10 ~ 6,398ms`，相差 **380 倍以上**）才解除 `disabled` 可点击。 |
-| **7** | “单元测试通过就代表生产体验达标” | **已推翻 (`FALSIFIED`)** | Vitest `134/134`、前端 `210/210`、Pytest `25/25` 全部 100% 绿灯，却漏检正式 `IntelligentUiBlock.vue` 漏接 `MessageCausalQueue`、`Guide.vue` `done` 重挂载清零、`P00-01` 多块裸露、`AiEnginePort.java:1086` `diagnostics = null` 与主线程递归死锁。 |
-| **8** | “六个展示案例足以代表通用能力” | **已推翻 (`FALSIFIED`)** | 围绕少数导购场景打造的 Baseline B（`main` 4 微工具）在常规加购 `E01` 实模 `3/3` 全过，但扩展至 30 题通用基准仅过 `15/30 (50%)`（`B/C/D` 三大组 `0/12`），实模总通过率仅 `3/24 (12.5%)` 且简单问答 `6/6` 误吐垃圾卡片。 |
-| **9** | “曾经开发过的模块一定值得恢复” | **已推翻 (`FALSIFIED`)** | 审计确认 **9 组历史模块必须 `RETIRE`**、**7 组必须 `REBUILD`**，包括无 CSP 的高危 `IuiHtmlSandbox.vue`、$O(N^3)$ `scanner.ts`、$O(k \cdot N)$ `reconciler.ts`、`0%` 调用的 `generation/*` 及高延迟 `:4192` 编译容器。 |
-| **10** | “官方工程文章已经完整披露全部内部架构” | **已推翻 (`FALSIFIED`)** | 官方 `445,289` 字符原文中 `DIL`、`QuickJS`、`WASM`、`iframe`、`Web Worker`、`JSC`、`Hermes`、`JSON Patch`、`SwiftUI`、`Compose`、`RLHF`/`SFT` 出现次数全为 **`0`**，全部归入 `[UNKNOWN]`，严禁冒充官方事实。 |
+| **1** | “旧引擎一定比 OpenUI 更好” | **已推翻 (`FALSIFIED`)** | 1. Baseline A `scanner.ts:498-509` 在未闭合根 `<Stack>` 下经操作计数斜率 `2.899` 实证呈 $\Theta(N^3/(B\cdot c))$，`64KB/256KB` 分别在第 `99/96` 片触及 `12s` 夹具安全中止；<br/>2. 闭合多块 `256KB` 进程内累计序列化 JSON 达 `351.45 MB`（Delta 仅 `2.02 MB`，放大 `174.4x`）；<br/>3. `F04` 超时永久墓碑化为僵尸 UI（`FAIL` vs B/C `PASS`）；<br/>4. L2 `1400` Token 下 Baseline A `11/24 (45.83%)` 截断、`A04` `3/3` 误吐 UI（纯文本仅 `3/6` vs Baseline C `6/6`）。 |
+| **2** | “当前引擎已经具备真正增量能力” | **已推翻 (`FALSIFIED`)** | `4KB -> 256KB`（64 倍）时 Python `"".join` 放大 `1,679.31x`（`286.6M` 字符），前端 `@openuidev/lang-core` `sp.set()` 放大 `423.14x`（`91.5M` 字符，`13.99s` / 单帧峰值 `40.46ms`）；Python 在 `\n` 前输出 0 字节（`P00-02`）；未修改正式 `Guide.vue` 在 `event: done` 整树卸载重挂载（`mounts=2, unmounts=1`）。 |
+| **3** | “使用旗舰模型就可以解决运行时问题” | **已推翻 (`FALSIFIED`)** | 真实 `gpt-4.1-2025-04-14` 在 `B01`（多块）+ `C01`（三滑块锁定比例）+ `D01`（`done` 状态保持）三基线 `1400` Token 共 27 次运行严格语义通过率为 **`0 / 27 (0%)`**；即便 `3000` Token 下 Baseline A 写出三滑块 JS，仍因缺锁定夹紧产出 `SUM=237 != 200`；样本 `#67`（250 层 `Box`）在无 Worker 隔离的 Baseline C 独立 Chromium 上 `67A/67B/67D` 均触及 `20s BROWSER_TIMEOUT`。 |
+| **4** | “组件数量足以代表表达能力” | **已推翻 (`FALSIFIED`)** | Baseline C 拥有 52 个组件 + 14 个宿主函数（比 Baseline A 多 `52.9%`），但在 L1 30 题确定性基准中以 `19/30 (63.3%)` 负于 Baseline A `24/30 (80.0%)`，对 `C01`（三滑块锁定比例）与 `C03`（Undo/Redo 栈）在语言层 `FAIL`（`provably_unexpressible_in_grammar`）。 |
+| **5** | “UI 渲染成功就代表交互正确” | **已推翻 (`FALSIFIED`)** | `23/23` 负向欺骗陷阱全部零报错渲染却交互失真；L2 `1400` Token 中 Baseline C `17/18` UI 正常绘制且 v1 曾误判 `8` 条交互 `PASS`，但 Oracle v2.1.0 揭露其严格语义交互率为 **`0 / 18 (0.0%)`**（`E01` `QtyStepper` 与权威底栏 `62.8` 完全脱钩、`H03` 缺少满减计算语义）。 |
+| **6** | “首帧时间等同于首次可交互时间” | **已推翻 (`FALSIFIED`)** | `_OPENUI_ROOT_RE` 将 `root = Col(` 与 `root = Col([])` 计为有效首帧，浏览器实测 `0 px / 0 控件`（`P00-03`）；L1 `H04` Baseline B/C 绘出按钮但在流中锁死 `disabled`，`First Interactive UI` 记为 `UNKNOWN`（不可交互）。 |
+| **7** | “单元测试通过就代表生产体验达标” | **已推翻 (`FALSIFIED`)** | Vitest `134/134`、前端 `210/210`、Pytest `25/25` 全绿，却漏检正式 `Guide.vue` `done` 重挂载清空 `165->100`、Baseline B `D04` 重复 `skuId` React 渲染死循环、Baseline C `E01` 权威底栏脱钩、`AiEnginePort.java:1086` `diagnostics = null` 与样本 `#67` 250 层渲染超时。 |
+| **8** | “六个展示案例足以代表通用能力” | **已推翻 (`FALSIFIED`)** | Baseline B（`main` 4 微工具）在常规 `E01` L2 `3/3` 且 L3 `PASS`，但 L1 30 题仅过 `15/30 (50.0%)`（`B/C/D` 组 `0/12`），L2 `1400` Token 纯文本克制率 `0/6 (0%)`（简单问答 100% 误吐垃圾卡片）。 |
+| **9** | “曾经开发过的模块一定值得恢复” | **已推翻 (`FALSIFIED`)** | 审计确认 **9 组历史模块必须 `RETIRE`**、**7 组必须 `REBUILD`**，包括无 CSP 的 `IuiHtmlSandbox.vue`、$\Theta(N^3/(B\cdot c))$ `scanner.ts`、$O(k\cdot N)$ `reconciler.ts`、`0%` 调用的 `generation/*` 及 `:4192` 编译容器。 |
+| **10** | “官方工程文章已经完整披露全部内部架构” | **已推翻 (`FALSIFIED`)** | 官方 `445,289` 字符原文中 `DIL`、`QuickJS`、`WASM`、`iframe`、`Web Worker`、`JSC`、`Hermes`、`JSON Patch`、`SwiftUI`、`Compose`、`RLHF`/`SFT` 出现次数全为 **`0`**，全部归入 `[UNKNOWN]`。 |
 
 ---
 
 ## 4. 四类事实边界清单（Section 19 最终汇总）
 
-- **被证实的结论（Confirmed）**：(1) OpenAI 三层架构（Server Compiler -> Isolated Client Runtime -> Platform-native Renderer）与 MDX-like 多块回答语言是唯一同时满足表达力上限与隔离安全的路线；(2) `P00-01..07` 七项缺陷全部实证复现；(3) Java `drf-sig-v3` + `ProposalConfirmationCaseImpl` 交易权威层（`IUI-ARCH-013`）、`protocol/identity.ts`、`runtime/eventQueue.ts` 与 7 门禁负向验证 Oracle（`IUI-ARCH-016`）可直接复用；(4) 零属性默认值原子原语 + 纯文本负向示例可大幅压缩 Token 截断并消除无意义 UI。
-- **被推翻的假设（Refuted）**：上述第 3 节全部 10 项预设假设。
-- **证据仍不足的判断（Insufficient Evidence）**：(1) 小样本（$n=3$/题）无法代表生产流量 P95/P99 长尾分位数；(2) 实模 `H03` 在通用双输入响应之外的四档悬崖逐点算术准确率需在后续阶段叠加题目专属公式断言；(3) Python 流服务内嵌编译器的最佳宿主绑定形态（`UNKNOWN-01`）与 QuickJS 指令级中断阈值（`UNKNOWN-02`）需 Phase 01/02 专项实验裁决。
-- **本阶段未验证的能力（Unverified）**：(1) 其余 22 题的真实 LLM 流式采样；(2) 多副本 Java + MySQL 8.0 + Redis 并发负载下的端到端网关压测；(3) 其余 6 套前端皮肤的原子视觉回归；(4) Phase 04 `<IsolatedHtmlFrame>` 红队逃逸测试与 iOS/Android 移动端原生 Renderer 落地。
+- **被证实的结论（Confirmed）**：(1) OpenAI 三层架构与 MDX-like 多块回答语言是唯一同时满足自主程序表达力与隔离安全的路线；(2) `P00-01..07` 七项缺陷全部实证复现；(3) L4 隔离库真 Spring Boot + MySQL 8.0 证实 Java `drf-sig-v3` + `ProposalConfirmationCaseImpl` 交易权威边界达标（`E02=422/I0001`, `E03 stale=409/C0002 -> reconfirm=200/0000`, `dbCartQty=2`）；(4) 未修改正式 `Guide.vue` (`/#/ai`) 在 B/C 上均证实 `event: done` 重挂载清空 `165->100`；(5) 统一严格语义 Oracle v2.1.0 与三阶段防复用流水线可拦截全部 23 项负向陷阱与 8 项缓存违规。
+- **被推翻的假设（Refuted）**：上述第 3 节全部 10 项预设假设，以及 v1 初稿中的 8 项失真表述。
+- **证据仍不足的判断（Insufficient Evidence）**：(1) 小样本（主实验 $n=3$、3000-Token 敏感性与 L3 $n=1$）不构成生产级 P95/P99 吞吐承诺；(2) Python 流服务内嵌增量编译器的宿主绑定形态（`UNKNOWN-01`，Phase 02 裁决）与 QuickJS 指令中断阈值（`UNKNOWN-02`，Phase 03 裁决）。
+- **本阶段未验证的能力（Unverified）**：(1) 其余 22 题真实 LLM 流式采样；(2) 多副本 Java + MySQL 8.0 + Redis 并发压测（Phase 11）；(3) 其余 6 套前端皮肤视觉回归（Phase 05）；(4) **Phase 08 `<IsolatedHtmlFrame>`** 红队逃逸测试与 iOS/Android 移动端原生 Renderer 落地（Phase 05/12）。
 
 ---
 
-## 5. Phase 00 二十项验收条件逐条自审表（Section 20 全量核对）
+## 5. Phase 00 十七项核心验收条件逐条核对表（Section 20 全量对齐）
 
-| # | Phase 00 验收条件 | 状态 | 可核查证据 |
+| # | Phase 00 验收条件 | 状态 | 可核查证据（R1 v2 权威口径） |
 | :-: | :--- | :-: | :--- |
 | 1 | 已完整阅读并引用 OpenAI 官方工程文章 | **PASS** | `01-openai-official-evidence.md`（`445,289` 字符原文全文与 `[Cat-A..D/UNKNOWN]` 标注） |
-| 2 | 已完成目标架构冻结，明确所有必须保留的核心能力 | **PASS** | `ARCHITECTURE-CHARTER.md`（冻结 6.1–6.9 全部核心能力） |
-| 3 | 已完整审计历史编译器、Runtime、Reconciler 和关键测试资产 | **PASS** | `04-legacy-engine-asset-audit.md`（逐文件 10 维审计 + Vitest `134/134` 实跑） |
-| 4 | 已审计当前正式主线和 PR `#171`，并定位真实使用路径 | **PASS** | `05-current-openui-audit.md`（Java/Python/Vue/React 全链路逐行追踪） |
+| 2 | 已完成目标架构冻结，明确所有必须保留的核心能力 | **PASS** | `ARCHITECTURE-CHARTER.md`（冻结 6.1–6.9 核心能力 + 精确 13 阶段路线 `Phase 00`–`Phase 12`） |
+| 3 | 已完整审计历史编译器、Runtime、Reconciler 和关键测试资产 | **PASS** | `04-legacy-engine-asset-audit.md`（逐文件 10 维审计 + Vitest `134/134`） |
+| 4 | 已审计当前正式主线和 PR `#171`，并定位真实使用路径 | **PASS** | `05-current-openui-audit.md` + `results/v2/formal_guide_d01.json` + `results/v2/l4_java_mysql_e02_e03.json` |
 | 5 | 已建立三套固定版本基线 | **PASS** | `results/baseline_manifest.json`（`e8d8f772` / `780e390a` / `db568d0a` 不可变核验） |
-| 6 | 已提交能够独立执行的复现实验 | **PASS** | `scripts/intelligent-ui-reconstruction/phase-00/*.py` & `*.mjs` |
-| 7 | 已验证多 UI Block、换行依赖、首帧误判、重复全量处理、流式终态差异 | **PASS** | `06-reproduction-results.md` + `results/p00_reproductions.json` |
-| 8 | 已完成适用的真实浏览器实验，提供可核查的操作和可见结果证据 | **PASS** | `results/deterministic_benchmarks.json` + `09-visual-evidence.md`（29 张真实截图） |
-| 9 | 已完成可用条件下的真实模型对照实验 | **PASS** | `results/live_model_benchmarks.json`（72+1 次真实 `gpt-4.1-2025-04-14` 调用） |
-| 10 | 已验证评测 Oracle 能够拒绝错误结果 | **PASS** | `results/oracle_negative_tests.json`（`6/6` 负向欺骗陷阱拦截 + `1/1` 正向通过） |
-| 11 | 已输出可复用、需调整、需重建、应退役和未知资产的明确分类 | **PASS** | `12-reuse-rebuild-retire.md`（32 模块组精确路径、符号与证据） |
-| 12 | 已建立架构能力追踪矩阵和后续 PR 审查模板 | **PASS** | `CAPABILITY-MATRIX.json/.md`（`verify_capability_matrix.py` 校验通过）+ `PR-ACCEPTANCE-TEMPLATE.md` |
-| 13 | 已形成正式 Phase 01 进入条件 | **PASS** | `17-phase-01-entry-criteria.md`（`G01-01..06` 及定量复杂度红线） |
-| 14 | 未修改正式商城业务行为 | **PASS** | 正式 Java / Python / Vue / SQL 目录 `git diff` 为 **0 行** |
-| 15 | 未删除任何现有正式引擎 | **PASS** | `frontend/src/genui/openui/*` 与 `ai-service/app/*` 100% 原样保留 |
-| 16 | 未擅自进入下一阶段 | **PASS** | 严格停留在 Phase 00 研究、审计与基线交付，未提交任何新正式引擎代码 |
-| 17 | 所有已完成实验具有可复现证据 | **PASS** | `results/*.json`, `*.jsonl`, `*.csv`, `assets/screenshots/*.png`（`hygiene=CLEAN`） |
+| 6 | 已提交能够独立执行的复现实验 | **PASS** | `scripts/intelligent-ui-reconstruction/phase-00/*.py` & `*.mjs`（含 `$0` API 离线三阶段重放） |
+| 7 | 已验证多 UI Block、换行依赖、首帧误判、重复全量处理、流式终态差异 | **PASS** | `06-reproduction-results.md` + `results/v2/p00_reproductions_v2.json`（含 op-count 斜率 `2.899` 与回环 TCP 字节） |
+| 8 | 已完成适用的真实浏览器实验，提供可核查的操作和可见结果证据 | **PASS** | `results/v2/deterministic_benchmarks_v2.json` + `09-visual-evidence.md`（**33 张**真实截图，含 4 张未修改 `Guide.vue` 与重拍三滑块 `C01`） |
+| 9 | 已完成可用条件下的真实模型对照实验 | **PASS** | `results/v2/runs/{v2-v1cache-audit,v2-live-1400tok,v2-sensitivity-3000tok}/` + `l3_realtime_streaming.json`（含脱敏 `raw_captures/`） |
+| 10 | 已验证评测 Oracle 能够拒绝错误结果 | **PASS** | `results/v2/oracle_negative_tests_v2.json`（**`23/23` 负向陷阱含 9 项真实入口攻击拦截 + `2/2` 正向通过**） |
+| 11 | 已输出可复用、需调整、需重建、应退役和未知资产的明确分类 | **PASS** | `12-reuse-rebuild-retire.md`（32 模块组 13 阶段对齐处置总账） |
+| 12 | 已建立架构能力追踪矩阵和后续 PR 审查模板 | **PASS** | `CAPABILITY-MATRIX.json/.md`（`IUI-ARCH-016 == PARTIAL`，`verify_capability_matrix.py` 13 阶段门禁通过）+ `PR-ACCEPTANCE-TEMPLATE.md` |
+| 13 | 已形成正式 Phase 01 进入条件 | **PASS** | `17-phase-01-entry-criteria.md`（对应 `Phase 01` Markdown+JSX+JS 语言规范） |
+| 14 | 未修改正式商城业务行为 | **PASS** | `campus-shopping-*`、`ai-service/app/*`、`frontend/src/*`、`docker/mysql/*` 改动为 **0 行** |
+| 15 | 未删除任何现有正式引擎 | **PASS** | 现有正式 OpenUI 路径与 `results/v1/`（10 文件）100% 原样保留 |
+| 16 | 未擅自进入下一阶段 | **PASS** | 严格停留在 Phase 00，未合并 PR、未关闭 PR `#171`、未进入 Phase 01 |
+| 17 | 所有已完成实验具有可复现证据 | **PASS** | `results/v1/` + `results/v2/` + 33 张截图（`aggregate_results.py`: `hygiene=CLEAN telemetry=CLEAN`） |
 
-**独立反证终验状态建议**：**`READY_FOR_INDEPENDENT_REVIEW`**（最终是否通过及是否授权进入 Phase 01，完全交由项目负责人与外部独立审查裁定）。
+---
+
+## 6. R1-09 独立反证审查七项强制攻击向量实战记录（Round 1 击穿 -> 加固 -> Round 2 复验）
+
+> **独立审查纪律**：由独立反证 Subagent（`R1 Independent Adversarial Falsifier`，全程零仓库写操作、零外部付费 API）主动构造真实反例与脚本攻击 R1 整改产物。
+
+| 攻击向量（R1-09） | Round 1 实战结果（初查） | R1 闭环加固措施 | Round 2 独立复验结论 |
+| :--- | :--- | :--- | :--- |
+| **攻击 1**：无关文字变化能否骗过真实入口 | `VULNERABILITY_FOUND (P1)`：`A1-3`（E01 底栏假加 `+5.50` 但 SKU 数量卡死且无 `-` 按钮）误判 `PASS` | `oracle.py` v2.1.0 增加 `rowTextChanged` 强制校验、移除 `pre_bar_yuan` SKU 绕过、缺失 `-` 按钮强制拒判；纳入 `EXT-03` 回归 | **`ATTACK_BLOCKED`**：Round 1 5/5 拦截（`A1-3` 拒判 `E01_TOTAL_CHANGED_BUT_SKU_QTY_STUCK`）+ 新增变种 `R2-V4`（缺 `-`）/ `R2-V5`（无关行伪造底栏）2/2 拦截 |
+| **攻击 2**：静态金额能否骗过业务 Oracle | `VULNERABILITY_FOUND (P0)`：`A2-1/2/3`（H03 静态预铺+死控件/错值）与 `A2-4`（D01 静态预铺+死滑块）直穿真实入口拿 `PASS` | `oracle.py` v2.1.0 接入操作前静态预铺拦截 + `_extract_changed_lines` 变更行精确参考算术；纳入 `EXT-04..07` 回归 | **`ATTACK_BLOCKED`**：Round 1 4/4 P0 拦截 + 新增变种 `R2-V1/V2/V3`（部分预铺/首击全倾/单值预铺）3/3 拦截；`test_oracle_negative.py` `23/23 + 2/2` 全过 |
+| **攻击 3**：旧评测结果能否被错误复用 | `VULNERABILITY_FOUND (P1)`：未绑定 `oracleSha256`、`--stage evaluate` 未校验 `fixtureHash`、独立 `replay` 残留旧 `evaluations.jsonl` | `live_stage_runner.py` 绑定 `oracleSha256`/`harnessSha256`/`runnerSha256`、`--stage evaluate` 强检 `EVALUATE_MANIFEST_MISMATCH`、默认 `replay` 清理过期判分；`test_pipeline_cache_isolation.py` 扩至 `8/8` | **`ATTACK_BLOCKED`**：`8/8 PASS`；`R2-V7`（改 `oracleSha256` 不改版本号）/ `R2-V8`（改 `fixtureHash` 触发 `EVALUATE_MANIFEST_MISMATCH`）均准确报错；3 组 `manifest.json` 哈希与磁盘 100% 一致 |
+| **攻击 4**：未执行的浏览器样本是否被标记为实测 | `VULNERABILITY_FOUND (P1)`：`replay_traces.jsonl#67` 残留 `finalCompileOk: false`；`15-independent-review.md` 仍留旧 v1 宣称 | 重跑全量 v2.1.0 离线 `replay` 消除 `replay_traces.jsonl#67` 残留（`firstCompileOk=null, finalCompileOk=null`）；`aggregate_results.py` 扩展同时审计 `replay_traces.jsonl` 与 `evaluations.jsonl`；全面重写本文件 | **`ATTACK_BLOCKED`**：4 处 `#67` 记录全为 `firstCompileOk=null, finalCompileOk=null, painted=false, pageErrorCount=null`；`aggregate_results.py` 卫生与遥测双审计 `0` 违规 |
+| **攻击 5**：不完整的三滑块实现能否冒充 C01 成功 | `VULNERABILITY_FOUND (P0)`：`A5-live-4`（无锁非比例 `[110,90,0]`）与 `A5-live-5`（破锁 `SUM=253`）误判 `PASS`；报告误称 `3000tok C01` 过夹紧 | `oracle.py` v2.1.0 识别 `button[role="switch"]` 并强制 3 步参考算法+锁定位+极限推 200 夹紧；纳入 `EXT-08/09`；重跑 `v2-sensitivity-3000tok` 诚实捕获 `gpt-4.1` 真实破和 Bug（`[190,42,5], sum=237` -> `FAIL`）并更正 `07`/`18` 与重拍 `C01` 三滑块截图 | **`ATTACK_BLOCKED`**：Round 1 5/5 拦截 + 新增变种 `R2-V6`（无效 `[role="switch"]` 锁未保持）拦截；`3000tok C01` 已诚实记录 `FAIL (sum=237)`；3 张 `C01` 新截图与图注已更新 |
+| **攻击 6**：模拟重挂载是否被错误标记为正式页面实测 | **`ATTACK_BLOCKED (有效)`**：全部模拟均标 `HARNESS_SIMULATED_REMOUNT_INJECTION`，未修改 `Guide.vue` 实测 9 字段齐全 | 维持原隔离标准与双层标注 | **`ATTACK_BLOCKED`**（正式未修改 `Guide.vue` 9 字段完整，全部模拟均显式标注） |
+| **攻击 7**：是否偷偷压缩阶段/降门槛/改正式业务代码 | `VULNERABILITY_FOUND (文档残留)`：主线 13 阶段与 `0` 正式代码改动达标，但本文件第 67/81 行残留 `Phase 04 <IsolatedHtmlFrame>` 与 `6/6` | 已同步修正本文件全部阶段号（`Phase 08 <IsolatedHtmlFrame>`）与 `23/23 + 2/2` 门槛 | **`ATTACK_BLOCKED`**：`verify_capability_matrix.py` 退出码 `0`（精确 13 阶段、`IUI-ARCH-016 == PARTIAL`），正式业务目录 `0` 改动，`results/v1/` 10 文件完好 |
+
+- **Round 2 独立反证终验裁决**：**`7 / 7 ATTACK_BLOCKED` -> `READY_FOR_EXTERNAL_RE_REVIEW`**（最终是否通过 R1 整改及是否批准进入 Phase 01，完全交由外部独立审查者与项目负责人裁定）。

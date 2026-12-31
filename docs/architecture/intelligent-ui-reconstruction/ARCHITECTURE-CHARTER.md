@@ -1,9 +1,9 @@
 # Campus Shopping — OpenAI Intelligent UI Reconstruction · 架构宪章（Architecture Charter）
 
-- **版本**：`v1.0.0-frozen`（Phase 00 目标架构冻结基线）
+- **版本**：`v1.1.0-frozen-r1`（Phase 00 R1 独立审查整改冻结基线）
 - **生效日期**：2026-12-31
-- **适用范围**：Campus Shopping 生成式 UI 全栈重建计划（Phase 00 — Phase 06+）
-- **关联权威规则**：[AGENTS.md](../../../AGENTS.md) · [ADR 决策集](../decisions.md) · [目标架构 ADR](phase-00/11-target-architecture-adr.md) · [架构能力追踪矩阵](CAPABILITY-MATRIX.md)
+- **适用范围**：Campus Shopping 生成式 UI 全栈重建计划（完整 13 阶段：`Phase 00` — `Phase 12`）
+- **关联权威规则**：[AGENTS.md](../../../AGENTS.md) · [ADR 决策集](../decisions.md) · [目标架构 ADR](phase-00/11-target-architecture-adr.md) · [13 阶段路线图](phase-00/14-phase-roadmap.md) · [架构能力追踪矩阵](CAPABILITY-MATRIX.md)
 
 ---
 
@@ -61,3 +61,28 @@ flowchart LR
 - 无隔离的主线程 `new Function` / `eval` 客户端动态执行
 
 任何偏离上述冻结架构的替代提案，必须单独撰写替代方案报告、量化列出全部能力损失并提交项目负责人显式裁决，**严禁在实现 PR 中静默偏移**。
+
+---
+
+## 4. 不可压缩的 13 阶段治理路线与默认引擎切换禁令（R1-08 硬约束）
+
+本计划严格遵循以下 **13 阶段正式治理路线**，未经项目负责人书面批准，**严禁压缩、合并阶段或擅自提前切流**：
+
+- **Phase 00**：架构冻结与历史审计
+- **Phase 01**：Markdown + JSX + JavaScript 混合回答语言规范
+- **Phase 02**：服务端增量编译器
+- **Phase 03**：隔离 JavaScript Runtime
+- **Phase 04**：自定义 Reconciler 与状态保持
+- **Phase 05**：原子组件与视觉设计系统
+- **Phase 06**：端到端流式生成与提前交互
+- **Phase 07**：OpenAI 真实模型生成验证
+- **Phase 08**：动态工具与隔离 HTML 扩展
+- **Phase 09**：正式校园业务集成
+- **Phase 10**：模型界面决策与视觉质量
+- **Phase 11**：性能、安全、弱网及故障恢复
+- **Phase 12**：综合独立验收和最终对标
+
+**默认引擎切换与兼容路径保留铁律**：
+- 严禁在 `Phase 05` 或任何未完成 `Phase 12` 全量综合独立验收的阶段将新引擎切换为正式默认引擎；
+- 严禁提前删除现有 OpenUI Lang（`@openuidev/*`）或 React 历史兼容路径；
+- 任何线上默认引擎切流、特性开关翻转或旧引擎退役，必须在 `Phase 12` 综合独立验收全部通过后获得项目负责人显式批准。

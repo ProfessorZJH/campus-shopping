@@ -1,19 +1,20 @@
-# PR 验收模板 · Intelligent UI Reconstruction（Phase 01+ 通用）
+# PR 验收模板 · Intelligent UI Reconstruction（Phase 01 — Phase 12 通用）
 
 > 复制本模板补充至仓库标准 `.github/pull_request_template.md` 各节或作为阶段架构审查附件。
 
 ## 1. 阶段定位与影响的能力矩阵 ID
 
-- **所属阶段**：`Phase XX — <阶段名称>`
+- **所属阶段**：`Phase XX — <阶段名称>`（必须对应 13 阶段正式路线 `Phase 00` — `Phase 12` 之一）
 - **基线分支 / 前置 Commit**：`<base-sha>`
+- **实验验证层级覆盖**：`L0 / L1 / L2 / L3 / L4`（明确说明未覆盖层级，严禁以低层级结果冒充高层级验收）
 - **本 PR 变更的架构能力 ID（必填，对照 `CAPABILITY-MATRIX.json`）**：
 
 | 能力 ID | 能力名称 | 变更前状态 | 变更后状态 | 关键源码路径 | 可执行验证命令 |
 |---|---|---|---|---|---|
 | `IUI-ARCH-XXX` | 待填写 | `NOT_STARTED` / `PARTIAL` / ... | `IMPLEMENTED` / `VERIFIED` / ... | `path/to/file` | `command` |
 
-- **架构偏移声明**：
-  - [ ] 本 PR **未删除** `ARCHITECTURE-CHARTER.md` 冻结的任何核心能力，未引入固定业务微工具替代通用程序能力，未降低既有 Oracle 验收强度。
+- **架构偏移与 13 阶段治理声明**：
+  - [ ] 本 PR **未删除** `ARCHITECTURE-CHARTER.md` 冻结的任何核心能力，未压缩 `Phase 00`–`Phase 12` 正式路线，未在 `Phase 12` 全量验收并获批前切换默认引擎或删除 OpenUI / React 历史兼容路径，未降低既有 Oracle 验收强度。
   - [ ] （若勾选此项必须暂停合并并进入显式架构审查）本 PR 提议调整已冻结技术路线，详见独立替代方案评估文档：`<link>`。
 
 ## 2. 复杂度与流式增量实测（适用于编译器 / 解析器 / Reconciler / 传输变更）

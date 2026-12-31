@@ -216,7 +216,7 @@ flowchart LR
 
 ### 11. HTML 特殊扩展设计（`[Cat-A]` + `[Cat-D]`）
 - **定位**：95% 以上导购、对比、图表、计算器与表单任务由第 7 节原子组件 + QuickJS 完成；仅针对原子组件无法表达的特殊自由 Canvas/物理光学模拟/富交互画布保留 `<IsolatedHtmlFrame>` 逃生舱。
-- **硬性隔离条件（Phase 04 验证通过前不得启用）**：
+- **硬性隔离条件（Phase 08 完整红队验证通过前不得启用）**：
   1. `sandbox="allow-scripts"`（**严禁添加 `allow-same-origin`、`allow-top-navigation`、`allow-popups`、`allow-forms`**），强制浏览器赋予独立不透明 `null` origin，物理阻断访问宿主 `document.cookie`、`localStorage` 与同源 API；
   2. 编译器在 `srcdoc` 头部强制注入不可绕过的 `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;">`，100% 阻断外联网络请求与数据外带；
   3. 宿主仅通过结构化 `postMessage` 单向投递脱敏只读业务快照，并对回传的尺寸消息做数值范围钳制（`height: 80px..720px`）与心跳超时销毁。
@@ -235,19 +235,21 @@ flowchart LR
 ### 14. 模型适配、提示词和评测体系（`[Cat-A]` + `[Cat-C]` + `[Cat-D]`）
 - **能力分层认知**：明确区分基础模型通用编码能力、本仓 MDX-like 协议提示词与少样本示例、服务端静态诊断自愈，绝不假设调用公开 OpenAI API 即可自动获得 ChatGPT 内部闭源专项后训练权重（`[Cat-A]` / `[UNKNOWN]`）。
 - **提示词准则**：吸收 PR `#171` 在实模实验中验证成功的**反过度设计负向示范**（问候、政策、单品直买输出纯 Markdown，零 UI 块）与高信息密度布局指南，同时移除所有为单一题目定制硬编码模板的做法。
-- **门禁化评测**：保留 Phase 00 建立的 **6 陷阱负向验证行为 Oracle（`test_oracle_negative.py`）** 与 30+ 题多输入因果浏览器基准作为每个后续阶段的硬门禁；同步修复 Java `AiEnginePort.java:1086` `diagnostics = null` 丢失问题，确保真实 `upstreamResponseModel` 与降级次数 100% 可审计。
+- **门禁化评测**：保留 Phase 00 R1 升级后的 **16 项负向陷阱（含外部 E01/H03 反例直穿真实入口）+ 2 项正向对照行为 Oracle（`test_oracle_negative.py`）**、三阶段离线可复现流水线与 L0–L4 分层实验基准作为后续 12 个阶段的硬门禁；同步在 **Phase 09** 修复 Java `AiEnginePort.java:1086` `diagnostics = null` 丢失问题，确保真实 `upstreamResponseModel` 与降级次数 100% 可审计。
 
-### 15. 旧引擎、当前 OpenUI 与未来新引擎的迁移关系（`[Cat-D]`）
+### 15. 旧引擎、当前 OpenUI 与未来新引擎的 13 阶段迁移关系（R1-08，`[Cat-D]`）
 - **Phase 00（当前）**：不触碰任何正式运行代码；当前 `main` OpenUI 路径保持 100% 原样运行，PR `#171` 保持开放不动。
-- **Phase 01–04（并行隔离建设）**：新引擎在独立模块命名空间（如 `packages/iui-core` / `frontend/src/genui/v5-native`）内按阶段建设并通过单阶段独立 PR 审查，通过受控特性开关与当前正式 OpenUI 路径物理隔离，支持同条件 A/B 对照。
-- **Phase 05（全量验收切流与退役）**：仅当新引擎在全部 `IUI-ARCH-001..016` 门禁、真实模型多轮评测及性能压力测试上全面超越当前 OpenUI 基线并经独立审查批准后，才将默认流量切至新引擎，随后按计划退役 `@openuidev/*` 与 React 19 双框架依赖。
+- **Phase 01–04（核心语言、编译器、沙箱与 Reconciler 隔离建设）**：依次独立完成 MDX-like 语言规范（Phase 01）、服务端增量编译器（Phase 02）、隔离 JS Runtime（Phase 03）、自定义 Reconciler 与状态保持（Phase 04），全程位于独立命名空间内，零修改线上默认路径。
+- **Phase 05（原子组件与视觉设计系统）**：完成纯 Vue 3 原生零属性默认原子组件系统与 7 套皮肤适配；**严禁在本阶段切换默认引擎，严禁提前删除 OpenUI / React 历史兼容路径**。
+- **Phase 06–11（端到端流式、真实模型、动态工具/隔离 HTML、校园 L4 业务集成、决策审美与性能安全压测）**：在受控特性开关与隔离环境下逐阶段完成端到端流式提前交互（Phase 06）、OpenAI 真实模型验证（Phase 07）、异步资源与隔离 HTML 扩展（Phase 08）、正式校园业务 L4 集成（Phase 09）、模型界面决策与视觉质量（Phase 10）及弱网/安全/故障恢复压测（Phase 11）。
+- **Phase 12（综合独立验收和最终对标）**：仅在 Phase 12 完成全新盲测集上的综合独立验收、全部 `IUI-ARCH-001..016` 达到 `VERIFIED` 并获得项目负责人显式书面批准后，方可决策生产默认切流及后续 OpenUI / React 兼容路径退役。
 
-### 16. 已冻结技术决策 vs 需下一阶段继续实验的决策清单（`[Cat-D]`）
+### 16. 已冻结技术决策 vs 需后续阶段继续实验的决策清单（`[Cat-D]`）
 
 | 类别 | 具体技术项 | 当前判定状态 |
 | :--- | :--- | :--- |
-| **已冻结确定决策** | 1. OpenAI 三层架构（Server Compiler -> Isolated Client Runtime -> Platform-native Renderer）<br/>2. MDX-like 多块自由穿插语言（Markdown + `:::js` + JSX）<br/>3. QuickJS-NG WASM + 双通道独立 Web Worker 隔离执行<br/>4. 5 元组 `StateIdentity` + `MessageCausalQueue` + 层次化 `(ParentScope, LocalKey)` Reconciler<br/>5. 纯 Vue 3 原生零属性默认原子组件系统（最终移除 React 19 双栈）<br/>6. Java/MySQL 唯一交易写权威、`drf-sig-v3` 签名与确定性锁序实时复验<br/>7. 负向自检多输入因果行为 Oracle 验收制度 | **FROZEN（已冻结）** |
-| **需 Phase 01/02 实验敲定** | 1. 游标式增量编译器在 Python 流进程内以原生扩展/子模块实现 vs 嵌入式轻量编译协程的进程部署形态（目标：零跨容器 HTTP 延迟且单帧 $<1.5\text{ms}$）<br/>2. QuickJS CPU 中断预算采用纯墙钟时间片 vs 指令计数器的跨平台稳定性对比<br/>3. 模型重编译改变顶层 `useState` 变量名时的位置+类型混合槽位迁移启发式准确率 | **EXPERIMENT_IN_PHASE_01_02** |
+| **已冻结确定决策** | 1. OpenAI 三层架构（Server Compiler -> Isolated Client Runtime -> Platform-native Renderer）<br/>2. MDX-like 多块自由穿插语言（Markdown + `:::js` + JSX）<br/>3. QuickJS-NG WASM + 双通道独立 Web Worker 隔离执行<br/>4. 5 元组 `StateIdentity` + `MessageCausalQueue` + 层次化 `(ParentScope, LocalKey)` Reconciler<br/>5. 纯 Vue 3 原生零属性默认原子组件系统（OpenUI/React 兼容路径须保留至 Phase 12 验收获批后）<br/>6. Java/MySQL 唯一交易写权威、`drf-sig-v3` 签名与确定性锁序实时复验<br/>7. 13 阶段不可压缩治理路线与统一严格行为 Oracle 验收制度 | **FROZEN（已冻结）** |
+| **需 Phase 02/03/04 实验敲定** | 1. 游标式增量编译器在 Python 流进程内以原生扩展/子模块实现 vs 嵌入式轻量编译协程的进程部署形态（Phase 02，目标：零跨容器 HTTP 延迟且单帧 $<1.5\text{ms}$）<br/>2. QuickJS CPU 中断预算采用纯墙钟时间片 vs 指令计数器的跨平台稳定性对比（Phase 03）<br/>3. 模型重编译改变顶层 `useState` 变量名时的位置+类型混合槽位迁移启发式准确率（Phase 04） | **EXPERIMENT_IN_PHASE_02_TO_04** |
 
 ### 17. 未解决的 P0 / P1 / P2 风险总览
 全部未解决风险已按严重度、源码位置、触发条件、实际/预期行为、复现步骤与目标处置阶段完整登记于 `[13-risk-register.md](13-risk-register.md)`（共 5 项 **P0**、6 项 **P1**、4 项 **P2**）。

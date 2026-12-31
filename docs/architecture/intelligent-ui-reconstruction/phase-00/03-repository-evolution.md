@@ -14,7 +14,7 @@
    - `#161`（`e8d8f772`，**Baseline A**）引入 OpenUI Lang + `@openuidev/react-ui` React 19 Island，但受环境变量 `IUI_ENGINE=openui`（`ai-service/app/intelligent_ui.py:202-203`）门控，且 `compose.yml` 默认未设置该变量；`genui-engine/` 全部 114 个文件仍完整保留。
    - 物理删除全部 114 个 `genui-engine/` 文件与 38 个 `frontend/src/genui/iui/{renderer,sharedClient}*` 文件发生在下一个合入的 **`PR #163`（`5b53227a`）**。
 3. **多轮剧烈摇摆的根本工程原因**（`[Cat-D]`）：
-   - 旧引擎（`#152–#158`）虽建立了正确的三层方向（Compiler -> QuickJS WASM Worker -> Native Vue Renderer），但正式商城宿主 `IntelligentUiBlock.vue` **漏接了 `reference/` 中已实现的 `MessageCausalQueue`、`eventBinding.ts` 与 `BlockDeltaAssembler`**，且 `scanner.ts` 在活跃根标签内退化为 $O(N^3)$ 重复扫描，导致真实流式延迟与交互丢事件；
+   - 旧引擎（`#152–#158`）虽建立了正确的三层方向（Compiler -> QuickJS WASM Worker -> Native Vue Renderer），但正式商城宿主 `IntelligentUiBlock.vue` **漏接了 `reference/` 中已实现的 `MessageCausalQueue`、`eventBinding.ts` 与 `BlockDeltaAssembler`**，且 `scanner.ts:498-509` 在活跃未闭合根标签内经三重循环与操作计数实证呈 $\Theta(N^3/(B\cdot c))$ 重复扫描，导致真实流式延迟与交互丢事件；
    - `#161–#170` 为快速止血切换至第三方 `@openuidev/react-lang` DSL（OpenUI Lang），消除了 `:4192` 容器跨进程开销与 Worker 版本竞态，却**牺牲了模型自主编写 JavaScript 交互程序的能力（`C01` 比例分配、`C03` 撤销重做不可表达）**，并引入 Vue 3 + React 19 双框架耦合；
    - `#171`（**Baseline C**）重新开放 OpenUI 原子组件并修复了 `CartBridgeContext` 全树重渲染（解锁 `C02`、`C04`、`H03`），但仍受限于 OpenUI Lang 无函数/循环/闭包语法天花板、单块 `SingleStreamInterleavedSplitter` 状态机，以及 `Guide.vue` `event: done` 卸载重挂载清空流中用户编辑等结构性缺陷。
 
@@ -91,20 +91,25 @@ flowchart LR
     P00["Phase 00 实验基线 (本阶段)<br/>- 30题确定性基准 + 负向检验行为 Oracle<br/>- IUI-ARCH-001..016 防偏移矩阵"]
   end
 
-  subgraph Rebuild["Phase 01–05 核心重建轨道 (严禁跳步实施)"]
-    PH1["Phase 01: 语言规范与真增量编译器<br/>MDX-like 多块自由穿插 + 游标式 O(Δn) 编译 + 增量补丁传输"]
-    PH2["Phase 02: QuickJS-NG WASM 隔离运行时加固<br/>句柄安全释放 + 超时检查点回滚 + 因果队列正式接线"]
-    PH3["Phase 03: 层次作用域 Reconciler 与 Vue 3 原生设计系统<br/>O(1) 节点索引 + 父作用域 Key 隔离 + 焦点/滚动保持 + 零 React 双栈依赖"]
-    PH4["Phase 04: 权威商品绑定、异步资源与受控 HTML 沙箱扩展<br/>提前异步调度 + 零权限双层隔离 iframe + 实时库存/价格重验"]
-    PH5["Phase 05: 全量端到端切换、灰度对照与 OpenUI 退役评估<br/>通过全部 IUI-ARCH-001..016 门禁后正式切流"]
+  subgraph Rebuild["Phase 01–12 官方 13 阶段重建轨道 (严禁压缩阶段或提前切流)"]
+    PH1["Phase 01: Markdown + JSX + JS<br/>混合回答语言规范"]
+    PH2["Phase 02: 服务端游标式<br/>O(Δn) 增量编译器"]
+    PH3["Phase 03: QuickJS-NG WASM<br/>隔离 JS Runtime 加固"]
+    PH4["Phase 04: 层次作用域自定义<br/>Reconciler 与状态保持"]
+    PH5["Phase 05: 原子组件与视觉设计系统<br/>(严禁本阶段切流或删除 OpenUI)"]
+    PH6["Phase 06: 端到端流式生成与提前交互<br/>(零重挂载消息生命周期)"]
+    PH7["Phase 07–08: 真实模型生成验证<br/>+ 动态工具与隔离 HTML 扩展"]
+    PH9["Phase 09–11: 正式校园业务集成<br/>+ 审美决策 + 性能安全故障恢复"]
+    PH12["Phase 12: 综合独立验收与最终对标<br/>(验收通过获批后方可评估切流与退役)"]
   end
 
-  A1 --> PH1
   A1 --> PH2
   A1 --> PH3
-  BC1 --> PH4
+  A1 --> PH4
+  A1 --> PH5
+  BC1 --> PH9
   P00 --> PH1
-  PH1 --> PH2 --> PH3 --> PH4 --> PH5
+  PH1 --> PH2 --> PH3 --> PH4 --> PH5 --> PH6 --> PH7 --> PH9 --> PH12
 ```
 
 ---
