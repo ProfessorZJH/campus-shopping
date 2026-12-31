@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-shopping.local/schemas/iui/v1.0/component.schema.json",
+  "title": "IUI Language Specification v1.0 — Platform-Agnostic Component Contract Schema",
+  "description": "Defines platform-neutral atomic component contracts (zero Vue/React/DOM coupling). Visual props have strong defaults; commerce-critical props have no fabricated defaults.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "specVersion", "disallowedUniversalProps", "components"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "specVersion": { "const": "1.0.0" },
+    "disallowedUniversalProps": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "components": {
+      "type": "array",
+      "minItems": 14,
+      "items": { "$ref": "#/$defs/ComponentContract" }
+    }
+  },
+  "$defs": {
+    "PropDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "valueType", "required", "hasDefault", "isBusinessCritical"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][A-Za-z0-9-]*$" },
+        "valueType": {
+          "type": "string",
+          "enum": [
+            "string",
+            "number",
+            "boolean",
+            "enum",
+            "array",
+            "object",
+            "state_signal",
+            "resource_handle",
+            "any_json"
+          ]
+        },
+        "enumValues": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "required": { "type": "boolean" },
+        "hasDefault": { "type": "boolean" },
+        "defaultValue": {},
+        "isBusinessCritical": { "type": "boolean" },
+        "description": { "type": "string" }
+      }
+    },
+    "EventDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "payloadType", "deliveryMode"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^on[A-Z][A-Za-z0-9]*$" },
+        "payloadType": { "type": "string", "minLength": 1 },
+        "deliveryMode": {
+          "type": "string",
+          "enum": ["continuous_coalesceable", "discrete_barrier"]
+        },
+        "description": { "type": "string" }
+      }
+    },
+    "SlotDef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "required", "allowedChildTypes"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "allowedChildTypes": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "ComponentContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "category",
+        "enabledInV1",
+        "isCommerceAction",
+        "props",
+        "requiredProps",
+        "optionalProps",
+        "events",
+        "childrenPolicy",
+        "namedSlots",
+        "valueBinding",
+        "stateBinding",
+        "supportsKey",
+        "accessibility",
+        "resourceBindings",
+        "errorHandling",
+        "capabilityRequirements"
+      ],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*$" },
+        "category": {
+          "type": "string",
+          "enum": [
+            "typography",
+            "layout",
+            "input",
+            "data_display",
+            "visualization",
+            "vector_graphics",
+            "async_resource",
+            "commerce_authority",
+            "isolated_extension"
+          ]
+        },
+        "enabledInV1": { "type": "boolean" },
+        "isCommerceAction": { "type": "boolean" },
+        "props": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/PropDef" }
+        },
+        "requiredProps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "optionalProps": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "events": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/EventDef" }
+        },
+        "childrenPolicy": {
+          "type": "string",
+          "enum": ["none", "text_only", "elements_only", "mixed", "svg_children_only"]
+        },
+        "namedSlots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SlotDef" }
+        },
+        "valueBinding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["supported", "propName", "eventName"],
+          "properties": {
+            "supported": { "type": "boolean" },
+            "propName": { "type": ["string", "null"] },
+            "eventName": { "type": ["string", "null"] }
+          }
+        },
+        "stateBinding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["supportsBindProp", "bindValueType"],
+          "properties": {
+            "supportsBindProp": { "type": "boolean" },
+            "bindValueType": { "type": ["string", "null"] }
+          }
+        },
+        "supportsKey": { "type": "boolean" },
+        "accessibility": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["defaultRole", "labelSource", "keyboardNavigable"],
+          "properties": {
+            "defaultRole": { "type": "string", "minLength": 1 },
+            "labelSource": { "type": "string", "minLength": 1 },
+            "keyboardNavigable": { "type": "boolean" }
+          }
+        },
+        "resourceBindings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "errorHandling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fallbackMode", "preservesSiblingState"],
+          "properties": {
+            "fallbackMode": {
+              "type": "string",
+              "enum": ["inline_error_boundary", "skeleton_placeholder", "omit_with_diagnostic", "reject_block"]
+            },
+            "preservesSiblingState": { "type": "boolean" }
+          }
+        },
+        "capabilityRequirements": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-shopping.local/schemas/iui/v1.0/corpus-case.schema.json",
+  "title": "IUI Language Specification v1.0 — Conformance Corpus Case Schema",
+  "description": "Schema for Phase 01 language conformance corpus entries (valid_complete, invalid_complete, streaming_prefix).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "category",
+    "coverageTags",
+    "description",
+    "input",
+    "expectedStatus",
+    "expectedDiagnostics",
+    "expectedAstAssertions",
+    "expectedSourceSpans",
+    "expectedCommitBoundary",
+    "expectedRecovery",
+    "specVersion"
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^IUI-C[0-9]{3}$" },
+    "category": {
+      "type": "string",
+      "enum": ["valid_complete", "invalid_complete", "streaming_prefix"]
+    },
+    "coverageTags": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "description": { "type": "string", "minLength": 6 },
+    "input": { "type": "string" },
+    "streamTermination": {
+      "type": "string",
+      "enum": [
+        "STREAMING",
+        "EOF_NORMAL",
+        "EOF_TRUNCATED_TOKEN_LIMIT",
+        "EOF_ABORTED_NETWORK"
+      ]
+    },
+    "resourceLimitsOverride": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxDocumentBytes": { "type": "integer", "minimum": 16 },
+        "maxJsxDepth": { "type": "integer", "minimum": 1 },
+        "maxAstNodes": { "type": "integer", "minimum": 1 },
+        "maxTopLevelBlocks": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "expectedStatus": {
+      "type": "string",
+      "enum": ["PENDING", "PREVIEWABLE", "COMMITTED", "RECOVERABLE", "REJECTED"]
+    },
+    "expectedDiagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "severity"],
+        "properties": {
+          "code": { "type": "string", "pattern": "^IUI-[IWE][0-9]{3}$" },
+          "severity": { "type": "string", "enum": ["info", "warning", "error"] },
+          "recoverable": { "type": "boolean" },
+          "minCount": { "type": "integer", "minimum": 1 }
+        }
+      }
+    },
+    "expectedAstAssertions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "topLevelTypes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "uiBlockCount": { "type": "integer", "minimum": 0 },
+        "jsBlockCount": { "type": "integer", "minimum": 0 },
+        "markdownCount": { "type": "integer", "minimum": 0 },
+        "stateNames": { "type": "array", "items": { "type": "string" } },
+        "derivedNames": { "type": "array", "items": { "type": "string" } },
+        "resourceKinds": { "type": "array", "items": { "type": "string" } },
+        "componentNames": { "type": "array", "items": { "type": "string" } },
+        "allJsExecutionEligibility": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["NOT_APPLICABLE", "DEFERRED_INCOMPLETE", "ELIGIBLE", "BLOCKED_INVALID"]
+          }
+        },
+        "hasSyntheticAutoClose": { "type": "boolean" },
+        "distinctBlockScopeCount": { "type": "integer", "minimum": 0 },
+        "documentScopeSymbols": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "expectedSourceSpans": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["totalBytes"],
+      "properties": {
+        "totalBytes": { "type": "integer", "minimum": 0 },
+        "firstNodeStartByte": { "type": "integer", "minimum": 0 },
+        "lastNodeEndByte": { "type": "integer", "minimum": 0 },
+        "hasBom": { "type": "boolean" },
+        "lineEndingStyle": {
+          "type": "string",
+          "enum": ["none", "lf", "crlf", "mixed"]
+        }
+      }
+    },
+    "expectedCommitBoundary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minCommittedNodes", "pendingTailKind"],
+      "properties": {
+        "minCommittedNodes": { "type": "integer", "minimum": 0 },
+        "maxCommittedNodes": { "type": "integer", "minimum": 0 },
+        "pendingTailKind": { "type": "string" }
+      }
+    },
+    "expectedRecovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "none",
+            "streaming_preview",
+            "local_block_isolation",
+            "escape_raw_html",
+            "whole_document_reject"
+          ]
+        },
+        "preservedCommittedBlocksMin": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "prefix": { "type": "string" },
+    "continuation": { "type": "string" },
+    "intermediateExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "pendingTailKind", "jsExecutionForbidden"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "PREVIEWABLE", "COMMITTED", "RECOVERABLE", "REJECTED"]
+        },
+        "pendingTailKind": { "type": "string" },
+        "jsExecutionForbidden": { "type": "boolean" },
+        "hasSyntheticAutoClose": { "type": "boolean" },
+        "minCommittedNodes": { "type": "integer", "minimum": 0 },
+        "diagnosticCodes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "finalExpectation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "pendingTailKind"],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "PREVIEWABLE", "COMMITTED", "RECOVERABLE", "REJECTED"]
+        },
+        "pendingTailKind": { "type": "string" },
+        "hasSyntheticAutoClose": { "type": "boolean" },
+        "identityPreservedForPreviewedNodes": { "type": "boolean" },
+        "uiBlockCount": { "type": "integer", "minimum": 0 },
+        "jsBlockCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "specVersion": { "const": "1.0.0" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "category": { "const": "streaming_prefix" } } },
+      "then": {
+        "required": [
+          "prefix",
+          "continuation",
+          "intermediateExpectation",
+          "finalExpectation"
+        ]
+      }
+    }
+  ]
+}
