@@ -12,12 +12,12 @@
 
 ---
 
-## 2. 当前主线（Baseline B `780e390a`）能力状态总表（R1 逐条重审结果）
+## 2. 当前能力状态总表（Phase 01 更新：仅更新 `IUI-ARCH-001` / `IUI-ARCH-002` 语言规范交付证据，线上生产代码零改动）
 
-| 能力 ID | 核心架构能力 | 依据类别 | 当前主线状态 (`main`) | Baseline A (`e8d8f772`) 实测 | Baseline B (`780e390a`) 实测 | Baseline C (`db568d0a`) 实测 | 目标解决阶段（13 阶段） |
+| 能力 ID | 核心架构能力 | 依据类别 | 当前状态（含 Phase 01 进展） | Baseline A (`e8d8f772`) 实测 | Baseline B (`780e390a`) 实测 | Baseline C (`db568d0a`) 实测 | 目标解决阶段（13 阶段） |
 | :--- | :--- | :---: | :---: | :--- | :--- | :--- | :---: |
-| **`IUI-ARCH-001`** | Markdown/JSX/JavaScript 混合自由穿插回答 | `Cat-A + Cat-B` | `FAILED` | Python 截断为单块 (`B01-B04` FAIL) | 单块 OpenUI DSL (`B01-B04` FAIL) | 单块 OpenUI DSL (`B01-B04` FAIL) | Phase 01 / Phase 06 |
-| **`IUI-ARCH-002`** | 模型自主编写受控交互程序 | `Cat-A` | `FAILED` | QuickJS 通过真实 3 滑块 `C01` 及 `C02-C04/H03` | 4 固定微工具（当前实现不可用） | L1 通过 `C02/C04/H03`；3 滑块 `C01` 和破坏为 `230`、`C03` 不可用 | Phase 01 / 03 / 07 |
+| **`IUI-ARCH-001`** | Markdown/JSX/JavaScript 混合自由穿插回答 | `Cat-A + Cat-B` | `PARTIAL` *(Phase 01 语言规范 `iui-lang/1.0` 已冻结并离线验证；生产编译器与线上多块实现待 Phase 02/06)* | Python 截断为单块 (`B01-B04` FAIL) | 单块 OpenUI DSL (`B01-B04` FAIL) | 单块 OpenUI DSL (`B01-B04` FAIL) | Phase 01 (Spec) / Phase 02 / Phase 06 |
+| **`IUI-ARCH-002`** | 模型自主编写受控交互程序 | `Cat-A` | `PARTIAL` *(Phase 01 受控 ES2022 子集与静态安全规范已冻结并离线验证；JS 沙箱 Runtime 尚未实现，待 Phase 03/07)* | QuickJS 通过真实 3 滑块 `C01` 及 `C02-C04/H03` | 4 固定微工具（当前实现不可用） | L1 通过 `C02/C04/H03`；3 滑块 `C01` 和破坏为 `230`、`C03` 不可用 | Phase 01 (Spec) / Phase 03 / Phase 07 |
 | **`IUI-ARCH-003`** | 服务端真增量编译（无换行阻塞、亚二次方） | `Cat-A + Cat-B` | `FAILED` | 活跃根块实证 $\Theta(N^3/(B\cdot c))$（64KB 触及 12s 安全中止） | Python `\n` 阻塞 + $O(N^2)$ `1679x` 拼接 | 同 B（流式仍为 $O(N^2)$） | Phase 02 / Phase 11 |
 | **`IUI-ARCH-004`** | 不完整语法渐进式展示与真实首帧判定 | `Cat-A` | `PARTIAL` | JSX 自动闭合可用，`>` 深度扫描有瑕疵 | `P00-03` 首帧三重误判 + 多行终帧截断 | 修复多行截断，`P00-03` 三重误判仍在 | Phase 02 |
 | **`IUI-ARCH-005`** | 客户端隔离 JavaScript Runtime | `Cat-A + Cat-B` | `NOT_STARTED` | QuickJS WASM Worker（超时永久墓碑化） | 无 JS VM（主线程 React 求值 DSL） | 无 JS VM；Sample `#67`（250 层 `Box`）触及 20s `BROWSER_TIMEOUT` | Phase 03 / Phase 11 |
