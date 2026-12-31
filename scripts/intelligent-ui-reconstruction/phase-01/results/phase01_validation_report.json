@@ -1,0 +1,47 @@
+{
+  "specVersion": "1.0.0",
+  "phase": "Phase 01 — Markdown + JSX + JavaScript Mixed Response Language Specification",
+  "offlineOnly": true,
+  "executesModelJs": false,
+  "allPassed": true,
+  "steps": [
+    {
+      "name": "node_reference_validator",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "python_cross_language_verifier",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "mutation_test_suite_22",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
+      "name": "capability_matrix_13phase_gate",
+      "exitCode": 0,
+      "passed": true
+    }
+  ],
+  "summary": {
+    "examplesPassed": "12/12",
+    "exampleChunkVariantsChecked": 60,
+    "goldenPrefixStepsPassed": "14/14",
+    "corpusValidComplete": 63,
+    "corpusInvalidComplete": 33,
+    "corpusStreamingPrefix": 30,
+    "corpusPassedBaseCases": "126/126",
+    "corpusChunkVariantsChecked": 630,
+    "chunkInvarianceFailures": 0,
+    "pythonIndependentAstsValidated": 168,
+    "pythonCoverageTags": "34/34",
+    "pythonDeduplicationStructuralDups": 0,
+    "ebnfProductions": 112,
+    "ebnfValid": true,
+    "mutationTestsKilled": "22/22"
+  },
+  "failedStepDetails": []
+}

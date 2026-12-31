@@ -1,0 +1,894 @@
+{
+  "specVersion": "1.0.0",
+  "validatorRuntime": "node v22.16.0",
+  "schemaValidation": {
+    "componentRegistry": {
+      "valid": true,
+      "componentCount": 29,
+      "errors": []
+    }
+  },
+  "examplesValidation": {
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "chunkVariantsChecked": 60,
+    "details": [
+      {
+        "id": "EX01",
+        "title": "纯文本校园超市营业时间问答（克制原则：零无意义 UI）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown"
+          ],
+          "uiBlockCount": 0,
+          "jsBlockCount": 0,
+          "markdownCount": 1,
+          "stateNames": [],
+          "derivedNames": [],
+          "resourceKinds": [],
+          "componentNames": [],
+          "allJsExecutionEligibility": [],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 0,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 275,
+          "committedNodeIds": [
+            "doc/md:0"
+          ],
+          "pendingTailStartByte": 275,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX02",
+        "title": "两个 UI Block 中间穿插 Markdown（彻底根治 P00-01）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement",
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement",
+            "Markdown"
+          ],
+          "uiBlockCount": 2,
+          "jsBlockCount": 2,
+          "markdownCount": 3,
+          "stateNames": [
+            "bottles",
+            "selectedPack"
+          ],
+          "derivedNames": [
+            "waterCost",
+            "packPrice"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Slider",
+            "Metric",
+            "Select"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE",
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 2,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 1125,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2",
+            "doc/md:3",
+            "block:ui-2/js:4",
+            "block:ui-2/Card:5",
+            "doc/md:6"
+          ],
+          "pendingTailStartByte": 1125,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX03",
+        "title": "三个滑块固定总预算 200 元锁定按比例重分配（完整 C01 算法）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement"
+          ],
+          "uiBlockCount": 1,
+          "jsBlockCount": 1,
+          "markdownCount": 1,
+          "stateNames": [
+            "values",
+            "locks"
+          ],
+          "derivedNames": [
+            "sumBudget"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Row",
+            "Metric",
+            "Badge",
+            "Slider",
+            "Checkbox"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 1,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 2237,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2"
+          ],
+          "pendingTailStartByte": 2237,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX04",
+        "title": "支持增删改、撤销、重做的动态购物方案编辑器（完整 C03 算法）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement"
+          ],
+          "uiBlockCount": 1,
+          "jsBlockCount": 1,
+          "markdownCount": 1,
+          "stateNames": [
+            "items",
+            "past",
+            "future",
+            "draftName",
+            "draftPrice",
+            "nextSeq"
+          ],
+          "derivedNames": [
+            "totalAmount",
+            "canUndo",
+            "canRedo"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Row",
+            "Metric",
+            "Button",
+            "Input",
+            "Divider",
+            "Text"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 1,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 3119,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2"
+          ],
+          "pendingTailStartByte": 3119,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX05",
+        "title": "满减、折扣封顶与运费门槛非线性模拟器（完整 H03 算法）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement"
+          ],
+          "uiBlockCount": 1,
+          "jsBlockCount": 1,
+          "markdownCount": 1,
+          "stateNames": [
+            "subtotal"
+          ],
+          "derivedNames": [
+            "planA",
+            "planB",
+            "bestPlan",
+            "chartSeries"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Slider",
+            "Row",
+            "Metric",
+            "Chart"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 1,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 1887,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2"
+          ],
+          "pendingTailStartByte": 1887,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX06",
+        "title": "价格与蛋白质多指标动态权重排名（完整 C04 算法）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement"
+          ],
+          "uiBlockCount": 1,
+          "jsBlockCount": 1,
+          "markdownCount": 1,
+          "stateNames": [
+            "priceWeight",
+            "proteinWeight"
+          ],
+          "derivedNames": [
+            "rankedRows"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Row",
+            "Slider",
+            "Table"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 1,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 1951,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2"
+          ],
+          "pendingTailStartByte": 1951,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX07",
+        "title": "动态增删重排商品并绑定只读权威快照与受控加购意图",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement"
+          ],
+          "uiBlockCount": 1,
+          "jsBlockCount": 1,
+          "markdownCount": 1,
+          "stateNames": [
+            "plan"
+          ],
+          "derivedNames": [
+            "itemCount"
+          ],
+          "resourceKinds": [
+            "catalog.snapshot",
+            "catalog.sku"
+          ],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Metric",
+            "Row",
+            "AuthoritativeItem",
+            "Button",
+            "CommerceIntentBar"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 1,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 2032,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2"
+          ],
+          "pendingTailStartByte": 2032,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 4,
+        "errors": []
+      },
+      {
+        "id": "EX08",
+        "title": "多个独立计算器使用相同变量名但状态严格隔离（完整 H02 场景）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement",
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement"
+          ],
+          "uiBlockCount": 2,
+          "jsBlockCount": 2,
+          "markdownCount": 2,
+          "stateNames": [
+            "count",
+            "factor",
+            "extraFee"
+          ],
+          "derivedNames": [
+            "total",
+            "perPerson"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Slider",
+            "Checkbox",
+            "Metric",
+            "Row"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE",
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 2,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 1521,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2",
+            "doc/md:3",
+            "block:ui-2/js:4",
+            "block:ui-2/Card:5"
+          ],
+          "pendingTailStartByte": 1521,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX09",
+        "title": "多个 UI Block 显式共享回答级状态（scope=\"document\"）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "JavaScriptBlock",
+            "Markdown",
+            "JSXElement",
+            "Markdown",
+            "JSXElement"
+          ],
+          "uiBlockCount": 2,
+          "jsBlockCount": 1,
+          "markdownCount": 2,
+          "stateNames": [
+            "sharedBudget",
+            "sharedSpent"
+          ],
+          "derivedNames": [
+            "sharedRemaining"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Slider",
+            "Row",
+            "Button",
+            "Metric"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 2,
+          "documentScopeSymbols": [
+            "sharedBudget",
+            "sharedSpent",
+            "sharedRemaining"
+          ]
+        },
+        "commitBoundary": {
+          "committedByteOffset": 1198,
+          "committedNodeIds": [
+            "doc/js:0",
+            "doc/md:1",
+            "block:ui-1/Card:2",
+            "doc/md:3",
+            "block:ui-2/Card:4"
+          ],
+          "pendingTailStartByte": 1198,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX10",
+        "title": "流式生成途中首个工具已可交互、第二个工具仍在生成（流式前缀演示）",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement",
+            "Markdown",
+            "JSXElement"
+          ],
+          "uiBlockCount": 2,
+          "jsBlockCount": 1,
+          "markdownCount": 2,
+          "stateNames": [
+            "qty"
+          ],
+          "derivedNames": [],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Row",
+            "Text",
+            "Button"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": true,
+          "distinctBlockScopeCount": 2,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 296,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2",
+            "doc/md:3"
+          ],
+          "pendingTailStartByte": 326,
+          "pendingTailKind": "JSX_UNCLOSED_ELEMENT"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX11",
+        "title": "Markdown 代码示例中包含 JSX 与 :::js 标记（严禁误识别为真实 UI）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown"
+          ],
+          "uiBlockCount": 0,
+          "jsBlockCount": 0,
+          "markdownCount": 1,
+          "stateNames": [],
+          "derivedNames": [],
+          "resourceKinds": [],
+          "componentNames": [],
+          "allJsExecutionEligibility": [],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 0,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 470,
+          "committedNodeIds": [
+            "doc/md:0"
+          ],
+          "pendingTailStartByte": 470,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      },
+      {
+        "id": "EX12",
+        "title": "非商城通用交互工具：物理抛物线弹道参数演示器（SVG + 实时物理计算）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "summary": {
+          "topLevelTypes": [
+            "Markdown",
+            "JavaScriptBlock",
+            "JSXElement"
+          ],
+          "uiBlockCount": 1,
+          "jsBlockCount": 1,
+          "markdownCount": 1,
+          "stateNames": [
+            "velocity",
+            "angleDeg",
+            "gravity"
+          ],
+          "derivedNames": [
+            "physics"
+          ],
+          "resourceKinds": [],
+          "componentNames": [
+            "Card",
+            "Stack",
+            "Row",
+            "Slider",
+            "Metric",
+            "Svg",
+            "Line",
+            "Polyline",
+            "Circle"
+          ],
+          "allJsExecutionEligibility": [
+            "ELIGIBLE"
+          ],
+          "hasSyntheticAutoClose": false,
+          "distinctBlockScopeCount": 1,
+          "documentScopeSymbols": []
+        },
+        "commitBoundary": {
+          "committedByteOffset": 2097,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2"
+          ],
+          "pendingTailStartByte": 2097,
+          "pendingTailKind": "NONE"
+        },
+        "resourcePrefetchCount": 0,
+        "errors": []
+      }
+    ]
+  },
+  "goldenPrefixesValidation": {
+    "totalSteps": 14,
+    "passedSteps": 14,
+    "failedSteps": 0,
+    "details": [
+      {
+        "progressionId": "STR-GOLD-01",
+        "step": 1,
+        "label": "Markdown 段落输入途中",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "NOT_APPLICABLE",
+        "commitBoundary": {
+          "committedByteOffset": 0,
+          "committedNodeIds": [],
+          "pendingTailStartByte": 15,
+          "pendingTailKind": "NONE"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-01",
+        "step": 2,
+        "label": "JS 块分隔符仅收到部分字符 (:::j)",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "NOT_APPLICABLE",
+        "commitBoundary": {
+          "committedByteOffset": 17,
+          "committedNodeIds": [
+            "doc/md:0"
+          ],
+          "pendingTailStartByte": 17,
+          "pendingTailKind": "DELIMITER_PREFIX"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-01",
+        "step": 3,
+        "label": "JS 逻辑块未闭合 — 严禁赋予执行资格",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "DEFERRED_INCOMPLETE",
+        "commitBoundary": {
+          "committedByteOffset": 17,
+          "committedNodeIds": [
+            "doc/md:0"
+          ],
+          "pendingTailStartByte": 17,
+          "pendingTailKind": "JS_UNCLOSED_BLOCK"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-01",
+        "step": 4,
+        "label": "JS 块闭合 + Card 标题属性未闭合（零伪造属性值）",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "DEFERRED_INCOMPLETE",
+        "commitBoundary": {
+          "committedByteOffset": 53,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1"
+          ],
+          "pendingTailStartByte": 60,
+          "pendingTailKind": "JSX_UNCLOSED_ATTR_STRING"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-01",
+        "step": 5,
+        "label": "Block 1 Slider 已闭合但外层 Card 尚未闭合（合成闭合保持同一 nodeId）",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "ELIGIBLE",
+        "commitBoundary": {
+          "committedByteOffset": 53,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1"
+          ],
+          "pendingTailStartByte": 54,
+          "pendingTailKind": "JSX_UNCLOSED_ELEMENT"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-01",
+        "step": 6,
+        "label": "Block 1 完整闭合（已可提前交互），Block 2 正在流式生成",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "ELIGIBLE",
+        "commitBoundary": {
+          "committedByteOffset": 169,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2",
+            "doc/md:3"
+          ],
+          "pendingTailStartByte": 193,
+          "pendingTailKind": "JSX_UNCLOSED_ELEMENT"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-01",
+        "step": 7,
+        "label": "完整文档正常结束（EOF_NORMAL）— Block 1 与 Block 2 全部 COMMITTED 且身份稳定",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "commitBoundary": {
+          "committedByteOffset": 229,
+          "committedNodeIds": [
+            "doc/md:0",
+            "block:ui-1/js:1",
+            "block:ui-1/Card:2",
+            "doc/md:3",
+            "block:ui-2/Card:4"
+          ],
+          "pendingTailStartByte": 229,
+          "pendingTailKind": "NONE"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-02",
+        "step": 1,
+        "label": "无换行未闭合 JS 块（严禁执行）",
+        "passed": true,
+        "status": "PENDING",
+        "executionEligibility": "DEFERRED_INCOMPLETE",
+        "commitBoundary": {
+          "committedByteOffset": 0,
+          "committedNodeIds": [],
+          "pendingTailStartByte": 0,
+          "pendingTailKind": "JS_UNCLOSED_BLOCK"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-02",
+        "step": 2,
+        "label": "无换行 JS 已闭合 + Button 事件表达式未闭合（暂缓执行）",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "DEFERRED_INCOMPLETE",
+        "commitBoundary": {
+          "committedByteOffset": 29,
+          "committedNodeIds": [
+            "block:ui-1/js:0"
+          ],
+          "pendingTailStartByte": 37,
+          "pendingTailKind": "JSX_UNCLOSED_EXPRESSION"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-02",
+        "step": 3,
+        "label": "无换行事件表达式已闭合 + 子表达式未闭合",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "executionEligibility": "DEFERRED_INCOMPLETE",
+        "commitBoundary": {
+          "committedByteOffset": 29,
+          "committedNodeIds": [
+            "block:ui-1/js:0"
+          ],
+          "pendingTailStartByte": 70,
+          "pendingTailKind": "JSX_UNCLOSED_EXPRESSION"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-02",
+        "step": 4,
+        "label": "无换行完整闭合（EOF_NORMAL）",
+        "passed": true,
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "commitBoundary": {
+          "committedByteOffset": 88,
+          "committedNodeIds": [
+            "block:ui-1/js:0",
+            "block:ui-1/Button:1"
+          ],
+          "pendingTailStartByte": 88,
+          "pendingTailKind": "NONE"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-03",
+        "step": 1,
+        "label": "仅收到 '预' 的前 2 字节 (E9 A2)，无 U+FFFD 乱码",
+        "passed": true,
+        "status": "PENDING",
+        "commitBoundary": {
+          "committedByteOffset": 0,
+          "committedNodeIds": [],
+          "pendingTailStartByte": 0,
+          "pendingTailKind": "UTF8_INCOMPLETE_SEQUENCE"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-03",
+        "step": 2,
+        "label": "'预算' 完成 + '🚀' 的前 2 字节 (F0 9F)",
+        "passed": true,
+        "status": "PREVIEWABLE",
+        "commitBoundary": {
+          "committedByteOffset": 0,
+          "committedNodeIds": [],
+          "pendingTailStartByte": 6,
+          "pendingTailKind": "UTF8_INCOMPLETE_SEQUENCE"
+        },
+        "errors": []
+      },
+      {
+        "progressionId": "STR-GOLD-03",
+        "step": 3,
+        "label": "完整 10 字节 '预算🚀' 正常结束",
+        "passed": true,
+        "status": "COMMITTED",
+        "commitBoundary": {
+          "committedByteOffset": 10,
+          "committedNodeIds": [
+            "doc/md:0"
+          ],
+          "pendingTailStartByte": 10,
+          "pendingTailKind": "NONE"
+        },
+        "errors": []
+      }
+    ]
+  },
+  "corpusValidation": {
+    "totalBaseCases": 126,
+    "validComplete": 63,
+    "invalidComplete": 33,
+    "streamingPrefix": 30,
+    "passedBaseCases": 126,
+    "failedBaseCases": 0,
+    "chunkVariantsChecked": 630,
+    "chunkInvarianceFailures": 0,
+    "astSchemaFailures": 0,
+    "spanInvariantFailures": 0,
+    "failures": []
+  },
+  "allPassed": true
+}

@@ -1,0 +1,17 @@
+{
+  "name": "campus-iui-phase01-spec-validator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline non-executing reference grammar recognizer, AST schema validator, and mutation test harness for IUI Language Specification v1.0 (Phase 01).",
+  "type": "module",
+  "scripts": {
+    "validate": "node src/run_node_validator.mjs",
+    "mutate": "node src/run_mutation_tests.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.14.1",
+    "acorn-jsx": "5.3.2",
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1"
+  }
+}

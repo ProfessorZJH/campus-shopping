@@ -1,0 +1,163 @@
+{
+  "specVersion": "1.0.0",
+  "totalMutations": 22,
+  "killedCount": 22,
+  "survivedCount": 0,
+  "allKilled": true,
+  "results": [
+    {
+      "id": "MUT-01",
+      "sectionRef": "Sec18-#1",
+      "description": "Delete required closing tag </Card> from valid IUI-C008",
+      "killed": true,
+      "evidence": "failures=4, diags=IUI-E201"
+    },
+    {
+      "id": "MUT-02",
+      "sectionRef": "Sec18-#2",
+      "description": "Rename <Card> to unknown <FakeSuperCard> in IUI-C008",
+      "killed": true,
+      "evidence": "diags=IUI-E203"
+    },
+    {
+      "id": "MUT-03",
+      "sectionRef": "Sec18-#3",
+      "description": "Replace title prop with disallowed dangerouslySetInnerHTML on Card",
+      "killed": true,
+      "evidence": "diags=IUI-E204"
+    },
+    {
+      "id": "MUT-04",
+      "sectionRef": "Sec18-#4",
+      "description": "Truncate onClick={() => count.value++} body to invalid syntax onClick={() => }",
+      "killed": true,
+      "evidence": "diags=IUI-E401"
+    },
+    {
+      "id": "MUT-05",
+      "sectionRef": "Sec18-#5",
+      "description": "Append second <Card> UI block to single-UI IUI-C009",
+      "killed": true,
+      "evidence": "topLevelTypes mismatch: expected=[\"Markdown\",\"JSXElement\",\"Markdown\"] actual=[\"Markdown\",\"JSXElement\",\"Markdown\",\"JSXElement\"]"
+    },
+    {
+      "id": "MUT-06",
+      "sectionRef": "Sec18-#6",
+      "description": "Falsify IUI-C010 golden expectation claiming 2nd UI block was swallowed into tail Markdown",
+      "killed": true,
+      "evidence": "topLevelTypes mismatch: expected=[\"Markdown\",\"JSXElement\",\"Markdown\"] actual=[\"Markdown\",\"JSXElement\",\"Markdown\",\"JSXElement\",\"Markdown\"] | uiBlockCount mismatch: expected=1 actual=2"
+    },
+    {
+      "id": "MUT-07",
+      "sectionRef": "Sec18-#7",
+      "description": "Corrupt child node sourceSpan.endByte by +5 bytes on IUI-C008",
+      "killed": true,
+      "evidence": "block:ui-1/Card:0/Stack:0: committed JSXElement byte slice does not end with \"</Stack>\""
+    },
+    {
+      "id": "MUT-08",
+      "sectionRef": "Sec18-#8",
+      "description": "Delete const bottles = state(...) declaration from reactive UI block",
+      "killed": true,
+      "evidence": "diags=IUI-E301"
+    },
+    {
+      "id": "MUT-09",
+      "sectionRef": "Sec18-#9",
+      "description": "Change Block 2 to read Block 1 private variable across scope boundary",
+      "killed": true,
+      "evidence": "diags=IUI-E303,IUI-E303"
+    },
+    {
+      "id": "MUT-10",
+      "sectionRef": "Sec18-#10",
+      "description": "Corrupt unclosed JavaScriptBlock executionEligibility to ELIGIBLE",
+      "killed": true,
+      "evidence": "block:ui-1/js:0: INVARIANT VIOLATION — unclosed JavaScriptBlock marked ELIGIBLE"
+    },
+    {
+      "id": "MUT-11",
+      "sectionRef": "Sec18-#11",
+      "description": "Falsify IUI-C004 fenced code golden expectation to claim uiBlockCount=1",
+      "killed": true,
+      "evidence": "uiBlockCount mismatch: expected=1 actual=0"
+    },
+    {
+      "id": "MUT-12",
+      "sectionRef": "Sec18-#12",
+      "description": "Replace UTF-8 totalBytes with UTF-16 JS string.length on IUI-C018 (Chinese+Emoji)",
+      "killed": true,
+      "evidence": "totalBytes mismatch: expected=112 actual=152"
+    },
+    {
+      "id": "MUT-13",
+      "sectionRef": "Sec18-#13",
+      "description": "Mutate sibling card keys card-east/card-west to duplicate key=\"card-east\"",
+      "killed": true,
+      "evidence": "diags=IUI-E207"
+    },
+    {
+      "id": "MUT-14",
+      "sectionRef": "Sec18-#14",
+      "description": "Falsify IUI-C090 (eval/fetch/window) expectation to COMMITTED with zero diagnostics",
+      "killed": true,
+      "evidence": "status mismatch: expected=COMMITTED actual=REJECTED | unexpected error diagnostics: IUI-E402:Forbidden runtime global or dynamic code primitive \"eval\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"Function\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"fetch\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"window\"; IUI-E402:Forbidden runtime global or dynamic code primitive \"localStorage\""
+    },
+    {
+      "id": "MUT-15",
+      "sectionRef": "Sec18-#15",
+      "description": "Corrupt streaming auto-closed Stack syntheticAutoClosed=true to false",
+      "killed": true,
+      "evidence": "[prefix] hasSyntheticAutoClose mismatch: expected=true actual=false"
+    },
+    {
+      "id": "MUT-16",
+      "sectionRef": "Sec18-#16",
+      "description": "Mutate IUI-C072 expectedDiagnostics code from IUI-E203 to IUI-E204",
+      "killed": true,
+      "evidence": "missing diagnostic IUI-E204 (error, minCount=1); actual=[\"IUI-E203\"]"
+    },
+    {
+      "id": "MUT-17",
+      "sectionRef": "Sec18-#17",
+      "description": "Drop 10 cases from corpus so total < 120 minimum threshold",
+      "killed": true,
+      "evidence": "slicedCount=116 < mandatoryMin=120"
+    },
+    {
+      "id": "MUT-18",
+      "sectionRef": "Sec18-#18",
+      "description": "Inject fake duplicate case (only swapping variable name & number from IUI-C036)",
+      "killed": true,
+      "evidence": "identicalStructuralFingerprint=true"
+    },
+    {
+      "id": "MUT-19",
+      "sectionRef": "Sec18-#19",
+      "description": "Delete required field \"commitBoundary\" from emitted Document AST",
+      "killed": true,
+      "evidence": "ajvRejected=true, err=must have required property 'commitBoundary'"
+    },
+    {
+      "id": "MUT-20",
+      "sectionRef": "Sec18-#20",
+      "description": "Falsify IUI-C123 local error isolation to REJECTED with 0 preserved blocks",
+      "killed": true,
+      "evidence": "status mismatch: expected=RECOVERABLE actual=REJECTED | committedNodeIds count 0 < minCommittedNodes 2 | recovery preserved committed blocks 0 < 2"
+    },
+    {
+      "id": "MUT-21",
+      "sectionRef": "Sec10-ASTProof",
+      "description": "Ensure string literal \"window.fetch eval()\" is NOT falsely rejected as IUI-E402",
+      "killed": true,
+      "evidence": "status=COMMITTED, diags=0"
+    },
+    {
+      "id": "MUT-22",
+      "sectionRef": "Sec16-UTF8EOF",
+      "description": "Feed truncated 2-byte prefix of 3-byte Chinese char at EOF_NORMAL -> must emit IUI-E101",
+      "killed": true,
+      "evidence": "status=REJECTED, diags=IUI-E101"
+    }
+  ]
+}
