@@ -28,9 +28,11 @@ import type { DocumentNode } from '../types/ast.js';
 import type { BlockPatchEnvelope } from '../types/patch.js';
 import type { ProgramManifest } from '../types/program.js';
 import type {
+  CompileDelta,
   CompilerMetrics,
   CompilerSession,
   ResourceLimits,
+  SerializedEnvelope,
   TerminationReason,
 } from '../types/session.js';
 
@@ -293,16 +295,30 @@ export interface LoopbackStreamRunResult {
   readonly timeline: readonly ChunkDeliveryTimelineEntry[];
 }
 
-function formatSsePatchFrame(envelope: BlockPatchEnvelope): {
+export function formatWireReadySsePatchFrame(
+  sequence: number,
+  serializedEnvelope: SerializedEnvelope | null | undefined,
+): {
   frame: string;
   jsonBytes: number;
   totalFrameBytes: number;
   framingOverheadBytes: number;
 } {
-  const json = JSON.stringify(envelope);
-  const jsonBytes = Buffer.byteLength(json, 'utf8');
-  const seqStr = String(envelope.sequence);
-  const frame = `id: ${seqStr}\nevent: patch\ndata: ${json}\n\n`;
+  if (
+    !serializedEnvelope ||
+    typeof serializedEnvelope.json !== 'string' ||
+    serializedEnvelope.json.length === 0 ||
+    typeof serializedEnvelope.utf8Bytes !== 'number' ||
+    !Number.isInteger(serializedEnvelope.utf8Bytes) ||
+    serializedEnvelope.utf8Bytes <= 0
+  ) {
+    throw new Error(
+      'LOOPBACK_MISSING_WIRE_READY_ENVELOPE: LoopbackServer requires compiler-produced SerializedEnvelope and forbids fallback JSON.stringify(envelope)',
+    );
+  }
+  const seqStr = String(sequence);
+  const frame = `id: ${seqStr}\nevent: patch\ndata: ${serializedEnvelope.json}\n\n`;
+  const jsonBytes = serializedEnvelope.utf8Bytes;
   const framingOverheadBytes = 26 + seqStr.length;
   const totalFrameBytes = jsonBytes + framingOverheadBytes;
   return {
@@ -384,10 +400,13 @@ export async function startCompilerLoopbackServer(
         let sseFramingOverheadBytes = 0;
         let httpBodyWrittenBytes = 0;
 
-        const emitEnvelopeToSse = (envelope: BlockPatchEnvelope | null): void => {
-          if (!envelope) return;
+        const emitDeltaToSse = (delta: CompileDelta): void => {
+          if (!delta.envelope && !delta.serializedEnvelope) return;
           const tIpc0 = performance.now();
-          const formatted = formatSsePatchFrame(envelope);
+          const formatted = formatWireReadySsePatchFrame(
+            delta.envelope?.sequence ?? delta.revision,
+            delta.serializedEnvelope,
+          );
           res.write(formatted.frame);
           const ipcMs = performance.now() - tIpc0;
           corePatchJsonBytes += formatted.jsonBytes;
@@ -400,13 +419,13 @@ export async function startCompilerLoopbackServer(
           const delta = session.pushBytes(
             new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength),
           );
-          emitEnvelopeToSse(delta.envelope);
+          emitDeltaToSse(delta);
         });
 
         req.on('end', () => {
           try {
             const finalDelta = session.finish(terminationParam);
-            emitEnvelopeToSse(finalDelta.envelope);
+            emitDeltaToSse(finalDelta);
 
             const metrics = session.getMetrics();
             const preSummaryTcpWritten = (res.socket?.bytesWritten ?? sockStartWritten) - sockStartWritten;
@@ -514,9 +533,12 @@ export async function startCompilerLoopbackServer(
           const delta = managed.session.pushBytes(
             new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength),
           );
-          if (delta.envelope) {
+          if (delta.envelope || delta.serializedEnvelope) {
             const t0 = performance.now();
-            const formatted = formatSsePatchFrame(delta.envelope);
+            const formatted = formatWireReadySsePatchFrame(
+              delta.envelope?.sequence ?? delta.revision,
+              delta.serializedEnvelope,
+            );
             managed.bufferedFrames.push(formatted.frame);
             for (const client of managed.sseClients) {
               client.write(formatted.frame);
@@ -547,9 +569,12 @@ export async function startCompilerLoopbackServer(
           const parsed = raw.length > 0 ? (JSON.parse(raw.toString('utf8')) as { reason?: TerminationReason }) : {};
           const reason = parsed.reason ?? 'EOF_NORMAL';
           const delta = managed.session.finish(reason);
-          if (delta.envelope) {
+          if (delta.envelope || delta.serializedEnvelope) {
             const t0 = performance.now();
-            const formatted = formatSsePatchFrame(delta.envelope);
+            const formatted = formatWireReadySsePatchFrame(
+              delta.envelope?.sequence ?? delta.revision,
+              delta.serializedEnvelope,
+            );
             managed.bufferedFrames.push(formatted.frame);
             for (const client of managed.sseClients) {
               client.write(formatted.frame);

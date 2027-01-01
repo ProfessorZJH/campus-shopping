@@ -12,8 +12,10 @@
  */
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -223,9 +225,13 @@ export function runWireReadyCompileScope({
         missingWireReadyCount += 1;
         return;
       }
-      // Touch materialized JSON characters & exact UTF-8 byte count inside timed interval (zero re-stringify)
-      antiDeadCodeChecksum = (antiDeadCodeChecksum + se.json.charCodeAt(0) + se.json.charCodeAt(se.json.length - 1)) | 0;
-      actualBytes += se.utf8Bytes;
+      // Materialize full wire JSON string & verify exact UTF-8 byte count inside timed interval (zero second JSON.stringify)
+      const realUtf8Bytes = Buffer.byteLength(se.json, 'utf8');
+      assert.equal(realUtf8Bytes, se.utf8Bytes);
+      antiDeadCodeChecksum =
+        (antiDeadCodeChecksum + se.json.charCodeAt(0) + se.json.charCodeAt(se.json.length - 1)) |
+        0;
+      actualBytes += realUtf8Bytes;
     }
 
     const start = performance.now();
@@ -359,7 +365,39 @@ export async function runWireReadyBenchmarkSuite(options = {}) {
   );
 
   const results = {};
-  if (scope === 'ALL' || scope === 'CORE_COMPILE') {
+  if (scope === 'ALL') {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'p02-wire-all-'));
+    try {
+      for (const [subScope, key] of [
+        ['CORE_COMPILE', 'coreCompile'],
+        ['WIRE_READY_COMPILE', 'wireReadyCompile'],
+        ['R3_COMPAT_STRINGIFY', 'r3CompatExternalStringify'],
+      ]) {
+        const subOut = path.join(tmpDir, `${subScope}.json`);
+        spawnSync(
+          process.execPath,
+          [
+            '--expose-gc',
+            __filename,
+            `--scope=${subScope}`,
+            `--warmup=${warmup}`,
+            `--runs=${runs}`,
+            `--chunkBytes=${chunkBytes}`,
+            `--seed=${seed}`,
+            `--gate-ms=${gateThresholdMs}`,
+            `--compiler-root=${compilerRoot}`,
+            '--skip-loopback=true',
+            `--output=${subOut}`,
+          ],
+          { encoding: 'utf8' },
+        );
+        const subRep = JSON.parse(fs.readFileSync(subOut, 'utf8'));
+        results[key] = subRep.results[key];
+      }
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  } else if (scope === 'CORE_COMPILE') {
     results.coreCompile = runCoreCompileScope({
       createCompilerSession,
       registry,
@@ -368,8 +406,7 @@ export async function runWireReadyBenchmarkSuite(options = {}) {
       runs,
       thresholdMs: gateThresholdMs,
     });
-  }
-  if (scope === 'ALL' || scope === 'WIRE_READY_COMPILE') {
+  } else if (scope === 'WIRE_READY_COMPILE') {
     results.wireReadyCompile = runWireReadyCompileScope({
       createCompilerSession,
       registry,
@@ -378,8 +415,7 @@ export async function runWireReadyBenchmarkSuite(options = {}) {
       runs,
       thresholdMs: gateThresholdMs,
     });
-  }
-  if (scope === 'ALL' || scope === 'R3_COMPAT_STRINGIFY') {
+  } else if (scope === 'R3_COMPAT_STRINGIFY') {
     results.r3CompatExternalStringify = runR3CompatExternalStringifyReference({
       createCompilerSession,
       registry,

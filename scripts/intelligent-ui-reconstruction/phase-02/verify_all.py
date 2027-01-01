@@ -194,7 +194,20 @@ def main() -> int:
         )
     )
 
-    # 11. Phase 00 16-capability & 13-phase governance matrix verifier
+    # 11. Phase 02 R4 Wire-Ready Envelope Parity, Zero-Reserialization Transport & 24 Strict Report Validator Cases
+    steps.append(
+        run_step(
+            "phase02_r4_review_remediation_suite",
+            [
+                "node",
+                "--expose-gc",
+                "src/run_r4_review_verification.mjs",
+            ],
+            SCRIPTS_PHASE02_DIR,
+        )
+    )
+
+    # 12. Phase 00 16-capability & 13-phase governance matrix verifier
     steps.append(
         run_step(
             "capability_matrix_governance_gate",

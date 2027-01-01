@@ -32,6 +32,7 @@ import type {
   SourceMapping,
   StateDeclarationDescriptor,
 } from '../types/program.js';
+import type { SerializedEnvelope } from '../types/session.js';
 
 const EMPTY_READONLY_ARR: readonly never[] = Object.freeze([]);
 const EMPTY_DIAG_JSON = '{"added":[],"retiredIds":[],"nodeBindings":[]}';
@@ -50,17 +51,6 @@ const FNV_REG = new Int32Array(3);
 const HEX_BYTE: readonly string[] = Array.from({ length: 256 }, (_, i) =>
   i.toString(16).padStart(2, '0'),
 );
-
-function uintDecLen(n: number): number {
-  if (n < 10) return 1;
-  if (n < 100) return 2;
-  if (n < 1000) return 3;
-  if (n < 10000) return 4;
-  if (n < 100000) return 5;
-  if (n < 1000000) return 6;
-  if (n < 10000000) return 7;
-  return String(n).length;
-}
 
 /**
  * Monomorphic V8 SeqOneByteString FNV-1a feeder for known ASCII constants & decimal counters.
@@ -555,6 +545,21 @@ export class PatchEnvelopeEmitter {
     deltaInputBytes: number;
     patchComputeMs: number;
   }): BlockPatchEnvelope | null {
+    return this.buildWireReadyEnvelope(opts)?.envelope ?? null;
+  }
+
+  buildWireReadyEnvelope(opts: {
+    collector: BlockPatchStepCollector;
+    diagnosticsDelta: DiagnosticsDelta;
+    terminationState: StreamTermination;
+    isFinal: boolean;
+    inputBytesTotal: number;
+    deltaInputBytes: number;
+    patchComputeMs: number;
+  }): {
+    readonly envelope: BlockPatchEnvelope;
+    readonly serializedEnvelope: SerializedEnvelope;
+  } | null {
     const { collector, diagnosticsDelta, isFinal } = opts;
     if (!collector.hasMeaningfulChanges(diagnosticsDelta, isFinal)) {
       collector.reset();
@@ -659,15 +664,19 @@ export class PatchEnvelopeEmitter {
     feedAsciiToFnv(fnvState, ',"rev":');
     feedAsciiToFnv(fnvState, revStr);
     feedAsciiToFnv(fnvState, ',"ops":');
+    let opsJson: string;
     let opsUtf8Bytes: number;
     if (operations.length === 0) {
+      opsJson = '[]';
       feedAsciiToFnv(fnvState, '[]');
       opsUtf8Bytes = 2;
     } else {
-      opsUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(operations));
+      opsJson = JSON.stringify(operations);
+      opsUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, opsJson);
     }
     feedAsciiToFnv(fnvState, ',"prog":');
 
+    let progJson: string;
     let progUtf8Bytes: number;
     const onlyComponentsAndMappings =
       !hasResourceBindings &&
@@ -680,53 +689,92 @@ export class PatchEnvelopeEmitter {
       runtimeValidations.length === 0;
     if (onlyComponentsAndMappings) {
       if (componentInstructions.length === 0 && sourceMappings.length === 0) {
+        progJson = EMPTY_PROG_JSON;
         feedAsciiToFnv(fnvState, EMPTY_PROG_JSON);
         progUtf8Bytes = EMPTY_PROG_JSON.length;
       } else {
         feedAsciiToFnv(fnvState, PROG_JSON_HEAD);
-        const ciBytes =
-          componentInstructions.length === 0
-            ? (feedAsciiToFnv(fnvState, '[]'), 2)
-            : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(componentInstructions));
+        let ciJson: string;
+        let ciBytes: number;
+        if (componentInstructions.length === 0) {
+          ciJson = '[]';
+          feedAsciiToFnv(fnvState, '[]');
+          ciBytes = 2;
+        } else {
+          ciJson = JSON.stringify(componentInstructions);
+          ciBytes = feedJsonToFnvAndCountUtf8(fnvState, ciJson);
+        }
         feedAsciiToFnv(fnvState, PROG_JSON_MID);
-        const smBytes =
-          sourceMappings.length === 0
-            ? (feedAsciiToFnv(fnvState, '[]'), 2)
-            : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(sourceMappings));
+        let smJson: string;
+        let smBytes: number;
+        if (sourceMappings.length === 0) {
+          smJson = '[]';
+          feedAsciiToFnv(fnvState, '[]');
+          smBytes = 2;
+        } else {
+          smJson = JSON.stringify(sourceMappings);
+          smBytes = feedJsonToFnvAndCountUtf8(fnvState, smJson);
+        }
         feedAsciiToFnv(fnvState, '}');
+        progJson = `${PROG_JSON_HEAD}${ciJson}${PROG_JSON_MID}${smJson}}`;
         progUtf8Bytes = PROG_JSON_HEAD.length + ciBytes + PROG_JSON_MID.length + smBytes + 1;
       }
     } else {
-      progUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(programDelta));
+      progJson = JSON.stringify(programDelta);
+      progUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, progJson);
     }
 
     feedAsciiToFnv(fnvState, ',"diag":');
-    const diagUtf8Bytes = diagIsEmpty
-      ? (feedAsciiToFnv(fnvState, EMPTY_DIAG_JSON), EMPTY_DIAG_JSON.length)
-      : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(diagnosticsDelta));
+    let diagJson: string;
+    let diagUtf8Bytes: number;
+    if (diagIsEmpty) {
+      diagJson = EMPTY_DIAG_JSON;
+      feedAsciiToFnv(fnvState, EMPTY_DIAG_JSON);
+      diagUtf8Bytes = EMPTY_DIAG_JSON.length;
+    } else {
+      diagJson = JSON.stringify(diagnosticsDelta);
+      diagUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, diagJson);
+    }
 
     feedAsciiToFnv(fnvState, ',"res":');
-    const resUtf8Bytes =
-      resourcePrefetchDelta.length === 0
-        ? (feedAsciiToFnv(fnvState, '[]'), 2)
-        : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(resourcePrefetchDelta));
+    let resJson: string;
+    let resUtf8Bytes: number;
+    if (resourcePrefetchDelta.length === 0) {
+      resJson = '[]';
+      feedAsciiToFnv(fnvState, '[]');
+      resUtf8Bytes = 2;
+    } else {
+      resJson = JSON.stringify(resourcePrefetchDelta);
+      resUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, resJson);
+    }
 
     feedAsciiToFnv(fnvState, ',"term":');
-    const termUtf8Bytes = isStreamingNormal
-      ? (feedAsciiToFnv(fnvState, STREAMING_TERM_JSON), STREAMING_TERM_JSON.length)
-      : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(termination));
+    let termJson: string;
+    let termUtf8Bytes: number;
+    if (isStreamingNormal) {
+      termJson = STREAMING_TERM_JSON;
+      feedAsciiToFnv(fnvState, STREAMING_TERM_JSON);
+      termUtf8Bytes = STREAMING_TERM_JSON.length;
+    } else {
+      termJson = JSON.stringify(termination);
+      termUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, termJson);
+    }
     feedAsciiToFnv(fnvState, '}');
 
     const envelopeHash = finalizeFnvHex(fnvState);
     const roundedComputeMs = Number(opts.patchComputeMs.toFixed(4));
+    const inputTotalStr = String(opts.inputBytesTotal);
+    const deltaBytesStr = String(opts.deltaInputBytes);
+    const opCountStr = String(operations.length);
+    const computeMsStr = String(roundedComputeMs);
     const metricsRefLen =
       87 +
       seqStr.length +
-      uintDecLen(opts.inputBytesTotal) +
-      uintDecLen(opts.deltaInputBytes) +
-      uintDecLen(operations.length) +
-      String(roundedComputeMs).length;
-    this.lastBuiltEnvelopeByteLength =
+      inputTotalStr.length +
+      deltaBytesStr.length +
+      opCountStr.length +
+      computeMsStr.length;
+    const utf8Bytes =
       this.fullPrefixUtf8Bytes +
       157 +
       seqStr.length +
@@ -739,9 +787,11 @@ export class PatchEnvelopeEmitter {
       termUtf8Bytes +
       envelopeHash.length +
       metricsRefLen;
+    const wireJson = `${this.fullEnvelopePrefix}${seqStr},"baseRevision":${baseStr},"revision":${revStr},"operations":${opsJson},"programDelta":${progJson},"diagnosticsDelta":${diagJson},"resourcePrefetchDelta":${resJson},"termination":${termJson},"envelopeHash":"${envelopeHash}","metricsReference":{"sequence":${seqStr},"inputBytesTotal":${inputTotalStr},"deltaInputBytes":${deltaBytesStr},"operationCount":${opCountStr},"patchComputeMs":${computeMsStr}}}`;
+    this.lastBuiltEnvelopeByteLength = utf8Bytes;
     this.lastBuiltSerializationMs = performance.now() - tSer0;
 
-    return {
+    const envelope: BlockPatchEnvelope = {
       protocolVersion: PATCH_PROTOCOL_VERSION,
       languageVersion: '1.0.0' as const,
       protocolIdentifier: 'iui-lang/1.0' as const,
@@ -764,6 +814,15 @@ export class PatchEnvelopeEmitter {
         operationCount: operations.length,
         patchComputeMs: roundedComputeMs,
       },
+    };
+    const serializedEnvelope: SerializedEnvelope = {
+      json: wireJson,
+      utf8Bytes,
+    };
+
+    return {
+      envelope,
+      serializedEnvelope,
     };
   }
 }

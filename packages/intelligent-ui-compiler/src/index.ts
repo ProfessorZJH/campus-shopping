@@ -88,6 +88,7 @@ export {
   type ParsedSseEventFrame,
   SseTransportDecodeError,
   IncrementalSseStreamDecoder,
+  formatWireReadySsePatchFrame,
   startCompilerLoopbackServer,
   runStreamingSseLoopbackClient,
 } from './server/loopbackServer.js';

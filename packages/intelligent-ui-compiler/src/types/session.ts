@@ -165,6 +165,11 @@ export interface CompilerMetrics {
   firstFrameMilestones: FirstFrameMilestones;
 }
 
+export interface SerializedEnvelope {
+  readonly json: string;
+  readonly utf8Bytes: number;
+}
+
 export interface CompileDelta {
   readonly sessionId: string;
   readonly messageId: string;
@@ -178,6 +183,7 @@ export interface CompileDelta {
   readonly pendingTailStartByte: number;
   readonly pendingTailKind: PendingTailKind;
   readonly envelope: BlockPatchEnvelope | null;
+  readonly serializedEnvelope: SerializedEnvelope | null;
 }
 
 export interface CompilerSession {

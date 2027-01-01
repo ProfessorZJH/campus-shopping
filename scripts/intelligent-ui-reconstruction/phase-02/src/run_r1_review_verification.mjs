@@ -2141,21 +2141,24 @@ export function evaluatePersistedPerfReportFreshness(existing, currentMeta) {
       reason: `STALE_MACHINE_CPU(report=${repCpu ?? 'missing'},current=${currentMeta.environment.cpuModel})`,
     };
   }
-  const params = existing.parameters ?? {};
-  const gateMs = Number(existing.gateThreshold ?? params.gateThresholdMs);
+  const params = existing.parameters;
   if (
+    !params ||
+    typeof params !== 'object' ||
+    Array.isArray(params) ||
     params.scaleBytes !== 262144 ||
+    params.cardCount !== 350 ||
     params.chunkBytes !== 1024 ||
-    Number(params.warmup) < 10 ||
-    Number(params.runs) < 35 ||
-    !Number.isFinite(gateMs) ||
-    gateMs > 60
+    params.chunkCount !== 256 ||
+    params.warmup !== 10 ||
+    params.runs !== 35 ||
+    existing.gateThreshold !== 60
   ) {
     return {
       fresh: false,
       stale: true,
       usableAsPass: false,
-      reason: `NON_CANONICAL_PARAMETERS(scale=${params.scaleBytes},chunk=${params.chunkBytes},warmup=${params.warmup},runs=${params.runs},gateMs=${gateMs})`,
+      reason: `NON_CANONICAL_PARAMETERS`,
     };
   }
   if (currentMeta.expectedInputDigest && existing.inputDigest !== currentMeta.expectedInputDigest) {
@@ -2166,11 +2169,36 @@ export function evaluatePersistedPerfReportFreshness(existing, currentMeta) {
       reason: `MISMATCHED_INPUT_DIGEST(report=${existing.inputDigest ?? 'missing'},expected=${currentMeta.expectedInputDigest})`,
     };
   }
+  if (
+    !Array.isArray(existing.rawSamples) ||
+    existing.rawSamples.length !== 35 ||
+    existing.rawSamples.some((v) => typeof v !== 'number' || !Number.isFinite(v) || v < 0)
+  ) {
+    return {
+      fresh: false,
+      stale: true,
+      usableAsPass: false,
+      reason: 'INVALID_OR_MISSING_RAW_SAMPLES',
+    };
+  }
+  const recomputedSorted = [...existing.rawSamples].sort((a, b) => a - b);
+  const recomputedP50 = quantile(recomputedSorted, 0.5);
+  if (
+    typeof existing.actualP50 !== 'number' ||
+    !Number.isFinite(existing.actualP50) ||
+    Math.abs(existing.actualP50 - recomputedP50) > 1e-3
+  ) {
+    return {
+      fresh: false,
+      stale: true,
+      usableAsPass: false,
+      reason: `DECLARED_P50_MISMATCH(declared=${existing.actualP50},recomputed=${recomputedP50})`,
+    };
+  }
   const passed =
     existing.passed === true &&
     existing.allPassed === true &&
-    typeof existing.actualP50 === 'number' &&
-    existing.actualP50 < 60;
+    recomputedP50 < 60;
   if (!passed) {
     return {
       fresh: true,
@@ -2230,18 +2258,26 @@ export async function generatePerformanceR1Report(registry, perfOptions = {}) {
       const sess = createCompilerSession({ sessionId: `p_r1_${r}`, messageId: `mp_r1_${r}` }, registry);
       const pushDurs = new Float64Array(chunks.length);
 
+      let wireUtf8Sum = 0;
       const cpu0 = process.cpuUsage();
       const t0 = performance.now();
       for (let c = 0; c < chunks.length; c += 1) {
         const p0 = performance.now();
-        sess.pushBytes(chunks[c]);
+        const d = sess.pushBytes(chunks[c]);
+        if (d.serializedEnvelope) {
+          wireUtf8Sum += Buffer.byteLength(d.serializedEnvelope.json, 'utf8');
+        }
         pushDurs[c] = performance.now() - p0;
       }
       const f0 = performance.now();
       const fin = sess.finish('EOF_NORMAL');
+      if (fin.serializedEnvelope) {
+        wireUtf8Sum += Buffer.byteLength(fin.serializedEnvelope.json, 'utf8');
+      }
       const finDur = performance.now() - f0;
       const wallElapsed = performance.now() - t0;
       const cpuElapsed = process.cpuUsage(cpu0);
+      assert.equal(sess.getMetrics().serializedBytes, wireUtf8Sum);
       const heapAfter = v8.getHeapStatistics().used_heap_size;
       if (heapAfter > peakHeapUsedBytes) peakHeapUsedBytes = heapAfter;
 

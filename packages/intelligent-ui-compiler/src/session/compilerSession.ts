@@ -53,6 +53,7 @@ import {
   type CompilerSession,
   type CompilerSessionOptions,
   type ResourceLimits,
+  type SerializedEnvelope,
   type StageTimingsMs,
   type TerminationReason,
 } from '../types/session.js';
@@ -430,6 +431,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
         pendingTailStartByte: this.engine.pendingTailStartByte,
         pendingTailKind: this.engine.pendingTailKind,
         envelope: null,
+        serializedEnvelope: null,
       };
     }
 
@@ -492,6 +494,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
         : this.committedByteOffset;
 
     let envelope = null;
+    let serializedEnvelope: SerializedEnvelope | null = null;
     if (!shouldHoldForCoalesce) {
       const tPatch0 = performance.now();
       const docSpan = this.decoder.getDocumentSpan();
@@ -533,7 +536,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
 
       const diagDelta = this.diagTable.flushDelta();
       const patchComputeMs = performance.now() - tPatch0;
-      envelope = this.patchEmitter.buildEnvelope({
+      const built = this.patchEmitter.buildWireReadyEnvelope({
         collector: this.collector,
         diagnosticsDelta: diagDelta,
         terminationState: 'STREAMING',
@@ -545,8 +548,10 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       this.timings.patchBuildMs += performance.now() - tPatch0;
       this.coalescedBufferedBytes = 0;
 
-      if (envelope) {
-        this.accountEmittedEnvelope(envelope);
+      if (built) {
+        envelope = built.envelope;
+        serializedEnvelope = built.serializedEnvelope;
+        this.accountEmittedEnvelope(built.envelope);
       }
     }
 
@@ -566,6 +571,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       pendingTailStartByte: this.engine.pendingTailStartByte,
       pendingTailKind: this.engine.pendingTailKind,
       envelope,
+      serializedEnvelope,
     };
   }
 
@@ -589,6 +595,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
           ...this.terminalDeltaCache,
           newlyCommittedNodeIds: [],
           envelope: null,
+          serializedEnvelope: null,
         };
       }
       throw new CompilerLifecycleError(
@@ -628,7 +635,12 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       this.firstFrameTracker.markFinished(reason, relMs);
       const delta = this.handleWholeDocumentByteLimitExceeded(reason, true, this.coalescedBufferedBytes);
       this.coalescedBufferedBytes = 0;
-      this.terminalDeltaCache = delta;
+      this.terminalDeltaCache = {
+        ...delta,
+        newlyCommittedNodeIds: [],
+        envelope: null,
+        serializedEnvelope: null,
+      };
       this.recordElapsed(wallStart, true);
       return delta;
     }
@@ -681,7 +693,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
 
     const diagDelta = this.diagTable.flushDelta();
     const patchComputeMs = performance.now() - tPatch0;
-    const envelope = this.patchEmitter.buildEnvelope({
+    const built = this.patchEmitter.buildWireReadyEnvelope({
       collector: this.collector,
       diagnosticsDelta: diagDelta,
       terminationState: reason,
@@ -690,6 +702,8 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       deltaInputBytes: this.coalescedBufferedBytes,
       patchComputeMs,
     });
+    const envelope = built?.envelope ?? null;
+    const serializedEnvelope = built?.serializedEnvelope ?? null;
     this.timings.patchBuildMs += performance.now() - tPatch0;
     this.coalescedBufferedBytes = 0;
 
@@ -713,8 +727,14 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       pendingTailStartByte: this.decoder.totalBytes,
       pendingTailKind: 'NONE',
       envelope,
+      serializedEnvelope,
     };
-    this.terminalDeltaCache = delta;
+    this.terminalDeltaCache = {
+      ...delta,
+      newlyCommittedNodeIds: [],
+      envelope: null,
+      serializedEnvelope: null,
+    };
     return delta;
   }
 
@@ -725,6 +745,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
         ...this.terminalDeltaCache,
         newlyCommittedNodeIds: [],
         envelope: null,
+        serializedEnvelope: null,
       };
     }
     return this.finish('EOF_ABORTED_NETWORK');
@@ -792,7 +813,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
 
     const diagDelta = this.diagTable.flushDelta();
     const patchComputeMs = performance.now() - tPatch0;
-    const envelope = this.patchEmitter.buildEnvelope({
+    const built = this.patchEmitter.buildWireReadyEnvelope({
       collector: this.collector,
       diagnosticsDelta: diagDelta,
       terminationState,
@@ -801,6 +822,8 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       deltaInputBytes: deltaBytes,
       patchComputeMs,
     });
+    const envelope = built?.envelope ?? null;
+    const serializedEnvelope = built?.serializedEnvelope ?? null;
     this.timings.patchBuildMs += performance.now() - tPatch0;
 
     if (envelope) {
@@ -821,6 +844,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       pendingTailStartByte: 0,
       pendingTailKind: 'NONE',
       envelope,
+      serializedEnvelope,
     };
   }
 
