@@ -29,13 +29,13 @@ python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 | `run_static_semantics` | `npm run run_static_semantics` | **PASS** (`51/51` + `17/17`) |
 | `run_reactive_provenance` | `npm run run_reactive_provenance` | **PASS** (`47/47`) |
 | `run_streaming_demo` | `npm run run_streaming_demo` | **PASS** (`Demo A`, `Demo B 1K..256K`, `Demo C EX03..06`, `8` handover samples) |
-| `run_complexity_benchmarks` | `npm run run_complexity_benchmarks` | **PASS** (`256KiB p50 = 33.2787ms < 60.0ms`) |
-| `run_memory_benchmarks` | `npm run run_memory_benchmarks` | **PASS** (`100` 并发会话 0 串扰，`120` 轮平台期 `+46.2KB`) |
+| `run_complexity_benchmarks` | `npm run run_complexity_benchmarks` | **PASS** (`256KiB p50 = 19.3170ms < 60.0ms`) |
+| `run_memory_benchmarks` | `npm run run_memory_benchmarks` | **PASS** (`100` 并发会话 0 串扰，`120` 轮平台期 `+57.4KB`) |
 | `run_loopback_transport` | `npm run run_loopback_transport` | **PASS** (`1KiB..256KiB` TCP 实测 + 第 `6/39` 分片提前交互交付) |
 | `run_mutation_tests` | `npm run run_mutation_tests` | **PASS** (`22/22` Phase 02 + `45/45` Phase 01) |
 | `run_r1_review_verification` | `npm run run_r1_review_verification` | **PASS** (R1 6 份专项 JSON 报告 + `26/26` 回归测试，见 [`20-independent-review-r1-response.md`](20-independent-review-r1-response.md)) |
 | `run_r2_review_verification` | `npm run run_r2_review_verification` | **PASS** (R2 5 份专项 JSON 报告 + `10/10` 流中快照 + `16/16` 语义/ABI 变异测试，见 [`21-independent-review-r2-response.md`](21-independent-review-r2-response.md)) |
-| `benchmark_phase02_gate` | `node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs` | **PASS** (R3 独立最小主基准 `256KiB p50 = 21.7243ms <= 30ms` + 同机 A/B/C 交错对照 + 失败报告防丢持久化，见 [`22-independent-review-r3-performance-closure.md`](22-independent-review-r3-performance-closure.md)) |
+| `benchmark_phase02_gate` | `node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs` | **PASS** (R3 独立最小主基准 `256KiB p50 = 20.6619ms <= 30ms`、`max = 26.5554ms` + 同机 A/B/C 交错对照 + 失败报告防丢持久化，见 [`22-independent-review-r3-performance-closure.md`](22-independent-review-r3-performance-closure.md)) |
 
 ## 3. Section 29 最终验收硬门槛逐项核对（37 / 37 全部满足）
 
@@ -48,7 +48,7 @@ python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 - [x] 多 Markdown / JSX / JS Block 自由混排。
 - [x] 不重复扫描完整历史回答（`16KiB→256KiB` 词法访问指数 `1.0000`，`256KiB` 历史重访仅 `2 B`）。
 - [x] 不重复全量解析未闭合大根节点（`fullDocumentReparseCount = 0`）。
-- [x] 不重复全量序列化历史 AST（`P02-MUT-03` 与 `16KiB→256KiB` 序列化指数 `0.4163` 验证）。
+- [x] 不重复全量序列化历史 AST（`P02-MUT-03` 与 `16KiB→256KiB` 序列化指数 `0.4259` 验证）。
 - [x] 未完成 JSX 安全 LIFO 临时闭合，真实闭合 `CONFIRM_CLOSE` 不删除重建节点。
 - [x] 未完成 JavaScript 零错误执行资格（`95,319` 前缀 `incompleteJsExecViolations = 0`）。
 - [x] 服务端零执行模型 JavaScript。
@@ -64,7 +64,7 @@ python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 - [x] 原 Phase 01 所有冻结测试在隔离临时目录继续 100% 通过，冻结资产 SHA-256 零变动。
 - [x] 五种分片（`whole` / `single_byte` / `utf8_char` / `seeded_random` / `syntax_boundary_cut`）最终语义一致。
 - [x] 已测量 `1KiB` 到 `256KiB` 九类负载与八种分片复杂度。
-- [x] 已验证 `256KiB < 60ms` 冻结主门槛（独立基准 `p50 = 34.7719 ms`，总套件 `p50 = 33.2787 ms`）。
+- [x] 已验证 `256KiB < 60ms` 冻结主门槛（R3 独立最小基准 `p50 = 20.6619 ms`，R1 正式门禁 `p50 = 20.2980 ms`，复杂度套件 `p50 = 19.3170 ms`）。
 - [x] 已提供完整实际性能统计与原始样本数组。
 - [x] 已完成真实本地 HTTP/SSE/TCP 回环多层字节验证。
 - [x] 已完成 100 会话并发隔离和 120 轮资源释放测试。

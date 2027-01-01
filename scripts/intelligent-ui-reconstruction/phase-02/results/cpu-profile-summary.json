@@ -1,14 +1,15 @@
 {
-  "generatedAt": "2027-01-01T11:37:58.047Z",
+  "generatedAt": "2027-01-01T13:33:27.941Z",
   "reportKind": "Phase02_R3_Real_V8_CPU_And_Heap_Allocation_Profile_Summary",
   "methodology": {
     "separationFromOfficialTiming": "V8 Sampling CPU Profiler (100us interval across 120 post-warmup runs), V8 Precise Call-Count Coverage (1 exact run), and V8 Sampling Heap Profiler (512B interval across 20 runs) were executed in dedicated inspector passes strictly separate from the unprofiled 10-warmup + 35-measured official benchmark.",
     "workload": "Frozen 256KiB (262,144B) valid <Stack gap=\"md\"> with 350 <Card><Text>...</Text></Card> children streamed in 256 x 1024B UTF-8 chunks + finish(\"EOF_NORMAL\").",
     "nodeVersion": "v22.16.0",
     "baselineCommitProfiled": "4071e807b53c1052ce66bc677e40bec7fcda9402",
+    "remediatedCommitProfiled": "3c642a93f29d213cb40c21077f3d427adc48a113",
     "baselineTotalCpuSamples": 7941,
-    "remediatedTotalCpuSamples": 4705,
-    "totalCpuSampleReductionPct": -40.75
+    "remediatedTotalCpuSamples": 4300,
+    "totalCpuSampleReductionPct": -45.85
   },
   "twentyStageAttribution": [
     {
@@ -22,12 +23,12 @@
         "scalarCallsPerRun": 261444
       },
       "remediatedR3": {
-        "representativeMs": 2.1648,
-        "cpuSamples": 403,
-        "cpuPct": 8.57,
+        "representativeMs": 1.9399,
+        "cpuSamples": 342,
+        "cpuPct": 7.95,
         "callsPerRun": 256
       },
-      "notes": "Eliminated 261,444 per-byte String.fromCodePoint & JS pointer-array chars[] writes via intra-page ASCII fast-loop and unboxed Uint8Array/Uint16Array scalar pages."
+      "notes": "Eliminated 261,444 per-byte String.fromCodePoint & JS pointer-array chars[] writes via single-slab 60KiB typed pages (u16/startByte/byteLen/line/col + lazy astral cp), intra-page ASCII fast-loop, and inline same-chunk multibyte UTF-8 decode."
     },
     {
       "stageIndex": 2,
@@ -39,9 +40,9 @@
         "visitScalarCallsPerRun": 261446
       },
       "remediatedR3": {
-        "representativeMs": 3.1536,
-        "selfCpuSamples": 135,
-        "selfCpuPct": 2.87
+        "representativeMs": 2.9937,
+        "selfCpuSamples": 170,
+        "selfCpuPct": 3.95
       },
       "notes": "Collapsed 4 decoder method calls per byte into 1 charAndRecordLenAt lookup and added typed-array bulk JSXText scanning (scanPlainJsxText) while preserving exact lexicalBytesVisited = 262,146."
     },
@@ -55,7 +56,7 @@
         "astNodesReused": 44506
       },
       "remediatedR3": {
-        "representativeMs": 1.1841,
+        "representativeMs": 0.9605,
         "astNodesCreated": 1051,
         "astNodesUpdated": 959,
         "astNodesReused": 44506
@@ -158,8 +159,8 @@
         "textEmissions": 588
       },
       "remediatedR3": {
-        "cpuSamplesCumulative": 180,
-        "cpuPctCumulative": 3.83,
+        "cpuSamplesCumulative": 99,
+        "cpuPctCumulative": 2.3,
         "totalEmissions": 1537,
         "elementEmissions": 1187,
         "textEmissions": 350
@@ -188,7 +189,7 @@
         "addOpCalls": 2284
       },
       "remediatedR3": {
-        "mergeProgramDeltaSamples": 58,
+        "mergeProgramDeltaSamples": 23,
         "mergeProgramDeltaCalls": 1187,
         "addOpCalls": 2284
       },
@@ -216,9 +217,10 @@
         "allocatedHashCanonicalBytesPerRun": 3500000
       },
       "remediatedR3": {
-        "cpuSamples": 807,
+        "cpuSamples": 472,
+        "cpuPct": 10.98,
         "allocatedHashCanonicalBytesPerRun": 0,
-        "note": "Zero 3.5 MiB ConsString concatenation/UTF-16 widening allocation; hashes flat JSON segments directly into Int32Array(3) registers."
+        "note": "Single-pass FNV-1a + exact UTF-8 byte counting over flat JSON segments into Int32Array(3) registers; zero 3.5 MiB ConsString concatenation and zero C++ Buffer.byteLength calls."
       },
       "notes": "Bit-for-bit identical fnv1a64 envelopeHash verified by BlockPatchConsumer on every frame."
     },
@@ -231,15 +233,15 @@
         "buildEnvelopeSelfPct": 41.75
       },
       "remediatedR3": {
-        "representativeSerializationMs": 14.7317,
-        "buildEnvelopeSelfSamples": 1797,
-        "buildEnvelopeSelfPct": 38.19
+        "representativeSerializationMs": 13.7346,
+        "buildEnvelopeSelfSamples": 2123,
+        "buildEnvelopeSelfPct": 49.37
       },
-      "notes": "Fast-pathed empty ProgramDelta/DiagnosticsDelta/ResourcePrefetch arrays, monomorphized PatchOperation/AttributeNode shapes, and cut 174 KiB of duplicate JSON."
+      "notes": "Fast-pathed empty ProgramDelta/DiagnosticsDelta/ResourcePrefetch arrays, suppressed 701 no-op empty diagnostic nodeBindings, monomorphized PatchOperation/AttributeNode shapes, and cut ~188 KiB of duplicate JSON."
     },
     {
       "stageIndex": 16,
-      "stageName": "16. 字节量计量 (Buffer.byteLength & process.cpuUsage session accounting)",
+      "stageName": "16. 字节量计量 (Single-pass UTF-8 byte counting & session-boundary process.cpuUsage)",
       "baseline4071e807": {
         "bufferByteLengthSamples": 369,
         "bufferByteLengthPct": 4.65,
@@ -247,12 +249,12 @@
         "processCpuUsagePct": 5.48
       },
       "remediatedR3": {
-        "bufferByteLengthSamples": 183,
-        "bufferByteLengthPct": 3.89,
+        "bufferByteLengthSamples": 0,
+        "bufferByteLengthPct": 0,
         "processCpuUsageSamples": 0,
         "processCpuUsagePct": 0
       },
-      "notes": "Computed envelope byte length from flat segment byte lengths without building/flattening 3.56 MiB fullEnvelopeJson ConsString, and replaced 514 per-chunk process.cpuUsage() syscalls with session-boundary sampling."
+      "notes": "Fused exact UTF-8 byte counting into the single-pass FNV-1a loop (0 Buffer.byteLength calls on hot path) and replaced 514 per-chunk process.cpuUsage() syscalls with session-boundary sampling."
     },
     {
       "stageIndex": 17,
@@ -263,11 +265,11 @@
         "sliceTextCalls": 3399
       },
       "remediatedR3": {
-        "sliceTextSamples": 22,
-        "sliceTextPct": 0.47,
+        "sliceTextSamples": 25,
+        "sliceTextPct": 0.58,
         "sliceTextCalls": 3399
       },
-      "notes": "Replaced chars.slice().join(\"\") with direct Buffer latin1/utf16le slice decoding over unboxed typed pages."
+      "notes": "Replaced chars.slice().join(\"\") with direct latin1/utf16le slice decoding over single-slab typed pages."
     },
     {
       "stageIndex": 18,
@@ -279,12 +281,12 @@
         "wallMaxMs": 43.9242
       },
       "remediatedR3": {
-        "gcCpuSamples": 338,
-        "gcCpuPct": 7.18,
-        "wallP95Ms": 27.2329,
-        "wallMaxMs": 30.8933
+        "gcCpuSamples": 326,
+        "gcCpuPct": 7.58,
+        "wallP95Ms": 26.3378,
+        "wallMaxMs": 31.5445
       },
-      "notes": "GC CPU ticks reduced by 58.4% (813 -> 338), pulling p95 below 28ms."
+      "notes": "GC CPU ticks and peak tail latency drastically reduced via single-slab pages and zero ConsString flattening."
     },
     {
       "stageIndex": 19,
@@ -294,8 +296,8 @@
         "p95Ms": 0.3539
       },
       "remediatedR3": {
-        "p50Ms": 0.1308,
-        "p95Ms": 0.2187
+        "p50Ms": 0.1469,
+        "p95Ms": 0.2265
       },
       "notes": "Included inside timed gate interval; 0 historical node or fragment retransmission (~0.13ms)."
     },
@@ -307,8 +309,8 @@
         "exportProgramSnapshotP50Ms": 3.1188
       },
       "remediatedR3": {
-        "exportAstSnapshotP50Ms": 5.7268,
-        "exportProgramSnapshotP50Ms": 3.4858
+        "exportAstSnapshotP50Ms": 5.6893,
+        "exportProgramSnapshotP50Ms": 3.1702
       },
       "notes": "Timed separately outside pushBytes..finish hot streaming path."
     }
@@ -326,7 +328,7 @@
       "allocationCharacteristics": "10 JSON.stringify calls + 11 spread-array clones + two ~14KiB mixed-encoding ConsStrings (hashCanonicalJson & fullEnvelopeJson) per chunk (~7.1 MiB UTF-16 flattening per run).",
       "improvementRecommendation": "Precompute session header JSON & initial FNV-1a prefix once; transfer collector arrays without cloning; fast-path empty ProgramDelta/DiagnosticsDelta fields; hash & measure flat JSON segments directly.",
       "isNecessaryProductionWork": "Partially necessary (core delta serialization & integrity hashing are mandatory; repeated header stringification, array cloning, and dual 3.5MiB ConsString flattening were redundant).",
-      "postRemediationSelfSamples": 1797
+      "postRemediationSelfSamples": 2123
     },
     {
       "rank": 2,
@@ -338,9 +340,9 @@
       "cumulativeSamples": 813,
       "callsPer256KiBRun": 0,
       "allocationCharacteristics": "Driven by 261,444 pointer-array chars[] writes, 3,399 chars.slice() sub-arrays, >25,000 throwaway empty arrays in codegen, 1,752 eager Map/Set allocations, and 14 MiB flattened ConsStrings.",
-      "improvementRecommendation": "Eliminate pointer arrays on decoder pages, reuse frozen empty arrays, lazy-init frame Maps/Sets, and avoid multi-megabyte ConsString flattening.",
+      "improvementRecommendation": "Eliminate pointer arrays on decoder pages via single 60KiB ArrayBuffer slabs, reuse frozen empty arrays, lazy-init frame Maps/Sets, and avoid multi-megabyte ConsString flattening.",
       "isNecessaryProductionWork": "No (runtime overhead proportional to avoidable temporary allocations).",
-      "postRemediationSelfSamples": 338
+      "postRemediationSelfSamples": 326
     },
     {
       "rank": 3,
@@ -352,9 +354,9 @@
       "cumulativeSamples": 1908,
       "callsPer256KiBRun": 257,
       "allocationCharacteristics": "Low direct allocation, but executed 261,446 scalar switch iterations x 4 decoder method calls (~1.05M calls/run).",
-      "improvementRecommendation": "Combine scalar lookup into 1 charAndRecordLenAt call and bulk-scan contiguous plain JSXText runs over Int32Array cp pages.",
+      "improvementRecommendation": "Combine scalar lookup into 1 charAndRecordLenAt call and bulk-scan contiguous plain JSXText runs over typed pages.",
       "isNecessaryProductionWork": "Yes (incremental lexical & syntax state machine is core compiler work, optimized via vectorized page scanning).",
-      "postRemediationSelfSamples": 68
+      "postRemediationSelfSamples": 80
     },
     {
       "rank": 4,
@@ -366,7 +368,7 @@
       "cumulativeSamples": 595,
       "callsPer256KiBRun": 261444,
       "allocationCharacteristics": "Called String.fromCodePoint(cp) 261,444 times and wrote boxed string pointers into 64 x Array<string>(4096) with V8 GC write barriers.",
-      "improvementRecommendation": "Store decoded scalars in unboxed Uint8Array/Uint16Array/Int32Array typed pages and batch printable ASCII runs inline inside push().",
+      "improvementRecommendation": "Store decoded scalars in single-slab Uint16Array/Int32Array typed pages and batch printable ASCII runs inline inside push().",
       "isNecessaryProductionWork": "Yes for UTF-8 & line/column indexing, but per-scalar JS string allocation & pointer-array storage were unnecessary.",
       "postRemediationSelfSamples": 0
     },
@@ -394,9 +396,9 @@
       "cumulativeSamples": 369,
       "callsPer256KiBRun": 257,
       "allocationCharacteristics": "Flattened 257 unflattened mixed OneByte/TwoByte fullEnvelopeJson ConsStrings (~3.56 MiB) in C++ to count UTF-8 bytes.",
-      "improvementRecommendation": "Call Buffer.byteLength only on individual flat JSON segments (O(1) for OneByte strings) and sum exact template lengths arithmetically.",
-      "isNecessaryProductionWork": "Yes for byte accounting, but flattening the full concatenated envelope string was avoidable.",
-      "postRemediationSelfSamples": 183
+      "improvementRecommendation": "Fuse exact UTF-8 byte counting into the single-pass FNV-1a scan over flat JSON segments with zero C++ Buffer.byteLength calls.",
+      "isNecessaryProductionWork": "Yes for byte accounting, but flattening the full concatenated envelope string and doing a separate C++ scan were avoidable.",
+      "postRemediationSelfSamples": 0
     },
     {
       "rank": 7,
@@ -408,23 +410,23 @@
       "cumulativeSamples": 366,
       "callsPer256KiBRun": 3399,
       "allocationCharacteristics": "Allocated 3,399 temporary Array<string> slices via page.chars.slice(...) and joined single-character strings via .join(\"\").",
-      "improvementRecommendation": "Decode slices directly from unboxed Uint8Array (latin1) or Uint16Array (utf16le) typed pages with short-string fast loop.",
+      "improvementRecommendation": "Decode slices directly from single-slab Uint16Array typed pages with short-string fast loop and shared ASCII latin1 buffer.",
       "isNecessaryProductionWork": "Yes (extracting tag/prop/text strings is necessary), but intermediate Array.slice().join(\"\") was avoidable.",
-      "postRemediationSelfSamples": 22
+      "postRemediationSelfSamples": 25
     },
     {
       "rank": 8,
       "functionName": "computeDeterministicHash",
-      "fileLocation": "packages/intelligent-ui-compiler/src/identity/stateIdentity.ts:88-99",
+      "fileLocation": "packages/intelligent-ui-compiler/src/identity/stateIdentity.ts:87-99",
       "selfCpuPct": 2,
       "cumulativeCpuPct": 2,
       "selfSamples": 159,
       "cumulativeSamples": 159,
       "callsPer256KiBRun": 257,
       "allocationCharacteristics": "Forced flattening of 3.50 MiB hashCanonicalJson ConsString and re-hashed identical session header 257 times.",
-      "improvementRecommendation": "Pre-hash session-constant header prefix once in PatchEnvelopeEmitter constructor and stream flat delta segments into unboxed Int32Array(3) FNV-1a registers.",
+      "improvementRecommendation": "Pre-hash session-constant header prefix once in PatchEnvelopeEmitter constructor and stream flat delta segments into unboxed Int32Array(3) FNV-1a registers in one fused hash+UTF-8-length pass.",
       "isNecessaryProductionWork": "Yes (mandatory BlockPatchEnvelope integrity hash).",
-      "postRemediationSelfSamples": 807
+      "postRemediationSelfSamples": 472
     },
     {
       "rank": 9,
@@ -438,7 +440,7 @@
       "allocationCharacteristics": "Allocated 8 empty arrays on entry + 11 empty arrays via emptyDelta() object spread on Text/Markdown/Fragment, and emitted 238 duplicate Text close instructions.",
       "improvementRecommendation": "Use shared frozen empty arrays, lazy-allocate JSXElement delta arrays, add direct registerTextNodeInstruction, and update cross-chunk Text spans in-place via APPEND_TEXT.",
       "isNecessaryProductionWork": "Partially necessary (1,537 instructions are required; 238 duplicate Text close emissions and >25,000 empty arrays were redundant).",
-      "postRemediationSelfSamples": 70
+      "postRemediationSelfSamples": 66
     },
     {
       "rank": 10,
@@ -450,9 +452,9 @@
       "cumulativeSamples": 659,
       "callsPer256KiBRun": 256,
       "allocationCharacteristics": "Dispatched expectedUtf8Len + emitScalar per byte across 262,144 bytes.",
-      "improvementRecommendation": "Inline intra-page printable ASCII run loop directly inside push() while preserving full RFC 3629 multibyte/invalid/CR/byte-cap handling.",
+      "improvementRecommendation": "Inline intra-page printable ASCII run loop and inline same-chunk multibyte UTF-8 decoding directly inside push() while preserving full RFC 3629 multibyte/invalid/CR/byte-cap handling.",
       "isNecessaryProductionWork": "Yes (mandatory RFC 3629 streaming UTF-8 decoding).",
-      "postRemediationSelfSamples": 243
+      "postRemediationSelfSamples": 175
     }
   ],
   "r2TwelvePointOverheadAudit": {
@@ -564,94 +566,94 @@
     ],
     "afterTop10PerRunBytes": [
       {
-        "functionName": "buildEnvelope",
+        "functionName": "feedJsonToFnvAndCountUtf8",
         "url": "packages/intelligent-ui-compiler/dist/src/patch/patchEmitter.js",
-        "line": 391,
-        "selfBytesAcross20Runs": 96232,
-        "inclusiveBytesAcross20Runs": 274552,
-        "selfBytesPerRun": 4812,
-        "inclusiveBytesPerRun": 13728
+        "line": 63,
+        "selfBytesAcross20Runs": 97640,
+        "inclusiveBytesAcross20Runs": 97640,
+        "selfBytesPerRun": 4882,
+        "inclusiveBytesPerRun": 4882
       },
       {
-        "functionName": "get",
-        "url": "node:internal/bootstrap/node",
-        "line": 473,
-        "selfBytesAcross20Runs": 85456,
-        "inclusiveBytesAcross20Runs": 85456,
-        "selfBytesPerRun": 4273,
-        "inclusiveBytesPerRun": 4273
-      },
-      {
-        "functionName": "push",
+        "functionName": "next",
         "url": "(native/v8)",
         "line": 0,
-        "selfBytesAcross20Runs": 65504,
-        "inclusiveBytesAcross20Runs": 65504,
-        "selfBytesPerRun": 3275,
-        "inclusiveBytesPerRun": 3275
+        "selfBytesAcross20Runs": 58224,
+        "inclusiveBytesAcross20Runs": 58224,
+        "selfBytesPerRun": 2911,
+        "inclusiveBytesPerRun": 2911
+      },
+      {
+        "functionName": "add",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 50872,
+        "inclusiveBytesAcross20Runs": 50872,
+        "selfBytesPerRun": 2544,
+        "inclusiveBytesPerRun": 2544
+      },
+      {
+        "functionName": "feedAsciiToFnv",
+        "url": "packages/intelligent-ui-compiler/dist/src/patch/patchEmitter.js",
+        "line": 45,
+        "selfBytesAcross20Runs": 47848,
+        "inclusiveBytesAcross20Runs": 47848,
+        "selfBytesPerRun": 2392,
+        "inclusiveBytesPerRun": 2392
+      },
+      {
+        "functionName": "buildEnvelope",
+        "url": "packages/intelligent-ui-compiler/dist/src/patch/patchEmitter.js",
+        "line": 498,
+        "selfBytesAcross20Runs": 46640,
+        "inclusiveBytesAcross20Runs": 195408,
+        "selfBytesPerRun": 2332,
+        "inclusiveBytesPerRun": 9770
+      },
+      {
+        "functionName": "attachCompletedAttributeToFrame",
+        "url": "packages/intelligent-ui-compiler/dist/src/lexer/persistentLexer.js",
+        "line": 1027,
+        "selfBytesAcross20Runs": 45128,
+        "inclusiveBytesAcross20Runs": 48984,
+        "selfBytesPerRun": 2256,
+        "inclusiveBytesPerRun": 2449
+      },
+      {
+        "functionName": "materializeFrameAst",
+        "url": "packages/intelligent-ui-compiler/dist/src/lexer/persistentLexer.js",
+        "line": 1774,
+        "selfBytesAcross20Runs": 35176,
+        "inclusiveBytesAcross20Runs": 35696,
+        "selfBytesPerRun": 1759,
+        "inclusiveBytesPerRun": 1785
       },
       {
         "functionName": "get",
         "url": "node:internal/util",
         "line": 626,
-        "selfBytesAcross20Runs": 55344,
-        "inclusiveBytesAcross20Runs": 55344,
-        "selfBytesPerRun": 2767,
-        "inclusiveBytesPerRun": 2767
-      },
-      {
-        "functionName": "set",
-        "url": "(native/v8)",
-        "line": 0,
-        "selfBytesAcross20Runs": 51320,
-        "inclusiveBytesAcross20Runs": 51320,
-        "selfBytesPerRun": 2566,
-        "inclusiveBytesPerRun": 2566
-      },
-      {
-        "functionName": "some",
-        "url": "(native/v8)",
-        "line": 0,
         "selfBytesAcross20Runs": 33456,
         "inclusiveBytesAcross20Runs": 33456,
         "selfBytesPerRun": 1673,
         "inclusiveBytesPerRun": 1673
       },
       {
-        "functionName": "next",
+        "functionName": "join",
         "url": "(native/v8)",
         "line": 0,
-        "selfBytesAcross20Runs": 29480,
-        "inclusiveBytesAcross20Runs": 29480,
-        "selfBytesPerRun": 1474,
-        "inclusiveBytesPerRun": 1474
+        "selfBytesAcross20Runs": 32480,
+        "inclusiveBytesAcross20Runs": 32480,
+        "selfBytesPerRun": 1624,
+        "inclusiveBytesPerRun": 1624
       },
       {
-        "functionName": "padStart",
-        "url": "(native/v8)",
-        "line": 0,
-        "selfBytesAcross20Runs": 29144,
-        "inclusiveBytesAcross20Runs": 29144,
-        "selfBytesPerRun": 1457,
-        "inclusiveBytesPerRun": 1457
-      },
-      {
-        "functionName": "validateAndDecode",
-        "url": "packages/intelligent-ui-compiler/dist/src/utf8/incrementalDecoder.js",
-        "line": 147,
-        "selfBytesAcross20Runs": 26824,
-        "inclusiveBytesAcross20Runs": 26824,
-        "selfBytesPerRun": 1341,
-        "inclusiveBytesPerRun": 1341
-      },
-      {
-        "functionName": "spanFromIndices",
-        "url": "packages/intelligent-ui-compiler/dist/src/utf8/incrementalDecoder.js",
-        "line": 686,
-        "selfBytesAcross20Runs": 25384,
-        "inclusiveBytesAcross20Runs": 25384,
-        "selfBytesPerRun": 1269,
-        "inclusiveBytesPerRun": 1269
+        "functionName": "checkNodeBudget",
+        "url": "packages/intelligent-ui-compiler/dist/src/lexer/persistentLexer.js",
+        "line": 238,
+        "selfBytesAcross20Runs": 26648,
+        "inclusiveBytesAcross20Runs": 26648,
+        "selfBytesPerRun": 1332,
+        "inclusiveBytesPerRun": 1332
       }
     ]
   }

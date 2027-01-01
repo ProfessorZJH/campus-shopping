@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T11:33:26.595Z",
+  "generatedAt": "2027-01-01T13:31:55.517Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "4071e807b53c1052ce66bc677e40bec7fcda9402",
+  "gitHeadSha": "3c642a93f29d213cb40c21077f3d427adc48a113",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "4cc2723a42f03de4c25e1f8beed2a8d86b938527d79789503394a70329d942bf",
+  "compilerSourceSha256": "211d1aa9666b5651b3bfcb06144d9de05627893077b1dbbc8e5e890574f34c0c",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -252,8 +252,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 62028,
-        "patchPayloadBytes": 62028
+        "serializedEnvelopeBytes": 62027,
+        "patchPayloadBytes": 62027
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(16 x 1024B) + external IncrementalUtf8Decoder.prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -299,8 +299,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 229295,
-        "patchPayloadBytes": 229295
+        "serializedEnvelopeBytes": 229291,
+        "patchPayloadBytes": 229291
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) + external prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -346,8 +346,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 903565,
-        "patchPayloadBytes": 903565
+        "serializedEnvelopeBytes": 903584,
+        "patchPayloadBytes": 903584
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(256 x 1024B) + external prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -390,8 +390,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 762131,
-        "patchPayloadBytes": 762131
+        "serializedEnvelopeBytes": 762122,
+        "patchPayloadBytes": 762122
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on E_deep_unclosed_nested_containers",
       "sourceSpansAndDiagnostics": {
@@ -435,8 +435,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 218238,
-        "patchPayloadBytes": 218238
+        "serializedEnvelopeBytes": 215604,
+        "patchPayloadBytes": 215604
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on C_single_long_markdown_paragraph",
       "sourceSpansAndDiagnostics": {
