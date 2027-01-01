@@ -94,6 +94,8 @@ const ACTIVE_DANGEROUS_HTML_TAGS = new Set([
   'base',
 ]);
 
+const EMPTY_NUM_REFS: readonly number[] = Object.freeze([]);
+
 function isUpperAscii(ch: string): boolean {
   return ch.length === 1 && ch >= 'A' && ch <= 'Z';
 }
@@ -207,6 +209,11 @@ export interface OpenJsxFrame {
   readonly contract: ComponentContract | null;
   readonly blockScope: BlockScopeRecord;
   readonly scopeId: string;
+  readonly jsxLocalScope: {
+    readonly scopeKind: 'jsx_local';
+    readonly scopeId: string;
+    readonly parentScopeId: 'doc';
+  };
   readonly parentScopePath: string;
   readonly ordinalIdx: number;
   readonly startIdx: number;
@@ -309,6 +316,7 @@ export class PersistentIncrementalEngine {
   private currentPendingTailStartByte = 0;
   private stepFrontierMilestoneCandidates: TopLevelNode[] = [];
   private stepFrontierInteractiveFlags: boolean[] = [];
+  hasSeenInteractiveSubtree = false;
   private readonly plainTextScanScratch = {
     bytesVisited: 0,
     hasLineBreak: false,
@@ -1156,7 +1164,7 @@ export class PersistentIncrementalEngine {
       completionStatus: 'COMMITTED',
       executionEligibility: 'NOT_APPLICABLE',
       synthetic: false,
-      scope: { scopeKind: 'jsx_local', scopeId: frame.scopeId, parentScopeId: 'doc' },
+      scope: frame.jsxLocalScope,
       identity: {
         nodeId,
         blockId: frame.scopeId,
@@ -1165,11 +1173,61 @@ export class PersistentIncrementalEngine {
         componentType: null,
         stateDeclarationId: null,
       },
-      diagnosticRefs: [],
+      diagnosticRefs: EMPTY_NUM_REFS,
     };
     frame.committedChildren.push(textNode);
 
-    const emitPatchAndInstruction = (): void => {
+    if (!deferPatchEmission) {
+      this.ensureParentFrameEmitted(frame);
+      if (!emittedId) {
+        this.collector.addOp({
+          op: 'INSERT_NODE',
+          node: {
+            nodeId,
+            nodeType: 'Text',
+            parentNodeId: frame.nodeId,
+            index: cIdx,
+            blockId: frame.scopeId,
+            scopeKind: 'jsx_local',
+            scopeId: frame.scopeId,
+            parentScopeId: 'doc',
+            parentScopePath: frame.nodeId,
+            localKey: null,
+            componentName: null,
+            synthetic: false,
+            completionStatus: 'COMMITTED',
+            executionEligibility: 'NOT_APPLICABLE',
+            sourceSpan: span,
+            initialText: rawText,
+          },
+        });
+        this.collector.addComponentInstruction(
+          this.codegen.registerTextNodeInstruction({
+            nodeId,
+            blockId: frame.scopeId,
+            scopeId: frame.scopeId,
+            parentNodeId: frame.nodeId,
+            ordinalIndex: cIdx,
+            completionStatus: 'COMMITTED',
+            sourceSpan: span,
+          }),
+        );
+      } else {
+        if (trailingDelta !== null && trailingDelta.length > 0) {
+          this.collector.addOp({
+            op: 'APPEND_TEXT',
+            nodeId,
+            deltaText: trailingDelta,
+            sourceSpan: span,
+            completionStatus: 'COMMITTED',
+          });
+        }
+        this.codegen.updateTextNodeInstructionSpanInPlace(nodeId, span, 'COMMITTED');
+      }
+      return null;
+    }
+
+    return (): void => {
       this.ensureParentFrameEmitted(frame);
       if (!emittedId) {
         this.collector.addOp({
@@ -1217,12 +1275,6 @@ export class PersistentIncrementalEngine {
         this.codegen.updateTextNodeInstructionSpanInPlace(nodeId, span, 'COMMITTED');
       }
     };
-
-    if (deferPatchEmission) {
-      return emitPatchAndInstruction;
-    }
-    emitPatchAndInstruction();
-    return null;
   }
 
   private flushStreamingFrameTextRunDelta(frame: OpenJsxFrame, upToIdx: number): void {
@@ -1308,13 +1360,12 @@ export class PersistentIncrementalEngine {
       lexerDiagIds: number[];
     },
   ): void {
-    const tAst = performance.now();
     const scopeId = frame.scopeId;
     const compName = frame.componentName;
-    const aDiags = [...rawAttr.lexerDiagIds];
+    const aDiags: number[] = rawAttr.lexerDiagIds.length === 0 ? [] : [...rawAttr.lexerDiagIds];
 
-    for (const id of aDiags) {
-      const d = this.diagTable.get(id);
+    for (let di = 0; di < aDiags.length; di += 1) {
+      const d = this.diagTable.get(aDiags[di]);
       if (d && d.affectedBlock === null) d.affectedBlock = scopeId;
     }
 
@@ -1336,6 +1387,7 @@ export class PersistentIncrementalEngine {
       frame.seenPropNames.add(rawAttr.name);
       if (rawAttr.name === 'bind') {
         frame.hasInteractiveSubtree = true;
+        this.hasSeenInteractiveSubtree = true;
       }
     }
 
@@ -1386,7 +1438,7 @@ export class PersistentIncrementalEngine {
         completionStatus: hasErr ? 'REJECTED' : 'COMMITTED',
         executionEligibility: exprNode ? exprNode.executionEligibility : 'NOT_APPLICABLE',
         synthetic: false,
-        scope: { scopeKind: 'jsx_local', scopeId, parentScopeId: 'doc' },
+        scope: frame.jsxLocalScope,
         identity: {
           nodeId: `${frame.nodeId}:attr:key`,
           blockId: scopeId,
@@ -1395,11 +1447,10 @@ export class PersistentIncrementalEngine {
           componentType: compName,
           stateDeclarationId: null,
         },
-        diagnosticRefs: aDiags,
+        diagnosticRefs: aDiags.length === 0 ? EMPTY_NUM_REFS : aDiags,
       });
-      frame.diagIds.push(...aDiags);
+      if (aDiags.length > 0) frame.diagIds.push(...aDiags);
       this.syncOpenFrameAttributesPatch(frame);
-      this.astBuildUpdateMs += performance.now() - tAst;
       return;
     }
 
@@ -1490,7 +1541,6 @@ export class PersistentIncrementalEngine {
         });
         frame.diagIds.push(...aDiags);
         this.syncOpenFrameAttributesPatch(frame);
-        this.astBuildUpdateMs += performance.now() - tAst;
         return;
       }
 
@@ -1510,6 +1560,7 @@ export class PersistentIncrementalEngine {
         frame.exprEstreeMap.set(exprNodeId, r.estree);
       }
       frame.hasInteractiveSubtree = true;
+      this.hasSeenInteractiveSubtree = true;
       aDiags.push(...r.diagIds);
 
       let handlerKind: 'arrow_function' | 'function_reference' | 'invalid' = 'invalid';
@@ -1536,7 +1587,7 @@ export class PersistentIncrementalEngine {
         );
       }
 
-      const evHasErr = this.analyzer.hasErrorDiag(aDiags);
+      const evHasErr = aDiags.length > 0 && this.analyzer.hasErrorDiag(aDiags);
       frame.events.push({
         type: 'EventBinding',
         eventName: rawAttr.name,
@@ -1546,7 +1597,7 @@ export class PersistentIncrementalEngine {
         completionStatus: evHasErr ? 'REJECTED' : 'COMMITTED',
         executionEligibility: evHasErr ? 'BLOCKED_INVALID' : 'ELIGIBLE',
         synthetic: false,
-        scope: { scopeKind: 'jsx_local', scopeId, parentScopeId: 'doc' },
+        scope: frame.jsxLocalScope,
         identity: {
           nodeId: `${frame.nodeId}:event:${rawAttr.name}`,
           blockId: scopeId,
@@ -1555,11 +1606,10 @@ export class PersistentIncrementalEngine {
           componentType: compName,
           stateDeclarationId: null,
         },
-        diagnosticRefs: aDiags,
+        diagnosticRefs: aDiags.length === 0 ? EMPTY_NUM_REFS : aDiags,
       });
-      frame.diagIds.push(...aDiags);
+      if (aDiags.length > 0) frame.diagIds.push(...aDiags);
       this.syncOpenFrameAttributesPatch(frame);
-      this.astBuildUpdateMs += performance.now() - tAst;
       return;
     }
 
@@ -1652,7 +1702,7 @@ export class PersistentIncrementalEngine {
       }
     }
 
-    const attrHasErr = this.analyzer.hasErrorDiag(aDiags);
+    const attrHasErr = aDiags.length > 0 && this.analyzer.hasErrorDiag(aDiags);
     const attrIdentity: AttributeNode['identity'] = {
       nodeId: `${frame.nodeId}:attr:${rawAttr.name}`,
       blockId: scopeId,
@@ -1661,11 +1711,8 @@ export class PersistentIncrementalEngine {
       componentType: compName,
       stateDeclarationId: null,
     };
-    const attrScope: AttributeNode['scope'] = {
-      scopeKind: 'jsx_local',
-      scopeId,
-      parentScopeId: 'doc',
-    };
+    const attrScope = frame.jsxLocalScope;
+    const attrDiagRefs = aDiags.length === 0 ? EMPTY_NUM_REFS : aDiags;
     const attrStatus = attrHasErr ? 'REJECTED' : 'COMMITTED';
     const attrElig = attrHasErr
       ? 'BLOCKED_INVALID'
@@ -1685,7 +1732,7 @@ export class PersistentIncrementalEngine {
         synthetic: false,
         scope: attrScope,
         identity: attrIdentity,
-        diagnosticRefs: aDiags,
+        diagnosticRefs: attrDiagRefs,
       });
     } else if (exprNode) {
       frame.attributes.push({
@@ -1700,7 +1747,7 @@ export class PersistentIncrementalEngine {
         synthetic: false,
         scope: attrScope,
         identity: attrIdentity,
-        diagnosticRefs: aDiags,
+        diagnosticRefs: attrDiagRefs,
       });
     } else {
       frame.attributes.push({
@@ -1714,14 +1761,13 @@ export class PersistentIncrementalEngine {
         synthetic: false,
         scope: attrScope,
         identity: attrIdentity,
-        diagnosticRefs: aDiags,
+        diagnosticRefs: attrDiagRefs,
       });
     }
     if (aDiags.length > 0) {
       frame.diagIds.push(...aDiags);
     }
     this.syncOpenFrameAttributesPatch(frame);
-    this.astBuildUpdateMs += performance.now() - tAst;
   }
 
   private reanchorOpenTagAttributeIdentities(frame: OpenJsxFrame, oldNodeId: string, newNodeId: string): void {
@@ -1908,7 +1954,6 @@ export class PersistentIncrementalEngine {
   }
 
   private popAndFinalizeJsxFrame(endIdx: number, closedCleanly: boolean, isStreaming: boolean): void {
-    const tAst = performance.now();
     const topIdx = this.jsxStack.length - 1;
     if (topIdx < 0) return;
     const frame = this.jsxStack[topIdx];
@@ -2129,8 +2174,6 @@ export class PersistentIncrementalEngine {
       this.checkTopLevelBudget();
       this.mode = 'MARKDOWN';
     }
-
-    this.astBuildUpdateMs += performance.now() - tAst;
   }
 
   private materializeFrameAst(
@@ -2181,7 +2224,7 @@ export class PersistentIncrementalEngine {
             ? 'ELIGIBLE'
             : 'DEFERRED_INCOMPLETE',
         synthetic: false,
-        scope: { scopeKind: 'jsx_local', scopeId: frame.scopeId, parentScopeId: 'doc' },
+        scope: frame.jsxLocalScope,
         identity: {
           nodeId: frame.nodeId,
           blockId: frame.scopeId,
@@ -2234,7 +2277,7 @@ export class PersistentIncrementalEngine {
       completionStatus: status,
       executionEligibility: elig,
       synthetic: false,
-      scope: { scopeKind: 'jsx_local', scopeId: frame.scopeId, parentScopeId: 'doc' },
+      scope: frame.jsxLocalScope,
       identity: {
         nodeId: frame.nodeId,
         blockId: frame.scopeId,
@@ -3987,6 +4030,7 @@ export class PersistentIncrementalEngine {
         contract: null,
         blockScope: bScope,
         scopeId: bScope.blockId,
+        jsxLocalScope: { scopeKind: 'jsx_local', scopeId: bScope.blockId, parentScopeId: 'doc' },
         parentScopePath,
         ordinalIdx,
         startIdx: pos,
@@ -4061,6 +4105,7 @@ export class PersistentIncrementalEngine {
       contract,
       blockScope: bScope,
       scopeId: bScope.blockId,
+      jsxLocalScope: { scopeKind: 'jsx_local', scopeId: bScope.blockId, parentScopeId: 'doc' },
       parentScopePath,
       ordinalIdx,
       startIdx: pos,
@@ -4179,6 +4224,7 @@ export class PersistentIncrementalEngine {
     frame.committedChildren.push(exprNode);
     if (exprNode.containsJsx) {
       frame.hasInteractiveSubtree = true;
+      this.hasSeenInteractiveSubtree = true;
     }
     if (exprNode.completionStatus === 'REJECTED') {
       frame.childRejectedOrErrorCount += 1;

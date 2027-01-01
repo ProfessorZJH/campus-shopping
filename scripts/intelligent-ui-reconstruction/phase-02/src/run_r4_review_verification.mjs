@@ -20,9 +20,23 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
+  CHALLENGE_TARGET_P50_MS,
+  collectMachineInfo,
+  computeBenchmarkSourceSha256,
+  computeCompilerDigestAt,
+  FROZEN_CARD_COUNT,
+  FROZEN_CHUNK_BYTES,
+  FROZEN_CHUNK_COUNT,
+  FROZEN_GATE_P50_MS,
+  FROZEN_MEASURED_RUNS,
+  FROZEN_PRIMARY_INPUT_DIGEST,
+  FROZEN_SCALE_BYTES,
+  FROZEN_SEED,
+  FROZEN_WARMUP_RUNS,
   PHASE02_DIR,
+  quantile,
   REPO_ROOT,
-  runPhase02PrimaryGateBenchmark,
+  resolveGitHeadAt,
   validatePerformanceReportFreshness,
 } from '../benchmark_phase02_gate.mjs';
 
@@ -38,23 +52,8 @@ const PHASE01_EXAMPLES_PATH = path.join(
   'examples',
   'complex-examples.json',
 );
-const COMPILER_DIST = path.join(
-  REPO_ROOT,
-  'packages',
-  'intelligent-ui-compiler',
-  'dist',
-  'src',
-  'index.js',
-);
-
-const {
-  BlockPatchConsumer,
-  createCompilerSession,
-  formatWireReadySsePatchFrame,
-  loadFrozenComponentRegistry,
-  runStreamingSseLoopbackClient,
-  startCompilerLoopbackServer,
-} = await import(pathToFileURL(COMPILER_DIST).href);
+const COMPILER_Root = path.join(REPO_ROOT, 'packages', 'intelligent-ui-compiler');
+const COMPILER_DIST = path.join(COMPILER_Root, 'dist', 'src', 'index.js');
 
 const enc = new TextEncoder();
 
@@ -112,7 +111,17 @@ function verifySingleDelta(delta, contextLabel) {
   return parsedWire;
 }
 
-export async function runWireReadyDifferentialAndTransportAudit(registry) {
+export async function runWireReadyDifferentialAndTransportAudit(providedRegistry) {
+  const {
+    BlockPatchConsumer,
+    createCompilerSession,
+    formatWireReadySsePatchFrame,
+    loadFrozenComponentRegistry,
+    runStreamingSseLoopbackClient,
+    startCompilerLoopbackServer,
+  } = await import(pathToFileURL(COMPILER_DIST).href);
+  const registry = providedRegistry ?? loadFrozenComponentRegistry();
+
   // 1. 12 Phase 01 complex examples x 5 chunking modes = 60 complete streams (every emitted frame verified!)
   const examplesDoc = JSON.parse(fs.readFileSync(PHASE01_EXAMPLES_PATH, 'utf8'));
   const examples = examplesDoc.examples ?? examplesDoc;
@@ -393,53 +402,210 @@ export async function runWireReadyDifferentialAndTransportAudit(registry) {
   };
 }
 
+/**
+ * Builds an explicitly labeled in-memory synthetic report fixture ONLY for report-validator
+ * functional unit tests (`runValidatorNegativeTestSuite`).
+ *
+ * Security & Evidence Isolation Invariant:
+ * - Marked with `isSyntheticValidatorFixture: true`, `syntheticFixtureDisclaimer`, and
+ *   `runId: "SYNTHETIC_VALIDATOR_FIXTURE_..."`.
+ * - `validatePerformanceReportFreshness(fixture)` and `benchmark_phase02_gate.mjs --check-report`
+ *   UNCONDITIONALLY REJECT this fixture (`SYNTHETIC_VALIDATOR_FIXTURE_FORBIDDEN_AS_OFFICIAL_EVIDENCE`)
+ *   unless `allowSyntheticValidatorFixture: true` is passed by the validator unit test runner.
+ * - Never executes a live benchmark and never writes into `results/`.
+ */
+export function buildSyntheticValidatorReportFixture(options = {}) {
+  const scope = options.scope ?? 'WIRE_READY_COMPILE';
+  const compilerRoot = options.compilerRoot ?? COMPILER_Root;
+  const benchmarkFilePath = options.benchmarkFilePath ?? BENCH_GATE_PATH;
+  const rawSamples =
+    options.rawSamples ??
+    Array.from({ length: FROZEN_MEASURED_RUNS }, (_, i) =>
+      Number((32.125 + (i % 7) * 0.625).toFixed(4)),
+    );
+
+  const sorted = [...rawSamples].sort((a, b) => a - b);
+  const p50 = quantile(sorted, 0.5);
+  const p75 = quantile(sorted, 0.75);
+  const p90 = quantile(sorted, 0.9);
+  const p95 = quantile(sorted, 0.95);
+  const p99 = quantile(sorted, 0.99);
+  const min = sorted[0];
+  const max = sorted[sorted.length - 1];
+  const mean = Number((rawSamples.reduce((a, b) => a + b, 0) / rawSamples.length).toFixed(4));
+  const countGe60Ms = rawSamples.filter((v) => v >= FROZEN_GATE_P50_MS).length;
+  const passed = p50 < FROZEN_GATE_P50_MS;
+  const isWireReady = scope === 'WIRE_READY_COMPILE';
+  const { machine, dependencies, devDependencies } = collectMachineInfo(compilerRoot);
+  const timestamp = '2027-01-01T00:00:00.000Z';
+
+  return {
+    isSyntheticValidatorFixture: true,
+    syntheticFixtureDisclaimer:
+      'SYNTHETIC_VALIDATOR_UNIT_TEST_FIXTURE_ONLY__NEVER_VALID_AS_PERFORMANCE_ACCEPTANCE_EVIDENCE',
+    runId: `SYNTHETIC_VALIDATOR_FIXTURE_DO_NOT_USE_AS_PERF_EVIDENCE_${scope.toLowerCase()}`,
+    reportKind: 'OFFICIAL_GATE_REPORT',
+    measurementScope: scope,
+    timestamp,
+    generatedAt: timestamp,
+    headSha: resolveGitHeadAt(compilerRoot),
+    gitHeadSha: resolveGitHeadAt(compilerRoot),
+    compilerSourceSha256: computeCompilerDigestAt(compilerRoot),
+    benchmarkSourceSha256: computeBenchmarkSourceSha256(benchmarkFilePath),
+    stale: false,
+    nodeVersion: process.version,
+    v8Version: process.versions.v8,
+    machine,
+    dependencies,
+    devDependencies,
+    inputDigest: FROZEN_PRIMARY_INPUT_DIGEST,
+    parameters: {
+      scaleBytes: FROZEN_SCALE_BYTES,
+      cardCount: FROZEN_CARD_COUNT,
+      chunkBytes: FROZEN_CHUNK_BYTES,
+      chunkCount: FROZEN_CHUNK_COUNT,
+      warmup: FROZEN_WARMUP_RUNS,
+      runs: FROZEN_MEASURED_RUNS,
+      seed: FROZEN_SEED,
+      gateThresholdMs: FROZEN_GATE_P50_MS,
+      localChallengeTargetMs: CHALLENGE_TARGET_P50_MS,
+    },
+    gateThreshold: FROZEN_GATE_P50_MS,
+    challengeTargetMs: CHALLENGE_TARGET_P50_MS,
+    actualP50: p50,
+    countGe60Ms,
+    challengeTargetMet: p50 <= CHALLENGE_TARGET_P50_MS,
+    passed,
+    allPassed: passed,
+    failureReason: passed
+      ? null
+      : `Synthetic fixture simulated slow p50=${p50}ms >= ${FROZEN_GATE_P50_MS}ms`,
+    wireReadyProof: isWireReady
+      ? {
+          consumedInTimedInterval: true,
+          secondJsonStringifyExecuted: false,
+          verifiedEnvelopesPerRun: 257,
+          verifiedUtf8BytesPerRun: 3377402,
+        }
+      : {
+          consumedInTimedInterval: false,
+          secondJsonStringifyExecuted: false,
+          verifiedEnvelopesPerRun: 0,
+          verifiedUtf8BytesPerRun: 0,
+        },
+    rawSamples,
+    timingIntervalSpecification: isWireReady
+      ? 'SYNTHETIC_FIXTURE_TIMING_SPEC: WIRE_READY_COMPILE validator structural unit test fixture (NOT live timing).'
+      : 'SYNTHETIC_FIXTURE_TIMING_SPEC: CORE_COMPILE validator structural unit test fixture (NOT live timing).',
+    wallTimeMs: {
+      p50,
+      p75,
+      p90,
+      p95,
+      p99,
+      min,
+      max,
+      mean,
+      countGe60Ms,
+      chronologicalRawSamplesMs: rawSamples,
+      sortedRawSamplesMs: sorted,
+    },
+    cpuTimeMs: {
+      p50: 10.0,
+      p75: 10.5,
+      p90: 11.0,
+      p95: 11.5,
+      p99: 12.0,
+      max: 12.5,
+      meanPerRunMs: 10.25,
+      totalAcrossMeasuredRunsMs: 358.75,
+    },
+    finishMs: { p50: 0.1, p95: 0.2, p99: 0.25, max: 0.3 },
+    separateExplicitSnapshotExportMs: {
+      astSnapshotP50Ms: 0.5,
+      astSnapshotP95Ms: 0.8,
+      programManifestSnapshotP50Ms: 0.6,
+      programManifestSnapshotP95Ms: 0.9,
+    },
+    memoryAndGc: {
+      heapDeltaBytes: {
+        p50: 1048576,
+        p75: 1048576,
+        p90: 1048576,
+        p95: 1048576,
+        p99: 1048576,
+        min: 1048576,
+        max: 1048576,
+        rawBytes: Array(FROZEN_MEASURED_RUNS).fill(1048576),
+      },
+      gcTimeMs: {
+        totalAcrossMeasuredRunsMs: 12.5,
+        meanPerRunMs: 0.3571,
+        eventCount: 10,
+        eventsByKind: { '1': 10 },
+      },
+      peakMemoryBytes: {
+        peakHeapUsedBytes: 33554432,
+        peakRssBytes: 100663296,
+        compilerEstimatedPeakRetainedBytes: 3932480,
+      },
+    },
+    operationalMetrics: {
+      finalDocumentStatus: 'COMMITTED',
+      finalExecutionEligibility: 'ELIGIBLE_STATIC_ONLY',
+      consumerReplayStatus: 'COMMITTED',
+      serializedBytes: 3377402,
+      patchCount: 257,
+      actualLoopbackBytes: {
+        corePatchJsonBytes: 3377402,
+        sseFramingOverheadBytes: 12379,
+        httpBodyReceivedBytes: 3389781,
+        clientTcpSocketBytesRead: 3402693,
+      },
+    },
+  };
+}
+
 export async function runValidatorNegativeTestSuite() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'p02-r4-validator-'));
   try {
-    // Generate one real compliant WIRE_READY_COMPILE official report and one real CORE_COMPILE report
-    // in isolated child processes (never in an isolate whose V8 JSON.stringify protector was monkey-patched!)
-    const baseWirePath = path.join(tmpDir, 'base_compliant_wire.json');
-    const baseCorePath = path.join(tmpDir, 'base_core.json');
-    const wireGen = spawnSync(
-      process.execPath,
-      [
-        '--expose-gc',
-        BENCH_GATE_PATH,
-        '--scope=WIRE_READY_COMPILE',
-        '--warmup=10',
-        '--runs=35',
-        '--chunkBytes=1024',
-        '--seed=0',
-        `--output=${baseWirePath}`,
-      ],
-      { encoding: 'utf8' },
+    // Thoroughly decoupled from live machine benchmark execution:
+    // uses explicitly labeled synthetic fixtures (0 live benchmark subprocesses spawned),
+    // so all 29 validator tests execute reliably even on a host where live benchmark P50 = 100ms+.
+    const compliantWireReport = buildSyntheticValidatorReportFixture({
+      scope: 'WIRE_READY_COMPILE',
+    });
+    const realCoreReport = buildSyntheticValidatorReportFixture({
+      scope: 'CORE_COMPILE',
+    });
+
+    // Guard check: verify the synthetic fixture is UNCONDITIONALLY REJECTED as official performance evidence
+    // when allowSyntheticValidatorFixture is NOT explicitly passed!
+    const officialGateVerdictOnFixture = validatePerformanceReportFreshness(compliantWireReport);
+    assert.equal(
+      officialGateVerdictOnFixture.usableAsPass,
+      false,
+      'Synthetic validator fixture must NEVER be accepted as official performance evidence!',
     );
     assert.equal(
-      wireGen.status,
-      0,
-      `Failed to generate compliant WIRE_READY_COMPILE report: ${wireGen.stderr || wireGen.stdout}`,
+      officialGateVerdictOnFixture.reasons.includes(
+        'SYNTHETIC_VALIDATOR_FIXTURE_FORBIDDEN_AS_OFFICIAL_EVIDENCE',
+      ),
+      true,
+      `Expected SYNTHETIC_VALIDATOR_FIXTURE_FORBIDDEN_AS_OFFICIAL_EVIDENCE, got ${JSON.stringify(officialGateVerdictOnFixture.reasons)}`,
     );
-    const coreGen = spawnSync(
+    const fixtureGuardPath = path.join(tmpDir, 'GUARD_FIXTURE_REJECTED_BY_OFFICIAL_CLI.json');
+    fs.writeFileSync(fixtureGuardPath, JSON.stringify(compliantWireReport, null, 2) + '\n', 'utf8');
+    const officialCliOnFixture = spawnSync(
       process.execPath,
-      [
-        '--expose-gc',
-        BENCH_GATE_PATH,
-        '--scope=CORE_COMPILE',
-        '--warmup=10',
-        '--runs=35',
-        '--chunkBytes=1024',
-        '--seed=0',
-        `--output=${baseCorePath}`,
-      ],
+      [BENCH_GATE_PATH, `--check-report=${fixtureGuardPath}`],
       { encoding: 'utf8' },
     );
-    assert.equal(
-      coreGen.status,
+    assert.notEqual(
+      officialCliOnFixture.status ?? 0,
       0,
-      `Failed to generate CORE_COMPILE report: ${coreGen.stderr || coreGen.stdout}`,
+      'Official CLI --check-report without fixture test flag must reject synthetic fixture!',
     );
-    const compliantWireReport = JSON.parse(fs.readFileSync(baseWirePath, 'utf8'));
-    const realCoreReport = JSON.parse(fs.readFileSync(baseCorePath, 'utf8'));
 
     const clone = (v) => JSON.parse(JSON.stringify(v));
 
@@ -812,13 +978,19 @@ export async function runValidatorNegativeTestSuite() {
       const candidatePath = path.join(tmpDir, `${tc.id}.json`);
       fs.writeFileSync(candidatePath, JSON.stringify(candidateReport, null, 2) + '\n', 'utf8');
 
-      // 1. Direct real validator invocation
-      const verdict = validatePerformanceReportFreshness(candidateReport);
+      // 1. Direct real validator invocation (with explicit validator-test fixture flag)
+      const verdict = validatePerformanceReportFreshness(candidateReport, {
+        allowSyntheticValidatorFixture: true,
+      });
 
       // 2. Real CLI subprocess exit code verification (`node benchmark_phase02_gate.mjs --check-report=...`)
       const cliRun = spawnSync(
         process.execPath,
-        [BENCH_GATE_PATH, `--check-report=${candidatePath}`],
+        [
+          BENCH_GATE_PATH,
+          `--check-report=${candidatePath}`,
+          '--allow-synthetic-validator-fixture=true',
+        ],
         { encoding: 'utf8' },
       );
       const cliExitCode = cliRun.status ?? -1;
@@ -848,6 +1020,15 @@ export async function runValidatorNegativeTestSuite() {
 
     return {
       allPassed: results.every((r) => r.testPassed),
+      decoupledFromLiveBenchmark: true,
+      liveBenchmarkProcessesSpawned: 0,
+      fixtureSource:
+        'SYNTHETIC_IN_MEMORY_VALIDATOR_FIXTURE_ONLY__REJECTED_BY_OFFICIAL_GATE_WITHOUT_TEST_FLAG',
+      syntheticFixtureRejectedByOfficialGate: {
+        directValidatorUsableAsPass: officialGateVerdictOnFixture.usableAsPass,
+        directValidatorReasons: officialGateVerdictOnFixture.reasons,
+        officialCliExitCode: officialCliOnFixture.status ?? -1,
+      },
       totalCases: results.length,
       passedCases: results.filter((r) => r.testPassed).length,
       failedCases: results.filter((r) => !r.testPassed).length,
@@ -864,8 +1045,32 @@ export async function runValidatorNegativeTestSuite() {
   }
 }
 
-export async function runR4ReviewVerificationSuite() {
+export async function runR4ReviewVerificationSuite(options = {}) {
+  const mode = options.mode ?? 'all';
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
+
+  if (mode === 'validator-only') {
+    const validatorNegReport = await runValidatorNegativeTestSuite();
+    const valOutPath = options.outputPath
+      ? path.resolve(options.outputPath)
+      : path.join(RESULTS_DIR, 'r4-report-validator-negative-tests.json');
+    fs.mkdirSync(path.dirname(valOutPath), { recursive: true });
+    fs.writeFileSync(valOutPath, JSON.stringify(validatorNegReport, null, 2) + '\n', 'utf8');
+    return {
+      mode: 'validator-only',
+      allPassed: validatorNegReport.allPassed,
+      decoupledFromLiveBenchmark: validatorNegReport.decoupledFromLiveBenchmark,
+      liveBenchmarkProcessesSpawned: validatorNegReport.liveBenchmarkProcessesSpawned,
+      syntheticFixtureRejectedByOfficialGate:
+        validatorNegReport.syntheticFixtureRejectedByOfficialGate.directValidatorUsableAsPass ===
+          false &&
+        validatorNegReport.syntheticFixtureRejectedByOfficialGate.officialCliExitCode !== 0,
+      validatorCasesPassed: `${validatorNegReport.passedCases}/${validatorNegReport.totalCases}`,
+      outputPath: valOutPath,
+    };
+  }
+
+  const { loadFrozenComponentRegistry } = await import(pathToFileURL(COMPILER_DIST).href);
   const registry = loadFrozenComponentRegistry();
 
   const wireDiffReport = await runWireReadyDifferentialAndTransportAudit(registry);
@@ -880,7 +1085,9 @@ export async function runR4ReviewVerificationSuite() {
   fs.writeFileSync(valOutPath, JSON.stringify(validatorNegReport, null, 2) + '\n', 'utf8');
 
   return {
+    mode: 'all',
     allPassed: wireDiffReport.allPassed && validatorNegReport.allPassed,
+    decoupledFromLiveBenchmark: validatorNegReport.decoupledFromLiveBenchmark,
     wireFramesVerified: wireDiffReport.totalFramesVerified,
     loopbackEnvelopeStringifyInvocations:
       wireDiffReport.loopbackZeroReserializationAudit.envelopeJsonStringifyInvocationsInServer,
@@ -890,7 +1097,24 @@ export async function runR4ReviewVerificationSuite() {
   };
 }
 
+function parseR4VerificationCliArgs(argv) {
+  const opts = { mode: 'all' };
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--validator-only' || arg === '--only-validator') {
+      opts.mode = 'validator-only';
+    } else if (arg.startsWith('--mode=')) {
+      opts.mode = arg.slice('--mode='.length);
+    } else if (arg.startsWith('--output=')) {
+      opts.outputPath = arg.slice('--output='.length);
+    }
+  }
+  return opts;
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  const summary = await runR4ReviewVerificationSuite();
+  const cliOpts = parseR4VerificationCliArgs(process.argv.slice(2));
+  const summary = await runR4ReviewVerificationSuite(cliOpts);
   console.log(JSON.stringify(summary, null, 2));
+  process.exit(summary.allPassed ? 0 : 1);
 }

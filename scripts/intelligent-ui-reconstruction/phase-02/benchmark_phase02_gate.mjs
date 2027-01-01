@@ -222,17 +222,92 @@ export function computeBenchmarkSourceSha256(benchmarkFilePath = __filename) {
   return crypto.createHash('sha256').update(fs.readFileSync(benchmarkFilePath)).digest('hex');
 }
 
+function translateCrossPlatformGitPath(rawPath, baseDir) {
+  const trimmed = rawPath.trim();
+  if (process.platform === 'linux') {
+    const winDrive = /^([A-Za-z]):[\\/](.*)$/.exec(trimmed);
+    if (winDrive) {
+      return `/mnt/${winDrive[1].toLowerCase()}/${winDrive[2].replace(/\\/g, '/')}`;
+    }
+  }
+  return path.isAbsolute(trimmed) ? trimmed : path.resolve(baseDir, trimmed);
+}
+
+function resolveGitHeadFromDotGitFallback(startDir) {
+  try {
+    let cur = path.resolve(startDir);
+    while (true) {
+      const dotGit = path.join(cur, '.git');
+      if (fs.existsSync(dotGit)) {
+        const stat = fs.statSync(dotGit);
+        let gitDir = dotGit;
+        if (stat.isFile()) {
+          const ptr = fs.readFileSync(dotGit, 'utf8').trim();
+          if (ptr.startsWith('gitdir:')) {
+            gitDir = translateCrossPlatformGitPath(ptr.slice('gitdir:'.length), cur);
+          }
+        }
+        const headFile = path.join(gitDir, 'HEAD');
+        if (!fs.existsSync(headFile)) return null;
+        const headRaw = fs.readFileSync(headFile, 'utf8').trim();
+        if (/^[0-9a-f]{40}$/i.test(headRaw)) return headRaw.toLowerCase();
+        if (headRaw.startsWith('ref:')) {
+          const refRel = headRaw.slice('ref:'.length).trim();
+          const directRef = path.join(gitDir, refRel);
+          if (fs.existsSync(directRef)) {
+            const sha = fs.readFileSync(directRef, 'utf8').trim();
+            if (/^[0-9a-f]{40}$/i.test(sha)) return sha.toLowerCase();
+          }
+          let commonDir = gitDir;
+          const commonDirFile = path.join(gitDir, 'commondir');
+          if (fs.existsSync(commonDirFile)) {
+            commonDir = translateCrossPlatformGitPath(
+              fs.readFileSync(commonDirFile, 'utf8'),
+              gitDir,
+            );
+          }
+          const commonRef = path.join(commonDir, refRel);
+          if (fs.existsSync(commonRef)) {
+            const sha = fs.readFileSync(commonRef, 'utf8').trim();
+            if (/^[0-9a-f]{40}$/i.test(sha)) return sha.toLowerCase();
+          }
+          const packedRefs = path.join(commonDir, 'packed-refs');
+          if (fs.existsSync(packedRefs)) {
+            const lines = fs.readFileSync(packedRefs, 'utf8').split(/\r?\n/);
+            for (const line of lines) {
+              if (!line || line.startsWith('#') || line.startsWith('^')) continue;
+              const [sha, refName] = line.trim().split(/\s+/);
+              if (refName === refRel && /^[0-9a-f]{40}$/i.test(sha)) {
+                return sha.toLowerCase();
+              }
+            }
+          }
+        }
+        return null;
+      }
+      const parent = path.dirname(cur);
+      if (parent === cur) break;
+      cur = parent;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function resolveGitHeadAt(dirPath) {
   try {
-    return execSync('git rev-parse HEAD', {
+    const out = execSync('git rev-parse HEAD', {
       cwd: dirPath,
       stdio: ['ignore', 'pipe', 'ignore'],
     })
       .toString('utf8')
       .trim();
+    if (/^[0-9a-f]{40}$/i.test(out)) return out.toLowerCase();
   } catch {
-    return 'unavailable';
+    // Fall through to cross-platform .git worktree reader (e.g. WSL2 reading Windows gitdir pointer)
   }
+  return resolveGitHeadFromDotGitFallback(dirPath) ?? 'unavailable';
 }
 
 export function collectMachineInfo(compilerRoot = DEFAULT_COMPILER_ROOT) {
@@ -302,6 +377,16 @@ export function validatePerformanceReportFreshness(report, options = {}) {
       recomputedQuantiles: null,
       reasons: ['INVALID_REPORT_OBJECT'],
     };
+  }
+
+  // 0. Forbid synthetic validator test fixtures from ever being accepted as official performance evidence
+  const isSyntheticFixture =
+    report.isSyntheticValidatorFixture === true ||
+    typeof report.syntheticFixtureDisclaimer === 'string' ||
+    (typeof report.runId === 'string' &&
+      report.runId.startsWith('SYNTHETIC_VALIDATOR_FIXTURE_'));
+  if (isSyntheticFixture && options.allowSyntheticValidatorFixture !== true) {
+    structuralReasons.push('SYNTHETIC_VALIDATOR_FIXTURE_FORBIDDEN_AS_OFFICIAL_EVIDENCE');
   }
 
   // 1. Stale flag & source / runtime / machine freshness checks (no implicit coercion)
@@ -1287,6 +1372,9 @@ function parseCliArgs(argv) {
     else if (key === 'check-report') opts.checkReport = val;
     else if (key === 'expected-scope') opts.expectedScope = val;
     else if (key === 'mark-stale') opts.markStale = val === 'true';
+    else if (key === 'allow-synthetic-validator-fixture') {
+      opts.allowSyntheticValidatorFixture = val === 'true';
+    }
   }
   return opts;
 }
@@ -1324,6 +1412,7 @@ export async function runCli(argv = process.argv.slice(2)) {
     }
     const check = validatePerformanceReportFreshness(parsed, {
       compilerRoot: opts.compilerRoot,
+      allowSyntheticValidatorFixture: opts.allowSyntheticValidatorFixture === true,
       ...(opts.expectedScope
         ? { expectedMeasurementScope: String(opts.expectedScope).toUpperCase() }
         : {}),

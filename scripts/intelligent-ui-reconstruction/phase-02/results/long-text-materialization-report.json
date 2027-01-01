@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T15:45:17.564Z",
+  "generatedAt": "2027-01-01T17:24:44.529Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "46e97d009eaafdecd8854f956e94eab3a245a8cc",
+  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "4da47db5801a6fa7b5d16f0e64917ba6a7a3f67e1d13a2c64ae5bd621b8696ab",
+  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -324,7 +324,7 @@
         "decoderPageJoins": 9,
         "textMaterializationBytes": 8163,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -334,8 +334,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 20285,
-        "patchPayloadBytes": 20285
+        "serializedEnvelopeBytes": 20286,
+        "patchPayloadBytes": 20286
       },
       "materializationToInputRatio": 1.9929,
       "sliceBytesToInputRatio": 0.9998
@@ -366,7 +366,7 @@
         "decoderPageJoins": 21,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -376,8 +376,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 62028,
-        "patchPayloadBytes": 62028
+        "serializedEnvelopeBytes": 62030,
+        "patchPayloadBytes": 62030
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -408,7 +408,7 @@
         "decoderPageJoins": 69,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -450,7 +450,7 @@
         "decoderPageJoins": 261,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -460,8 +460,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 903583,
-        "patchPayloadBytes": 903583
+        "serializedEnvelopeBytes": 903595,
+        "patchPayloadBytes": 903595
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -534,7 +534,7 @@
         "decoderPageJoins": 13,
         "textMaterializationBytes": 8121,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -576,7 +576,7 @@
         "decoderPageJoins": 31,
         "textMaterializationBytes": 32697,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -586,8 +586,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 63308,
-        "patchPayloadBytes": 63308
+        "serializedEnvelopeBytes": 63305,
+        "patchPayloadBytes": 63305
       },
       "materializationToInputRatio": 1.9957,
       "sliceBytesToInputRatio": 0.9995
@@ -618,7 +618,7 @@
         "decoderPageJoins": 103,
         "textMaterializationBytes": 131001,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -628,8 +628,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 230428,
-        "patchPayloadBytes": 230428
+        "serializedEnvelopeBytes": 230426,
+        "patchPayloadBytes": 230426
       },
       "materializationToInputRatio": 1.9989,
       "sliceBytesToInputRatio": 0.9999
@@ -660,7 +660,7 @@
         "decoderPageJoins": 391,
         "textMaterializationBytes": 524217,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -670,8 +670,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 904134,
-        "patchPayloadBytes": 904134
+        "serializedEnvelopeBytes": 904110,
+        "patchPayloadBytes": 904110
       },
       "materializationToInputRatio": 1.9997,
       "sliceBytesToInputRatio": 1
@@ -712,8 +712,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 5749,
-        "patchPayloadBytes": 5749
+        "serializedEnvelopeBytes": 5750,
+        "patchPayloadBytes": 5750
       },
       "materializationToInputRatio": 1.0439,
       "sliceBytesToInputRatio": 1.0439
@@ -754,8 +754,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 17227,
-        "patchPayloadBytes": 17227
+        "serializedEnvelopeBytes": 17230,
+        "patchPayloadBytes": 17230
       },
       "materializationToInputRatio": 2.0376,
       "sliceBytesToInputRatio": 1.0376
@@ -796,8 +796,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 55745,
-        "patchPayloadBytes": 55745
+        "serializedEnvelopeBytes": 55746,
+        "patchPayloadBytes": 55746
       },
       "materializationToInputRatio": 2.0347,
       "sliceBytesToInputRatio": 1.0347
@@ -838,8 +838,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 215606,
-        "patchPayloadBytes": 215606
+        "serializedEnvelopeBytes": 215607,
+        "patchPayloadBytes": 215607
       },
       "materializationToInputRatio": 2.0333,
       "sliceBytesToInputRatio": 1.0333
@@ -880,8 +880,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 860926,
-        "patchPayloadBytes": 860926
+        "serializedEnvelopeBytes": 860939,
+        "patchPayloadBytes": 860939
       },
       "materializationToInputRatio": 2.0332,
       "sliceBytesToInputRatio": 1.0332
@@ -922,8 +922,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 8137,
-        "patchPayloadBytes": 8137
+        "serializedEnvelopeBytes": 8136,
+        "patchPayloadBytes": 8136
       },
       "materializationToInputRatio": 0.999,
       "sliceBytesToInputRatio": 0.999
@@ -954,7 +954,7 @@
         "decoderPageJoins": 7,
         "textMaterializationBytes": 8163,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 9,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -964,8 +964,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 21134,
-        "patchPayloadBytes": 21134
+        "serializedEnvelopeBytes": 21133,
+        "patchPayloadBytes": 21133
       },
       "materializationToInputRatio": 1.9929,
       "sliceBytesToInputRatio": 0.9998
@@ -996,7 +996,7 @@
         "decoderPageJoins": 15,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 9,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1006,8 +1006,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 63555,
-        "patchPayloadBytes": 63555
+        "serializedEnvelopeBytes": 63553,
+        "patchPayloadBytes": 63553
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -1038,7 +1038,7 @@
         "decoderPageJoins": 38,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 9,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1048,8 +1048,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 232350,
-        "patchPayloadBytes": 232350
+        "serializedEnvelopeBytes": 232353,
+        "patchPayloadBytes": 232353
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -1080,7 +1080,7 @@
         "decoderPageJoins": 130,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 9,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1090,8 +1090,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 915080,
-        "patchPayloadBytes": 915080
+        "serializedEnvelopeBytes": 915084,
+        "patchPayloadBytes": 915084
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -1164,7 +1164,7 @@
         "decoderPageJoins": 87,
         "textMaterializationBytes": 7535,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 22,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1206,7 +1206,7 @@
         "decoderPageJoins": 105,
         "textMaterializationBytes": 32111,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 22,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1216,8 +1216,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 238379,
-        "patchPayloadBytes": 238379
+        "serializedEnvelopeBytes": 238381,
+        "patchPayloadBytes": 238381
       },
       "materializationToInputRatio": 1.9599,
       "sliceBytesToInputRatio": 0.9895
@@ -1248,7 +1248,7 @@
         "decoderPageJoins": 177,
         "textMaterializationBytes": 130415,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 22,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1258,8 +1258,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 762129,
-        "patchPayloadBytes": 762129
+        "serializedEnvelopeBytes": 762125,
+        "patchPayloadBytes": 762125
       },
       "materializationToInputRatio": 1.99,
       "sliceBytesToInputRatio": 0.9974
@@ -1290,7 +1290,7 @@
         "decoderPageJoins": 465,
         "textMaterializationBytes": 523631,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 22,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1300,8 +1300,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2880043,
-        "patchPayloadBytes": 2880043
+        "serializedEnvelopeBytes": 2880026,
+        "patchPayloadBytes": 2880026
       },
       "materializationToInputRatio": 1.9975,
       "sliceBytesToInputRatio": 0.9993
@@ -1426,8 +1426,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 113611,
-        "patchPayloadBytes": 113611
+        "serializedEnvelopeBytes": 113609,
+        "patchPayloadBytes": 113609
       },
       "materializationToInputRatio": 0.9991,
       "sliceBytesToInputRatio": 0.9991
@@ -1468,8 +1468,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 434157,
-        "patchPayloadBytes": 434157
+        "serializedEnvelopeBytes": 434153,
+        "patchPayloadBytes": 434153
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -1510,8 +1510,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1715063,
-        "patchPayloadBytes": 1715063
+        "serializedEnvelopeBytes": 1715062,
+        "patchPayloadBytes": 1715062
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -1552,8 +1552,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1314,
-        "serializedEnvelopeBytes": 13055,
-        "patchPayloadBytes": 13055
+        "serializedEnvelopeBytes": 13056,
+        "patchPayloadBytes": 13056
       },
       "materializationToInputRatio": 0.9795,
       "sliceBytesToInputRatio": 0.9795
@@ -1594,8 +1594,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 4386,
-        "serializedEnvelopeBytes": 25894,
-        "patchPayloadBytes": 25894
+        "serializedEnvelopeBytes": 25896,
+        "patchPayloadBytes": 25896
       },
       "materializationToInputRatio": 1.9768,
       "sliceBytesToInputRatio": 0.9949
@@ -1636,8 +1636,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 16674,
-        "serializedEnvelopeBytes": 74785,
-        "patchPayloadBytes": 74785
+        "serializedEnvelopeBytes": 74788,
+        "patchPayloadBytes": 74788
       },
       "materializationToInputRatio": 1.9942,
       "sliceBytesToInputRatio": 0.9987
@@ -1678,8 +1678,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 66185,
-        "serializedEnvelopeBytes": 275412,
-        "patchPayloadBytes": 275412
+        "serializedEnvelopeBytes": 275409,
+        "patchPayloadBytes": 275409
       },
       "materializationToInputRatio": 1.9979,
       "sliceBytesToInputRatio": 0.9994
@@ -1720,8 +1720,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 264270,
-        "serializedEnvelopeBytes": 1082180,
-        "patchPayloadBytes": 1082180
+        "serializedEnvelopeBytes": 1082168,
+        "patchPayloadBytes": 1082168
       },
       "materializationToInputRatio": 1.999,
       "sliceBytesToInputRatio": 0.9996
@@ -1762,8 +1762,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 112924,
-        "patchPayloadBytes": 112924
+        "serializedEnvelopeBytes": 112923,
+        "patchPayloadBytes": 112923
       },
       "materializationToInputRatio": 0.7998,
       "sliceBytesToInputRatio": 0.7998
@@ -1794,7 +1794,7 @@
         "decoderPageJoins": 513,
         "textMaterializationBytes": 3260,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 217,
+        "milestoneNodesVisited": 47,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1804,8 +1804,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 464312,
-        "patchPayloadBytes": 464312
+        "serializedEnvelopeBytes": 464314,
+        "patchPayloadBytes": 464314
       },
       "materializationToInputRatio": 0.7959,
       "sliceBytesToInputRatio": 0.7937
@@ -1836,7 +1836,7 @@
         "decoderPageJoins": 2053,
         "textMaterializationBytes": 13024,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 729,
+        "milestoneNodesVisited": 47,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1846,8 +1846,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1872699,
-        "patchPayloadBytes": 1872699
+        "serializedEnvelopeBytes": 1872700,
+        "patchPayloadBytes": 1872700
       },
       "materializationToInputRatio": 0.7949,
       "sliceBytesToInputRatio": 0.7922
@@ -1878,7 +1878,7 @@
         "decoderPageJoins": 2517,
         "textMaterializationBytes": 64810,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 838,
+        "milestoneNodesVisited": 17,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1888,8 +1888,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2461400,
-        "patchPayloadBytes": 2461400
+        "serializedEnvelopeBytes": 2461399,
+        "patchPayloadBytes": 2461399
       },
       "materializationToInputRatio": 0.9889,
       "sliceBytesToInputRatio": 0.9374
@@ -1920,7 +1920,7 @@
         "decoderPageJoins": 2719,
         "textMaterializationBytes": 334218,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 829,
+        "milestoneNodesVisited": 8,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -1972,8 +1972,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 8083,
-        "patchPayloadBytes": 8083
+        "serializedEnvelopeBytes": 8082,
+        "patchPayloadBytes": 8082
       },
       "materializationToInputRatio": 0.999,
       "sliceBytesToInputRatio": 0.999
@@ -2004,7 +2004,7 @@
         "decoderPageJoins": 9,
         "textMaterializationBytes": 8163,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2014,8 +2014,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 22461,
-        "patchPayloadBytes": 22461
+        "serializedEnvelopeBytes": 22464,
+        "patchPayloadBytes": 22464
       },
       "materializationToInputRatio": 1.9929,
       "sliceBytesToInputRatio": 0.9998
@@ -2046,7 +2046,7 @@
         "decoderPageJoins": 23,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2056,8 +2056,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 74016,
-        "patchPayloadBytes": 74016
+        "serializedEnvelopeBytes": 74019,
+        "patchPayloadBytes": 74019
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2088,7 +2088,7 @@
         "decoderPageJoins": 79,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2098,8 +2098,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 273332,
-        "patchPayloadBytes": 273332
+        "serializedEnvelopeBytes": 273335,
+        "patchPayloadBytes": 273335
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2130,7 +2130,7 @@
         "decoderPageJoins": 307,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2140,8 +2140,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1082131,
-        "patchPayloadBytes": 1082131
+        "serializedEnvelopeBytes": 1082114,
+        "patchPayloadBytes": 1082114
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2182,8 +2182,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 29328,
-        "patchPayloadBytes": 29328
+        "serializedEnvelopeBytes": 29330,
+        "patchPayloadBytes": 29330
       },
       "materializationToInputRatio": 0.9902,
       "sliceBytesToInputRatio": 0.9902
@@ -2224,8 +2224,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 39825,
-        "patchPayloadBytes": 39825
+        "serializedEnvelopeBytes": 39826,
+        "patchPayloadBytes": 39826
       },
       "materializationToInputRatio": 1.9636,
       "sliceBytesToInputRatio": 1.0305
@@ -2266,8 +2266,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 82048,
-        "patchPayloadBytes": 82048
+        "serializedEnvelopeBytes": 82050,
+        "patchPayloadBytes": 82050
       },
       "materializationToInputRatio": 2.0224,
       "sliceBytesToInputRatio": 1.0391
@@ -2308,8 +2308,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 250147,
-        "patchPayloadBytes": 250147
+        "serializedEnvelopeBytes": 250140,
+        "patchPayloadBytes": 250140
       },
       "materializationToInputRatio": 2.0372,
       "sliceBytesToInputRatio": 1.0414
@@ -2350,8 +2350,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 927417,
-        "patchPayloadBytes": 927417
+        "serializedEnvelopeBytes": 927415,
+        "patchPayloadBytes": 927415
       },
       "materializationToInputRatio": 2.0409,
       "sliceBytesToInputRatio": 1.0419
@@ -2384,7 +2384,7 @@
         "decoderPageJoins": 261,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2394,8 +2394,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 651224,
-        "patchPayloadBytes": 651224
+        "serializedEnvelopeBytes": 651201,
+        "patchPayloadBytes": 651201
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2426,7 +2426,7 @@
         "decoderPageJoins": 69,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2436,8 +2436,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 179600,
-        "patchPayloadBytes": 179600
+        "serializedEnvelopeBytes": 179593,
+        "patchPayloadBytes": 179593
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2468,7 +2468,7 @@
         "decoderPageJoins": 21,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2478,8 +2478,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 62030,
-        "patchPayloadBytes": 62030
+        "serializedEnvelopeBytes": 62028,
+        "patchPayloadBytes": 62028
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2510,7 +2510,7 @@
         "decoderPageJoins": 9,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2520,8 +2520,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 32643,
-        "patchPayloadBytes": 32643
+        "serializedEnvelopeBytes": 32644,
+        "patchPayloadBytes": 32644
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2552,7 +2552,7 @@
         "decoderPageJoins": 1029,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2562,8 +2562,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2598276,
-        "patchPayloadBytes": 2598276
+        "serializedEnvelopeBytes": 2598196,
+        "patchPayloadBytes": 2598196
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2594,7 +2594,7 @@
         "decoderPageJoins": 261,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2604,8 +2604,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 702469,
-        "patchPayloadBytes": 702469
+        "serializedEnvelopeBytes": 702436,
+        "patchPayloadBytes": 702436
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2636,7 +2636,7 @@
         "decoderPageJoins": 69,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2646,8 +2646,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 229294,
-        "patchPayloadBytes": 229294
+        "serializedEnvelopeBytes": 229292,
+        "patchPayloadBytes": 229292
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2678,7 +2678,7 @@
         "decoderPageJoins": 21,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2688,8 +2688,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 111279,
-        "patchPayloadBytes": 111279
+        "serializedEnvelopeBytes": 111278,
+        "patchPayloadBytes": 111278
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2720,7 +2720,7 @@
         "decoderPageJoins": 4101,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2730,8 +2730,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 10464291,
-        "patchPayloadBytes": 10464291
+        "serializedEnvelopeBytes": 10463877,
+        "patchPayloadBytes": 10463877
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2762,7 +2762,7 @@
         "decoderPageJoins": 1029,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2772,8 +2772,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2812786,
-        "patchPayloadBytes": 2812786
+        "serializedEnvelopeBytes": 2812478,
+        "patchPayloadBytes": 2812478
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2804,7 +2804,7 @@
         "decoderPageJoins": 261,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2814,8 +2814,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 903594,
-        "patchPayloadBytes": 903594
+        "serializedEnvelopeBytes": 903578,
+        "patchPayloadBytes": 903578
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2846,7 +2846,7 @@
         "decoderPageJoins": 69,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -2856,8 +2856,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 426964,
-        "patchPayloadBytes": 426964
+        "serializedEnvelopeBytes": 426962,
+        "patchPayloadBytes": 426962
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2898,8 +2898,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 607117,
-        "patchPayloadBytes": 607117
+        "serializedEnvelopeBytes": 607320,
+        "patchPayloadBytes": 607320
       },
       "materializationToInputRatio": 2.5303,
       "sliceBytesToInputRatio": 1.5303
@@ -2940,8 +2940,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 165913,
-        "patchPayloadBytes": 165913
+        "serializedEnvelopeBytes": 165955,
+        "patchPayloadBytes": 165955
       },
       "materializationToInputRatio": 2.1333,
       "sliceBytesToInputRatio": 1.1333
@@ -2982,8 +2982,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 55744,
-        "patchPayloadBytes": 55744
+        "serializedEnvelopeBytes": 55746,
+        "patchPayloadBytes": 55746
       },
       "materializationToInputRatio": 2.0347,
       "sliceBytesToInputRatio": 1.0347
@@ -3024,8 +3024,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 27401,
-        "patchPayloadBytes": 27401
+        "serializedEnvelopeBytes": 27402,
+        "patchPayloadBytes": 27402
       },
       "materializationToInputRatio": 2.0081,
       "sliceBytesToInputRatio": 1.0081
@@ -3066,8 +3066,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2434447,
-        "patchPayloadBytes": 2434447
+        "serializedEnvelopeBytes": 2435039,
+        "patchPayloadBytes": 2435039
       },
       "materializationToInputRatio": 2.5309,
       "sliceBytesToInputRatio": 1.5309
@@ -3108,8 +3108,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 659431,
-        "patchPayloadBytes": 659431
+        "serializedEnvelopeBytes": 659586,
+        "patchPayloadBytes": 659586
       },
       "materializationToInputRatio": 2.1326,
       "sliceBytesToInputRatio": 1.1326
@@ -3150,8 +3150,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 215570,
-        "patchPayloadBytes": 215570
+        "serializedEnvelopeBytes": 215608,
+        "patchPayloadBytes": 215608
       },
       "materializationToInputRatio": 2.0333,
       "sliceBytesToInputRatio": 1.0333
@@ -3192,8 +3192,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 106107,
-        "patchPayloadBytes": 106107
+        "serializedEnvelopeBytes": 106113,
+        "patchPayloadBytes": 106113
       },
       "materializationToInputRatio": 2.0086,
       "sliceBytesToInputRatio": 1.0086
@@ -3234,8 +3234,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 9797313,
-        "patchPayloadBytes": 9797313
+        "serializedEnvelopeBytes": 9799621,
+        "patchPayloadBytes": 9799621
       },
       "materializationToInputRatio": 2.5305,
       "sliceBytesToInputRatio": 1.5305
@@ -3276,8 +3276,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2644415,
-        "patchPayloadBytes": 2644415
+        "serializedEnvelopeBytes": 2645120,
+        "patchPayloadBytes": 2645120
       },
       "materializationToInputRatio": 2.1327,
       "sliceBytesToInputRatio": 1.1327
@@ -3318,8 +3318,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 860793,
-        "patchPayloadBytes": 860793
+        "serializedEnvelopeBytes": 860944,
+        "patchPayloadBytes": 860944
       },
       "materializationToInputRatio": 2.0332,
       "sliceBytesToInputRatio": 1.0332
@@ -3360,8 +3360,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 413046,
-        "patchPayloadBytes": 413046
+        "serializedEnvelopeBytes": 413080,
+        "patchPayloadBytes": 413080
       },
       "materializationToInputRatio": 2.0083,
       "sliceBytesToInputRatio": 1.0083
@@ -3402,8 +3402,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1216943,
-        "patchPayloadBytes": 1216943
+        "serializedEnvelopeBytes": 1216915,
+        "patchPayloadBytes": 1216915
       },
       "materializationToInputRatio": 0.9991,
       "sliceBytesToInputRatio": 0.9991
@@ -3444,8 +3444,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 334932,
-        "patchPayloadBytes": 334932
+        "serializedEnvelopeBytes": 334922,
+        "patchPayloadBytes": 334922
       },
       "materializationToInputRatio": 0.9991,
       "sliceBytesToInputRatio": 0.9991
@@ -3486,8 +3486,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 113610,
-        "patchPayloadBytes": 113610
+        "serializedEnvelopeBytes": 113607,
+        "patchPayloadBytes": 113607
       },
       "materializationToInputRatio": 0.9991,
       "sliceBytesToInputRatio": 0.9991
@@ -3570,8 +3570,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 4862938,
-        "patchPayloadBytes": 4862938
+        "serializedEnvelopeBytes": 4862777,
+        "patchPayloadBytes": 4862777
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3612,8 +3612,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1317800,
-        "patchPayloadBytes": 1317800
+        "serializedEnvelopeBytes": 1317741,
+        "patchPayloadBytes": 1317741
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3654,8 +3654,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 434157,
-        "patchPayloadBytes": 434157
+        "serializedEnvelopeBytes": 434152,
+        "patchPayloadBytes": 434152
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3696,8 +3696,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 213205,
-        "patchPayloadBytes": 213205
+        "serializedEnvelopeBytes": 213208,
+        "patchPayloadBytes": 213208
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3738,8 +3738,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 19544118,
-        "patchPayloadBytes": 19544118
+        "serializedEnvelopeBytes": 19543469,
+        "patchPayloadBytes": 19543469
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3780,8 +3780,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 5275520,
-        "patchPayloadBytes": 5275520
+        "serializedEnvelopeBytes": 5275346,
+        "patchPayloadBytes": 5275346
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3822,8 +3822,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1715074,
-        "patchPayloadBytes": 1715074
+        "serializedEnvelopeBytes": 1715038,
+        "patchPayloadBytes": 1715038
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3864,8 +3864,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 828631,
-        "patchPayloadBytes": 828631
+        "serializedEnvelopeBytes": 828621,
+        "patchPayloadBytes": 828621
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3896,7 +3896,7 @@
         "decoderPageJoins": 263,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -3906,8 +3906,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 826204,
-        "patchPayloadBytes": 826204
+        "serializedEnvelopeBytes": 826162,
+        "patchPayloadBytes": 826162
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -3938,7 +3938,7 @@
         "decoderPageJoins": 71,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -3948,8 +3948,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 223344,
-        "patchPayloadBytes": 223344
+        "serializedEnvelopeBytes": 223334,
+        "patchPayloadBytes": 223334
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -3980,7 +3980,7 @@
         "decoderPageJoins": 23,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -3990,8 +3990,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 74019,
-        "patchPayloadBytes": 74019
+        "serializedEnvelopeBytes": 74015,
+        "patchPayloadBytes": 74015
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -4022,7 +4022,7 @@
         "decoderPageJoins": 11,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4032,8 +4032,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 34834,
-        "patchPayloadBytes": 34834
+        "serializedEnvelopeBytes": 34835,
+        "patchPayloadBytes": 34835
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -4064,7 +4064,7 @@
         "decoderPageJoins": 1039,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4074,8 +4074,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 3309219,
-        "patchPayloadBytes": 3309219
+        "serializedEnvelopeBytes": 3309043,
+        "patchPayloadBytes": 3309043
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -4106,7 +4106,7 @@
         "decoderPageJoins": 271,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4116,8 +4116,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 879728,
-        "patchPayloadBytes": 879728
+        "serializedEnvelopeBytes": 879672,
+        "patchPayloadBytes": 879672
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -4148,7 +4148,7 @@
         "decoderPageJoins": 79,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4158,8 +4158,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 273341,
-        "patchPayloadBytes": 273341
+        "serializedEnvelopeBytes": 273337,
+        "patchPayloadBytes": 273337
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -4190,7 +4190,7 @@
         "decoderPageJoins": 31,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4232,7 +4232,7 @@
         "decoderPageJoins": 4147,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4242,8 +4242,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 13316789,
-        "patchPayloadBytes": 13316789
+        "serializedEnvelopeBytes": 13316300,
+        "patchPayloadBytes": 13316300
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -4274,7 +4274,7 @@
         "decoderPageJoins": 1075,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4284,8 +4284,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 3524504,
-        "patchPayloadBytes": 3524504
+        "serializedEnvelopeBytes": 3524360,
+        "patchPayloadBytes": 3524360
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -4316,7 +4316,7 @@
         "decoderPageJoins": 307,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4326,8 +4326,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1082135,
-        "patchPayloadBytes": 1082135
+        "serializedEnvelopeBytes": 1082113,
+        "patchPayloadBytes": 1082113
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -4358,7 +4358,7 @@
         "decoderPageJoins": 115,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 7,
+        "milestoneNodesVisited": 5,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4402,7 +4402,7 @@
         "decoderPageJoins": 4102,
         "textMaterializationBytes": 8247,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 11,
+        "milestoneNodesVisited": 9,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4412,8 +4412,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 10045211,
-        "patchPayloadBytes": 10045211
+        "serializedEnvelopeBytes": 10045068,
+        "patchPayloadBytes": 10045068
       },
       "materializationToInputRatio": 2.0134,
       "sliceBytesToInputRatio": 1.0203
@@ -4444,7 +4444,7 @@
         "decoderPageJoins": 16390,
         "textMaterializationBytes": 32823,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 11,
+        "milestoneNodesVisited": 9,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4454,8 +4454,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 40518300,
-        "patchPayloadBytes": 40518300
+        "serializedEnvelopeBytes": 40514254,
+        "patchPayloadBytes": 40514254
       },
       "materializationToInputRatio": 2.0034,
       "sliceBytesToInputRatio": 1.0051
@@ -4486,7 +4486,7 @@
         "decoderPageJoins": 1552,
         "textMaterializationBytes": 8247,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 11,
+        "milestoneNodesVisited": 9,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4496,8 +4496,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 10176220,
-        "patchPayloadBytes": 10176220
+        "serializedEnvelopeBytes": 10175857,
+        "patchPayloadBytes": 10175857
       },
       "materializationToInputRatio": 2.0134,
       "sliceBytesToInputRatio": 1.0203
@@ -4528,7 +4528,7 @@
         "decoderPageJoins": 12,
         "textMaterializationBytes": 16384,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 9,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4570,7 +4570,7 @@
         "decoderPageJoins": 20,
         "textMaterializationBytes": 16395,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 8,
+        "milestoneNodesVisited": 6,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4580,8 +4580,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 78168,
-        "patchPayloadBytes": 78168
+        "serializedEnvelopeBytes": 78170,
+        "patchPayloadBytes": 78170
       },
       "materializationToInputRatio": 1.0007,
       "sliceBytesToInputRatio": 1.0007
@@ -4622,8 +4622,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 12158914,
-        "patchPayloadBytes": 12158914
+        "serializedEnvelopeBytes": 12158255,
+        "patchPayloadBytes": 12158255
       },
       "materializationToInputRatio": 3.1175,
       "sliceBytesToInputRatio": 2.1175
@@ -4654,7 +4654,7 @@
         "decoderPageJoins": 1300,
         "textMaterializationBytes": 32740,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 11,
+        "milestoneNodesVisited": 9,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4664,8 +4664,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 4686830,
-        "patchPayloadBytes": 4686830
+        "serializedEnvelopeBytes": 4686685,
+        "patchPayloadBytes": 4686685
       },
       "materializationToInputRatio": 1.9983,
       "sliceBytesToInputRatio": 1
@@ -4696,7 +4696,7 @@
         "decoderPageJoins": 138,
         "textMaterializationBytes": 16414,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 27,
+        "milestoneNodesVisited": 10,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4706,8 +4706,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 675883,
-        "patchPayloadBytes": 675883
+        "serializedEnvelopeBytes": 675893,
+        "patchPayloadBytes": 675893
       },
       "materializationToInputRatio": 1.0018,
       "sliceBytesToInputRatio": 1.0018
@@ -4738,7 +4738,7 @@
         "decoderPageJoins": 25,
         "textMaterializationBytes": 16407,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 11,
+        "milestoneNodesVisited": 8,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4748,8 +4748,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 21798352,
-        "patchPayloadBytes": 21798352
+        "serializedEnvelopeBytes": 21798068,
+        "patchPayloadBytes": 21798068
       },
       "materializationToInputRatio": 1.0014,
       "sliceBytesToInputRatio": 1.0003
@@ -4790,8 +4790,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 16674,
-        "serializedEnvelopeBytes": 108033,
-        "patchPayloadBytes": 108033
+        "serializedEnvelopeBytes": 108035,
+        "patchPayloadBytes": 108035
       },
       "materializationToInputRatio": 1.9967,
       "sliceBytesToInputRatio": 1.0012
@@ -4822,7 +4822,7 @@
         "decoderPageJoins": 2054,
         "textMaterializationBytes": 12988,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 691,
+        "milestoneNodesVisited": 9,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4832,8 +4832,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 8400702,
-        "patchPayloadBytes": 8400702
+        "serializedEnvelopeBytes": 8400578,
+        "patchPayloadBytes": 8400578
       },
       "materializationToInputRatio": 0.7927,
       "sliceBytesToInputRatio": 0.7927
@@ -4864,7 +4864,7 @@
         "decoderPageJoins": 5141,
         "textMaterializationBytes": 32740,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 11,
+        "milestoneNodesVisited": 9,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -4874,8 +4874,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 18323721,
-        "patchPayloadBytes": 18323721
+        "serializedEnvelopeBytes": 18323529,
+        "patchPayloadBytes": 18323529
       },
       "materializationToInputRatio": 1.9983,
       "sliceBytesToInputRatio": 1
@@ -4916,8 +4916,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 15259427,
-        "patchPayloadBytes": 15259427
+        "serializedEnvelopeBytes": 15258638,
+        "patchPayloadBytes": 15258638
       },
       "materializationToInputRatio": 2.9935,
       "sliceBytesToInputRatio": 2.0036

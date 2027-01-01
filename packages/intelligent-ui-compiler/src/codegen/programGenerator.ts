@@ -1443,7 +1443,6 @@ export class IncrementalProgramGenerator {
     exprEstreeByNodeId?: ReadonlyMap<string, EstreeLikeNode>;
     openingTagSpan?: SourceSpan;
   }): GeneratedBlockProgramDelta {
-    const t0 = performance.now();
     const {
       node,
       parentNodeId,
@@ -1477,7 +1476,6 @@ export class IncrementalProgramGenerator {
         sourceSpan: node.sourceSpan,
       };
       this.componentInstructions.set(nodeId, inst);
-      this.totalCodegenMs += performance.now() - t0;
       return {
         fragments: EMPTY_FRAGMENTS,
         stateDeclarations: EMPTY_STATES,
@@ -1504,7 +1502,6 @@ export class IncrementalProgramGenerator {
         completionStatus: node.completionStatus,
         sourceSpan: node.sourceSpan,
       });
-      this.totalCodegenMs += performance.now() - t0;
       return {
         fragments: EMPTY_FRAGMENTS,
         stateDeclarations: EMPTY_STATES,
@@ -1541,7 +1538,6 @@ export class IncrementalProgramGenerator {
         sourceSpan: node.sourceSpan,
       };
       this.componentInstructions.set(nodeId, inst);
-      this.totalCodegenMs += performance.now() - t0;
       return {
         fragments: EMPTY_FRAGMENTS,
         stateDeclarations: EMPTY_STATES,
@@ -1584,7 +1580,6 @@ export class IncrementalProgramGenerator {
       this.componentInstructions.set(nodeId, inst);
       const fragMappings: SourceMapping[] = [];
       this.upsertComponentSourceMapping(nodeId, node.sourceSpan, openingTagSpan, fragMappings);
-      this.totalCodegenMs += performance.now() - t0;
       return {
         fragments: EMPTY_FRAGMENTS,
         stateDeclarations: EMPTY_STATES,
@@ -1602,6 +1597,9 @@ export class IncrementalProgramGenerator {
     }
 
     // JSXElement — fast-path static-only elements with zero intermediate array allocations
+    const hasDynamicExprOrEvent =
+      node.events.length > 0 || node.attributes.some((a) => a.valueKind === 'expression');
+    const t0 = hasDynamicExprOrEvent ? performance.now() : 0;
     const hasAttrsOrEvents = node.attributes.length > 0 || node.events.length > 0;
     let newFragments: ProgramFragment[] | null = null;
     let newEvents: EventFunctionDescriptor[] | null = null;
@@ -1908,7 +1906,9 @@ export class IncrementalProgramGenerator {
     this.componentInstructions.set(nodeId, inst);
     this.upsertComponentSourceMapping(nodeId, node.sourceSpan, openingTagSpan, newMappings);
 
-    this.totalCodegenMs += performance.now() - t0;
+    if (hasDynamicExprOrEvent) {
+      this.totalCodegenMs += performance.now() - t0;
+    }
     return {
       fragments: newFragments ?? EMPTY_FRAGMENTS,
       stateDeclarations: EMPTY_STATES,

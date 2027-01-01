@@ -1,5 +1,15 @@
 {
   "allPassed": true,
+  "decoupledFromLiveBenchmark": true,
+  "liveBenchmarkProcessesSpawned": 0,
+  "fixtureSource": "SYNTHETIC_IN_MEMORY_VALIDATOR_FIXTURE_ONLY__REJECTED_BY_OFFICIAL_GATE_WITHOUT_TEST_FLAG",
+  "syntheticFixtureRejectedByOfficialGate": {
+    "directValidatorUsableAsPass": false,
+    "directValidatorReasons": [
+      "SYNTHETIC_VALIDATOR_FIXTURE_FORBIDDEN_AS_OFFICIAL_EVIDENCE"
+    ],
+    "officialCliExitCode": 1
+  },
   "totalCases": 29,
   "passedCases": 29,
   "failedCases": 0,
@@ -25,11 +35,11 @@
       "cliExitCode": 1,
       "reasons": [
         "DECLARED_ACTUAL_P50_MISMATCH(declared=36.9901,recomputed=91)",
-        "DECLARED_WALL_P50_MISMATCH(declared=24.5262,recomputed=91)",
-        "DECLARED_P95_MISMATCH(declared=30.7844,recomputed=91)",
-        "DECLARED_P99_MISMATCH(declared=31.7637,recomputed=91)",
-        "DECLARED_MAX_MISMATCH(declared=32.1094,recomputed=91)",
-        "DECLARED_MIN_MISMATCH(declared=21.3954,recomputed=91)",
+        "DECLARED_WALL_P50_MISMATCH(declared=34,recomputed=91)",
+        "DECLARED_P95_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_P99_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MAX_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MIN_MISMATCH(declared=32.125,recomputed=91)",
         "MISMATCHED_CHRONOLOGICAL_RAW_SAMPLE_AT_0",
         "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=0,recomputed=35)",
         "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=91,gate=60)"
@@ -93,11 +103,11 @@
       "cliExitCode": 1,
       "reasons": [
         "DECLARED_ACTUAL_P50_MISMATCH(declared=36.9901,recomputed=91)",
-        "DECLARED_WALL_P50_MISMATCH(declared=24.5262,recomputed=91)",
-        "DECLARED_P95_MISMATCH(declared=30.7844,recomputed=91)",
-        "DECLARED_P99_MISMATCH(declared=31.7637,recomputed=91)",
-        "DECLARED_MAX_MISMATCH(declared=32.1094,recomputed=91)",
-        "DECLARED_MIN_MISMATCH(declared=21.3954,recomputed=91)",
+        "DECLARED_WALL_P50_MISMATCH(declared=34,recomputed=91)",
+        "DECLARED_P95_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_P99_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MAX_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MIN_MISMATCH(declared=32.125,recomputed=91)",
         "MISMATCHED_CHRONOLOGICAL_RAW_SAMPLE_AT_0",
         "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=0,recomputed=35)",
         "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=91,gate=60)"
@@ -257,7 +267,7 @@
       "actualUsableAsPass": false,
       "cliExitCode": 1,
       "reasons": [
-        "DECLARED_P95_MISMATCH(declared=27.2844,recomputed=30.7844)"
+        "DECLARED_P95_MISMATCH(declared=32.375,recomputed=35.875)"
       ],
       "testPassed": true
     },
@@ -269,7 +279,7 @@
       "actualUsableAsPass": false,
       "cliExitCode": 1,
       "reasons": [
-        "DECLARED_P99_MISMATCH(declared=27.2637,recomputed=31.7637)"
+        "DECLARED_P99_MISMATCH(declared=31.375,recomputed=35.875)"
       ],
       "testPassed": true
     },
@@ -293,7 +303,7 @@
       "actualUsableAsPass": false,
       "cliExitCode": 1,
       "reasons": [
-        "STALE_COMPILER_SOURCE_DIGEST(report=0000000000000000000000000000000000000000000000000000000000000000,current=4da47db5801a6fa7b5d16f0e64917ba6a7a3f67e1d13a2c64ae5bd621b8696ab)"
+        "STALE_COMPILER_SOURCE_DIGEST(report=0000000000000000000000000000000000000000000000000000000000000000,current=f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca)"
       ],
       "testPassed": true
     },

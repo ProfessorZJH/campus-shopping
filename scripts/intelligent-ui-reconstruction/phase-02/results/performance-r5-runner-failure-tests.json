@@ -1,0 +1,452 @@
+{
+  "generatedAt": "2027-01-01T18:53:21.248Z",
+  "reportKind": "Phase02_R5_Five_Round_Runner_Failure_And_Crash_Retention_Test_Report",
+  "nodeVersion": "v24.12.0",
+  "v8Version": "13.6.233.17-node.37",
+  "osPlatform": "linux",
+  "totalScenarios": 5,
+  "passedScenarios": 5,
+  "allPassed": true,
+  "scenarios": [
+    {
+      "id": "SCENARIO_01_ROUND_1_FAILURE_GE_60MS",
+      "description": "模拟第 1 轮失败（WIRE_READY_COMPILE Round 1 P50 = 72.5ms >= 60ms）",
+      "runnerExitCode": 1,
+      "allPassed": false,
+      "subprocessesSpawned": 10,
+      "retriesExecuted": 0,
+      "wireSamplesAggregated": 175,
+      "coreSamplesAggregated": 175,
+      "wireRoundStatuses": [
+        {
+          "round": 1,
+          "status": "FAILED",
+          "p50Ms": 72.5,
+          "exitCode": 1
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 22.5,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 22.75,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 23,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 23.25,
+          "exitCode": 0
+        }
+      ],
+      "coreRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 19.75,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 20,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 20.25,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 20.5,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 20.75,
+          "exitCode": 0
+        }
+      ],
+      "preservedRoundArtifactsCount": 10,
+      "preservedRoundArtifactNames": [
+        "wire_ready_compile_round_1.json",
+        "wire_ready_compile_round_2.json",
+        "wire_ready_compile_round_3.json",
+        "wire_ready_compile_round_4.json",
+        "wire_ready_compile_round_5.json",
+        "core_compile_round_1.json",
+        "core_compile_round_2.json",
+        "core_compile_round_3.json",
+        "core_compile_round_4.json",
+        "core_compile_round_5.json"
+      ],
+      "testPassed": true
+    },
+    {
+      "id": "SCENARIO_02_ROUND_3_FAILURE_GE_60MS",
+      "description": "模拟第 3 轮失败（WIRE_READY_COMPILE Round 3 P50 = 68.25ms >= 60ms）",
+      "runnerExitCode": 1,
+      "allPassed": false,
+      "subprocessesSpawned": 10,
+      "retriesExecuted": 0,
+      "wireSamplesAggregated": 175,
+      "coreSamplesAggregated": 175,
+      "wireRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 22.25,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 22.5,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "FAILED",
+          "p50Ms": 68.25,
+          "exitCode": 1
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 23,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 23.25,
+          "exitCode": 0
+        }
+      ],
+      "coreRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 19.75,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 20,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 20.25,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 20.5,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 20.75,
+          "exitCode": 0
+        }
+      ],
+      "preservedRoundArtifactsCount": 10,
+      "preservedRoundArtifactNames": [
+        "wire_ready_compile_round_1.json",
+        "wire_ready_compile_round_2.json",
+        "wire_ready_compile_round_3.json",
+        "wire_ready_compile_round_4.json",
+        "wire_ready_compile_round_5.json",
+        "core_compile_round_1.json",
+        "core_compile_round_2.json",
+        "core_compile_round_3.json",
+        "core_compile_round_4.json",
+        "core_compile_round_5.json"
+      ],
+      "testPassed": true
+    },
+    {
+      "id": "SCENARIO_03_LAST_ROUND_5_FAILURE_GE_60MS",
+      "description": "模拟最后一轮（第 5 轮）失败（CORE_COMPILE Round 5 P50 = 65.4ms >= 60ms）",
+      "runnerExitCode": 1,
+      "allPassed": false,
+      "subprocessesSpawned": 10,
+      "retriesExecuted": 0,
+      "wireSamplesAggregated": 175,
+      "coreSamplesAggregated": 175,
+      "wireRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 22.25,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 22.5,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 22.75,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 23,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 23.25,
+          "exitCode": 0
+        }
+      ],
+      "coreRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 19.75,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 20,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 20.25,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 20.5,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "FAILED",
+          "p50Ms": 65.4,
+          "exitCode": 1
+        }
+      ],
+      "preservedRoundArtifactsCount": 10,
+      "preservedRoundArtifactNames": [
+        "wire_ready_compile_round_1.json",
+        "wire_ready_compile_round_2.json",
+        "wire_ready_compile_round_3.json",
+        "wire_ready_compile_round_4.json",
+        "wire_ready_compile_round_5.json",
+        "core_compile_round_1.json",
+        "core_compile_round_2.json",
+        "core_compile_round_3.json",
+        "core_compile_round_4.json",
+        "core_compile_round_5.json"
+      ],
+      "testPassed": true
+    },
+    {
+      "id": "SCENARIO_04_SUBPROCESS_CRASH_ROUND_2",
+      "description": "模拟子进程崩溃（WIRE_READY_COMPILE Round 2 退出码 137 未生成报告）",
+      "runnerExitCode": 1,
+      "allPassed": false,
+      "subprocessesSpawned": 10,
+      "retriesExecuted": 0,
+      "wireSamplesAggregated": 140,
+      "coreSamplesAggregated": 175,
+      "wireRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 22.25,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "CRASHED",
+          "p50Ms": null,
+          "exitCode": 137
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 22.75,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 23,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 23.25,
+          "exitCode": 0
+        }
+      ],
+      "coreRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 19.75,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 20,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 20.25,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 20.5,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 20.75,
+          "exitCode": 0
+        }
+      ],
+      "preservedRoundArtifactsCount": 10,
+      "preservedRoundArtifactNames": [
+        "wire_ready_compile_round_1.json",
+        "wire_ready_compile_round_2_crash.json",
+        "wire_ready_compile_round_3.json",
+        "wire_ready_compile_round_4.json",
+        "wire_ready_compile_round_5.json",
+        "core_compile_round_1.json",
+        "core_compile_round_2.json",
+        "core_compile_round_3.json",
+        "core_compile_round_4.json",
+        "core_compile_round_5.json"
+      ],
+      "testPassed": true
+    },
+    {
+      "id": "SCENARIO_05_ALL_10_ROUNDS_PASS_CONTROL",
+      "description": "对照场景：两个 scope 全部 10 个独立子进程 < 60ms 通过",
+      "runnerExitCode": 0,
+      "allPassed": true,
+      "subprocessesSpawned": 10,
+      "retriesExecuted": 0,
+      "wireSamplesAggregated": 175,
+      "coreSamplesAggregated": 175,
+      "wireRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 22.25,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 22.5,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 22.75,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 23,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 23.25,
+          "exitCode": 0
+        }
+      ],
+      "coreRoundStatuses": [
+        {
+          "round": 1,
+          "status": "PASSED",
+          "p50Ms": 19.75,
+          "exitCode": 0
+        },
+        {
+          "round": 2,
+          "status": "PASSED",
+          "p50Ms": 20,
+          "exitCode": 0
+        },
+        {
+          "round": 3,
+          "status": "PASSED",
+          "p50Ms": 20.25,
+          "exitCode": 0
+        },
+        {
+          "round": 4,
+          "status": "PASSED",
+          "p50Ms": 20.5,
+          "exitCode": 0
+        },
+        {
+          "round": 5,
+          "status": "PASSED",
+          "p50Ms": 20.75,
+          "exitCode": 0
+        }
+      ],
+      "preservedRoundArtifactsCount": 10,
+      "preservedRoundArtifactNames": [
+        "wire_ready_compile_round_1.json",
+        "wire_ready_compile_round_2.json",
+        "wire_ready_compile_round_3.json",
+        "wire_ready_compile_round_4.json",
+        "wire_ready_compile_round_5.json",
+        "core_compile_round_1.json",
+        "core_compile_round_2.json",
+        "core_compile_round_3.json",
+        "core_compile_round_4.json",
+        "core_compile_round_5.json"
+      ],
+      "testPassed": true
+    }
+  ]
+}

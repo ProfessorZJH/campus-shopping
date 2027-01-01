@@ -40,15 +40,18 @@ interface ScalarPage {
 }
 
 function createScalarPage(): ScalarPage {
-  // Single contiguous 60 KiB slab per 4096-scalar page (1 ArrayBuffer instead of 7)
-  const slab = new ArrayBuffer(PAGE_SIZE * 15);
+  // Single contiguous 60 KiB unzeroed slab per 4096-scalar page (1 malloc instead of calloc + 7 buffers;
+  // every slot < filledCount writes all 5 typed arrays before scalarCount exposes it)
+  const raw = Buffer.allocUnsafeSlow(PAGE_SIZE * 15);
+  const slab = raw.buffer;
+  const base = raw.byteOffset;
   return {
     cp: null,
-    startByte: new Int32Array(slab, 0, PAGE_SIZE),
-    line: new Int32Array(slab, PAGE_SIZE * 4, PAGE_SIZE),
-    col: new Int32Array(slab, PAGE_SIZE * 8, PAGE_SIZE),
-    u16: new Uint16Array(slab, PAGE_SIZE * 12, PAGE_SIZE),
-    byteLen: new Uint8Array(slab, PAGE_SIZE * 14, PAGE_SIZE),
+    startByte: new Int32Array(slab, base, PAGE_SIZE),
+    line: new Int32Array(slab, base + PAGE_SIZE * 4, PAGE_SIZE),
+    col: new Int32Array(slab, base + PAGE_SIZE * 8, PAGE_SIZE),
+    u16: new Uint16Array(slab, base + PAGE_SIZE * 12, PAGE_SIZE),
+    byteLen: new Uint8Array(slab, base + PAGE_SIZE * 14, PAGE_SIZE),
     filledCount: 0,
     hasNonAscii: false,
     hasAstral: false,

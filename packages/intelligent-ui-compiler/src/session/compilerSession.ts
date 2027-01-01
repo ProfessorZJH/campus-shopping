@@ -855,14 +855,25 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       const node = topNodes[this.trackedTopIdx];
       this.trackedTopIdx += 1;
 
-      this.firstFrameTracker.observeNode(
-        node,
-        this.registry,
-        relMs,
-        this.pushCount,
-        this.decoder.totalBytes,
-        this.engine.openTagClosedNodeIds,
-      );
+      const curMilestones = this.firstFrameTracker.current;
+      const shouldObserveMilestone =
+        !this.firstFrameTracker.allCompilerMilestonesReached &&
+        (!curMilestones.FIRST_PARSEABLE_NODE.reached ||
+          !curMilestones.FIRST_PREVIEWABLE_STRUCTURE.reached ||
+          !curMilestones.FIRST_VISIBLE_CONTENT_CANDIDATE.reached ||
+          this.engine.hasSeenInteractiveSubtree ||
+          this.analyzer.documentSymbols.size > 0 ||
+          this.codegen.totalCodegenBytes > 0);
+      if (shouldObserveMilestone) {
+        this.firstFrameTracker.observeNode(
+          node,
+          this.registry,
+          relMs,
+          this.pushCount,
+          this.decoder.totalBytes,
+          this.engine.openTagClosedNodeIds,
+        );
+      }
 
       if (node.completionStatus === 'COMMITTED') {
         newlyCommitted.push(node.identity.nodeId);

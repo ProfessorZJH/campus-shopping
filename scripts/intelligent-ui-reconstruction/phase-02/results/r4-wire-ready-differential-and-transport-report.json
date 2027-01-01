@@ -3,7 +3,7 @@
   "complexExamples5ChunkingsRuns": 60,
   "category1BFramesVerified": 724,
   "totalFramesVerified": 38658,
-  "totalWireUtf8BytesVerified": 109859175,
+  "totalWireUtf8BytesVerified": 109858778,
   "categoriesVerifiedCount": 16,
   "categoryChecks": [
     {
@@ -73,8 +73,8 @@
   ],
   "loopbackZeroReserializationAudit": {
     "envelopesDeliveredOverTcpSse": 40,
-    "corePatchJsonBytes": 152758,
-    "clientTcpSocketBytesRead": 156938,
+    "corePatchJsonBytes": 152756,
+    "clientTcpSocketBytesRead": 156932,
     "envelopeJsonStringifyInvocationsInServer": 0,
     "reverseMutationFallbackToStringifyKilled": true,
     "realCompiledLoopbackServerMutationKilled": true

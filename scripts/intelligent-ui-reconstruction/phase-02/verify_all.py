@@ -207,7 +207,19 @@ def main() -> int:
         )
     )
 
-    # 12. Phase 00 16-capability & 13-phase governance matrix verifier
+    # 12. Phase 02 R5 Five-Round Runner Failure/Crash Retention & Decoupled Validator Isolation Suite
+    steps.append(
+        run_step(
+            "phase02_r5_runner_and_validator_isolation_suite",
+            [
+                "node",
+                "src/run_r5_runner_and_validator_tests.mjs",
+            ],
+            SCRIPTS_PHASE02_DIR,
+        )
+    )
+
+    # 13. Phase 00 16-capability & 13-phase governance matrix verifier
     steps.append(
         run_step(
             "capability_matrix_governance_gate",

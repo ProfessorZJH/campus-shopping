@@ -37,6 +37,7 @@ python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 | `run_r2_review_verification` | `npm run run_r2_review_verification` | **PASS** (R2 5 份专项 JSON 报告 + `10/10` 流中快照 + `16/16` 语义/ABI 变异测试，见 [`21-independent-review-r2-response.md`](21-independent-review-r2-response.md)) |
 | `benchmark_phase02_gate` | `node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs` | **PASS** (R3/R4 正式 `WIRE_READY_COMPILE` 主基准 `256KiB p50 = 24.7233ms < 60ms` + 五轮独立进程总体 `p50 = 24.3881ms` + 严格报告校验器 `29/29` 反向测试，见 [`22-independent-review-r3-performance-closure.md`](22-independent-review-r3-performance-closure.md) 与 [`23-independent-review-r4-final-closure.md`](23-independent-review-r4-final-closure.md)) |
 | `run_r4_review_verification` | `npm run run_r4_review_verification` | **PASS** (`38,658` 帧 Wire-ready JSON/UTF-8 差分 + `LoopbackServer` 零重序列化 + 真实编译产物反向变异击杀 + `29/29` 严格报告校验与 CLI 退出码测试) |
+| `test_report_validator` / `run_r5_runner_and_validator_tests` | `npm run test_report_validator` / `npm run run_r5_runner_and_validator_tests` | **PASS** (R5 校验器零 benchmark 独立运行 `29/29` + 合成 fixture 防冒充 + 五轮执行器第 1/3/5 轮失败及崩溃保留 `5/5` + Linux Node `v24.12.0` 五轮 `WIRE_READY p50 = 17.7079ms` / `CORE p50 = 15.9092ms`，见 [`24-r5-cross-environment-performance.md`](24-r5-cross-environment-performance.md)) |
 
 ## 3. Section 29 最终验收硬门槛逐项核对（37 / 37 全部满足）
 

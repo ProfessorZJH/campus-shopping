@@ -1140,7 +1140,7 @@
           "firstFrameMilestones": {
             "FIRST_INTERACTIVE_PROGRAM_READY": {
               "reached": true,
-              "relMs": 0.6777,
+              "relMs": 0.744,
               "pushIndex": 2,
               "byteOffset": 128,
               "triggerNodeId": "block:ui-1/Button:ready-btn",
@@ -1367,7 +1367,7 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:4321cac3d8562fb3",
+      "envelopeHash": "fnv1a64:5531765b7382bf6d",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
@@ -1812,7 +1812,7 @@
         "inputBytesTotal": 192,
         "deltaInputBytes": 64,
         "operationCount": 7,
-        "patchComputeMs": 0.0017
+        "patchComputeMs": 0.0016
       }
     },
     {
@@ -2036,7 +2036,7 @@
         "inputBytesTotal": 263,
         "deltaInputBytes": 7,
         "operationCount": 2,
-        "patchComputeMs": 0.0009
+        "patchComputeMs": 0.0011
       }
     }
   ],

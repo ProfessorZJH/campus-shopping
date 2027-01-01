@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T15:46:05.396Z",
+  "generatedAt": "2027-01-01T17:25:37.504Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r2_review_verification.mjs",
-  "gitHeadSha": "46e97d009eaafdecd8854f956e94eab3a245a8cc",
+  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "4da47db5801a6fa7b5d16f0e64917ba6a7a3f67e1d13a2c64ae5bd621b8696ab",
+  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -512,7 +512,7 @@
     "totalAbiUsages": 16
   },
   "documentationAlignment": {
-    "checkedMarkdownFiles": 23,
+    "checkedMarkdownFiles": 24,
     "staleAbiTokenHits": [],
     "missingCoreInterfacesInDoc17": []
   },

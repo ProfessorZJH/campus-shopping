@@ -1,0 +1,25 @@
+{
+  "generatedAt": "2027-01-01T18:53:52.464Z",
+  "reportKind": "Phase02_R5_Validator_Benchmark_Decoupling_And_Fixture_Guard_Test_Report",
+  "nodeVersion": "v24.12.0",
+  "v8Version": "13.6.233.17-node.37",
+  "osPlatform": "linux",
+  "allPassed": true,
+  "standaloneEntrypointCommand": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r4_review_verification.mjs --mode=validator-only",
+  "simulatedSlowHostBenchmarkP50Ms": 100,
+  "simulatedSlowHostOfficialGateRejected": true,
+  "validatorSuiteUnderSimulated100MsHost": {
+    "liveBenchmarkProcessesSpawned": 0,
+    "totalCases": 29,
+    "passedCases": 29,
+    "cliExitCode": 0
+  },
+  "syntheticFixtureAntiMisuseProofs": {
+    "directValidatorUsableAsPass": false,
+    "directValidatorRejectionReasons": [
+      "SYNTHETIC_VALIDATOR_FIXTURE_FORBIDDEN_AS_OFFICIAL_EVIDENCE"
+    ],
+    "officialCheckReportCliExitCode": 1,
+    "fiveRoundOfficialRunnerExitCodeOnFixture": 1
+  }
+}
