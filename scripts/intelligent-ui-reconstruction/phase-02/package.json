@@ -19,6 +19,7 @@
     "run_mutation_tests": "node src/run_mutation_tests.mjs",
     "run_r1_performance": "node --expose-gc src/run_r1_review_verification.mjs --mode=performance",
     "run_r1_review_verification": "node --expose-gc src/run_r1_review_verification.mjs --mode=all",
-    "run_r2_review_verification": "node src/run_r2_review_verification.mjs"
+    "run_r2_review_verification": "node src/run_r2_review_verification.mjs",
+    "benchmark_phase02_gate": "node --expose-gc benchmark_phase02_gate.mjs"
   }
 }

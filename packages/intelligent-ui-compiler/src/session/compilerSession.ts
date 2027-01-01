@@ -229,6 +229,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
   private readonly firstFrameTracker: FirstFrameTracker;
 
   private readonly sessionStartPerfMs: number;
+  private sessionCpuBaseline: NodeJS.CpuUsage | null = null;
   private finishedState: StreamTermination = 'STREAMING';
   private terminalReason: TerminationReason | 'CANCELLED' | null = null;
   private terminalDeltaCache: CompileDelta | null = null;
@@ -407,13 +408,15 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     }
 
     const wallStart = performance.now();
-    const cpuStart = process.cpuUsage();
+    if (this.sessionCpuBaseline === null) {
+      this.sessionCpuBaseline = process.cpuUsage();
+    }
     this.pushCount += 1;
 
     // Zero-byte heartbeat chunk: zero AST mutation, zero envelope emission
     if (chunk.byteLength === 0) {
       const statusPair = this.computeIncrementalDocumentStatus(true);
-      this.recordElapsed(wallStart, cpuStart, false);
+      this.recordElapsed(wallStart, false);
       return {
         sessionId: this.sessionId,
         messageId: this.messageId,
@@ -451,7 +454,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     // 2. Immediate mid-stream whole-document byte cap enforcement (`maxDocumentBytes` -> `IUI-E504`)
     if (this.decoder.isByteCapExceeded) {
       const delta = this.handleWholeDocumentByteLimitExceeded('STREAMING', false, chunk.byteLength);
-      this.recordElapsed(wallStart, cpuStart, false);
+      this.recordElapsed(wallStart, false);
       return delta;
     }
 
@@ -463,6 +466,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     const newlyCommittedNodeIds = this.advanceIncrementalCommitTracker(relMs);
     const newlyDeclaredDocumentSymbols = this.collectNewDocumentSymbols();
     const milestoneDelta = this.observeActiveFrontierMilestones(relMs);
+    const hasMilestoneDelta = milestoneDelta !== null;
 
     // 5. Compute O(1) incremental document status & eligibility
     const { docStatus, docExecElig } = this.computeIncrementalDocumentStatus(true);
@@ -473,7 +477,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       newlyCommittedNodeIds.length > 0 ||
       this.collector.commitFragments.length > 0 ||
       this.collector.resourcePrefetchEntries.length > 0 ||
-      Object.keys(milestoneDelta).length > 0 ||
+      hasMilestoneDelta ||
       this.diagTable.hasAnyActiveError();
 
     const shouldHoldForCoalesce =
@@ -490,21 +494,42 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     let envelope = null;
     if (!shouldHoldForCoalesce) {
       const tPatch0 = performance.now();
-      this.collector.addOp({
-        op: 'UPDATE_COMMIT_BOUNDARY',
-        totalBytes: this.decoder.totalBytes,
-        hasBom: this.decoder.hasBom,
-        lineEndingStyle: this.decoder.getLineEndingStyle(true),
-        documentSpan: this.decoder.spanFromBytes(0, this.decoder.totalBytes),
-        documentCompletionStatus: docStatus,
-        documentExecutionEligibility: docExecElig,
-        newlyDeclaredDocumentSymbols,
-        committedByteOffset: effectiveCommittedByteOffset,
-        newlyCommittedNodeIds,
-        pendingTailStartByte: this.engine.pendingTailStartByte,
-        pendingTailKind: this.engine.pendingTailKind,
-        ...(Object.keys(milestoneDelta).length > 0 ? { firstFrameMilestones: milestoneDelta } : {}),
-      });
+      const docSpan = this.decoder.getDocumentSpan();
+      const lineStyle = this.decoder.getLineEndingStyle(true);
+      const pendingTailStartByte = this.engine.pendingTailStartByte;
+      const pendingTailKind = this.engine.pendingTailKind;
+      if (hasMilestoneDelta) {
+        this.collector.addOp({
+          op: 'UPDATE_COMMIT_BOUNDARY',
+          totalBytes: this.decoder.totalBytes,
+          hasBom: this.decoder.hasBom,
+          lineEndingStyle: lineStyle,
+          documentSpan: docSpan,
+          documentCompletionStatus: docStatus,
+          documentExecutionEligibility: docExecElig,
+          newlyDeclaredDocumentSymbols,
+          committedByteOffset: effectiveCommittedByteOffset,
+          newlyCommittedNodeIds,
+          pendingTailStartByte,
+          pendingTailKind,
+          firstFrameMilestones: milestoneDelta,
+        });
+      } else {
+        this.collector.addOp({
+          op: 'UPDATE_COMMIT_BOUNDARY',
+          totalBytes: this.decoder.totalBytes,
+          hasBom: this.decoder.hasBom,
+          lineEndingStyle: lineStyle,
+          documentSpan: docSpan,
+          documentCompletionStatus: docStatus,
+          documentExecutionEligibility: docExecElig,
+          newlyDeclaredDocumentSymbols,
+          committedByteOffset: effectiveCommittedByteOffset,
+          newlyCommittedNodeIds,
+          pendingTailStartByte,
+          pendingTailKind,
+        });
+      }
 
       const diagDelta = this.diagTable.flushDelta();
       const patchComputeMs = performance.now() - tPatch0;
@@ -526,7 +551,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     }
 
     this.updatePeakRetainedBytes();
-    this.recordElapsed(wallStart, cpuStart, false);
+    this.recordElapsed(wallStart, false);
 
     return {
       sessionId: this.sessionId,
@@ -573,7 +598,9 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     }
 
     const wallStart = performance.now();
-    const cpuStart = process.cpuUsage();
+    if (this.sessionCpuBaseline === null) {
+      this.sessionCpuBaseline = process.cpuUsage();
+    }
 
     this.terminalReason = reason;
     this.finishedState = reason;
@@ -602,7 +629,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       const delta = this.handleWholeDocumentByteLimitExceeded(reason, true, this.coalescedBufferedBytes);
       this.coalescedBufferedBytes = 0;
       this.terminalDeltaCache = delta;
-      this.recordElapsed(wallStart, cpuStart, true);
+      this.recordElapsed(wallStart, true);
       return delta;
     }
 
@@ -623,7 +650,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       totalBytes: this.decoder.totalBytes,
       hasBom: this.decoder.hasBom,
       lineEndingStyle: this.decoder.getLineEndingStyle(false),
-      documentSpan: this.decoder.spanFromBytes(0, this.decoder.totalBytes),
+      documentSpan: this.decoder.getDocumentSpan(),
       documentCompletionStatus: docStatus,
       documentExecutionEligibility: docExecElig,
       newlyDeclaredDocumentSymbols,
@@ -671,7 +698,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     }
 
     this.updatePeakRetainedBytes();
-    this.recordElapsed(wallStart, cpuStart, true);
+    this.recordElapsed(wallStart, true);
 
     const delta: CompileDelta = {
       sessionId: this.sessionId,
@@ -895,10 +922,10 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
 
   private observeActiveFrontierMilestones(
     relMs: number,
-  ): ReturnType<FirstFrameTracker['observeNode']> {
+  ): ReturnType<FirstFrameTracker['observeNode']> | null {
     // Only evaluate First-Frame milestones when at least one milestone is still unreached!
     if (this.firstFrameTracker.allCompilerMilestonesReached) {
-      return {};
+      return null;
     }
     const cur = this.firstFrameTracker.current;
 
@@ -909,19 +936,27 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       needVisible: !cur.FIRST_VISIBLE_CONTENT_CANDIDATE.reached,
       needInteractive: !cur.FIRST_INTERACTIVE_PROGRAM_READY.reached,
     });
-    const merged: Record<string, unknown> = {};
-    for (const candidate of frontierCandidates) {
+    if (frontierCandidates.length === 0) {
+      return null;
+    }
+    let merged: Record<string, unknown> | null = null;
+    for (let i = 0; i < frontierCandidates.length; i += 1) {
       const d = this.firstFrameTracker.observeNode(
-        candidate,
+        frontierCandidates[i],
         this.registry,
         relMs,
         this.pushCount,
         this.decoder.totalBytes,
         this.engine.openTagClosedNodeIds,
       );
-      Object.assign(merged, d);
+      for (const k in d) {
+        if (Object.prototype.hasOwnProperty.call(d, k)) {
+          if (merged === null) merged = {};
+          merged[k] = (d as Record<string, unknown>)[k];
+        }
+      }
     }
-    return merged as ReturnType<FirstFrameTracker['observeNode']>;
+    return merged as ReturnType<FirstFrameTracker['observeNode']> | null;
   }
 
   private collectNewDocumentSymbols(): string[] {
@@ -1016,19 +1051,18 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     }
   }
 
-  private recordElapsed(
-    wallStart: number,
-    cpuStart: NodeJS.CpuUsage,
-    isFinishCall: boolean,
-  ): void {
+  private recordElapsed(wallStart: number, isFinishCall: boolean): void {
     const wallDelta = performance.now() - wallStart;
-    const cpuDelta = process.cpuUsage(cpuStart);
     this.timings.totalWallMs += wallDelta;
     if (isFinishCall) {
       this.timings.finishMs += wallDelta;
+      if (this.sessionCpuBaseline !== null) {
+        const cpuDelta = process.cpuUsage(this.sessionCpuBaseline);
+        this.timings.totalCpuUserMs = cpuDelta.user / 1000;
+        this.timings.totalCpuSystemMs = cpuDelta.system / 1000;
+        this.sessionCpuBaseline = null;
+      }
     }
-    this.timings.totalCpuUserMs += cpuDelta.user / 1000;
-    this.timings.totalCpuSystemMs += cpuDelta.system / 1000;
   }
 
   recordWireBytes(
@@ -1044,6 +1078,11 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
 
   getMetrics(): CompilerMetrics {
     this.assertNotDisposed();
+    if (this.sessionCpuBaseline !== null && this.terminalReason === null) {
+      const cpuNow = process.cpuUsage(this.sessionCpuBaseline);
+      this.timings.totalCpuUserMs = cpuNow.user / 1000;
+      this.timings.totalCpuSystemMs = cpuNow.system / 1000;
+    }
     const pendingTailStart = this.engine.pendingTailStartByte;
     const pendingTailBytes =
       this.terminalReason !== null || this.documentLimitRejected

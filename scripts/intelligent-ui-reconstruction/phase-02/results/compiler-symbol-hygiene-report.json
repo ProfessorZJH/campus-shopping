@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T07:50:53.994Z",
+  "generatedAt": "2027-01-01T11:33:26.595Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
+  "gitHeadSha": "4071e807b53c1052ce66bc677e40bec7fcda9402",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "002949d9df08d06bed9e75ddb01408d53f81999b11212804d839e7c514c0c058",
+  "compilerSourceSha256": "4cc2723a42f03de4c25e1f8beed2a8d86b938527d79789503394a70329d942bf",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -242,7 +242,7 @@
         "decoderPageJoins": 21,
         "textMaterializationBytes": 32739,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 8,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -252,8 +252,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 62691,
-        "patchPayloadBytes": 62691
+        "serializedEnvelopeBytes": 62028,
+        "patchPayloadBytes": 62028
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(16 x 1024B) + external IncrementalUtf8Decoder.prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -289,7 +289,7 @@
         "decoderPageJoins": 69,
         "textMaterializationBytes": 131043,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 8,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -299,8 +299,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 229961,
-        "patchPayloadBytes": 229961
+        "serializedEnvelopeBytes": 229295,
+        "patchPayloadBytes": 229295
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) + external prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -336,7 +336,7 @@
         "decoderPageJoins": 261,
         "textMaterializationBytes": 524259,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 8,
+        "milestoneNodesVisited": 7,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -346,8 +346,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 904247,
-        "patchPayloadBytes": 904247
+        "serializedEnvelopeBytes": 903565,
+        "patchPayloadBytes": 903565
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(256 x 1024B) + external prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -380,7 +380,7 @@
         "decoderPageJoins": 177,
         "textMaterializationBytes": 130415,
         "frontierCandidateTextBytes": 0,
-        "milestoneNodesVisited": 158,
+        "milestoneNodesVisited": 22,
         "parserInputBytes": 0,
         "reparsedHistoricalBytes": 0,
         "fullDocumentReparseCount": 0,
@@ -390,8 +390,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 764666,
-        "patchPayloadBytes": 764666
+        "serializedEnvelopeBytes": 762131,
+        "patchPayloadBytes": 762131
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on E_deep_unclosed_nested_containers",
       "sourceSpansAndDiagnostics": {
@@ -435,8 +435,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 218240,
-        "patchPayloadBytes": 218240
+        "serializedEnvelopeBytes": 218238,
+        "patchPayloadBytes": 218238
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on C_single_long_markdown_paragraph",
       "sourceSpansAndDiagnostics": {

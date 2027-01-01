@@ -301,13 +301,15 @@ function formatSsePatchFrame(envelope: BlockPatchEnvelope): {
 } {
   const json = JSON.stringify(envelope);
   const jsonBytes = Buffer.byteLength(json, 'utf8');
-  const frame = `id: ${envelope.sequence}\nevent: patch\ndata: ${json}\n\n`;
-  const totalFrameBytes = Buffer.byteLength(frame, 'utf8');
+  const seqStr = String(envelope.sequence);
+  const frame = `id: ${seqStr}\nevent: patch\ndata: ${json}\n\n`;
+  const framingOverheadBytes = 26 + seqStr.length;
+  const totalFrameBytes = jsonBytes + framingOverheadBytes;
   return {
     frame,
     jsonBytes,
     totalFrameBytes,
-    framingOverheadBytes: totalFrameBytes - jsonBytes,
+    framingOverheadBytes,
   };
 }
 

@@ -1,0 +1,658 @@
+{
+  "generatedAt": "2027-01-01T11:37:58.047Z",
+  "reportKind": "Phase02_R3_Real_V8_CPU_And_Heap_Allocation_Profile_Summary",
+  "methodology": {
+    "separationFromOfficialTiming": "V8 Sampling CPU Profiler (100us interval across 120 post-warmup runs), V8 Precise Call-Count Coverage (1 exact run), and V8 Sampling Heap Profiler (512B interval across 20 runs) were executed in dedicated inspector passes strictly separate from the unprofiled 10-warmup + 35-measured official benchmark.",
+    "workload": "Frozen 256KiB (262,144B) valid <Stack gap=\"md\"> with 350 <Card><Text>...</Text></Card> children streamed in 256 x 1024B UTF-8 chunks + finish(\"EOF_NORMAL\").",
+    "nodeVersion": "v22.16.0",
+    "baselineCommitProfiled": "4071e807b53c1052ce66bc677e40bec7fcda9402",
+    "baselineTotalCpuSamples": 7941,
+    "remediatedTotalCpuSamples": 4705,
+    "totalCpuSampleReductionPct": -40.75
+  },
+  "twentyStageAttribution": [
+    {
+      "stageIndex": 1,
+      "stageName": "1. UTF-8 增量解码 (IncrementalUtf8Decoder.push / emitScalar)",
+      "baseline4071e807": {
+        "representativeMs": 4.1217,
+        "cpuSamples": 659,
+        "cpuPct": 8.3,
+        "callsPerRun": 256,
+        "scalarCallsPerRun": 261444
+      },
+      "remediatedR3": {
+        "representativeMs": 2.1648,
+        "cpuSamples": 403,
+        "cpuPct": 8.57,
+        "callsPerRun": 256
+      },
+      "notes": "Eliminated 261,444 per-byte String.fromCodePoint & JS pointer-array chars[] writes via intra-page ASCII fast-loop and unboxed Uint8Array/Uint16Array scalar pages."
+    },
+    {
+      "stageIndex": 2,
+      "stageName": "2. 持久化词法扫描 (PersistentIncrementalEngine.advance / visitScalar)",
+      "baseline4071e807": {
+        "representativeMs": 6.9338,
+        "selfCpuSamples": 654,
+        "selfCpuPct": 8.24,
+        "visitScalarCallsPerRun": 261446
+      },
+      "remediatedR3": {
+        "representativeMs": 3.1536,
+        "selfCpuSamples": 135,
+        "selfCpuPct": 2.87
+      },
+      "notes": "Collapsed 4 decoder method calls per byte into 1 charAndRecordLenAt lookup and added typed-array bulk JSXText scanning (scanPlainJsxText) while preserving exact lexicalBytesVisited = 262,146."
+    },
+    {
+      "stageIndex": 3,
+      "stageName": "3. AST 构建与增量更新 (materializeFrameAst / popAndFinalizeJsxFrame / finalizeFrameTextRun)",
+      "baseline4071e807": {
+        "representativeMs": 1.4577,
+        "astNodesCreated": 1051,
+        "astNodesUpdated": 959,
+        "astNodesReused": 44506
+      },
+      "remediatedR3": {
+        "representativeMs": 1.1841,
+        "astNodesCreated": 1051,
+        "astNodesUpdated": 959,
+        "astNodesReused": 44506
+      },
+      "notes": "Lazy-initialized OpenJsxFrame exprEstreeMap/seenPropNames/seenLiteralSiblingKeys (saving 1,752 Map/Set allocations) and eliminated 701 duplicate spanFromIndices calls in materializeFrameAst."
+    },
+    {
+      "stageIndex": 4,
+      "stageName": "4. 节点身份生成 (StateIdentity / nodeId / parentScopePath)",
+      "baseline4071e807": {
+        "identityObjectsInEnvelopes": 731,
+        "stateIdentityCreationsPerSession": 1
+      },
+      "remediatedR3": {
+        "identityObjectsInEnvelopes": 731,
+        "stateIdentityCreationsPerSession": 1
+      },
+      "notes": "Eliminated 238 throwaway previewTextNode identity/scope wrappers in flushStreamingFrameTextRunDelta while keeping all 731 required AST/Attribute identity objects untouched."
+    },
+    {
+      "stageIndex": 5,
+      "stageName": "5. 组件契约读取 (LoadedComponentRegistry / validateComponentHead)",
+      "baseline4071e807": {
+        "cpuSamples": 16,
+        "cpuPct": 0.2,
+        "callsPerRun": 701
+      },
+      "remediatedR3": {
+        "cpuSamples": 13,
+        "cpuPct": 0.28,
+        "callsPerRun": 701
+      },
+      "notes": "O(1) frozen Map lookup per component open tag; disk load count = 1."
+    },
+    {
+      "stageIndex": 6,
+      "stageName": "6. 静态语义校验 (attachCompletedAttributeToFrame / onOpenTagClosed / propTypeChecker)",
+      "baseline4071e807": {
+        "cpuSamples": 98,
+        "cpuPct": 1.24,
+        "attributeChecksPerRun": 701,
+        "openTagCloseChecksPerRun": 701
+      },
+      "remediatedR3": {
+        "cpuSamples": 86,
+        "cpuPct": 1.83,
+        "attributeChecksPerRun": 701,
+        "openTagCloseChecksPerRun": 701
+      },
+      "notes": "100% of prop contract, required-prop, duplicate-key, security, and type checks retained; replaced conditional object spread in AttributeNode with monomorphic shapes."
+    },
+    {
+      "stageIndex": 7,
+      "stageName": "7. 程序片段生成 (compileEligibleJsBlock / compileExpressionFragment)",
+      "baseline4071e807": {
+        "codegenBytesOn350CardStaticStack": 0,
+        "note": "0 JS blocks in 350-Card static Stack; active in 10-block 256KiB JS benchmark & all interactive workloads."
+      },
+      "remediatedR3": {
+        "codegenBytesOn350CardStaticStack": 0
+      },
+      "notes": "Zero model JS execution on server; ES2022 codegen & Runtime ABI 100% preserved."
+    },
+    {
+      "stageIndex": 8,
+      "stageName": "8. SourceMapping 登记 (upsertSourceMapping initial registration)",
+      "baseline4071e807": {
+        "uniqueSourceMappingsRegistered": 701,
+        "openingTagSpansConstructed": 1187
+      },
+      "remediatedR3": {
+        "uniqueSourceMappingsRegistered": 701,
+        "openingTagSpansConstructed": 701
+      },
+      "notes": "Cached openingTagSpan once per OpenJsxFrame (701 allocations instead of 1,187, -40.9%)."
+    },
+    {
+      "stageIndex": 9,
+      "stageName": "9. SourceMapping 更新 (upsertSourceMapping preview -> CONFIRM_CLOSE span update)",
+      "baseline4071e807": {
+        "incrementalCloseUpdates": 486,
+        "totalSourceMappingEmissions": 1187,
+        "duplicateOpeningTagSpansSerializedOnUpdate": 486
+      },
+      "remediatedR3": {
+        "incrementalCloseUpdates": 486,
+        "totalSourceMappingEmissions": 1187,
+        "duplicateOpeningTagSpansSerializedOnUpdate": 0
+      },
+      "notes": "CONFIRM_CLOSE delta updates only sourceSpan on the wire while server & BlockPatchConsumer retain openingTagSpan, saving ~56 KiB of duplicate JSON."
+    },
+    {
+      "stageIndex": 10,
+      "stageName": "10. ComponentInstruction 构建 (upsertComponentNodeInstruction / registerTextNodeInstruction)",
+      "baseline4071e807": {
+        "cpuSamplesCumulative": 276,
+        "cpuPctCumulative": 3.48,
+        "totalEmissions": 1775,
+        "elementEmissions": 1187,
+        "textEmissions": 588
+      },
+      "remediatedR3": {
+        "cpuSamplesCumulative": 180,
+        "cpuPctCumulative": 3.83,
+        "totalEmissions": 1537,
+        "elementEmissions": 1187,
+        "textEmissions": 350
+      },
+      "notes": "Eliminated 238 duplicate Text close ComponentInstructions (synced in-place via APPEND_TEXT sourceSpan) and >25,000 empty array allocations via shared frozen empty arrays."
+    },
+    {
+      "stageIndex": 11,
+      "stageName": "11. resourceBindings 维护 (BIND_RESOURCE_TARGET / UNBIND_RESOURCE_TARGET)",
+      "baseline4071e807": {
+        "emissionsOn350CardWorkload": 0,
+        "omittedFromEnvelopeJsonWhenEmpty": true
+      },
+      "remediatedR3": {
+        "emissionsOn350CardWorkload": 0,
+        "omittedFromEnvelopeJsonWhenEmpty": true
+      },
+      "notes": "Zero overhead when no resource() bindings change; 100% verified on EX07 & 12 R2 resource scenarios."
+    },
+    {
+      "stageIndex": 12,
+      "stageName": "12. Patch collector (BlockPatchStepCollector.addOp / mergeProgramDelta / reset)",
+      "baseline4071e807": {
+        "mergeProgramDeltaSamples": 90,
+        "mergeProgramDeltaCalls": 1775,
+        "addOpCalls": 2284
+      },
+      "remediatedR3": {
+        "mergeProgramDeltaSamples": 58,
+        "mergeProgramDeltaCalls": 1187,
+        "addOpCalls": 2284
+      },
+      "notes": "Transferred non-empty collector arrays directly into envelope without 11x [...array] spread copies per chunk and skipped empty array resets."
+    },
+    {
+      "stageIndex": 13,
+      "stageName": "13. Envelope 构建 (PatchEnvelopeEmitter.buildEnvelope object & header assembly)",
+      "baseline4071e807": {
+        "envelopesBuilt": 257,
+        "redundantHeaderStringifyCalls": 1028
+      },
+      "remediatedR3": {
+        "envelopesBuilt": 257,
+        "redundantHeaderStringifyCalls": 0
+      },
+      "notes": "Precomputed session-constant header JSON & initial FNV-1a prefix state once in constructor."
+    },
+    {
+      "stageIndex": 14,
+      "stageName": "14. 完整性计算 (64-bit FNV-1a envelopeHash)",
+      "baseline4071e807": {
+        "cpuSamples": 159,
+        "cpuPct": 2,
+        "allocatedHashCanonicalBytesPerRun": 3500000
+      },
+      "remediatedR3": {
+        "cpuSamples": 807,
+        "allocatedHashCanonicalBytesPerRun": 0,
+        "note": "Zero 3.5 MiB ConsString concatenation/UTF-16 widening allocation; hashes flat JSON segments directly into Int32Array(3) registers."
+      },
+      "notes": "Bit-for-bit identical fnv1a64 envelopeHash verified by BlockPatchConsumer on every frame."
+    },
+    {
+      "stageIndex": 15,
+      "stageName": "15. JSON 序列化 (JSON.stringify on operations / programDelta / diagnosticsDelta)",
+      "baseline4071e807": {
+        "representativeSerializationMs": 19.8982,
+        "buildEnvelopeSelfSamples": 3315,
+        "buildEnvelopeSelfPct": 41.75
+      },
+      "remediatedR3": {
+        "representativeSerializationMs": 14.7317,
+        "buildEnvelopeSelfSamples": 1797,
+        "buildEnvelopeSelfPct": 38.19
+      },
+      "notes": "Fast-pathed empty ProgramDelta/DiagnosticsDelta/ResourcePrefetch arrays, monomorphized PatchOperation/AttributeNode shapes, and cut 174 KiB of duplicate JSON."
+    },
+    {
+      "stageIndex": 16,
+      "stageName": "16. 字节量计量 (Buffer.byteLength & process.cpuUsage session accounting)",
+      "baseline4071e807": {
+        "bufferByteLengthSamples": 369,
+        "bufferByteLengthPct": 4.65,
+        "processCpuUsageSamples": 435,
+        "processCpuUsagePct": 5.48
+      },
+      "remediatedR3": {
+        "bufferByteLengthSamples": 183,
+        "bufferByteLengthPct": 3.89,
+        "processCpuUsageSamples": 0,
+        "processCpuUsagePct": 0
+      },
+      "notes": "Computed envelope byte length from flat segment byte lengths without building/flattening 3.56 MiB fullEnvelopeJson ConsString, and replaced 514 per-chunk process.cpuUsage() syscalls with session-boundary sampling."
+    },
+    {
+      "stageIndex": 17,
+      "stageName": "17. 临时对象与字符串分配 (sliceText / preview wrappers / diagnostic clones)",
+      "baseline4071e807": {
+        "sliceTextSamples": 366,
+        "sliceTextPct": 4.61,
+        "sliceTextCalls": 3399
+      },
+      "remediatedR3": {
+        "sliceTextSamples": 22,
+        "sliceTextPct": 0.47,
+        "sliceTextCalls": 3399
+      },
+      "notes": "Replaced chars.slice().join(\"\") with direct Buffer latin1/utf16le slice decoding over unboxed typed pages."
+    },
+    {
+      "stageIndex": 18,
+      "stageName": "18. GC 与长尾 (V8 Scavenger / Mark-Compact pauses)",
+      "baseline4071e807": {
+        "gcCpuSamples": 813,
+        "gcCpuPct": 10.24,
+        "wallP95Ms": 42.4877,
+        "wallMaxMs": 43.9242
+      },
+      "remediatedR3": {
+        "gcCpuSamples": 338,
+        "gcCpuPct": 7.18,
+        "wallP95Ms": 27.2329,
+        "wallMaxMs": 30.8933
+      },
+      "notes": "GC CPU ticks reduced by 58.4% (813 -> 338), pulling p95 below 28ms."
+    },
+    {
+      "stageIndex": 19,
+      "stageName": "19. finish(\"EOF_NORMAL\")",
+      "baseline4071e807": {
+        "p50Ms": 0.1395,
+        "p95Ms": 0.3539
+      },
+      "remediatedR3": {
+        "p50Ms": 0.1308,
+        "p95Ms": 0.2187
+      },
+      "notes": "Included inside timed gate interval; 0 historical node or fragment retransmission (~0.13ms)."
+    },
+    {
+      "stageIndex": 20,
+      "stageName": "20. 独立快照导出 (exportAstSnapshot / exportProgramSnapshot)",
+      "baseline4071e807": {
+        "exportAstSnapshotP50Ms": 5.203,
+        "exportProgramSnapshotP50Ms": 3.1188
+      },
+      "remediatedR3": {
+        "exportAstSnapshotP50Ms": 5.7268,
+        "exportProgramSnapshotP50Ms": 3.4858
+      },
+      "notes": "Timed separately outside pushBytes..finish hot streaming path."
+    }
+  ],
+  "hotspotsTop10OnBaseline4071e807": [
+    {
+      "rank": 1,
+      "functionName": "PatchEnvelopeEmitter.buildEnvelope",
+      "fileLocation": "packages/intelligent-ui-compiler/src/patch/patchEmitter.ts:309-405",
+      "selfCpuPct": 41.75,
+      "cumulativeCpuPct": 48.57,
+      "selfSamples": 3315,
+      "cumulativeSamples": 3857,
+      "callsPer256KiBRun": 257,
+      "allocationCharacteristics": "10 JSON.stringify calls + 11 spread-array clones + two ~14KiB mixed-encoding ConsStrings (hashCanonicalJson & fullEnvelopeJson) per chunk (~7.1 MiB UTF-16 flattening per run).",
+      "improvementRecommendation": "Precompute session header JSON & initial FNV-1a prefix once; transfer collector arrays without cloning; fast-path empty ProgramDelta/DiagnosticsDelta fields; hash & measure flat JSON segments directly.",
+      "isNecessaryProductionWork": "Partially necessary (core delta serialization & integrity hashing are mandatory; repeated header stringification, array cloning, and dual 3.5MiB ConsString flattening were redundant).",
+      "postRemediationSelfSamples": 1797
+    },
+    {
+      "rank": 2,
+      "functionName": "(garbage collector)",
+      "fileLocation": "V8 Runtime Heap GC (triggered by patchEmitter / incrementalDecoder / programGenerator)",
+      "selfCpuPct": 10.24,
+      "cumulativeCpuPct": 10.24,
+      "selfSamples": 813,
+      "cumulativeSamples": 813,
+      "callsPer256KiBRun": 0,
+      "allocationCharacteristics": "Driven by 261,444 pointer-array chars[] writes, 3,399 chars.slice() sub-arrays, >25,000 throwaway empty arrays in codegen, 1,752 eager Map/Set allocations, and 14 MiB flattened ConsStrings.",
+      "improvementRecommendation": "Eliminate pointer arrays on decoder pages, reuse frozen empty arrays, lazy-init frame Maps/Sets, and avoid multi-megabyte ConsString flattening.",
+      "isNecessaryProductionWork": "No (runtime overhead proportional to avoidable temporary allocations).",
+      "postRemediationSelfSamples": 338
+    },
+    {
+      "rank": 3,
+      "functionName": "PersistentIncrementalEngine.advance",
+      "fileLocation": "packages/intelligent-ui-compiler/src/lexer/persistentLexer.ts:2205-3809",
+      "selfCpuPct": 7.86,
+      "cumulativeCpuPct": 24.03,
+      "selfSamples": 624,
+      "cumulativeSamples": 1908,
+      "callsPer256KiBRun": 257,
+      "allocationCharacteristics": "Low direct allocation, but executed 261,446 scalar switch iterations x 4 decoder method calls (~1.05M calls/run).",
+      "improvementRecommendation": "Combine scalar lookup into 1 charAndRecordLenAt call and bulk-scan contiguous plain JSXText runs over Int32Array cp pages.",
+      "isNecessaryProductionWork": "Yes (incremental lexical & syntax state machine is core compiler work, optimized via vectorized page scanning).",
+      "postRemediationSelfSamples": 68
+    },
+    {
+      "rank": 4,
+      "functionName": "IncrementalUtf8Decoder.emitScalar",
+      "fileLocation": "packages/intelligent-ui-compiler/src/utf8/incrementalDecoder.ts:166-226",
+      "selfCpuPct": 7.49,
+      "cumulativeCpuPct": 7.49,
+      "selfSamples": 595,
+      "cumulativeSamples": 595,
+      "callsPer256KiBRun": 261444,
+      "allocationCharacteristics": "Called String.fromCodePoint(cp) 261,444 times and wrote boxed string pointers into 64 x Array<string>(4096) with V8 GC write barriers.",
+      "improvementRecommendation": "Store decoded scalars in unboxed Uint8Array/Uint16Array/Int32Array typed pages and batch printable ASCII runs inline inside push().",
+      "isNecessaryProductionWork": "Yes for UTF-8 & line/column indexing, but per-scalar JS string allocation & pointer-array storage were unnecessary.",
+      "postRemediationSelfSamples": 0
+    },
+    {
+      "rank": 5,
+      "functionName": "process.cpuUsage",
+      "fileLocation": "packages/intelligent-ui-compiler/src/session/compilerSession.ts:409, 1025 (native V8/OS binding)",
+      "selfCpuPct": 5.48,
+      "cumulativeCpuPct": 5.48,
+      "selfSamples": 435,
+      "cumulativeSamples": 435,
+      "callsPer256KiBRun": 514,
+      "allocationCharacteristics": "Allocates 514 { user, system } objects and executes 514 OS GetProcessTimes syscalls.",
+      "improvementRecommendation": "Sample process.cpuUsage() once at session start and once at finish() (or on-demand in getMetrics()) instead of twice per 1KiB chunk.",
+      "isNecessaryProductionWork": "No (per-chunk OS kernel CPU-time syscall is pure metrics overhead; session-level sampling preserves exact metrics).",
+      "postRemediationSelfSamples": 0
+    },
+    {
+      "rank": 6,
+      "functionName": "Buffer.byteLength",
+      "fileLocation": "packages/intelligent-ui-compiler/src/patch/patchEmitter.ts:364 (node:buffer:771)",
+      "selfCpuPct": 4.65,
+      "cumulativeCpuPct": 4.65,
+      "selfSamples": 369,
+      "cumulativeSamples": 369,
+      "callsPer256KiBRun": 257,
+      "allocationCharacteristics": "Flattened 257 unflattened mixed OneByte/TwoByte fullEnvelopeJson ConsStrings (~3.56 MiB) in C++ to count UTF-8 bytes.",
+      "improvementRecommendation": "Call Buffer.byteLength only on individual flat JSON segments (O(1) for OneByte strings) and sum exact template lengths arithmetically.",
+      "isNecessaryProductionWork": "Yes for byte accounting, but flattening the full concatenated envelope string was avoidable.",
+      "postRemediationSelfSamples": 183
+    },
+    {
+      "rank": 7,
+      "functionName": "IncrementalUtf8Decoder.sliceText",
+      "fileLocation": "packages/intelligent-ui-compiler/src/utf8/incrementalDecoder.ts:386-435",
+      "selfCpuPct": 4.61,
+      "cumulativeCpuPct": 4.61,
+      "selfSamples": 366,
+      "cumulativeSamples": 366,
+      "callsPer256KiBRun": 3399,
+      "allocationCharacteristics": "Allocated 3,399 temporary Array<string> slices via page.chars.slice(...) and joined single-character strings via .join(\"\").",
+      "improvementRecommendation": "Decode slices directly from unboxed Uint8Array (latin1) or Uint16Array (utf16le) typed pages with short-string fast loop.",
+      "isNecessaryProductionWork": "Yes (extracting tag/prop/text strings is necessary), but intermediate Array.slice().join(\"\") was avoidable.",
+      "postRemediationSelfSamples": 22
+    },
+    {
+      "rank": 8,
+      "functionName": "computeDeterministicHash",
+      "fileLocation": "packages/intelligent-ui-compiler/src/identity/stateIdentity.ts:88-99",
+      "selfCpuPct": 2,
+      "cumulativeCpuPct": 2,
+      "selfSamples": 159,
+      "cumulativeSamples": 159,
+      "callsPer256KiBRun": 257,
+      "allocationCharacteristics": "Forced flattening of 3.50 MiB hashCanonicalJson ConsString and re-hashed identical session header 257 times.",
+      "improvementRecommendation": "Pre-hash session-constant header prefix once in PatchEnvelopeEmitter constructor and stream flat delta segments into unboxed Int32Array(3) FNV-1a registers.",
+      "isNecessaryProductionWork": "Yes (mandatory BlockPatchEnvelope integrity hash).",
+      "postRemediationSelfSamples": 807
+    },
+    {
+      "rank": 9,
+      "functionName": "IncrementalProgramGenerator.upsertComponentNodeInstruction",
+      "fileLocation": "packages/intelligent-ui-compiler/src/codegen/programGenerator.ts:1322-1753",
+      "selfCpuPct": 1.85,
+      "cumulativeCpuPct": 3.48,
+      "selfSamples": 147,
+      "cumulativeSamples": 276,
+      "callsPer256KiBRun": 1775,
+      "allocationCharacteristics": "Allocated 8 empty arrays on entry + 11 empty arrays via emptyDelta() object spread on Text/Markdown/Fragment, and emitted 238 duplicate Text close instructions.",
+      "improvementRecommendation": "Use shared frozen empty arrays, lazy-allocate JSXElement delta arrays, add direct registerTextNodeInstruction, and update cross-chunk Text spans in-place via APPEND_TEXT.",
+      "isNecessaryProductionWork": "Partially necessary (1,537 instructions are required; 238 duplicate Text close emissions and >25,000 empty arrays were redundant).",
+      "postRemediationSelfSamples": 70
+    },
+    {
+      "rank": 10,
+      "functionName": "IncrementalUtf8Decoder.push",
+      "fileLocation": "packages/intelligent-ui-compiler/src/utf8/incrementalDecoder.ts:228-308",
+      "selfCpuPct": 1.28,
+      "cumulativeCpuPct": 8.3,
+      "selfSamples": 102,
+      "cumulativeSamples": 659,
+      "callsPer256KiBRun": 256,
+      "allocationCharacteristics": "Dispatched expectedUtf8Len + emitScalar per byte across 262,144 bytes.",
+      "improvementRecommendation": "Inline intra-page printable ASCII run loop directly inside push() while preserving full RFC 3629 multibyte/invalid/CR/byte-cap handling.",
+      "isNecessaryProductionWork": "Yes (mandatory RFC 3629 streaming UTF-8 decoding).",
+      "postRemediationSelfSamples": 243
+    }
+  ],
+  "r2TwelvePointOverheadAudit": {
+    "item01_openingTagSpanDuplicateObjects": "4071e807 constructed 1,187 openingTagSpan objects for 701 elements (486 cross-chunk duplicates). R3 caches openingTagSpanCache on OpenJsxFrame (701 objects, 0 duplicates).",
+    "item02_sourceSpanAndOpeningTagSpanCounts": "4071e807 called spanFromIndices 6,735 times and serialized 1,187 openingTagSpans + 6,448 sourceSpans. R3 removes 701 duplicate materializeFrameAst spanFromIndices calls, 486 duplicate openingTagSpan constructions, 257 binary-search documentSpan calls, and 486 duplicate wire openingTagSpan serializations.",
+    "item03_componentRealCloseMinimalUpdate": "AST patch stream already used compact CONFIRM_CLOSE; R3 further omits unchanged openingTagSpan on SourceMapping close delta and updates cross-chunk Text instruction span via APPEND_TEXT without re-emitting 16-field Text ComponentInstruction.",
+    "item04_textComponentInstructionRedundancy": "4071e807 allocated a 4-object previewTextNode wrapper and emitted 588 Text ComponentInstructions for 350 Text nodes (238 duplicate full re-emissions at close). R3 eliminates previewTextNode wrapper and emits each Text ComponentInstruction once (350 total, saving ~111 KiB JSON).",
+    "item05_sourceMappingDuplicateRegistration": "upsertSourceMapping keyed by targetKind::targetId emitted 701 initial registrations + 486 genuine close-span updates (0 spurious re-registrations; finish(\"EOF_NORMAL\") resends 0).",
+    "item06_mapToFullArrayConversions": "Confirmed hot pushBytes/finish path performs ZERO full-table Map->Array conversions (Array.from(Map.values()).sort(...) runs ONLY in explicit post-stream exportProgramSnapshot / exportProgramManifest).",
+    "item07_duplicateFullProgramOrNodeSnapshots": "Confirmed hot path builds ZERO full ProgramManifest or DocumentNode snapshots.",
+    "item08_completedStringReconcatenation": "Confirmed Text/Markdown/JS runs use incremental APPEND_TEXT deltas and single close-time join; R3 also eliminated dual 3.5MiB envelope ConsString concatenation.",
+    "item09_envelopeSerializationReuse": "Evaluated WeakMap caching of fullEnvelopeJson: keeping 3.4MiB strings alive in WeakMap increased V8 ephemeron GC ticks by +44% (813 -> 1,168). Computing exact byte length & FNV-1a directly over flat JSON segments without constructing fullEnvelopeJson in CompilerSession achieved both lower CPU and -58% GC.",
+    "item10_metricsAndValidationRedundantWork": "Found two hot-path overheads: (a) 514 process.cpuUsage() OS syscalls/run (5.48% CPU) -> replaced with session-boundary sampling; (b) 1,752 FirstFrameJudge interactive subtree walks on static Cards -> filtered via hasInteractiveSubtree rollup (1,756 -> 709 visits).",
+    "item11_identityAndParentScopePathDuplication": "Eliminated 238 throwaway previewTextNode identity/scope objects and 238 duplicate Text ComponentInstruction parentNodeId/nodeId wire strings while keeping all required schema identity fields.",
+    "item12_integrityHashVsJsonOutputDoubleTraversal": "Confirmed 4071e807 serialized each subtree once via JSON.stringify, then traversed the concatenated string twice (FNV-1a + Buffer.byteLength). R3 pre-hashes the constant session header once and measures flat segments without ConsString widening."
+  },
+  "heapProfileTopAllocatorsBeforeVsAfter": {
+    "beforeTop10PerRunBytes": [
+      {
+        "functionName": "toString",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 75040,
+        "inclusiveBytesAcross20Runs": 75040,
+        "selfBytesPerRun": 3752,
+        "inclusiveBytesPerRun": 3752
+      },
+      {
+        "functionName": "push",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 70984,
+        "inclusiveBytesAcross20Runs": 70984,
+        "selfBytesPerRun": 3549,
+        "inclusiveBytesPerRun": 3549
+      },
+      {
+        "functionName": "spanFromIndices",
+        "url": "packages/intelligent-ui-compiler/dist/src/utf8/incrementalDecoder.js",
+        "line": 479,
+        "selfBytesAcross20Runs": 60656,
+        "inclusiveBytesAcross20Runs": 60656,
+        "selfBytesPerRun": 3033,
+        "inclusiveBytesPerRun": 3033
+      },
+      {
+        "functionName": "set",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 58264,
+        "inclusiveBytesAcross20Runs": 58264,
+        "selfBytesPerRun": 2913,
+        "inclusiveBytesPerRun": 2913
+      },
+      {
+        "functionName": "ensureParentFrameEmitted",
+        "url": "packages/intelligent-ui-compiler/dist/src/lexer/persistentLexer.js",
+        "line": 718,
+        "selfBytesAcross20Runs": 42872,
+        "inclusiveBytesAcross20Runs": 60632,
+        "selfBytesPerRun": 2144,
+        "inclusiveBytesPerRun": 3032
+      },
+      {
+        "functionName": "assign",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 41488,
+        "inclusiveBytesAcross20Runs": 41488,
+        "selfBytesPerRun": 2074,
+        "inclusiveBytesPerRun": 2074
+      },
+      {
+        "functionName": "addOp",
+        "url": "packages/intelligent-ui-compiler/dist/src/patch/patchEmitter.js",
+        "line": 165,
+        "selfBytesAcross20Runs": 40896,
+        "inclusiveBytesAcross20Runs": 40896,
+        "selfBytesPerRun": 2045,
+        "inclusiveBytesPerRun": 2045
+      },
+      {
+        "functionName": "get",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 35912,
+        "inclusiveBytesAcross20Runs": 35912,
+        "selfBytesPerRun": 1796,
+        "inclusiveBytesPerRun": 1796
+      },
+      {
+        "functionName": "emitScalar",
+        "url": "packages/intelligent-ui-compiler/dist/src/utf8/incrementalDecoder.js",
+        "line": 129,
+        "selfBytesAcross20Runs": 35848,
+        "inclusiveBytesAcross20Runs": 38696,
+        "selfBytesPerRun": 1792,
+        "inclusiveBytesPerRun": 1935
+      },
+      {
+        "functionName": "includes",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 28048,
+        "inclusiveBytesAcross20Runs": 28048,
+        "selfBytesPerRun": 1402,
+        "inclusiveBytesPerRun": 1402
+      }
+    ],
+    "afterTop10PerRunBytes": [
+      {
+        "functionName": "buildEnvelope",
+        "url": "packages/intelligent-ui-compiler/dist/src/patch/patchEmitter.js",
+        "line": 391,
+        "selfBytesAcross20Runs": 96232,
+        "inclusiveBytesAcross20Runs": 274552,
+        "selfBytesPerRun": 4812,
+        "inclusiveBytesPerRun": 13728
+      },
+      {
+        "functionName": "get",
+        "url": "node:internal/bootstrap/node",
+        "line": 473,
+        "selfBytesAcross20Runs": 85456,
+        "inclusiveBytesAcross20Runs": 85456,
+        "selfBytesPerRun": 4273,
+        "inclusiveBytesPerRun": 4273
+      },
+      {
+        "functionName": "push",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 65504,
+        "inclusiveBytesAcross20Runs": 65504,
+        "selfBytesPerRun": 3275,
+        "inclusiveBytesPerRun": 3275
+      },
+      {
+        "functionName": "get",
+        "url": "node:internal/util",
+        "line": 626,
+        "selfBytesAcross20Runs": 55344,
+        "inclusiveBytesAcross20Runs": 55344,
+        "selfBytesPerRun": 2767,
+        "inclusiveBytesPerRun": 2767
+      },
+      {
+        "functionName": "set",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 51320,
+        "inclusiveBytesAcross20Runs": 51320,
+        "selfBytesPerRun": 2566,
+        "inclusiveBytesPerRun": 2566
+      },
+      {
+        "functionName": "some",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 33456,
+        "inclusiveBytesAcross20Runs": 33456,
+        "selfBytesPerRun": 1673,
+        "inclusiveBytesPerRun": 1673
+      },
+      {
+        "functionName": "next",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 29480,
+        "inclusiveBytesAcross20Runs": 29480,
+        "selfBytesPerRun": 1474,
+        "inclusiveBytesPerRun": 1474
+      },
+      {
+        "functionName": "padStart",
+        "url": "(native/v8)",
+        "line": 0,
+        "selfBytesAcross20Runs": 29144,
+        "inclusiveBytesAcross20Runs": 29144,
+        "selfBytesPerRun": 1457,
+        "inclusiveBytesPerRun": 1457
+      },
+      {
+        "functionName": "validateAndDecode",
+        "url": "packages/intelligent-ui-compiler/dist/src/utf8/incrementalDecoder.js",
+        "line": 147,
+        "selfBytesAcross20Runs": 26824,
+        "inclusiveBytesAcross20Runs": 26824,
+        "selfBytesPerRun": 1341,
+        "inclusiveBytesPerRun": 1341
+      },
+      {
+        "functionName": "spanFromIndices",
+        "url": "packages/intelligent-ui-compiler/dist/src/utf8/incrementalDecoder.js",
+        "line": 686,
+        "selfBytesAcross20Runs": 25384,
+        "inclusiveBytesAcross20Runs": 25384,
+        "selfBytesPerRun": 1269,
+        "inclusiveBytesPerRun": 1269
+      }
+    ]
+  }
+}

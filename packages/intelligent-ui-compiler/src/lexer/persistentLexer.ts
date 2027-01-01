@@ -216,13 +216,14 @@ export interface OpenJsxFrame {
   emittedOpenTagProgram: boolean;
   openTagClosed: boolean;
   openTagEndIdx: number;
+  openingTagSpanCache: SourceSpan | undefined;
   selfClosing: boolean;
   hadMismatch: boolean;
   readonly attributes: AttributeNode[];
   readonly events: EventBindingNode[];
-  readonly exprEstreeMap: Map<string, EstreeLikeNode>;
-  readonly seenPropNames: Set<string>;
-  readonly seenLiteralSiblingKeys: Set<string>;
+  exprEstreeMap: Map<string, EstreeLikeNode> | null;
+  seenPropNames: Set<string> | null;
+  seenLiteralSiblingKeys: Set<string> | null;
   readonly committedChildren: JSXChildNode[];
   childOrdinalCounter: number;
   readonly diagIds: number[];
@@ -231,6 +232,7 @@ export interface OpenJsxFrame {
   // Incremental O(1) rollups so we NEVER re-walk committedChildren!
   childRejectedOrErrorCount: number;
   childDeferredExprCount: number;
+  hasInteractiveSubtree: boolean;
   // Active JSXText run inside JSX_CHILDREN
   textRunStartIdx: number;
   textRunAllWhitespace: boolean;
@@ -306,6 +308,12 @@ export class PersistentIncrementalEngine {
   private currentPendingTailKind: PendingTailKind = 'NONE';
   private currentPendingTailStartByte = 0;
   private stepFrontierMilestoneCandidates: TopLevelNode[] = [];
+  private stepFrontierInteractiveFlags: boolean[] = [];
+  private readonly plainTextScanScratch = {
+    bytesVisited: 0,
+    hasLineBreak: false,
+    firstVisibleIdx: -1,
+  };
 
   constructor(opts: {
     decoder: IncrementalUtf8Decoder;
@@ -432,15 +440,16 @@ export class PersistentIncrementalEngine {
   }
 
   private visitScalar(idx: number): string {
-    if (idx < 0 || idx >= this.decoder.length) return '';
-    const byteLen = this.decoder.endByteOf(idx + 1) - this.decoder.startByteOf(idx);
+    const ch = this.decoder.charAndRecordLenAt(idx);
+    if (ch === '') return '';
+    const byteLen = this.decoder.lastScalarByteLen;
     this.lexicalBytesVisited += byteLen;
     if (idx < this.maxVisitedScalar) {
       this.historicalBytesRevisited += byteLen;
     } else {
       this.maxVisitedScalar = idx + 1;
     }
-    return this.decoder.charAt(idx);
+    return ch;
   }
 
   private atLineStart(idx: number): boolean {
@@ -982,29 +991,54 @@ export class PersistentIncrementalEngine {
     const status = this.computeFrameStatus(frame, true, true);
     const elig = this.computeFrameEligibility(frame, status);
 
-    this.collector.addOp({
-      op: 'INSERT_NODE',
-      node: {
-        nodeId: frame.nodeId,
-        nodeType: frame.isFragment ? 'JSXFragment' : 'JSXElement',
-        parentNodeId,
-        index: frame.ordinalIdx,
-        blockId: frame.scopeId,
-        scopeKind: 'jsx_local',
-        scopeId: frame.scopeId,
-        parentScopeId: 'doc',
-        parentScopePath: frame.parentScopePath,
-        localKey: frame.localKey,
-        componentName: frame.isFragment ? 'Fragment' : frame.componentName,
-        ...(frame.isFragment ? {} : { selfClosing: frame.selfClosing }),
-        synthetic: false,
-        syntheticAutoClosed: true,
-        completionStatus: status,
-        executionEligibility: elig,
-        sourceSpan: span,
-        ...(frame.isFragment ? {} : { attributes: [...frame.attributes], events: [...frame.events] }),
-      },
-    });
+    if (frame.isFragment) {
+      this.collector.addOp({
+        op: 'INSERT_NODE',
+        node: {
+          nodeId: frame.nodeId,
+          nodeType: 'JSXFragment',
+          parentNodeId,
+          index: frame.ordinalIdx,
+          blockId: frame.scopeId,
+          scopeKind: 'jsx_local',
+          scopeId: frame.scopeId,
+          parentScopeId: 'doc',
+          parentScopePath: frame.parentScopePath,
+          localKey: frame.localKey,
+          componentName: 'Fragment',
+          synthetic: false,
+          syntheticAutoClosed: true,
+          completionStatus: status,
+          executionEligibility: elig,
+          sourceSpan: span,
+        },
+      });
+    } else {
+      this.collector.addOp({
+        op: 'INSERT_NODE',
+        node: {
+          nodeId: frame.nodeId,
+          nodeType: 'JSXElement',
+          parentNodeId,
+          index: frame.ordinalIdx,
+          blockId: frame.scopeId,
+          scopeKind: 'jsx_local',
+          scopeId: frame.scopeId,
+          parentScopeId: 'doc',
+          parentScopePath: frame.parentScopePath,
+          localKey: frame.localKey,
+          componentName: frame.componentName,
+          selfClosing: frame.selfClosing,
+          synthetic: false,
+          syntheticAutoClosed: true,
+          completionStatus: status,
+          executionEligibility: elig,
+          sourceSpan: span,
+          attributes: frame.attributes.length === 0 ? [] : [...frame.attributes],
+          events: frame.events.length === 0 ? [] : [...frame.events],
+        },
+      });
+    }
     this.diagTable.bindNodeDiagnostics(frame.nodeId, [
       ...frame.diagIds,
       ...(frame.transientAutoCloseDiagId !== null ? [frame.transientAutoCloseDiagId] : []),
@@ -1159,25 +1193,29 @@ export class PersistentIncrementalEngine {
             initialText: rawText,
           },
         });
-      } else if (trailingDelta !== null && trailingDelta.length > 0) {
-        this.collector.addOp({
-          op: 'APPEND_TEXT',
-          nodeId,
-          deltaText: trailingDelta,
-          sourceSpan: span,
-          completionStatus: 'COMMITTED',
-        });
+        this.collector.addComponentInstruction(
+          this.codegen.registerTextNodeInstruction({
+            nodeId,
+            blockId: frame.scopeId,
+            scopeId: frame.scopeId,
+            parentNodeId: frame.nodeId,
+            ordinalIndex: cIdx,
+            completionStatus: 'COMMITTED',
+            sourceSpan: span,
+          }),
+        );
+      } else {
+        if (trailingDelta !== null && trailingDelta.length > 0) {
+          this.collector.addOp({
+            op: 'APPEND_TEXT',
+            nodeId,
+            deltaText: trailingDelta,
+            sourceSpan: span,
+            completionStatus: 'COMMITTED',
+          });
+        }
+        this.codegen.updateTextNodeInstructionSpanInPlace(nodeId, span, 'COMMITTED');
       }
-
-      const progDelta = this.codegen.upsertComponentNodeInstruction({
-        node: textNode,
-        parentNodeId: frame.nodeId,
-        ordinalIndex: cIdx,
-        contract: null,
-        blockScope: frame.blockScope,
-        analyzer: this.analyzer,
-      });
-      this.collector.mergeProgramDelta(progDelta);
     };
 
     if (deferPatchEmission) {
@@ -1226,32 +1264,15 @@ export class PersistentIncrementalEngine {
           initialText,
         },
       });
-      const previewTextNode: TextNode = {
-        type: 'Text',
-        value: initialText,
-        sourceSpan: span,
-        completionStatus: 'COMMITTED',
-        executionEligibility: 'NOT_APPLICABLE',
-        synthetic: false,
-        scope: { scopeKind: 'jsx_local', scopeId: frame.scopeId, parentScopeId: 'doc' },
-        identity: {
+      this.collector.addComponentInstruction(
+        this.codegen.registerTextNodeInstruction({
           nodeId,
           blockId: frame.scopeId,
-          parentScopePath: frame.nodeId,
-          localKey: null,
-          componentType: null,
-          stateDeclarationId: null,
-        },
-        diagnosticRefs: [],
-      };
-      this.collector.mergeProgramDelta(
-        this.codegen.upsertComponentNodeInstruction({
-          node: previewTextNode,
+          scopeId: frame.scopeId,
           parentNodeId: frame.nodeId,
           ordinalIndex: cIdx,
-          contract: null,
-          blockScope: frame.blockScope,
-          analyzer: this.analyzer,
+          completionStatus: 'COMMITTED',
+          sourceSpan: span,
         }),
       );
     } else if (upToIdx > frame.textRunFlushedEndIdx) {
@@ -1266,6 +1287,11 @@ export class PersistentIncrementalEngine {
         sourceSpan: span,
         completionStatus: 'COMMITTED',
       });
+      this.codegen.updateTextNodeInstructionSpanInPlace(
+        frame.textRunEmittedNodeId,
+        span,
+        'COMMITTED',
+      );
     }
   }
 
@@ -1292,7 +1318,7 @@ export class PersistentIncrementalEngine {
       if (d && d.affectedBlock === null) d.affectedBlock = scopeId;
     }
 
-    if (frame.seenPropNames.has(rawAttr.name)) {
+    if (frame.seenPropNames?.has(rawAttr.name)) {
       aDiags.push(
         this.diagTable.emit({
           code: 'IUI-E205',
@@ -1306,7 +1332,11 @@ export class PersistentIncrementalEngine {
         }),
       );
     } else {
+      if (frame.seenPropNames === null) frame.seenPropNames = new Set();
       frame.seenPropNames.add(rawAttr.name);
+      if (rawAttr.name === 'bind') {
+        frame.hasInteractiveSubtree = true;
+      }
     }
 
     // Handle `key` attribute & dynamic re-anchoring if `key` arrived after earlier attributes in the same open tag
@@ -1338,7 +1368,10 @@ export class PersistentIncrementalEngine {
           'PURE_PROP',
         );
         exprNode = r.exprNode;
-        if (r.estree) frame.exprEstreeMap.set(exprNode.identity.nodeId, r.estree);
+        if (r.estree) {
+          if (frame.exprEstreeMap === null) frame.exprEstreeMap = new Map();
+          frame.exprEstreeMap.set(exprNode.identity.nodeId, r.estree);
+        }
         aDiags.push(...r.diagIds);
       }
 
@@ -1472,7 +1505,11 @@ export class PersistentIncrementalEngine {
         exprNodeId,
         'EVENT_HANDLER',
       );
-      if (r.estree) frame.exprEstreeMap.set(exprNodeId, r.estree);
+      if (r.estree) {
+        if (frame.exprEstreeMap === null) frame.exprEstreeMap = new Map();
+        frame.exprEstreeMap.set(exprNodeId, r.estree);
+      }
+      frame.hasInteractiveSubtree = true;
       aDiags.push(...r.diagIds);
 
       let handlerKind: 'arrow_function' | 'function_reference' | 'invalid' = 'invalid';
@@ -1563,7 +1600,10 @@ export class PersistentIncrementalEngine {
       );
       exprNode = r.exprNode;
       exprEstree = r.estree;
-      if (r.estree) frame.exprEstreeMap.set(exprNodeId, r.estree);
+      if (r.estree) {
+        if (frame.exprEstreeMap === null) frame.exprEstreeMap = new Map();
+        frame.exprEstreeMap.set(exprNodeId, r.estree);
+      }
       aDiags.push(...r.diagIds);
     }
 
@@ -1613,35 +1653,73 @@ export class PersistentIncrementalEngine {
     }
 
     const attrHasErr = this.analyzer.hasErrorDiag(aDiags);
-    frame.attributes.push({
-      type: 'Attribute',
-      name: rawAttr.name,
-      valueKind: rawAttr.valueKind,
-      ...(rawAttr.valueKind === 'string' || rawAttr.valueKind === 'boolean_shorthand'
-        ? { literalValue: rawAttr.literalValue }
-        : {}),
-      ...(exprNode ? { expression: exprNode } : {}),
-      staticTypeStatus,
-      sourceSpan: rawAttr.sourceSpan,
-      completionStatus: attrHasErr ? 'REJECTED' : 'COMMITTED',
-      executionEligibility: attrHasErr
-        ? 'BLOCKED_INVALID'
-        : exprNode
-          ? exprNode.executionEligibility
-          : 'NOT_APPLICABLE',
-      synthetic: false,
-      scope: { scopeKind: 'jsx_local', scopeId, parentScopeId: 'doc' },
-      identity: {
-        nodeId: `${frame.nodeId}:attr:${rawAttr.name}`,
-        blockId: scopeId,
-        parentScopePath: frame.nodeId,
-        localKey: null,
-        componentType: compName,
-        stateDeclarationId: null,
-      },
-      diagnosticRefs: aDiags,
-    });
-    frame.diagIds.push(...aDiags);
+    const attrIdentity: AttributeNode['identity'] = {
+      nodeId: `${frame.nodeId}:attr:${rawAttr.name}`,
+      blockId: scopeId,
+      parentScopePath: frame.nodeId,
+      localKey: null,
+      componentType: compName,
+      stateDeclarationId: null,
+    };
+    const attrScope: AttributeNode['scope'] = {
+      scopeKind: 'jsx_local',
+      scopeId,
+      parentScopeId: 'doc',
+    };
+    const attrStatus = attrHasErr ? 'REJECTED' : 'COMMITTED';
+    const attrElig = attrHasErr
+      ? 'BLOCKED_INVALID'
+      : exprNode
+        ? exprNode.executionEligibility
+        : 'NOT_APPLICABLE';
+    if (rawAttr.valueKind === 'string' || rawAttr.valueKind === 'boolean_shorthand') {
+      frame.attributes.push({
+        type: 'Attribute',
+        name: rawAttr.name,
+        valueKind: rawAttr.valueKind,
+        literalValue: rawAttr.literalValue,
+        staticTypeStatus,
+        sourceSpan: rawAttr.sourceSpan,
+        completionStatus: attrStatus,
+        executionEligibility: attrElig,
+        synthetic: false,
+        scope: attrScope,
+        identity: attrIdentity,
+        diagnosticRefs: aDiags,
+      });
+    } else if (exprNode) {
+      frame.attributes.push({
+        type: 'Attribute',
+        name: rawAttr.name,
+        valueKind: rawAttr.valueKind,
+        expression: exprNode,
+        staticTypeStatus,
+        sourceSpan: rawAttr.sourceSpan,
+        completionStatus: attrStatus,
+        executionEligibility: attrElig,
+        synthetic: false,
+        scope: attrScope,
+        identity: attrIdentity,
+        diagnosticRefs: aDiags,
+      });
+    } else {
+      frame.attributes.push({
+        type: 'Attribute',
+        name: rawAttr.name,
+        valueKind: rawAttr.valueKind,
+        staticTypeStatus,
+        sourceSpan: rawAttr.sourceSpan,
+        completionStatus: attrStatus,
+        executionEligibility: attrElig,
+        synthetic: false,
+        scope: attrScope,
+        identity: attrIdentity,
+        diagnosticRefs: aDiags,
+      });
+    }
+    if (aDiags.length > 0) {
+      frame.diagIds.push(...aDiags);
+    }
     this.syncOpenFrameAttributesPatch(frame);
     this.astBuildUpdateMs += performance.now() - tAst;
   }
@@ -1662,7 +1740,7 @@ export class PersistentIncrementalEngine {
             },
           }
         : undefined;
-      if (a.expression && expr) {
+      if (a.expression && expr && frame.exprEstreeMap) {
         const oldEstree = frame.exprEstreeMap.get(a.expression.identity.nodeId);
         if (oldEstree) {
           frame.exprEstreeMap.delete(a.expression.identity.nodeId);
@@ -1684,8 +1762,8 @@ export class PersistentIncrementalEngine {
       const ev = frame.events[i];
       const oldExprId = ev.expression.identity.nodeId;
       const newExprId = rewriteId(oldExprId);
-      const oldEstree = frame.exprEstreeMap.get(oldExprId);
-      if (oldEstree) {
+      const oldEstree = frame.exprEstreeMap?.get(oldExprId);
+      if (oldEstree && frame.exprEstreeMap) {
         frame.exprEstreeMap.delete(oldExprId);
         frame.exprEstreeMap.set(newExprId, oldEstree);
       }
@@ -1784,7 +1862,7 @@ export class PersistentIncrementalEngine {
 
     if (frame.contract) {
       for (const reqProp of frame.contract.requiredProps) {
-        if (!frame.seenPropNames.has(reqProp)) {
+        if (!frame.seenPropNames?.has(reqProp)) {
           frame.diagIds.push(
             this.diagTable.emit({
               code: 'IUI-E204',
@@ -1850,7 +1928,17 @@ export class PersistentIncrementalEngine {
     const span = this.decoder.spanFromIndices(frame.startIdx, endIdx);
     this.checkNodeBudget(span, frame.scopeId);
 
-    const astNode = this.materializeFrameAst(frame, endIdx, syntheticAutoClosed, isStreaming);
+    const astNode = this.materializeFrameAst(
+      frame,
+      endIdx,
+      syntheticAutoClosed,
+      isStreaming,
+      [],
+      [],
+      [],
+      [],
+      span,
+    );
     const parentFrame = this.jsxStack.length > 0 ? this.jsxStack[this.jsxStack.length - 1] : null;
     const parentNodeId = parentFrame ? parentFrame.nodeId : null;
 
@@ -1861,29 +1949,54 @@ export class PersistentIncrementalEngine {
     if (!frame.emittedNodeId) {
       this.astNodesCreated += 1;
       frame.emittedNodeId = frame.nodeId;
-      this.collector.addOp({
-        op: 'INSERT_NODE',
-        node: {
-          nodeId: frame.nodeId,
-          nodeType: frame.isFragment ? 'JSXFragment' : 'JSXElement',
-          parentNodeId,
-          index: frame.ordinalIdx,
-          blockId: frame.scopeId,
-          scopeKind: 'jsx_local',
-          scopeId: frame.scopeId,
-          parentScopeId: 'doc',
-          parentScopePath: frame.parentScopePath,
-          localKey: frame.localKey,
-          componentName: frame.isFragment ? 'Fragment' : frame.componentName,
-          ...(frame.isFragment ? {} : { selfClosing: frame.selfClosing }),
-          synthetic: false,
-          syntheticAutoClosed,
-          completionStatus: astNode.completionStatus,
-          executionEligibility: astNode.executionEligibility,
-          sourceSpan: span,
-          ...(frame.isFragment ? {} : { attributes: [...frame.attributes], events: [...frame.events] }),
-        },
-      });
+      if (frame.isFragment) {
+        this.collector.addOp({
+          op: 'INSERT_NODE',
+          node: {
+            nodeId: frame.nodeId,
+            nodeType: 'JSXFragment',
+            parentNodeId,
+            index: frame.ordinalIdx,
+            blockId: frame.scopeId,
+            scopeKind: 'jsx_local',
+            scopeId: frame.scopeId,
+            parentScopeId: 'doc',
+            parentScopePath: frame.parentScopePath,
+            localKey: frame.localKey,
+            componentName: 'Fragment',
+            synthetic: false,
+            syntheticAutoClosed,
+            completionStatus: astNode.completionStatus,
+            executionEligibility: astNode.executionEligibility,
+            sourceSpan: span,
+          },
+        });
+      } else {
+        this.collector.addOp({
+          op: 'INSERT_NODE',
+          node: {
+            nodeId: frame.nodeId,
+            nodeType: 'JSXElement',
+            parentNodeId,
+            index: frame.ordinalIdx,
+            blockId: frame.scopeId,
+            scopeKind: 'jsx_local',
+            scopeId: frame.scopeId,
+            parentScopeId: 'doc',
+            parentScopePath: frame.parentScopePath,
+            localKey: frame.localKey,
+            componentName: frame.componentName,
+            selfClosing: frame.selfClosing,
+            synthetic: false,
+            syntheticAutoClosed,
+            completionStatus: astNode.completionStatus,
+            executionEligibility: astNode.executionEligibility,
+            sourceSpan: span,
+            attributes: frame.attributes.length === 0 ? [] : [...frame.attributes],
+            events: frame.events.length === 0 ? [] : [...frame.events],
+          },
+        });
+      }
       if (emitDeferredTrailingText) {
         emitDeferredTrailingText();
       }
@@ -1892,19 +2005,29 @@ export class PersistentIncrementalEngine {
         this.collector.addOp({
           op: 'UPDATE_ATTRIBUTES',
           nodeId: frame.nodeId,
-          attributes: [...frame.attributes],
-          events: [...frame.events],
+          attributes: frame.attributes.length === 0 ? [] : [...frame.attributes],
+          events: frame.events.length === 0 ? [] : [...frame.events],
         });
       }
       this.astNodesUpdated += 1;
-      this.collector.addOp({
-        op: 'CONFIRM_CLOSE',
-        nodeId: frame.nodeId,
-        ...(frame.isFragment ? {} : { selfClosing: frame.selfClosing }),
-        completionStatus: astNode.completionStatus,
-        executionEligibility: astNode.executionEligibility,
-        sourceSpan: span,
-      });
+      if (frame.isFragment) {
+        this.collector.addOp({
+          op: 'CONFIRM_CLOSE',
+          nodeId: frame.nodeId,
+          completionStatus: astNode.completionStatus,
+          executionEligibility: astNode.executionEligibility,
+          sourceSpan: span,
+        });
+      } else {
+        this.collector.addOp({
+          op: 'CONFIRM_CLOSE',
+          nodeId: frame.nodeId,
+          selfClosing: frame.selfClosing,
+          completionStatus: astNode.completionStatus,
+          executionEligibility: astNode.executionEligibility,
+          sourceSpan: span,
+        });
+      }
     } else {
       if (!frame.isFragment && !frame.openTagClosed) {
         this.collector.addOp({
@@ -1928,7 +2051,7 @@ export class PersistentIncrementalEngine {
     if (parentFrame && !frame.isFragment && frame.localKey !== null) {
       const isAllowedExprOnElement = !parentFrame.isFragment && frame.localKey.startsWith('expr:');
       if (!isAllowedExprOnElement) {
-        if (parentFrame.seenLiteralSiblingKeys.has(frame.localKey)) {
+        if (parentFrame.seenLiteralSiblingKeys?.has(frame.localKey)) {
           const dupDiag = this.diagTable.emit({
             code: 'IUI-E207',
             severity: 'error',
@@ -1945,15 +2068,19 @@ export class PersistentIncrementalEngine {
           (astNode.diagnosticRefs as number[]).push(dupDiag);
           parentFrame.diagIds.push(dupDiag);
         } else {
+          if (parentFrame.seenLiteralSiblingKeys === null) {
+            parentFrame.seenLiteralSiblingKeys = new Set();
+          }
           parentFrame.seenLiteralSiblingKeys.add(frame.localKey);
         }
       }
     }
 
-    const openingTagSpan =
-      frame.openTagClosed && frame.openTagEndIdx >= frame.startIdx
-        ? this.decoder.spanFromIndices(frame.startIdx, frame.openTagEndIdx)
-        : undefined;
+    let openingTagSpan = frame.openingTagSpanCache;
+    if (openingTagSpan === undefined && frame.openTagClosed && frame.openTagEndIdx >= frame.startIdx) {
+      openingTagSpan = this.decoder.spanFromIndices(frame.startIdx, frame.openTagEndIdx);
+      frame.openingTagSpanCache = openingTagSpan;
+    }
     const progDelta = this.codegen.upsertComponentNodeInstruction({
       node: astNode,
       parentNodeId,
@@ -1961,7 +2088,7 @@ export class PersistentIncrementalEngine {
       contract: frame.contract,
       blockScope: frame.blockScope,
       analyzer: this.analyzer,
-      exprEstreeByNodeId: frame.exprEstreeMap,
+      exprEstreeByNodeId: frame.exprEstreeMap ?? undefined,
       openingTagSpan,
     });
     if (progDelta.codegenFailures.length > 0) {
@@ -1985,7 +2112,11 @@ export class PersistentIncrementalEngine {
 
     if (parentFrame) {
       parentFrame.committedChildren.push(astNode);
+      if (frame.hasInteractiveSubtree) {
+        parentFrame.hasInteractiveSubtree = true;
+      }
       this.stepFrontierMilestoneCandidates.push(astNode);
+      this.stepFrontierInteractiveFlags.push(frame.hasInteractiveSubtree);
       if (astNode.completionStatus === 'REJECTED' || this.computeFrameHasError(frame)) {
         parentFrame.childRejectedOrErrorCount += 1;
       }
@@ -2011,12 +2142,17 @@ export class PersistentIncrementalEngine {
     extraAttributes: readonly AttributeNode[] = [],
     extraEvents: readonly EventBindingNode[] = [],
     extraDiagIds: readonly number[] = [],
+    precomputedSpan?: SourceSpan,
   ): JSXElementNode | JSXFragmentNode {
-    const span = this.decoder.spanFromIndices(frame.startIdx, endIdx);
+    const span = precomputedSpan ?? this.decoder.spanFromIndices(frame.startIdx, endIdx);
     const allChildren =
       extraChildren.length > 0 ? [...frame.committedChildren, ...extraChildren] : frame.committedChildren;
     const allDiagIds =
-      extraDiagIds.length > 0 ? [...frame.diagIds, ...extraDiagIds] : [...frame.diagIds];
+      extraDiagIds.length > 0
+        ? [...frame.diagIds, ...extraDiagIds]
+        : frame.diagIds.length === 0
+          ? []
+          : [...frame.diagIds];
 
     const hasErr =
       this.analyzer.hasErrorDiag(allDiagIds) ||
@@ -2210,7 +2346,10 @@ export class PersistentIncrementalEngine {
 
     const tLexStart = performance.now();
     this.retirePreviousChunkEphemerals();
-    this.stepFrontierMilestoneCandidates = [];
+    if (this.stepFrontierMilestoneCandidates.length > 0) {
+      this.stepFrontierMilestoneCandidates.length = 0;
+      this.stepFrontierInteractiveFlags.length = 0;
+    }
     this.currentPendingTailKind = 'NONE';
     this.currentPendingTailStartByte = this.decoder.totalBytes;
 
@@ -3575,7 +3714,7 @@ export class PersistentIncrementalEngine {
             continue mainLoop;
           }
 
-          // Plain JSXText scalar
+          // Plain JSXText scalar (bulk fast-scan when advancing at frontier)
           if (frame.textRunStartIdx === -1) {
             frame.textRunStartIdx = pos;
             frame.textRunAllWhitespace = true;
@@ -3593,6 +3732,24 @@ export class PersistentIncrementalEngine {
               frame.textRunFirstVisibleIdx = pos;
             }
             frame.textRunAllWhitespace = false;
+          }
+          if (pos + 1 < N && pos + 1 >= this.maxVisitedScalar) {
+            const scratch = this.plainTextScanScratch;
+            scratch.bytesVisited = 0;
+            scratch.hasLineBreak = frame.textRunHasLineBreak;
+            scratch.firstVisibleIdx = frame.textRunFirstVisibleIdx;
+            const endPos = this.decoder.scanPlainJsxText(pos + 1, N, scratch);
+            if (endPos > pos + 1) {
+              this.lexicalBytesVisited += scratch.bytesVisited;
+              this.maxVisitedScalar = endPos;
+              frame.textRunHasLineBreak = scratch.hasLineBreak;
+              if (scratch.firstVisibleIdx !== -1) {
+                frame.textRunFirstVisibleIdx = scratch.firstVisibleIdx;
+                frame.textRunAllWhitespace = false;
+              }
+              this.cursor = endPos;
+              continue mainLoop;
+            }
           }
           this.cursor = pos + 1;
           continue mainLoop;
@@ -3839,13 +3996,14 @@ export class PersistentIncrementalEngine {
         emittedOpenTagProgram: false,
         openTagClosed: true,
         openTagEndIdx: pos + 2,
+        openingTagSpanCache: undefined,
         selfClosing: false,
         hadMismatch: false,
         attributes: [],
         events: [],
-        exprEstreeMap: new Map(),
-        seenPropNames: new Set(),
-        seenLiteralSiblingKeys: new Set(),
+        exprEstreeMap: null,
+        seenPropNames: null,
+        seenLiteralSiblingKeys: null,
         committedChildren: [],
         childOrdinalCounter: 0,
         diagIds: [],
@@ -3853,6 +4011,7 @@ export class PersistentIncrementalEngine {
         transientAutoCloseDiagId: null,
         childRejectedOrErrorCount: 0,
         childDeferredExprCount: 0,
+        hasInteractiveSubtree: false,
         textRunStartIdx: -1,
         textRunAllWhitespace: true,
         textRunFirstVisibleIdx: -1,
@@ -3911,20 +4070,22 @@ export class PersistentIncrementalEngine {
       emittedOpenTagProgram: false,
       openTagClosed: false,
       openTagEndIdx: -1,
+      openingTagSpanCache: undefined,
       selfClosing: false,
       hadMismatch: false,
       attributes: [],
       events: [],
-      exprEstreeMap: new Map(),
-      seenPropNames: new Set(),
-      seenLiteralSiblingKeys: new Set(),
+      exprEstreeMap: null,
+      seenPropNames: null,
+      seenLiteralSiblingKeys: null,
       committedChildren: [],
       childOrdinalCounter: 0,
       diagIds,
-      headComponentDiagIds: [...diagIds],
+      headComponentDiagIds: diagIds.length === 0 ? [] : [...diagIds],
       transientAutoCloseDiagId: null,
       childRejectedOrErrorCount: 0,
       childDeferredExprCount: 0,
+      hasInteractiveSubtree: false,
       textRunStartIdx: -1,
       textRunAllWhitespace: true,
       textRunFirstVisibleIdx: -1,
@@ -4016,6 +4177,9 @@ export class PersistentIncrementalEngine {
     }
 
     frame.committedChildren.push(exprNode);
+    if (exprNode.containsJsx) {
+      frame.hasInteractiveSubtree = true;
+    }
     if (exprNode.completionStatus === 'REJECTED') {
       frame.childRejectedOrErrorCount += 1;
     }
@@ -4337,7 +4501,7 @@ export class PersistentIncrementalEngine {
     diagIds: number[],
   ): void {
     const span = this.decoder.spanFromIndices(propStartIdx, endIdx);
-    if (frame.seenPropNames.has(propName)) {
+    if (frame.seenPropNames?.has(propName)) {
       diagIds.push(
         this.diagTable.emit({
           code: 'IUI-E205',
@@ -4351,6 +4515,7 @@ export class PersistentIncrementalEngine {
         }),
       );
     } else {
+      if (frame.seenPropNames === null) frame.seenPropNames = new Set();
       frame.seenPropNames.add(propName);
     }
 
@@ -4785,12 +4950,13 @@ export class PersistentIncrementalEngine {
           if (wasAlreadyEmitted) {
             this.syncOpenFrameAttributesPatch(f);
           }
+          const previewStatus = this.computeFrameStatus(f, true, true);
           const shallowOpenPreview: JSXElementNode | JSXFragmentNode = f.isFragment
             ? {
                 type: 'JSXFragment',
                 syntheticAutoClosed: true,
                 sourceSpan: this.decoder.spanFromIndices(f.startIdx, N),
-                completionStatus: this.computeFrameStatus(f, true, true),
+                completionStatus: previewStatus,
                 executionEligibility: 'DEFERRED_INCOMPLETE',
                 synthetic: false,
                 scope: { scopeKind: 'jsx_local', scopeId: f.scopeId, parentScopeId: 'doc' },
@@ -4802,7 +4968,7 @@ export class PersistentIncrementalEngine {
                   componentType: 'Fragment',
                   stateDeclarationId: null,
                 },
-                diagnosticRefs: [...f.diagIds],
+                diagnosticRefs: f.diagIds.length === 0 ? [] : [...f.diagIds],
                 children: [],
               }
             : {
@@ -4811,11 +4977,8 @@ export class PersistentIncrementalEngine {
                 selfClosing: f.selfClosing,
                 syntheticAutoClosed: true,
                 sourceSpan: this.decoder.spanFromIndices(f.startIdx, N),
-                completionStatus: this.computeFrameStatus(f, true, true),
-                executionEligibility: this.computeFrameEligibility(
-                  f,
-                  this.computeFrameStatus(f, true, true),
-                ),
+                completionStatus: previewStatus,
+                executionEligibility: this.computeFrameEligibility(f, previewStatus),
                 synthetic: false,
                 scope: { scopeKind: 'jsx_local', scopeId: f.scopeId, parentScopeId: 'doc' },
                 identity: {
@@ -4826,15 +4989,16 @@ export class PersistentIncrementalEngine {
                   componentType: f.componentName,
                   stateDeclarationId: null,
                 },
-                diagnosticRefs: [...f.diagIds],
+                diagnosticRefs: f.diagIds.length === 0 ? [] : [...f.diagIds],
                 attributes: f.attributes,
                 events: f.events,
                 children: [],
               };
-          const openingTagSpan =
-            f.openTagClosed && f.openTagEndIdx >= f.startIdx
-              ? this.decoder.spanFromIndices(f.startIdx, f.openTagEndIdx)
-              : undefined;
+          let openingTagSpan = f.openingTagSpanCache;
+          if (openingTagSpan === undefined && f.openTagClosed && f.openTagEndIdx >= f.startIdx) {
+            openingTagSpan = this.decoder.spanFromIndices(f.startIdx, f.openTagEndIdx);
+            f.openingTagSpanCache = openingTagSpan;
+          }
           const progDelta = this.codegen.upsertComponentNodeInstruction({
             node: shallowOpenPreview,
             parentNodeId: parentF ? parentF.nodeId : null,
@@ -4842,7 +5006,7 @@ export class PersistentIncrementalEngine {
             contract: f.contract,
             blockScope: f.blockScope,
             analyzer: this.analyzer,
-            exprEstreeByNodeId: f.exprEstreeMap,
+            exprEstreeByNodeId: f.exprEstreeMap ?? undefined,
             openingTagSpan,
           });
           if (progDelta.codegenFailures.length > 0) {
@@ -5792,8 +5956,25 @@ export class PersistentIncrementalEngine {
     needVisible: boolean;
     needInteractive: boolean;
   }): TopLevelNode[] {
-    const out: TopLevelNode[] = [...this.stepFrontierMilestoneCandidates];
-    this.stepFrontierMilestoneCandidates = [];
+    const onlyInteractiveNeeded =
+      !needed.needParseable &&
+      !needed.needPreviewable &&
+      !needed.needVisible &&
+      needed.needInteractive;
+    const out: TopLevelNode[] = [];
+    if (this.stepFrontierMilestoneCandidates.length > 0) {
+      if (onlyInteractiveNeeded) {
+        for (let i = 0; i < this.stepFrontierMilestoneCandidates.length; i += 1) {
+          if (this.stepFrontierInteractiveFlags[i]) {
+            out.push(this.stepFrontierMilestoneCandidates[i]);
+          }
+        }
+      } else {
+        out.push(...this.stepFrontierMilestoneCandidates);
+      }
+      this.stepFrontierMilestoneCandidates.length = 0;
+      this.stepFrontierInteractiveFlags.length = 0;
+    }
     const N = this.decoder.length;
 
     if (
@@ -5882,7 +6063,7 @@ export class PersistentIncrementalEngine {
       const topCanAffectInteractive =
         !top.isFragment &&
         top.openTagClosed &&
-        (top.events.length > 0 || top.seenPropNames.has('bind'));
+        (top.events.length > 0 || Boolean(top.seenPropNames?.has('bind')));
 
       const relevantToUnreached =
         needed.needParseable ||

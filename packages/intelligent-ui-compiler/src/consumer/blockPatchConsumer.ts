@@ -419,7 +419,19 @@ export class BlockPatchConsumer {
       this.runtimeValidations.push(rv);
     }
     for (const sm of envelope.programDelta.sourceMappings) {
-      this.sourceMappingsByKey.set(`${sm.targetKind}::${sm.targetId}`, sm);
+      const sk = `${sm.targetKind}::${sm.targetId}`;
+      const prev = this.sourceMappingsByKey.get(sk);
+      this.sourceMappingsByKey.set(
+        sk,
+        sm.openingTagSpan === undefined && prev?.openingTagSpan !== undefined
+          ? {
+              targetId: sm.targetId,
+              targetKind: sm.targetKind,
+              sourceSpan: sm.sourceSpan,
+              openingTagSpan: prev.openingTagSpan,
+            }
+          : sm,
+      );
     }
 
     // 9. Apply resourcePrefetchDelta (enforcing non-duplicate prefetch registration)
@@ -623,6 +635,15 @@ export class BlockPatchConsumer {
             ...rec.jsBlockMeta,
             rawCode: rec.textBuffer,
           };
+        } else if (rec.nodeType === 'Text') {
+          const prevTextInst = this.instructionsByNodeId.get(op.nodeId);
+          if (prevTextInst && prevTextInst.instructionKind === 'text') {
+            this.instructionsByNodeId.set(op.nodeId, {
+              ...prevTextInst,
+              ...(op.completionStatus !== undefined ? { completionStatus: op.completionStatus } : {}),
+              sourceSpan: { ...op.sourceSpan },
+            });
+          }
         }
         break;
       }

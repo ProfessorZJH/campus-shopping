@@ -795,7 +795,7 @@
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0042
+        "patchComputeMs": 0.003
       }
     },
     {
@@ -1148,7 +1148,7 @@
           "firstFrameMilestones": {
             "FIRST_INTERACTIVE_PROGRAM_READY": {
               "reached": true,
-              "relMs": 0.9624,
+              "relMs": 0.9715,
               "pushIndex": 2,
               "byteOffset": 128,
               "triggerNodeId": "block:ui-1/Button:ready-btn",
@@ -1375,13 +1375,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:f65f051f5ca1cdbb",
+      "envelopeHash": "fnv1a64:4fb3294c04d3f83c",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 6,
-        "patchComputeMs": 0.0055
+        "patchComputeMs": 0.0021
       }
     },
     {
@@ -1627,30 +1627,6 @@
         "eventDescriptors": [],
         "componentInstructions": [
           {
-            "nodeId": "block:ui-1/Button:ready-btn/Text:0",
-            "blockId": "block:ui-1",
-            "scopeId": "block:ui-1",
-            "parentNodeId": "block:ui-1/Button:ready-btn",
-            "ordinalIndex": 0,
-            "instructionKind": "text",
-            "componentType": null,
-            "localKey": null,
-            "props": [],
-            "events": [],
-            "childNodeIds": [],
-            "syntheticAutoClosed": false,
-            "completionStatus": "COMMITTED",
-            "executionEligibility": "NOT_APPLICABLE",
-            "sourceSpan": {
-              "startByte": 125,
-              "endByte": 135,
-              "startLine": 5,
-              "startColumn": 72,
-              "endLine": 5,
-              "endColumn": 76
-            }
-          },
-          {
             "nodeId": "block:ui-1/Button:ready-btn/Expr:1",
             "blockId": "block:ui-1",
             "scopeId": "block:ui-1",
@@ -1790,14 +1766,6 @@
               "startColumn": 1,
               "endLine": 5,
               "endColumn": 97
-            },
-            "openingTagSpan": {
-              "startByte": 54,
-              "endByte": 125,
-              "startLine": 5,
-              "startColumn": 1,
-              "endLine": 5,
-              "endColumn": 72
             }
           }
         ]
@@ -1854,13 +1822,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:0afd60ba01b91531",
+      "envelopeHash": "fnv1a64:2b2808275e8f7337",
       "metricsReference": {
         "sequence": 3,
         "inputBytesTotal": 192,
         "deltaInputBytes": 64,
         "operationCount": 7,
-        "patchComputeMs": 0.0037
+        "patchComputeMs": 0.0024
       }
     },
     {
@@ -1972,7 +1940,7 @@
         "inputBytesTotal": 256,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0031
+        "patchComputeMs": 0.0015
       }
     },
     {
@@ -2084,7 +2052,7 @@
         "inputBytesTotal": 263,
         "deltaInputBytes": 7,
         "operationCount": 2,
-        "patchComputeMs": 0.0018
+        "patchComputeMs": 0.0011
       }
     }
   ],

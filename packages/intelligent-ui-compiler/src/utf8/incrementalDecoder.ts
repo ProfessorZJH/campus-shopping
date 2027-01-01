@@ -14,19 +14,82 @@
  *   unbounded memory growth while still tracking exact stream `totalBytes` and `lineEndingStyle`.
  */
 
+import os from 'node:os';
 import type { LineEndingStyle, SourceSpan, StreamTermination } from '../types/ast.js';
 
 const PAGE_SHIFT = 12; // 2^12 = 4096 scalars per page
 const PAGE_SIZE = 1 << PAGE_SHIFT;
 const PAGE_MASK = PAGE_SIZE - 1;
+const IS_LITTLE_ENDIAN = os.endianness() === 'LE';
+
+const ASCII_CHARS: readonly string[] = Array.from({ length: 128 }, (_, i) =>
+  String.fromCharCode(i),
+);
 
 interface ScalarPage {
   readonly cp: Int32Array;
+  readonly ascii: Uint8Array;
+  readonly u16: Uint16Array;
   readonly startByte: Int32Array;
   readonly endByte: Int32Array;
   readonly line: Int32Array;
   readonly col: Int32Array;
-  readonly chars: string[];
+  filledCount: number;
+  hasNonAscii: boolean;
+  hasAstral: boolean;
+}
+
+function createScalarPage(): ScalarPage {
+  return {
+    cp: new Int32Array(PAGE_SIZE),
+    ascii: new Uint8Array(PAGE_SIZE),
+    u16: new Uint16Array(PAGE_SIZE),
+    startByte: new Int32Array(PAGE_SIZE),
+    endByte: new Int32Array(PAGE_SIZE),
+    line: new Int32Array(PAGE_SIZE),
+    col: new Int32Array(PAGE_SIZE),
+    filledCount: 0,
+    hasNonAscii: false,
+    hasAstral: false,
+  };
+}
+
+function slicePageRange(page: ScalarPage, s0: number, s1: number): string {
+  const len = s1 - s0;
+  if (len <= 0) return '';
+  if (!page.hasAstral) {
+    if (len === 1) {
+      const c = page.u16[s0];
+      return c <= 0x7f ? ASCII_CHARS[c] : String.fromCharCode(c);
+    }
+    if (!page.hasNonAscii) {
+      const a = page.ascii;
+      if (len <= 20) {
+        let acc = ASCII_CHARS[a[s0]];
+        for (let k = s0 + 1; k < s1; k += 1) {
+          acc += ASCII_CHARS[a[k]];
+        }
+        return acc;
+      }
+      return Buffer.from(a.buffer, a.byteOffset + s0, len).toString('latin1');
+    }
+    const u = page.u16;
+    if (len <= 20 || !IS_LITTLE_ENDIAN) {
+      let acc = String.fromCharCode(u[s0]);
+      for (let k = s0 + 1; k < s1; k += 1) {
+        acc += String.fromCharCode(u[k]);
+      }
+      return acc;
+    }
+    return Buffer.from(u.buffer, u.byteOffset + s0 * 2, len * 2).toString('utf16le');
+  }
+  const parts = new Array<string>(len);
+  const cpArr = page.cp;
+  for (let k = 0; k < len; k += 1) {
+    const c = cpArr[s0 + k];
+    parts[k] = c <= 0x7f ? ASCII_CHARS[c] : String.fromCodePoint(c);
+  }
+  return parts.join('');
 }
 
 export interface InvalidUtf8Sequence {
@@ -75,6 +138,7 @@ export class IncrementalUtf8Decoder {
   decoderPageJoins = 0;
   snapshotSliceTextCalls = 0;
   snapshotSliceTextBytes = 0;
+  lastScalarByteLen = 0;
   private maxHotSlicedEndByte = 0;
 
   constructor(maxRetainedBytes = 262144) {
@@ -192,14 +256,7 @@ export class IncrementalUtf8Decoder {
       const pageIdx = idx >>> PAGE_SHIFT;
       const slot = idx & PAGE_MASK;
       if (pageIdx >= this.pages.length) {
-        this.pages.push({
-          cp: new Int32Array(PAGE_SIZE),
-          startByte: new Int32Array(PAGE_SIZE),
-          endByte: new Int32Array(PAGE_SIZE),
-          line: new Int32Array(PAGE_SIZE),
-          col: new Int32Array(PAGE_SIZE),
-          chars: new Array<string>(PAGE_SIZE),
-        });
+        this.pages.push(createScalarPage());
       }
       const page = this.pages[pageIdx];
       page.cp[slot] = cp;
@@ -207,7 +264,17 @@ export class IncrementalUtf8Decoder {
       page.endByte[slot] = endByte;
       page.line[slot] = sLine;
       page.col[slot] = sCol;
-      page.chars[slot] = String.fromCodePoint(cp);
+      if (cp <= 0x7f) {
+        page.ascii[slot] = cp;
+        page.u16[slot] = cp;
+      } else if (cp <= 0xffff) {
+        page.u16[slot] = cp;
+        page.hasNonAscii = true;
+      } else {
+        page.hasNonAscii = true;
+        page.hasAstral = true;
+      }
+      page.filledCount = slot + 1;
       this.scalarCount += 1;
     }
 
@@ -235,6 +302,72 @@ export class IncrementalUtf8Decoder {
     let hitCapNow = false;
 
     for (let i = 0; i < chunk.length; i += 1) {
+      if (
+        this.pendingBytes.length === 0 &&
+        !this.prevWasCr &&
+        !this.byteCapExceeded &&
+        this.rawBytesTotal < this.maxRetainedBytes
+      ) {
+        const bFast = chunk[i];
+        if (bFast >= 0x01 && bFast <= 0x7f && bFast !== 0x0d) {
+          const idx0 = this.scalarCount;
+          const pageIdx = idx0 >>> PAGE_SHIFT;
+          const slot0 = idx0 & PAGE_MASK;
+          if (pageIdx >= this.pages.length) {
+            this.pages.push(createScalarPage());
+          }
+          const page = this.pages[pageIdx];
+          const cpArr = page.cp;
+          const ascArr = page.ascii;
+          const u16Arr = page.u16;
+          const sbArr = page.startByte;
+          const ebArr = page.endByte;
+          const lnArr = page.line;
+          const clArr = page.col;
+          const maxRun = Math.min(
+            chunk.length - i,
+            PAGE_SIZE - slot0,
+            this.maxRetainedBytes - this.rawBytesTotal,
+          );
+          let k = 0;
+          let s = slot0;
+          let bp = this.rawBytesTotal;
+          let line = this.curLine;
+          let col = this.curCol;
+          let lf = this.lfCount;
+          while (k < maxRun) {
+            const c = chunk[i + k];
+            if (c === 0 || c > 0x7f || c === 0x0d) break;
+            cpArr[s] = c;
+            ascArr[s] = c;
+            u16Arr[s] = c;
+            sbArr[s] = bp;
+            ebArr[s] = bp + 1;
+            lnArr[s] = line;
+            clArr[s] = col;
+            if (c === 0x0a) {
+              lf += 1;
+              line += 1;
+              col = 1;
+            } else {
+              col += 1;
+            }
+            s += 1;
+            bp += 1;
+            k += 1;
+          }
+          page.filledCount = s;
+          this.scalarCount = idx0 + k;
+          this.rawBytesTotal = bp;
+          this.decodedBytesTotal += k;
+          this.curLine = line;
+          this.curCol = col;
+          this.lfCount = lf;
+          i += k - 1;
+          continue;
+        }
+      }
+
       const b = chunk[i];
       const bytePos = this.rawBytesTotal;
       this.rawBytesTotal += 1;
@@ -346,7 +479,66 @@ export class IncrementalUtf8Decoder {
 
   charAt(idx: number): string {
     if (idx < 0 || idx >= this.scalarCount) return '';
-    return this.pages[idx >>> PAGE_SHIFT].chars[idx & PAGE_MASK];
+    const cp = this.pages[idx >>> PAGE_SHIFT].cp[idx & PAGE_MASK];
+    return cp <= 0x7f ? ASCII_CHARS[cp] : String.fromCodePoint(cp);
+  }
+
+  charAndRecordLenAt(idx: number): string {
+    if (idx < 0 || idx >= this.scalarCount) {
+      this.lastScalarByteLen = 0;
+      return '';
+    }
+    const p = this.pages[idx >>> PAGE_SHIFT];
+    const s = idx & PAGE_MASK;
+    this.lastScalarByteLen = p.endByte[s] - p.startByte[s];
+    const cp = p.cp[s];
+    return cp <= 0x7f ? ASCII_CHARS[cp] : String.fromCodePoint(cp);
+  }
+
+  scanPlainJsxText(
+    startIdx: number,
+    limitIdx: number,
+    out: { bytesVisited: number; hasLineBreak: boolean; firstVisibleIdx: number },
+  ): number {
+    const hi = Math.min(limitIdx, this.scalarCount);
+    const hasInvalids = this.allInvalidSequences.length > 0;
+    let idx = startIdx;
+    let bytes = 0;
+    let hasLb = out.hasLineBreak;
+    let firstVis = out.firstVisibleIdx;
+    while (idx < hi) {
+      const page = this.pages[idx >>> PAGE_SHIFT];
+      const cpArr = page.cp;
+      const sbArr = page.startByte;
+      const ebArr = page.endByte;
+      const startSlot = idx & PAGE_MASK;
+      const endSlotLimit = Math.min(PAGE_SIZE, startSlot + (hi - idx));
+      let s = startSlot;
+      while (s < endSlotLimit) {
+        const c = cpArr[s];
+        if (c === 0x7b || c === 0x3c) break;
+        if (c === 0x0d || c === 0x0a) {
+          hasLb = true;
+        } else if (c !== 0x20 && c !== 0x09 && firstVis === -1) {
+          firstVis = idx + (s - startSlot);
+        }
+        if (hasInvalids) {
+          bytes += ebArr[s] - sbArr[s];
+        }
+        s += 1;
+      }
+      if (s > startSlot) {
+        if (!hasInvalids) {
+          bytes += ebArr[s - 1] - sbArr[startSlot];
+        }
+        idx += s - startSlot;
+      }
+      if (s < endSlotLimit) break;
+    }
+    out.bytesVisited = bytes;
+    out.hasLineBreak = hasLb;
+    out.firstVisibleIdx = firstVis;
+    return idx;
   }
 
   codePointAt(idx: number): number {
@@ -372,10 +564,14 @@ export class IncrementalUtf8Decoder {
   }
 
   matchStr(idx: number, literal: string): boolean {
-    if (idx < 0 || idx + literal.length > this.scalarCount) return false;
-    for (let k = 0; k < literal.length; k += 1) {
+    const litLen = literal.length;
+    if (idx < 0 || idx + litLen > this.scalarCount) return false;
+    for (let k = 0; k < litLen; k += 1) {
+      const code = literal.charCodeAt(k);
       const pos = idx + k;
-      if (this.pages[pos >>> PAGE_SHIFT].chars[pos & PAGE_MASK] !== literal[k]) {
+      if (code >= 0xd800 && code <= 0xdfff) {
+        if (this.charAt(pos) !== literal[k]) return false;
+      } else if (this.pages[pos >>> PAGE_SHIFT].cp[pos & PAGE_MASK] !== code) {
         return false;
       }
     }
@@ -401,15 +597,17 @@ export class IncrementalUtf8Decoder {
     let out: string;
     let joinOps: number;
     if (startPage === endPage) {
-      out = this.pages[startPage].chars.slice(lo & PAGE_MASK, ((hi - 1) & PAGE_MASK) + 1).join('');
+      out = slicePageRange(this.pages[startPage], lo & PAGE_MASK, ((hi - 1) & PAGE_MASK) + 1);
       joinOps = 1;
     } else {
       const parts: string[] = [];
-      parts.push(this.pages[startPage].chars.slice(lo & PAGE_MASK).join(''));
-      for (let p = startPage + 1; p < endPage; p += 1) {
-        parts.push(this.pages[p].chars.join(''));
+      const firstP = this.pages[startPage];
+      parts.push(slicePageRange(firstP, lo & PAGE_MASK, firstP.filledCount));
+      for (let pIdx = startPage + 1; pIdx < endPage; pIdx += 1) {
+        const midP = this.pages[pIdx];
+        parts.push(slicePageRange(midP, 0, midP.filledCount));
       }
-      parts.push(this.pages[endPage].chars.slice(0, ((hi - 1) & PAGE_MASK) + 1).join(''));
+      parts.push(slicePageRange(this.pages[endPage], 0, ((hi - 1) & PAGE_MASK) + 1));
       out = parts.join('');
       joinOps = endPage - startPage + 2;
     }
@@ -491,6 +689,28 @@ export class IncrementalUtf8Decoder {
       return { line: p.line[s], col: p.col[s] };
     }
     return { line: this.curLine, col: this.curCol };
+  }
+
+  getDocumentSpan(): SourceSpan {
+    const total = this.rawBytesTotal;
+    if (this.scalarCount === 0 || total <= 0) {
+      return {
+        startByte: 0,
+        endByte: total,
+        startLine: 1,
+        startColumn: 1,
+        endLine: 1,
+        endColumn: 1,
+      };
+    }
+    return {
+      startByte: 0,
+      endByte: total,
+      startLine: 1,
+      startColumn: 1,
+      endLine: this.curLine,
+      endColumn: this.curCol,
+    };
   }
 
   spanFromBytes(startByte: number, endByte: number): SourceSpan {
