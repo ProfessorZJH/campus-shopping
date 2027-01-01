@@ -52,7 +52,6 @@ function executeFiveConsecutiveProcesses(scope, rounds = 5) {
         '--chunkBytes=1024',
         '--seed=0',
         `--output=${roundOutPath}`,
-        `--skip-loopback=${roundIdx === 1 ? 'false' : 'true'}`,
       ],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
@@ -135,24 +134,15 @@ function executeFiveConsecutiveProcesses(scope, rounds = 5) {
 const wireReadyFiveRounds = executeFiveConsecutiveProcesses('WIRE_READY_COMPILE', 5);
 const coreCompileFiveRounds = executeFiveConsecutiveProcesses('CORE_COMPILE', 5);
 
-// Persist the latest official WIRE_READY_COMPILE single-round gate report to performance-r3-report.json
-// (with TCP loopback bytes populated from round 1 if skipped on round 5, or run round 1 with loopback)
+// Persist Round 5 official WIRE_READY_COMPILE gate report directly to performance-r3-report.json
+// so the single-round gate file and Round 5 of the 5-round report share the exact same runId & samples
 const primaryOfficialReportPath = path.join(RESULTS_DIR, 'performance-r3-report.json');
-execFileSync(
-  process.execPath,
-  [
-    '--expose-gc',
-    BENCH_GATE_PATH,
-    '--scope=WIRE_READY_COMPILE',
-    '--warmup=10',
-    '--runs=35',
-    '--chunkBytes=1024',
-    '--seed=0',
-    `--output=${primaryOfficialReportPath}`,
-  ],
-  { stdio: ['ignore', 'pipe', 'pipe'] },
+const primaryOfficialReport = wireReadyFiveRounds.latestOfficialReport;
+fs.writeFileSync(
+  primaryOfficialReportPath,
+  JSON.stringify(primaryOfficialReport, null, 2) + '\n',
+  'utf8',
 );
-const primaryOfficialReport = JSON.parse(fs.readFileSync(primaryOfficialReportPath, 'utf8'));
 const primaryCheck = validatePerformanceReportFreshness(primaryOfficialReport);
 assert.equal(primaryCheck.usableAsPass, true, JSON.stringify(primaryCheck.reasons));
 

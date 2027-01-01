@@ -194,7 +194,7 @@ def main() -> int:
         )
     )
 
-    # 11. Phase 02 R4 Wire-Ready Envelope Parity, Zero-Reserialization Transport & 24 Strict Report Validator Cases
+    # 11. Phase 02 R4 Wire-Ready Envelope Parity, Zero-Reserialization Transport & 29 Strict Report Validator Cases
     steps.append(
         run_step(
             "phase02_r4_review_remediation_suite",

@@ -326,9 +326,25 @@ export function runWireReadyCompileScope({
   };
 }
 
+const SCOPE_ALIASES = {
+  ALL: 'ALL',
+  WIRE_READY_COMPILE: 'WIRE_READY_COMPILE',
+  WIRE_READY: 'WIRE_READY_COMPILE',
+  CORE_COMPILE: 'CORE_COMPILE',
+  CORE: 'CORE_COMPILE',
+  R3_COMPAT_STRINGIFY: 'R3_COMPAT_STRINGIFY',
+  R3_COMPAT: 'R3_COMPAT_STRINGIFY',
+};
+
 export async function runWireReadyBenchmarkSuite(options = {}) {
   const compilerRoot = path.resolve(options.compilerRoot ?? DEFAULT_COMPILER_ROOT);
-  const scope = String(options.scope ?? 'ALL').toUpperCase();
+  const rawScope = String(options.scope ?? 'ALL').toUpperCase();
+  const scope = SCOPE_ALIASES[rawScope];
+  if (!scope) {
+    throw new RangeError(
+      `Invalid --scope="${rawScope}"; expected one of: ALL, WIRE_READY_COMPILE, CORE_COMPILE, R3_COMPAT_STRINGIFY`,
+    );
+  }
   const warmup = Number(options.warmup ?? 10);
   const runs = Number(options.runs ?? 35);
   const chunkBytes = Number(options.chunkBytes ?? 1024);
@@ -458,12 +474,29 @@ export async function runWireReadyBenchmarkSuite(options = {}) {
   const compilerSourceSha256 = computeCompilerDigestAt(compilerRoot);
   const benchmarkSourceSha256 = computeBenchmarkFileSha256(__filename);
 
-  const primaryPassed = results.wireReadyCompile
-    ? results.wireReadyCompile.passed
-    : results.coreCompile
-      ? results.coreCompile.stats.p50 < gateThresholdMs
-      : true;
-  const failureReason = results.wireReadyCompile?.failureReason ?? null;
+  let primaryPassed;
+  let failureReason = null;
+  if (results.wireReadyCompile) {
+    primaryPassed = results.wireReadyCompile.passed;
+    failureReason = results.wireReadyCompile.failureReason;
+  } else if (results.coreCompile) {
+    primaryPassed =
+      results.coreCompile.stats.p50 !== null &&
+      results.coreCompile.stats.p50 < gateThresholdMs;
+    if (!primaryPassed) {
+      failureReason = `CORE_COMPILE gate (< ${gateThresholdMs}ms) failed: actual p50=${results.coreCompile.stats.p50}ms`;
+    }
+  } else if (results.r3CompatExternalStringify) {
+    primaryPassed =
+      results.r3CompatExternalStringify.stats.p50 !== null &&
+      results.r3CompatExternalStringify.stats.p50 < gateThresholdMs;
+    if (!primaryPassed) {
+      failureReason = `R3_COMPAT_STRINGIFY gate (< ${gateThresholdMs}ms) failed: actual p50=${results.r3CompatExternalStringify.stats.p50}ms`;
+    }
+  } else {
+    primaryPassed = false;
+    failureReason = `NO_SCOPE_EXECUTED(${scope})`;
+  }
 
   const report = {
     runId: generatePerfRunId('p02-r4-wire'),

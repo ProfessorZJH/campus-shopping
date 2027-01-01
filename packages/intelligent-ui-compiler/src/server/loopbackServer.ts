@@ -296,7 +296,7 @@ export interface LoopbackStreamRunResult {
 }
 
 export function formatWireReadySsePatchFrame(
-  sequence: number,
+  envelope: BlockPatchEnvelope | null | undefined,
   serializedEnvelope: SerializedEnvelope | null | undefined,
 ): {
   frame: string;
@@ -305,6 +305,7 @@ export function formatWireReadySsePatchFrame(
   framingOverheadBytes: number;
 } {
   if (
+    !envelope ||
     !serializedEnvelope ||
     typeof serializedEnvelope.json !== 'string' ||
     serializedEnvelope.json.length === 0 ||
@@ -316,7 +317,7 @@ export function formatWireReadySsePatchFrame(
       'LOOPBACK_MISSING_WIRE_READY_ENVELOPE: LoopbackServer requires compiler-produced SerializedEnvelope and forbids fallback JSON.stringify(envelope)',
     );
   }
-  const seqStr = String(sequence);
+  const seqStr = String(envelope.sequence);
   const frame = `id: ${seqStr}\nevent: patch\ndata: ${serializedEnvelope.json}\n\n`;
   const jsonBytes = serializedEnvelope.utf8Bytes;
   const framingOverheadBytes = 26 + seqStr.length;
@@ -404,7 +405,7 @@ export async function startCompilerLoopbackServer(
           if (!delta.envelope && !delta.serializedEnvelope) return;
           const tIpc0 = performance.now();
           const formatted = formatWireReadySsePatchFrame(
-            delta.envelope?.sequence ?? delta.revision,
+            delta.envelope,
             delta.serializedEnvelope,
           );
           res.write(formatted.frame);
@@ -536,7 +537,7 @@ export async function startCompilerLoopbackServer(
           if (delta.envelope || delta.serializedEnvelope) {
             const t0 = performance.now();
             const formatted = formatWireReadySsePatchFrame(
-              delta.envelope?.sequence ?? delta.revision,
+              delta.envelope,
               delta.serializedEnvelope,
             );
             managed.bufferedFrames.push(formatted.frame);
@@ -572,7 +573,7 @@ export async function startCompilerLoopbackServer(
           if (delta.envelope || delta.serializedEnvelope) {
             const t0 = performance.now();
             const formatted = formatWireReadySsePatchFrame(
-              delta.envelope?.sequence ?? delta.revision,
+              delta.envelope,
               delta.serializedEnvelope,
             );
             managed.bufferedFrames.push(formatted.frame);

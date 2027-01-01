@@ -367,6 +367,12 @@ export function validatePerformanceReportFreshness(report, options = {}) {
     if (typeof report.machine.osArch !== 'string' || report.machine.osArch.trim().length === 0) {
       structuralReasons.push('MISSING_MACHINE_OS_ARCH');
     }
+    if (
+      typeof report.machine.osRelease !== 'string' ||
+      report.machine.osRelease.trim().length === 0
+    ) {
+      structuralReasons.push('MISSING_MACHINE_OS_RELEASE');
+    }
   }
 
   // 2. Report kind, measurement scope, and timing specification checks
@@ -482,6 +488,39 @@ export function validatePerformanceReportFreshness(report, options = {}) {
       report.operationalMetrics.patchCount <= 0
     ) {
       structuralReasons.push('INVALID_PATCH_COUNT');
+    }
+    if (!isPlainObject(report.operationalMetrics.actualLoopbackBytes)) {
+      structuralReasons.push('MISSING_ACTUAL_LOOPBACK_BYTES');
+    } else {
+      const lb = report.operationalMetrics.actualLoopbackBytes;
+      if (
+        typeof lb.corePatchJsonBytes !== 'number' ||
+        !Number.isInteger(lb.corePatchJsonBytes) ||
+        lb.corePatchJsonBytes <= 0
+      ) {
+        structuralReasons.push('INVALID_LOOPBACK_CORE_PATCH_JSON_BYTES');
+      }
+      if (
+        typeof lb.sseFramingOverheadBytes !== 'number' ||
+        !Number.isInteger(lb.sseFramingOverheadBytes) ||
+        lb.sseFramingOverheadBytes <= 0
+      ) {
+        structuralReasons.push('INVALID_LOOPBACK_SSE_FRAMING_BYTES');
+      }
+      if (
+        typeof lb.httpBodyReceivedBytes !== 'number' ||
+        !Number.isInteger(lb.httpBodyReceivedBytes) ||
+        lb.httpBodyReceivedBytes !== lb.corePatchJsonBytes + lb.sseFramingOverheadBytes
+      ) {
+        structuralReasons.push('INVALID_LOOPBACK_HTTP_BODY_BYTES');
+      }
+      if (
+        typeof lb.clientTcpSocketBytesRead !== 'number' ||
+        !Number.isInteger(lb.clientTcpSocketBytesRead) ||
+        lb.clientTcpSocketBytesRead <= lb.httpBodyReceivedBytes
+      ) {
+        structuralReasons.push('INVALID_LOOPBACK_TCP_SOCKET_BYTES');
+      }
     }
   }
 
@@ -631,11 +670,12 @@ export function validatePerformanceReportFreshness(report, options = {}) {
       }
 
       if (
-        report.countGe60Ms !== undefined &&
-        (typeof report.countGe60Ms !== 'number' || report.countGe60Ms !== countGe60Ms)
+        typeof report.countGe60Ms !== 'number' ||
+        !Number.isInteger(report.countGe60Ms) ||
+        report.countGe60Ms !== countGe60Ms
       ) {
         structuralReasons.push(
-          `DECLARED_COUNT_GE_60_MISMATCH(declared=${String(report.countGe60Ms)},recomputed=${countGe60Ms})`,
+          `MISSING_OR_MISMATCHED_COUNT_GE_60(declared=${String(report.countGe60Ms)},recomputed=${countGe60Ms})`,
         );
       }
 
@@ -755,6 +795,7 @@ export async function runPhase02PrimaryGateBenchmark(options = {}) {
 
   const isOfficialGateParameters =
     !forceDiagnostic &&
+    !skipLoopbackProbe &&
     scaleBytes === FROZEN_SCALE_BYTES &&
     payload.cardCount === FROZEN_CARD_COUNT &&
     chunkBytes === FROZEN_CHUNK_BYTES &&

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { describe, it } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import {
@@ -367,7 +370,7 @@ describe('Phase 02 R4 Wire-Ready Envelope & Zero-Reserialization Loopback Transp
 
       // Production transport formatter consumes serializedEnvelope directly -> unaffected by poisoned envelope!
       const prodFormatted = formatWireReadySsePatchFrame(
-        poisonedEnvelope.sequence,
+        poisonedEnvelope,
         probeDelta.serializedEnvelope,
       );
       assert.equal(prodFormatted.jsonBytes, probeDelta.serializedEnvelope.utf8Bytes);
@@ -375,7 +378,7 @@ describe('Phase 02 R4 Wire-Ready Envelope & Zero-Reserialization Loopback Transp
 
       // Missing serializedEnvelope is deterministically rejected rather than silently re-stringifying
       assert.throws(
-        () => formatWireReadySsePatchFrame(poisonedEnvelope.sequence, null),
+        () => formatWireReadySsePatchFrame(poisonedEnvelope, null),
         /LOOPBACK_MISSING_WIRE_READY_ENVELOPE/,
       );
 
@@ -398,6 +401,105 @@ describe('Phase 02 R4 Wire-Ready Envelope & Zero-Reserialization Loopback Transp
     } finally {
       JSON.stringify = origStringify;
       await server.close();
+    }
+  });
+
+  it('P1-01C: kills real compiled LoopbackServer source mutation if network layer regresses back to JSON.stringify(envelope)', async () => {
+    const thisFile = fileURLToPath(import.meta.url);
+    const distRoot = path.resolve(path.dirname(thisFile), '..');
+    const lbJsPath = path.join(distRoot, 'src', 'server', 'loopbackServer.js');
+    const mutLbJsPath = path.join(
+      distRoot,
+      'src',
+      'server',
+      `.tmp-r4-mut-loopbackServer-${process.pid}-${Date.now()}.js`,
+    );
+
+    const runLiveLoopbackZeroReserializationGate = async (
+      startSrv: typeof startCompilerLoopbackServer,
+      runClient: typeof runStreamingSseLoopbackClient,
+    ): Promise<void> => {
+      let envelopeReserializeCalls = 0;
+      const orig = JSON.stringify;
+      JSON.stringify = ((...args: unknown[]): string => {
+        const v = args[0];
+        if (
+          v &&
+          typeof v === 'object' &&
+          (v as Record<string, unknown>).protocolVersion === 'iui-patch/1.0' &&
+          'envelopeHash' in (v as Record<string, unknown>) &&
+          'metricsReference' in (v as Record<string, unknown>)
+        ) {
+          envelopeReserializeCalls += 1;
+        }
+        return (orig as (...a: unknown[]) => string)(...args);
+      }) as typeof JSON.stringify;
+
+      const srv = await startSrv({ registry });
+      try {
+        await runClient({
+          server: srv,
+          sessionId: 'r4_real_mut',
+          messageId: 'mr4_real_mut',
+          chunks: [
+            enc.encode('<Stack gap="sm">'),
+            enc.encode('<Card title="源码反向变异验证"><Text>测试</Text></Card>'),
+            enc.encode('</Stack>'),
+          ],
+          pacedChunkAck: false,
+        });
+        assert.equal(
+          envelopeReserializeCalls,
+          0,
+          `LoopbackServer regressed to JSON.stringify(envelope): observed ${envelopeReserializeCalls} calls`,
+        );
+      } finally {
+        JSON.stringify = orig;
+        await srv.close();
+      }
+    };
+
+    try {
+      // 1. Unmutated real LoopbackServer passes the gate cleanly
+      await runLiveLoopbackZeroReserializationGate(
+        startCompilerLoopbackServer,
+        runStreamingSseLoopbackClient,
+      );
+
+      // 2. Write mutated sibling loopbackServer module in dist/src/server regressing back to JSON.stringify(envelope)
+      const originalLbJs = fs.readFileSync(lbJsPath, 'utf8');
+      assert.ok(
+        originalLbJs.includes('serializedEnvelope.json'),
+        'Expected loopbackServer.js to reference serializedEnvelope.json',
+      );
+      const mutatedLbJs = originalLbJs
+        .replace(
+          'data: ${serializedEnvelope.json}',
+          'data: ${JSON.stringify(envelope)}',
+        )
+        .replace(
+          'const jsonBytes = serializedEnvelope.utf8Bytes;',
+          'const jsonBytes = Buffer.byteLength(JSON.stringify(envelope), "utf8");',
+        );
+      assert.notEqual(mutatedLbJs, originalLbJs, 'Failed to apply reverse mutation to loopbackServer.js');
+      fs.writeFileSync(mutLbJsPath, mutatedLbJs, 'utf8');
+
+      const mutatedMod = (await import(pathToFileURL(mutLbJsPath).href)) as {
+        startCompilerLoopbackServer: typeof startCompilerLoopbackServer;
+        runStreamingSseLoopbackClient: typeof runStreamingSseLoopbackClient;
+      };
+
+      // 3. Running the exact same gate against the mutated real HTTP/SSE server MUST FAIL!
+      await assert.rejects(
+        () =>
+          runLiveLoopbackZeroReserializationGate(
+            mutatedMod.startCompilerLoopbackServer,
+            mutatedMod.runStreamingSseLoopbackClient,
+          ),
+        /LoopbackServer regressed to JSON\.stringify\(envelope\): observed [1-9]\d* calls/,
+      );
+    } finally {
+      fs.rmSync(mutLbJsPath, { force: true });
     }
   });
 });

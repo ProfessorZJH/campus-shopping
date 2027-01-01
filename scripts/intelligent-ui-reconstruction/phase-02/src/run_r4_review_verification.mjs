@@ -295,7 +295,7 @@ export async function runWireReadyDifferentialAndTransportAudit(registry) {
       },
     });
     // Production path passes untouched
-    const okFrame = formatWireReadySsePatchFrame(poisoned.sequence, d.serializedEnvelope);
+    const okFrame = formatWireReadySsePatchFrame(poisoned, d.serializedEnvelope);
     assert.equal(okFrame.jsonBytes, d.serializedEnvelope.utf8Bytes);
     assert.equal(loopbackEnvelopeStringifyCalls, 0);
 
@@ -316,6 +316,64 @@ export async function runWireReadyDifferentialAndTransportAudit(registry) {
     await server.close();
   }
 
+  // 4. Real compiled loopbackServer.js source mutation check over live TCP/HTTP/SSE
+  let realLoopbackCompiledSourceMutationKilled = false;
+  const distSrcDir = path.dirname(COMPILER_DIST);
+  const lbJsPath = path.join(distSrcDir, 'server', 'loopbackServer.js');
+  const mutLbJsPath = path.join(
+    distSrcDir,
+    'server',
+    `.tmp-r4-verify-mut-loopbackServer-${process.pid}-${Date.now()}.js`,
+  );
+  try {
+    const origLbJs = fs.readFileSync(lbJsPath, 'utf8');
+    const mutatedLbJs = origLbJs
+      .replace('data: ${serializedEnvelope.json}', 'data: ${JSON.stringify(envelope)}')
+      .replace(
+        'const jsonBytes = serializedEnvelope.utf8Bytes;',
+        'const jsonBytes = Buffer.byteLength(JSON.stringify(envelope), "utf8");',
+      );
+    assert.notEqual(mutatedLbJs, origLbJs, 'Expected loopbackServer.js reverse mutation to modify source');
+    fs.writeFileSync(mutLbJsPath, mutatedLbJs, 'utf8');
+
+    const mutatedMod = await import(pathToFileURL(mutLbJsPath).href);
+    let mutSpyCalls = 0;
+    const savedStringify = JSON.stringify;
+    JSON.stringify = function mutSpy(v, rep, sp) {
+      if (
+        v &&
+        typeof v === 'object' &&
+        v.protocolVersion === 'iui-patch/1.0' &&
+        'envelopeHash' in v &&
+        'metricsReference' in v
+      ) {
+        mutSpyCalls += 1;
+      }
+      return savedStringify.call(this, v, rep, sp);
+    };
+    const mutSrv = await mutatedMod.startCompilerLoopbackServer({ registry });
+    try {
+      await mutatedMod.runStreamingSseLoopbackClient({
+        server: mutSrv,
+        sessionId: 'r4_lb_mut_live',
+        messageId: 'mr4_lb_mut_live',
+        chunks: splitChunks('<Stack gap="sm"><Card title="反向变异"><Text>OK</Text></Card></Stack>', 'syntax_boundary_cut'),
+        pacedChunkAck: false,
+      });
+    } finally {
+      JSON.stringify = savedStringify;
+      await mutSrv.close();
+    }
+    realLoopbackCompiledSourceMutationKilled = mutSpyCalls > 0;
+    assert.equal(
+      realLoopbackCompiledSourceMutationKilled,
+      true,
+      'Mutated loopbackServer.js falling back to JSON.stringify(envelope) must be detected and killed',
+    );
+  } finally {
+    fs.rmSync(mutLbJsPath, { force: true });
+  }
+
   return {
     allPassed: true,
     complexExamples5ChunkingsRuns: complexStreamRuns,
@@ -330,6 +388,7 @@ export async function runWireReadyDifferentialAndTransportAudit(registry) {
       clientTcpSocketBytesRead: loopbackResult.transportBytes.clientTcpSocketBytesRead,
       envelopeJsonStringifyInvocationsInServer: 0,
       reverseMutationFallbackToStringifyKilled: reverseMutationKilled,
+      realCompiledLoopbackServerMutationKilled: realLoopbackCompiledSourceMutationKilled,
     },
   };
 }
@@ -352,7 +411,6 @@ export async function runValidatorNegativeTestSuite() {
         '--chunkBytes=1024',
         '--seed=0',
         `--output=${baseWirePath}`,
-        '--skip-loopback=true',
       ],
       { encoding: 'utf8' },
     );
@@ -372,7 +430,6 @@ export async function runValidatorNegativeTestSuite() {
         '--chunkBytes=1024',
         '--seed=0',
         `--output=${baseCorePath}`,
-        '--skip-loopback=true',
       ],
       { encoding: 'utf8' },
     );
@@ -668,6 +725,82 @@ export async function runValidatorNegativeTestSuite() {
         build: () => {
           const r = clone(compliantWireReport);
           delete r.timingIntervalSpecification;
+          return r;
+        },
+      },
+      {
+        index: 25,
+        id: 'CASE_23_EXACT_BOUNDARY_P50_60MS_REJECTED',
+        title: '23. P50 恰好等于 60.0ms 严格边界拒绝（必须 < 60ms）',
+        expectedUsableAsPass: false,
+        expectedCliExitNonZero: true,
+        build: () => {
+          const r = clone(compliantWireReport);
+          r.rawSamples = Array(35).fill(60.0);
+          r.actualP50 = 60.0;
+          r.countGe60Ms = 35;
+          r.wallTimeMs.p50 = 60.0;
+          r.wallTimeMs.p75 = 60.0;
+          r.wallTimeMs.p90 = 60.0;
+          r.wallTimeMs.p95 = 60.0;
+          r.wallTimeMs.p99 = 60.0;
+          r.wallTimeMs.min = 60.0;
+          r.wallTimeMs.max = 60.0;
+          r.wallTimeMs.mean = 60.0;
+          r.wallTimeMs.countGe60Ms = 35;
+          r.wallTimeMs.chronologicalRawSamplesMs = Array(35).fill(60.0);
+          r.wallTimeMs.sortedRawSamplesMs = Array(35).fill(60.0);
+          r.passed = true;
+          r.allPassed = true;
+          r.failureReason = null;
+          return r;
+        },
+      },
+      {
+        index: 26,
+        id: 'CASE_24_MISSING_COUNT_GE_60MS',
+        title: '24. 缺失 >=60ms 次数统计 countGe60Ms 拒绝',
+        expectedUsableAsPass: false,
+        expectedCliExitNonZero: true,
+        build: () => {
+          const r = clone(compliantWireReport);
+          delete r.countGe60Ms;
+          return r;
+        },
+      },
+      {
+        index: 27,
+        id: 'CASE_25_MISSING_ACTUAL_LOOPBACK_BYTES',
+        title: '25. 缺失实际 TCP 传输字节 actualLoopbackBytes 拒绝',
+        expectedUsableAsPass: false,
+        expectedCliExitNonZero: true,
+        build: () => {
+          const r = clone(compliantWireReport);
+          delete r.operationalMetrics.actualLoopbackBytes;
+          return r;
+        },
+      },
+      {
+        index: 28,
+        id: 'CASE_26_MISSING_NODE_VERSION',
+        title: '26. 缺失 NodeVersion 拒绝',
+        expectedUsableAsPass: false,
+        expectedCliExitNonZero: true,
+        build: () => {
+          const r = clone(compliantWireReport);
+          delete r.nodeVersion;
+          return r;
+        },
+      },
+      {
+        index: 29,
+        id: 'CASE_27_MISSING_MACHINE_CPU_MODEL',
+        title: '27. 缺失机器 CPU 信息拒绝',
+        expectedUsableAsPass: false,
+        expectedCliExitNonZero: true,
+        build: () => {
+          const r = clone(compliantWireReport);
+          delete r.machine.cpuModel;
           return r;
         },
       },
