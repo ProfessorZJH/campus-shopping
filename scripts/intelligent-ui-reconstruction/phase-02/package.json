@@ -1,0 +1,31 @@
+{
+  "name": "intelligent-ui-reconstruction-phase-02-verifier",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Verification, differential Oracle comparison, 95k prefix regression, streaming demos, 1KiB-256KiB complexity/memory benchmarks, HTTP/SSE/TCP loopback transport, and 22+ anti-cheat mutation suites for Phase 02.",
+  "scripts": {
+    "verify_all": "python -X utf8 verify_all.py",
+    "run_conformance": "node src/run_differential_and_conformance.mjs --mode=conformance",
+    "run_differential": "node src/run_differential_and_conformance.mjs --mode=differential",
+    "run_patch_replay": "node src/run_differential_and_conformance.mjs --mode=patch_replay",
+    "run_static_semantics": "node src/run_differential_and_conformance.mjs --mode=static_semantics",
+    "run_reactive_provenance": "node src/run_differential_and_conformance.mjs --mode=reactive_provenance",
+    "run_prefix_regression": "node src/run_prefix_regression.mjs",
+    "run_streaming_demo": "node src/run_streaming_demos.mjs",
+    "run_complexity_benchmarks": "node src/run_complexity_and_memory.mjs --mode=complexity",
+    "run_memory_benchmarks": "node src/run_complexity_and_memory.mjs --mode=memory",
+    "run_loopback_transport": "node src/run_loopback_transport.mjs",
+    "run_mutation_tests": "node src/run_mutation_tests.mjs",
+    "run_r1_performance": "node --expose-gc src/run_r1_review_verification.mjs --mode=performance",
+    "run_r1_review_verification": "node --expose-gc src/run_r1_review_verification.mjs --mode=all",
+    "run_r2_review_verification": "node src/run_r2_review_verification.mjs",
+    "run_r4_review_verification": "node --expose-gc src/run_r4_review_verification.mjs",
+    "test_report_validator": "node src/run_r4_review_verification.mjs --mode=validator-only",
+    "run_r5_runner_and_validator_tests": "node src/run_r5_runner_and_validator_tests.mjs",
+    "benchmark_phase02_gate": "node --expose-gc benchmark_phase02_gate.mjs --scope=WIRE_READY_COMPILE",
+    "benchmark_phase02_gate_core": "node --expose-gc benchmark_phase02_gate.mjs --scope=CORE_COMPILE",
+    "benchmark_wire_ready": "node --expose-gc benchmark_wire_ready.mjs",
+    "run_r4_five_round_gate": "node run_r4_five_round_gate.mjs"
+  }
+}

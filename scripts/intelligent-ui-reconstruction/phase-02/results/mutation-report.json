@@ -1,0 +1,219 @@
+{
+  "generatedAt": "2027-01-01T17:23:42.922Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_mutation_tests.mjs",
+  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "allPassed": true,
+  "phase02MutationsSummary": {
+    "totalMutations": 22,
+    "killedMutations": 22,
+    "survivedMutations": 0,
+    "mutationScorePercent": 100
+  },
+  "phase01FrozenMutationRegression": {
+    "totalMutations": 45,
+    "killedMutations": 45,
+    "survivedMutations": 0,
+    "allKilled": true
+  },
+  "survivedMutations": [],
+  "mutations": [
+    {
+      "id": "P02-MUT-01",
+      "category": "complexity_rescan",
+      "title": "Rescan full historical buffer from byte 0 on every pushBytes call",
+      "killed": true,
+      "detector": "ComplexityGate::lexicalBytesVisitedRatio<=1.05",
+      "evidence": "realVisited=8192 (1.00x) vs degradedVisited=135168 (16.50x)"
+    },
+    {
+      "id": "P02-MUT-02",
+      "category": "complexity_reparse",
+      "title": "Re-parse already committed JS/expression units on every trailing Markdown chunk",
+      "killed": true,
+      "detector": "ComplexityGate::zeroCommittedUnitReparseOnTrailingProse",
+      "evidence": "realParserBytes=63 (delta=0) vs degradedParserBytes=1953"
+    },
+    {
+      "id": "P02-MUT-03",
+      "category": "complexity_reserialize",
+      "title": "Re-serialize entire growing DocumentNode AST snapshot on every push",
+      "killed": true,
+      "detector": "SerializationAmplificationGate::incrementalLinearVsQuadraticSnapshotReserialize",
+      "evidence": "real4K->16K=309368->1225978 (3.96x) vs degraded4K->16K=1198320->17947466 (14.98x)"
+    },
+    {
+      "id": "P02-MUT-04",
+      "category": "wire_historical_resend",
+      "title": "Resend cumulative historical Markdown text instead of deltaText in APPEND_TEXT",
+      "killed": true,
+      "detector": "BlockPatchConsumer::canonicalTextEquivalenceCheck",
+      "evidence": "expected=\"第一句说明。第二句说明。\" vs corrupted=\"第一句说明。第一句说明。第二句说明。\""
+    },
+    {
+      "id": "P02-MUT-05",
+      "category": "protocol_missing_patch",
+      "title": "Drop sequence=2 patch envelope and attempt to apply sequence=3",
+      "killed": true,
+      "detector": "BlockPatchConsumer::applyEnvelope(PATCH_SEQUENCE_GAP)",
+      "evidence": "caughtError=PATCH_SEQUENCE_GAP"
+    },
+    {
+      "id": "P02-MUT-06",
+      "category": "protocol_duplicate_patch",
+      "title": "Deliver duplicate patch envelope (idempotent ignore vs conflicting re-numbered duplicate)",
+      "killed": true,
+      "detector": "BlockPatchConsumer::duplicateIdempotencyAndConflictGate",
+      "evidence": "dupStatus=DUPLICATE_IGNORED, creationCount=1, conflictCode=PATCH_REVISION_CONFLICT"
+    },
+    {
+      "id": "P02-MUT-07",
+      "category": "protocol_out_of_order",
+      "title": "Swap sequence=1 and sequence=2 patch envelopes",
+      "killed": true,
+      "detector": "BlockPatchConsumer::applyEnvelope(PATCH_SEQUENCE_GAP)",
+      "evidence": "caughtError=PATCH_SEQUENCE_GAP"
+    },
+    {
+      "id": "P02-MUT-08",
+      "category": "protocol_base_revision",
+      "title": "Tamper baseRevision on sequence=2 envelope",
+      "killed": true,
+      "detector": "BlockPatchConsumer::applyEnvelope(PATCH_REVISION_CONFLICT)",
+      "evidence": "caughtError=PATCH_REVISION_CONFLICT"
+    },
+    {
+      "id": "P02-MUT-09",
+      "category": "identity_cross_message",
+      "title": "Tamper messageId on sequence=2 envelope to cross-apply into existing message stream",
+      "killed": true,
+      "detector": "BlockPatchConsumer::applyEnvelope(PATCH_CROSS_MESSAGE_VIOLATION)",
+      "evidence": "caughtError=PATCH_CROSS_MESSAGE_VIOLATION"
+    },
+    {
+      "id": "P02-MUT-10",
+      "category": "identity_cross_session",
+      "title": "Tamper sessionId on sequence=2 envelope to cross-apply across compiler sessions",
+      "killed": true,
+      "detector": "BlockPatchConsumer::applyEnvelope(PATCH_CROSS_SESSION_VIOLATION)",
+      "evidence": "caughtError=PATCH_CROSS_SESSION_VIOLATION"
+    },
+    {
+      "id": "P02-MUT-11",
+      "category": "identity_node_drift",
+      "title": "Mutate stable nodeId on CONFIRM_CLOSE after preview INSERT_NODE",
+      "killed": true,
+      "detector": "BlockPatchConsumer::requireNode(PATCH_MISSING_TARGET_NODE)",
+      "evidence": "caughtError=PATCH_MISSING_TARGET_NODE"
+    },
+    {
+      "id": "P02-MUT-12",
+      "category": "program_missing_state_init",
+      "title": "Delete StateDeclarationDescriptor while Slider component instruction binds to it",
+      "killed": true,
+      "detector": "ProgramManifestIntegrityGate::danglingStateBindCheck",
+      "evidence": "Dangling state_bind \"state::block:ui-1::budget\" on node \"block:ui-1/Slider:1\""
+    },
+    {
+      "id": "P02-MUT-13",
+      "category": "program_duplicate_state_init",
+      "title": "Re-send duplicate StateDeclarationDescriptor on subsequent chunk (would reset user state)",
+      "killed": true,
+      "detector": "BlockPatchConsumer::applyEnvelope(PATCH_DUPLICATE_STATE_INIT)",
+      "evidence": "caughtError=PATCH_DUPLICATE_STATE_INIT"
+    },
+    {
+      "id": "P02-MUT-14",
+      "category": "safety_incomplete_js_eligible",
+      "title": "Force unclosed streaming JavaScriptBlock executionEligibility to ELIGIBLE",
+      "killed": true,
+      "detector": "StreamingSafetyGate::forbidUnclosedJsExecutionEligibility",
+      "evidence": "real=DEFERRED_INCOMPLETE (pass) vs mutated=ELIGIBLE (rejected)"
+    },
+    {
+      "id": "P02-MUT-15",
+      "category": "first_frame_empty_shell",
+      "title": "Naive tag-presence judge marks empty <Stack><Card></Card></Stack> as visible content candidate",
+      "killed": true,
+      "detector": "FirstFrameJudge::rejectEmptyContainerAsVisibleCandidate",
+      "evidence": "naiveJudge=true (false-positive reproduced) vs Phase02FirstFrameTracker=false"
+    },
+    {
+      "id": "P02-MUT-16",
+      "category": "leak_incomplete_block_to_markdown",
+      "title": "Leak unclosed :::js code block into plain Markdown chat node",
+      "killed": true,
+      "detector": "ZeroSourceLeakGate::forbidUnfencedInternalCodeInMarkdown",
+      "evidence": "realMarkdownLeak=false vs mutatedMarkdownLeak=true"
+    },
+    {
+      "id": "P02-MUT-17",
+      "category": "termination_wrong_reason",
+      "title": "Misreport EOF_TRUNCATED_TOKEN_LIMIT unclosed stream as EOF_NORMAL",
+      "killed": true,
+      "detector": "TerminationClassificationGate::IUI-E501_vs_IUI-E201",
+      "evidence": "truncatedCodes=IUI-E501,IUI-E501 vs wrongNormalCodes=IUI-E201,IUI-E201"
+    },
+    {
+      "id": "P02-MUT-18",
+      "category": "utf8_byte_offset_corruption",
+      "title": "Substitute JavaScript UTF-16 string length for UTF-8 byte offset on CJK + Emoji source",
+      "killed": true,
+      "detector": "checkSpanInvariants::utf8ByteSpanExactness",
+      "evidence": "realSpanErrs=0 vs corruptedSpanErr=\"doc/md:0: Markdown byte slice mismatch against raw UTF-8 source\""
+    },
+    {
+      "id": "P02-MUT-19",
+      "category": "recovery_committed_ui_disappears",
+      "title": "Remove already-committed healthy UI Block 1 when trailing UI Block 2 fails",
+      "killed": true,
+      "detector": "CommitMonotonicityAndLocalIsolationGate",
+      "evidence": "realPreserved=true vs mutatedPreserved=false"
+    },
+    {
+      "id": "P02-MUT-20",
+      "category": "resource_prefetch_duplicate_or_premature",
+      "title": "Emit resourcePrefetchDelta prematurely on unclosed declaration or duplicate on subsequent chunk",
+      "killed": true,
+      "detector": "ResourcePrefetchGate + BlockPatchConsumer(PATCH_DUPLICATE_RESOURCE_PREFETCH)",
+      "evidence": "prematureCount=0, duplicateCatch=PATCH_DUPLICATE_RESOURCE_PREFETCH"
+    },
+    {
+      "id": "P02-MUT-21",
+      "category": "semantics_disable_provenance",
+      "title": "Bypass reactive state handle alias tracking inside derived() (const alias = x; alias.value++)",
+      "killed": true,
+      "detector": "IncrementalSemanticAnalyzer::R2ReactiveProvenanceAndCallGraphGate",
+      "evidence": "hasE305=true, jsEligibility=BLOCKED_INVALID, deliveredDerived=0"
+    },
+    {
+      "id": "P02-MUT-22",
+      "category": "codegen_derived_marked_event_context",
+      "title": "Misclassify derived/render ProgramFragment as EVENT_HANDLER without readOnlyWriteBarrier",
+      "killed": true,
+      "detector": "ProgramManifestIntegrityGate::pureWriteBarrierEnforcement",
+      "evidence": "realErrors=0 vs mutatedErrors=3 (\"Derived declaration \"derived::block:ui-1::d\" illegally dropped purity=true or requiresReadOnlyBarrier=false\")"
+    }
+  ]
+}

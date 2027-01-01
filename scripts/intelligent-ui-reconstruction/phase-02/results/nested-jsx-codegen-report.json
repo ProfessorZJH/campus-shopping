@@ -1,0 +1,770 @@
+{
+  "generatedAt": "2027-01-01T17:25:34.542Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
+  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportKind": "P02-03_JavaScriptBlockRecursiveJsxLowering",
+  "allPassed": true,
+  "totalConstructsVerified": 14,
+  "results": [
+    {
+      "id": "NESTED-JSX-01",
+      "construct": "FunctionDeclaration returning JSXElement (external review minimal repro)",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 91,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 91,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 13,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 17,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const z = 1;\n\nfunction draw() {\n  return __rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:draw\", key: null, props: {  }, events: {  } }, [\"Hi\"])\n}\n\n  __scope.exportSymbols({ z, draw });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Text:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { draw } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (draw()));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-02",
+      "construct": "ArrowFunctionExpression returning JSXElement",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 112,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 108,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 17,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 21,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const renderBadge = (label) => __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/var:renderBadge\", key: null, props: { \"tone\": \"brand\" }, events: {  } }, [(label)]);\n\n  __scope.exportSymbols({ renderBadge });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Row:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { renderBadge } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (renderBadge(\"优选\")));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-03",
+      "construct": "JSXFragment inside JavaScriptBlock helper",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 132,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 124,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 19,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 27,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  function renderPair() {\n  return __rt.createFragment([__rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:renderPair/Fragment:0\", key: null, props: {  }, events: {  } }, [\"买一\"]), __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:renderPair/Fragment:0\", key: null, props: { \"tone\": \"success\" }, events: {  } }, [\"送一\"])]);\n}\n\n  __scope.exportSymbols({ renderPair });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Row:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { renderPair } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (renderPair()));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-04",
+      "construct": "Multi-level JSX nested inside JSX inside JavaScriptBlock",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 244,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 222,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 34,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 47,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  function buildCard(title, note) {\n  return __rt.createElement(\"Card\", { parentScopePath: \"block:ui-1/js:0/fn:buildCard\", key: \"c1\", props: { \"title\": (title) }, events: {  } }, [__rt.createElement(\"Stack\", { parentScopePath: \"block:ui-1/js:0/fn:buildCard/Card:c1\", key: null, props: { \"gap\": \"sm\" }, events: {  } }, [__rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/js:0/fn:buildCard/Card:c1/Stack:0\", key: null, props: {  }, events: {  } }, [__rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:buildCard/Card:c1/Stack:0/Row:0\", key: null, props: {  }, events: {  } }, [(note)]), __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:buildCard/Card:c1/Stack:0/Row:0\", key: null, props: { \"tone\": \"neutral\" }, events: {  } }, [\"现货\"])])])]);\n}\n\n  __scope.exportSymbols({ buildCard });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Stack:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { buildCard } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (buildCard(\"宿舍水站\", \"桶装水直达\")));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-05",
+      "construct": "Conditional ternary & logical short-circuit JSX inside JavaScriptBlock",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 267,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 249,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 38,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 41,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const stock = __rt.ensureStateSlot(\"state::block:ui-1::stock\", () => (5), { initOnce: true });\nfunction stockBadge(n, showExtra) {\n  return __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/js:0/fn:stockBadge\", key: null, props: {  }, events: {  } }, [(n > 0 ? __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:stockBadge/Row:0\", key: null, props: { \"tone\": \"success\" }, events: {  } }, [\"库存充足\"]) : __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:stockBadge/Row:0\", key: null, props: { \"tone\": \"danger\" }, events: {  } }, [\"售罄\"])), (showExtra && __rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:stockBadge/Row:0\", key: null, props: {  }, events: {  } }, [\"次日达\"]))]);\n}\n\n  __scope.exportSymbols({ stock, stockBadge });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Stack:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { stockBadge, stock } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (stockBadge(stock.value, true)));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-06",
+      "construct": "Array .map() callback returning keyed JSX inside JavaScriptBlock",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 239,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 225,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 33,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 40,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const skus = [{ id: \"s1\", name: \"纯牛奶\" }, { id: \"s2\", name: \"全麦面包\" }];\nfunction renderList() {\n  return skus.map((it) => __rt.createElement(\"Card\", { parentScopePath: \"block:ui-1/js:0/fn:renderList\", key: (it.id), props: { \"title\": (it.name) }, events: {  } }, [__rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:renderList/Card:expr:it.id\", key: null, props: {  }, events: {  } }, [(it.id)])]));\n}\n\n  __scope.exportSymbols({ skus, renderList });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Stack:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { renderList } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (renderList()));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-07",
+      "construct": "Multiple return statements across if/else branches returning JSX",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 203,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 189,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 27,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 31,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  function tierView(amount) {\n  if (amount >= 100) {\n    return __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:tierView\", key: null, props: { \"tone\": \"success\" }, events: {  } }, [\"满100减20\"]);\n  }\n  return __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:tierView\", key: null, props: { \"tone\": \"warning\" }, events: {  } }, [\"差一点满减\"]);\n}\n\n  __scope.exportSymbols({ tierView });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Row:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { tierView } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (tierView(120)));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-08",
+      "construct": "Local variable initialized to JSXElement and composed into returned JSX",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 223,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 203,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 30,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 41,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  function panel() {\n  const header = __rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:panel/var:header\", key: null, props: {  }, events: {  } }, [\"组合优惠头部\"]);\n  const footer = __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:panel/var:footer\", key: null, props: { \"tone\": \"brand\" }, events: {  } }, [\"省15元\"]);\n  return __rt.createElement(\"Card\", { parentScopePath: \"block:ui-1/js:0/fn:panel\", key: \"p\", props: { \"title\": \"套餐\" }, events: {  } }, [(header), (footer)]);\n}\n\n  __scope.exportSymbols({ panel });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Stack:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { panel } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (panel()));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-09",
+      "construct": "JSX child expression recursively generating nested JSX",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 211,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 199,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 28,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 40,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const tags = [\"低温\", \"鲜达\"];\nfunction tagBox() {\n  return __rt.createElement(\"Card\", { parentScopePath: \"block:ui-1/js:0/fn:tagBox\", key: \"tb\", props: { \"title\": \"属性\" }, events: {  } }, [__rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/js:0/fn:tagBox/Card:tb\", key: null, props: {  }, events: {  } }, [(tags.map((t) => __rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:tagBox/Card:tb/Row:0\", key: (t), props: { \"tone\": \"neutral\" }, events: {  } }, [(t)])))])]);\n}\n\n  __scope.exportSymbols({ tags, tagBox });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Stack:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { tagBox } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (tagBox()));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-10",
+      "construct": "Component attribute expression invoking helper & nested JSX expression inside JS",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 215,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 207,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 28,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 34,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const fmtTitle = (p) => \"专区-\" + p;\nfunction makeSection(name) {\n  const sub = __rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:makeSection/var:sub\", key: null, props: {  }, events: {  } }, [(name)]);\n  return __rt.createElement(\"Card\", { parentScopePath: \"block:ui-1/js:0/fn:makeSection\", key: \"sec\", props: { \"title\": (fmtTitle(name)) }, events: {  } }, [(sub)]);\n}\n\n  __scope.exportSymbols({ fmtTitle, makeSection });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Stack:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { makeSection } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (makeSection(\"夜宵\")));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-11",
+      "construct": "Callback closure capturing function parameters and local block variables",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 257,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 251,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 37,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 27,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const discount = 0.85;\nfunction priceRows(prefix, prices) {\n  const unit = \"元\";\n  return prices.map((p, idx) => __rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:priceRows\", key: (String(idx)), props: {  }, events: {  } }, [(prefix + String(Math.round(p * discount)) + unit)]));\n}\n\n  __scope.exportSymbols({ discount, priceRows });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Stack:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { priceRows } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (priceRows(\"折后:\", [20, 40])));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-12",
+      "construct": "Event handler binding on JSX inside JavaScriptBlock with transactional wrapping",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 229,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 225,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 31,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 31,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const qty = __rt.ensureStateSlot(\"state::block:ui-1::qty\", () => (1), { initOnce: true });\nfunction incQty() {\n  qty.value = qty.value + 1;\n}\nfunction renderControl() {\n  return __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/js:0/fn:renderControl\", key: \"b-inc\", props: {  }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (incQty)) } }, [\"数量+1\"]);\n}\n\n  __scope.exportSymbols({ qty, incQty, renderControl });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Row:1/Text:0/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { qty } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (qty.value));\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Row:1/Expr:1",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { renderControl } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (renderControl()));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-13",
+      "construct": "Nested component static/dynamic key & hierarchical parentScopePath preservation",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 221,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 217,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 30,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 38,
+          "status": "COMMITTED",
+          "fragmentCount": 2,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  function keyedGrid(rows) {\n  return __rt.createElement(\"Stack\", { parentScopePath: \"block:ui-1/js:0/fn:keyedGrid\", key: \"grid\", props: {  }, events: {  } }, [(rows.map((r) => __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/js:0/fn:keyedGrid/Stack:grid\", key: (r.k), props: {  }, events: {  } }, [__rt.createElement(\"Badge\", { parentScopePath: \"block:ui-1/js:0/fn:keyedGrid/Stack:grid/Row:expr:r.k\", key: \"fixed\", props: {  }, events: {  } }, [(r.v)])])))]);\n}\n\n  __scope.exportSymbols({ keyedGrid });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Card:root/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { keyedGrid } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (keyedGrid([{ k: \"r1\", v: \"A\" }])));\n})"
+        }
+      ]
+    },
+    {
+      "id": "NESTED-JSX-14",
+      "construct": "Cross-block document-scope JSX helper called from downstream UI block",
+      "phase01OracleStatus": "COMMITTED",
+      "phase02Status": "COMMITTED",
+      "allFiveChunkingsDeterministic": true,
+      "allFragmentsPureEs2022": true,
+      "chunkingOutcomes": {
+        "whole": {
+          "chunkCount": 1,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "single_byte": {
+          "chunkCount": 293,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "utf8_char": {
+          "chunkCount": 281,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "seeded_random": {
+          "chunkCount": 40,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        },
+        "syntax_boundary_cut": {
+          "chunkCount": 46,
+          "status": "COMMITTED",
+          "fragmentCount": 3,
+          "replayMatchesServer": true
+        }
+      },
+      "generatedFragments": [
+        {
+          "id": "frag::doc/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  function docPill(txt) {\n  return __rt.createElement(\"Badge\", { parentScopePath: \"doc/js:0/fn:docPill\", key: null, props: { \"tone\": \"brand\" }, events: {  } }, [(txt)]);\n}\n\n  __scope.exportSymbols({ docPill });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/js:1",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { docPill } = __docScope.symbols;\n  const count = __rt.ensureStateSlot(\"state::block:ui-1::count\", () => (3), { initOnce: true });\nfunction summaryLine(n) {\n  return __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/js:1/fn:summaryLine\", key: null, props: {  }, events: {  } }, [(docPill(\"跨块共享\")), __rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:1/fn:summaryLine/Row:0\", key: null, props: {  }, events: {  } }, [(String(n))])]);\n}\n\n  __scope.exportSymbols({ count, summaryLine });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Card:cb/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { summaryLine, count } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (summaryLine(count.value)));\n})"
+        }
+      ]
+    }
+  ]
+}

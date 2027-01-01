@@ -1,0 +1,523 @@
+{
+  "generatedAt": "2027-01-01T17:25:37.504Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r2_review_verification.mjs",
+  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportId": "P02-R2-RUNTIME-ABI-CONFORMANCE",
+  "allPassed": true,
+  "abiVersion": "iui-runtime-abi/1.0",
+  "schemaValidation": {
+    "valid": true,
+    "errors": []
+  },
+  "interfaceCount": 15,
+  "interfacesSummary": [
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "ensureStateSlot",
+      "kind": "method",
+      "arity": {
+        "min": 3,
+        "max": 3
+      },
+      "allowsStateWrite": true,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "defineDerivedSlot",
+      "kind": "method",
+      "arity": {
+        "min": 3,
+        "max": 3
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "bindResourceSlot",
+      "kind": "method",
+      "arity": {
+        "min": 3,
+        "max": 3
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "readonly_resource_prefetch"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "withReadOnlyBarrier",
+      "kind": "method",
+      "arity": {
+        "min": 2,
+        "max": 2
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "createEventTransaction",
+      "kind": "method",
+      "arity": {
+        "min": 2,
+        "max": 2
+      },
+      "allowsStateWrite": true,
+      "requiresTransaction": true,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "createElement",
+      "kind": "method",
+      "arity": {
+        "min": 3,
+        "max": 3
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "createFragment",
+      "kind": "method",
+      "arity": {
+        "min": 1,
+        "max": 1
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "batch",
+      "kind": "method",
+      "arity": {
+        "min": 1,
+        "max": 1
+      },
+      "allowsStateWrite": true,
+      "requiresTransaction": true,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "runtime_bridge",
+      "name": "catalog",
+      "kind": "namespace_object",
+      "arity": null,
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    },
+    {
+      "ownerObject": "doc_scope",
+      "name": "symbols",
+      "kind": "property",
+      "arity": null,
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "block_scope",
+      "name": "symbols",
+      "kind": "property",
+      "arity": null,
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "block_scope",
+      "name": "exportSymbols",
+      "kind": "method",
+      "arity": {
+        "min": 1,
+        "max": 1
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "none"
+    },
+    {
+      "ownerObject": "catalog_namespace",
+      "name": "get",
+      "kind": "method",
+      "arity": {
+        "min": 1,
+        "max": 1
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    },
+    {
+      "ownerObject": "catalog_namespace",
+      "name": "list",
+      "kind": "method",
+      "arity": {
+        "min": 0,
+        "max": 0
+      },
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    },
+    {
+      "ownerObject": "catalog_namespace",
+      "name": "items",
+      "kind": "property",
+      "arity": null,
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    }
+  ],
+  "aggregateObservedAbiUsages": {
+    "runtime_bridge.batch": 357,
+    "runtime_bridge.catalog": 345,
+    "runtime_bridge.ensureStateSlot": 111,
+    "runtime_bridge.defineDerivedSlot": 52,
+    "runtime_bridge.withReadOnlyBarrier": 263,
+    "block_scope.exportSymbols": 86,
+    "block_scope.symbols": 147,
+    "runtime_bridge.createElement": 33,
+    "runtime_bridge.createEventTransaction": 67,
+    "runtime_bridge.bindResourceSlot": 13,
+    "doc_scope.symbols": 14
+  },
+  "complexExamples12": {
+    "total": 12,
+    "passed": 12,
+    "results": [
+      {
+        "id": "EX01",
+        "valid": true,
+        "fragmentCount": 0,
+        "totalAbiUsages": 0,
+        "usageCountsByInterface": {},
+        "violations": []
+      },
+      {
+        "id": "EX02",
+        "valid": true,
+        "fragmentCount": 8,
+        "totalAbiUsages": 32,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 8,
+          "runtime_bridge.catalog": 8,
+          "runtime_bridge.ensureStateSlot": 2,
+          "runtime_bridge.defineDerivedSlot": 2,
+          "runtime_bridge.withReadOnlyBarrier": 8,
+          "block_scope.exportSymbols": 2,
+          "block_scope.symbols": 2
+        },
+        "violations": []
+      },
+      {
+        "id": "EX03",
+        "valid": true,
+        "fragmentCount": 3,
+        "totalAbiUsages": 20,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 3,
+          "runtime_bridge.catalog": 3,
+          "runtime_bridge.ensureStateSlot": 2,
+          "runtime_bridge.defineDerivedSlot": 1,
+          "runtime_bridge.withReadOnlyBarrier": 3,
+          "block_scope.exportSymbols": 1,
+          "block_scope.symbols": 2,
+          "runtime_bridge.createElement": 3,
+          "runtime_bridge.createEventTransaction": 2
+        },
+        "violations": []
+      },
+      {
+        "id": "EX04",
+        "valid": true,
+        "fragmentCount": 8,
+        "totalAbiUsages": 56,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 12,
+          "runtime_bridge.catalog": 8,
+          "runtime_bridge.ensureStateSlot": 6,
+          "runtime_bridge.defineDerivedSlot": 3,
+          "runtime_bridge.withReadOnlyBarrier": 7,
+          "block_scope.exportSymbols": 1,
+          "block_scope.symbols": 7,
+          "runtime_bridge.createEventTransaction": 6,
+          "runtime_bridge.createElement": 6
+        },
+        "violations": []
+      },
+      {
+        "id": "EX05",
+        "valid": true,
+        "fragmentCount": 10,
+        "totalAbiUsages": 44,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 10,
+          "runtime_bridge.catalog": 10,
+          "runtime_bridge.ensureStateSlot": 1,
+          "runtime_bridge.defineDerivedSlot": 4,
+          "runtime_bridge.withReadOnlyBarrier": 13,
+          "block_scope.exportSymbols": 1,
+          "block_scope.symbols": 5
+        },
+        "violations": []
+      },
+      {
+        "id": "EX06",
+        "valid": true,
+        "fragmentCount": 9,
+        "totalAbiUsages": 32,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 9,
+          "runtime_bridge.catalog": 9,
+          "runtime_bridge.ensureStateSlot": 2,
+          "runtime_bridge.defineDerivedSlot": 1,
+          "runtime_bridge.withReadOnlyBarrier": 9,
+          "block_scope.exportSymbols": 1,
+          "block_scope.symbols": 1
+        },
+        "violations": []
+      },
+      {
+        "id": "EX07",
+        "valid": true,
+        "fragmentCount": 4,
+        "totalAbiUsages": 32,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 4,
+          "runtime_bridge.catalog": 4,
+          "runtime_bridge.bindResourceSlot": 4,
+          "runtime_bridge.ensureStateSlot": 1,
+          "runtime_bridge.defineDerivedSlot": 1,
+          "runtime_bridge.withReadOnlyBarrier": 4,
+          "block_scope.exportSymbols": 1,
+          "block_scope.symbols": 3,
+          "runtime_bridge.createElement": 6,
+          "runtime_bridge.createEventTransaction": 4
+        },
+        "violations": []
+      },
+      {
+        "id": "EX08",
+        "valid": true,
+        "fragmentCount": 13,
+        "totalAbiUsages": 54,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 13,
+          "runtime_bridge.catalog": 13,
+          "runtime_bridge.ensureStateSlot": 6,
+          "runtime_bridge.defineDerivedSlot": 3,
+          "runtime_bridge.withReadOnlyBarrier": 14,
+          "block_scope.exportSymbols": 2,
+          "block_scope.symbols": 3
+        },
+        "violations": []
+      },
+      {
+        "id": "EX09",
+        "valid": true,
+        "fragmentCount": 10,
+        "totalAbiUsages": 40,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 10,
+          "runtime_bridge.catalog": 10,
+          "runtime_bridge.ensureStateSlot": 2,
+          "runtime_bridge.defineDerivedSlot": 1,
+          "runtime_bridge.withReadOnlyBarrier": 8,
+          "block_scope.exportSymbols": 1,
+          "doc_scope.symbols": 6,
+          "runtime_bridge.createEventTransaction": 2
+        },
+        "violations": []
+      },
+      {
+        "id": "EX10",
+        "valid": true,
+        "fragmentCount": 3,
+        "totalAbiUsages": 12,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 3,
+          "runtime_bridge.catalog": 3,
+          "runtime_bridge.ensureStateSlot": 1,
+          "block_scope.exportSymbols": 1,
+          "block_scope.symbols": 2,
+          "runtime_bridge.withReadOnlyBarrier": 1,
+          "runtime_bridge.createEventTransaction": 1
+        },
+        "violations": []
+      },
+      {
+        "id": "EX11",
+        "valid": true,
+        "fragmentCount": 0,
+        "totalAbiUsages": 0,
+        "usageCountsByInterface": {},
+        "violations": []
+      },
+      {
+        "id": "EX12",
+        "valid": true,
+        "fragmentCount": 26,
+        "totalAbiUsages": 87,
+        "usageCountsByInterface": {
+          "runtime_bridge.batch": 26,
+          "runtime_bridge.catalog": 26,
+          "runtime_bridge.ensureStateSlot": 3,
+          "runtime_bridge.defineDerivedSlot": 1,
+          "runtime_bridge.withReadOnlyBarrier": 26,
+          "block_scope.exportSymbols": 1,
+          "block_scope.symbols": 4
+        },
+        "violations": []
+      }
+    ]
+  },
+  "conformanceCorpus126": {
+    "totalCases": 126,
+    "passedCases": 126,
+    "totalFragmentsVerified": 206,
+    "violations": []
+  },
+  "handoverSamples8": {
+    "totalSamples": 8,
+    "passedSamples": 8,
+    "results": [
+      {
+        "file": "01-simple-counter.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 4,
+        "totalAbiUsages": 18,
+        "violations": []
+      },
+      {
+        "file": "02-three-slider-linkage.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 3,
+        "totalAbiUsages": 20,
+        "violations": []
+      },
+      {
+        "file": "03-product-budget-simulation.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 4,
+        "totalAbiUsages": 32,
+        "violations": []
+      },
+      {
+        "file": "04-undo-redo-editor.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 8,
+        "totalAbiUsages": 56,
+        "violations": []
+      },
+      {
+        "file": "05-multi-ui-block.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 10,
+        "totalAbiUsages": 40,
+        "violations": []
+      },
+      {
+        "file": "06-complex-ranking.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 9,
+        "totalAbiUsages": 32,
+        "violations": []
+      },
+      {
+        "file": "07-partial-incomplete-streaming.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 3,
+        "totalAbiUsages": 12,
+        "violations": []
+      },
+      {
+        "file": "08-local-failure-recovery.json",
+        "abiValid": true,
+        "semanticValid": true,
+        "fragmentCount": 4,
+        "totalAbiUsages": 16,
+        "violations": []
+      }
+    ]
+  },
+  "hygienicAndShadowingBindingVerification": {
+    "valid": true,
+    "renamedWrapperParams": [
+      {
+        "fragmentId": "frag::block:ui-1/js:0",
+        "wrapperParameterNames": [
+          "__rt$iui0",
+          "__docScope$iui0",
+          "__scope$iui0"
+        ]
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Button:1:eventExpr:onClick",
+        "wrapperParameterNames": [
+          "__rt$iui0",
+          "__docScope",
+          "__blockScope"
+        ]
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Button:1/Expr:0",
+        "wrapperParameterNames": [
+          "__rt",
+          "__docScope",
+          "__blockScope"
+        ]
+      }
+    ],
+    "totalAbiUsages": 16
+  },
+  "documentationAlignment": {
+    "checkedMarkdownFiles": 24,
+    "staleAbiTokenHits": [],
+    "missingCoreInterfacesInDoc17": []
+  },
+  "negativeRejectionControls": {
+    "unknownMethodRejected": true,
+    "arityMismatchRejected": true
+  }
+}

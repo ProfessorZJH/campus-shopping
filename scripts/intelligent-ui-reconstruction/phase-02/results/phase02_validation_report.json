@@ -1,0 +1,168 @@
+{
+  "generatedAt": "2027-01-01T17:26:46.360389+00:00",
+  "phase": "Phase 02 — Server-side Incremental Compiler",
+  "capabilityIds": [
+    "IUI-ARCH-003",
+    "IUI-ARCH-004 (server-side preview & first-frame candidate scope)"
+  ],
+  "allPassed": true,
+  "phase01FrozenDocsSha256Before": "8edf0cef88fc3b4142b53fb125d539bafda6d559adc6728939e61cb7e1a8a117",
+  "phase01FrozenDocsSha256After": "8edf0cef88fc3b4142b53fb125d539bafda6d559adc6728939e61cb7e1a8a117",
+  "phase01FrozenAssetsUntouched": true,
+  "totalSteps": 15,
+  "passedSteps": 15,
+  "failedSteps": 0,
+  "failedStepNames": [],
+  "steps": [
+    {
+      "name": "phase01_frozen_regression_gate",
+      "command": "C:\\Users\\Profe\\AppData\\Local\\Programs\\Python\\Python311\\python.exe -X utf8 G:\\develop\\campus-shopping\\var\\worktrees\\phase-02\\scripts\\intelligent-ui-reconstruction\\phase-01\\verify_all.py --results-dir E:\\Temp\\iui_p02_check_p01_9aqgx6n0\\results --intermediate-dir E:\\Temp\\iui_p02_check_p01_9aqgx6n0\\intermediate",
+      "cwd": ".",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 97.795,
+      "stdoutTail": "lse,\n  \"allPassed\": true,\n  \"steps\": [\n    {\n      \"name\": \"node_reference_validator\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"exhaustive_valid_prefix_suite\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"static_semantics_and_grammar_suite\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"reactive_provenance_suite_r2\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"python_cross_language_verifier\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"mutation_test_suite_45\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"capability_matrix_13phase_gate\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"e2e_verify_all_mutation_proof\",\n      \"exitCode\": 0,\n      \"passed\": true\n    }\n  ],\n  \"summary\": {\n    \"examplesPassed\": \"12/12\",\n    \"exampleChunkVariantsChecked\": 60,\n    \"goldenPrefixStepsPassed\": \"14/14\",\n    \"corpusValidComplete\": 63,\n    \"corpusInvalidComplete\": 33,\n    \"corpusStreamingPrefix\": 30,\n    \"corpusPassedBaseCases\": \"126/126\",\n    \"corpusChunkVariantsChecked\": 630,\n    \"corpusContinuationStitchedRuns\": 30,\n    \"chunkInvarianceFailures\": 0,\n    \"assertionNormativeFieldsTotal\": 39,\n    \"assertionUnconsumedNormativeCount\": 0,\n    \"exhaustivePrefixesTotalABC\": 95319,\n    \"exhaustiveExamples12PrematureErrorsBeforeAfter\": \"425 -> 0\",\n    \"exhaustiveNegativeControlsPassed\": \"18/18\",\n    \"staticSemanticsPassed\": \"51/51\",\n    \"reactiveProvenanceR2Passed\": \"47/47 (26/26 scenarios)\",\n    \"grammarConformanceMatrixPassed\": \"17/17\",\n    \"pythonIndependentAstsValidated\": 168,\n    \"pythonIndependentContinuationChecks\": 30,\n    \"pythonIndependentRecoveryModeChecks\": 126,\n    \"pythonCoverageTags\": \"34/34\",\n    \"pythonDeduplicationStructuralDups\": 0,\n    \"ebnfProductions\": 112,\n    \"ebnfValid\": true,\n    \"mutationTestsKilled\": \"45/45\",\n    \"e2eVerifyAllMutationProofsPassed\": \"3/3\"\n  },\n  \"failedStepDetails\": []\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "compiler_pkg_typecheck",
+      "command": "npm run typecheck",
+      "cwd": "packages/intelligent-ui-compiler",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 1.971,
+      "stdoutTail": "\n> @campus-shopping/intelligent-ui-compiler@1.0.0 typecheck\n> tsc -p tsconfig.json --noEmit\n\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "compiler_pkg_unit_tests",
+      "command": "npm test",
+      "cwd": "packages/intelligent-ui-compiler",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 19.925,
+      "stdoutTail": " interleaved sessions sharing symbol names and localKeys\n      ---\n      duration_ms: 195.5838\n      type: 'test'\n      ...\n    # Subtest: enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n    ok 3 - enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n      ---\n      duration_ms: 112.8755\n      type: 'test'\n      ...\n    1..3\nok 7 - CompilerSession Lifecycle, 100-Session Isolation & Resource Limits\n  ---\n  duration_ms: 327.7472\n  type: 'suite'\n  ...\n# Subtest: Incremental UTF-8 Decoder & Persistent Lexical State Machine\n    # Subtest: decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n    ok 1 - decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n      ---\n      duration_ms: 35.4512\n      type: 'test'\n      ...\n    # Subtest: rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n    ok 2 - rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n      ---\n      duration_ms: 1.2873\n      type: 'test'\n      ...\n    # Subtest: prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n    ok 3 - prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n      ---\n      duration_ms: 6.9413\n      type: 'test'\n      ...\n    # Subtest: handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n    ok 4 - handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n      ---\n      duration_ms: 26.7592\n      type: 'test'\n      ...\n    1..4\nok 8 - Incremental UTF-8 Decoder & Persistent Lexical State Machine\n  ---\n  duration_ms: 71.4563\n  type: 'suite'\n  ...\n1..8\n# tests 26\n# suites 8\n# pass 26\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 17251.0095\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_differential_and_conformance",
+      "command": "node src/run_differential_and_conformance.mjs --mode=all",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 36.324,
+      "stdoutTail": "{\n  \"mode\": \"all\",\n  \"allPassed\": true,\n  \"complexExamples\": {\n    \"total\": 12,\n    \"passed\": 12,\n    \"failed\": 0,\n    \"chunkRuns\": 60,\n    \"replayParityPasses\": 60,\n    \"failures\": []\n  },\n  \"conformanceCorpus\": {\n    \"totalBaseCases\": 126,\n    \"passedBaseCases\": 126,\n    \"failedBaseCases\": 0,\n    \"chunkRuns\": 630,\n    \"stitchedContinuationRuns\": 30,\n    \"replayParityPasses\": 630,\n    \"unconsumedNormativeAssertionFields\": 0,\n    \"failures\": []\n  },\n  \"goldenStreamingPrefixes\": {\n    \"totalSteps\": 14,\n    \"passedSteps\": 14,\n    \"failedSteps\": 0,\n    \"failures\": []\n  },\n  \"staticSemantics\": {\n    \"total\": 51,\n    \"passed\": 51,\n    \"failed\": 0,\n    \"grammarGroupsTotal\": 17,\n    \"grammarGroupsPassed\": 17,\n    \"failures\": []\n  },\n  \"reactiveProvenance\": {\n    \"total\": 47,\n    \"passed\": 47,\n    \"failed\": 0,\n    \"failures\": []\n  }\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_exhaustive_95k_prefix_regression",
+      "command": "node src/run_prefix_regression.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 3.83,
+      "stdoutTail": "{\n  \"allPassed\": true,\n  \"summary\": {\n    \"totalPrefixesEvaluated\": 95319,\n    \"prematureErrorPrefixes\": 0,\n    \"uncaughtExceptions\": 0,\n    \"incompleteJsExecViolations\": 0,\n    \"sourceLeakViolations\": 0,\n    \"commitMonotonicityViolations\": 0,\n    \"identityStabilityViolations\": 0,\n    \"utf8HalfCharCuts\": 3395,\n    \"utf8HalfCharValidHoldbacks\": 3395,\n    \"utf8ReplacementCharViolations\": 0,\n    \"consumerReplayChecks\": 64673,\n    \"consumerReplayFailures\": 0,\n    \"minimalBoundaryPositivesTotal\": 7,\n    \"minimalBoundaryPositivesPassed\": 7,\n    \"negativeControlsTotal\": 18,\n    \"negativeControlsPassed\": 18\n  },\n  \"sampleFailures\": []\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_streaming_demos_and_handover_samples",
+      "command": "node src/run_streaming_demos.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 1.045,
+      "stdoutTail": "unt\": 7,\n        \"dependencyEdgeCount\": 5,\n        \"allFragmentsPureEs2022Verified\": true,\n        \"runtimeExecutionClaimedInPhase02\": false,\n        \"passed\": true\n      }\n    ]\n  },\n  \"phase03HandoverSamples\": [\n    {\n      \"file\": \"01-simple-counter.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 4,\n      \"envelopeCount\": 6\n    },\n    {\n      \"file\": \"02-three-slider-linkage.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 3,\n      \"envelopeCount\": 36\n    },\n    {\n      \"file\": \"03-product-budget-simulation.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 4,\n      \"envelopeCount\": 33\n    },\n    {\n      \"file\": \"04-undo-redo-editor.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 8,\n      \"envelopeCount\": 50\n    },\n    {\n      \"file\": \"05-multi-ui-block.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 10,\n      \"envelopeCount\": 20\n    },\n    {\n      \"file\": \"06-complex-ranking.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 9,\n      \"envelopeCount\": 32\n    },\n    {\n      \"file\": \"07-partial-incomplete-streaming.json\",\n      \"streamTermination\": \"STREAMING\",\n      \"docStatus\": \"PREVIEWABLE\",\n      \"execEligibility\": \"DEFERRED_INCOMPLETE\",\n      \"fragmentCount\": 3,\n      \"envelopeCount\": 5\n    },\n    {\n      \"file\": \"08-local-failure-recovery.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"RECOVERABLE\",\n      \"execEligibility\": \"BLOCKED_INVALID\",\n      \"fragmentCount\": 4,\n      \"envelopeCount\": 8\n    }\n  ]\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_complexity_and_memory_benchmarks",
+      "command": "node --expose-gc src/run_complexity_and_memory.mjs --mode=all",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 226.187,
+      "stdoutTail": "    \"growthMultipliers\": {\n      \"lexical_64K_over_16K\": 4.0002,\n      \"lexical_256K_over_64K\": 3.9998,\n      \"wallP50_64K_over_16K\": 2.144,\n      \"wallP50_256K_over_64K\": 1.477,\n      \"serialized_64K_over_16K\": 2.237,\n      \"serialized_256K_over_64K\": 1.456\n    }\n  },\n  \"scaleSweepSummary\": [\n    {\n      \"scaleBytes\": 1024,\n      \"p50Ms\": 0.7968,\n      \"p95Ms\": 1.3579,\n      \"p99Ms\": 1.5429,\n      \"cpuP50Ms\": 0,\n      \"lexicalBytesVisited\": 1024,\n      \"historicalBytesRevisited\": 0,\n      \"parserInputBytes\": 0,\n      \"serializedBytes\": 60948,\n      \"peakRetainedBytes\": 61760\n    },\n    {\n      \"scaleBytes\": 4096,\n      \"p50Ms\": 2.1674,\n      \"p95Ms\": 2.6346,\n      \"p99Ms\": 2.7998,\n      \"cpuP50Ms\": 0,\n      \"lexicalBytesVisited\": 4096,\n      \"historicalBytesRevisited\": 0,\n      \"parserInputBytes\": 0,\n      \"serializedBytes\": 257460,\n      \"peakRetainedBytes\": 61760\n    },\n    {\n      \"scaleBytes\": 16384,\n      \"p50Ms\": 5.1967,\n      \"p95Ms\": 5.8825,\n      \"p99Ms\": 5.9283,\n      \"cpuP50Ms\": 0,\n      \"lexicalBytesVisited\": 16384,\n      \"historicalBytesRevisited\": 0,\n      \"parserInputBytes\": 0,\n      \"serializedBytes\": 1036346,\n      \"peakRetainedBytes\": 246080\n    },\n    {\n      \"scaleBytes\": 65536,\n      \"p50Ms\": 11.1395,\n      \"p95Ms\": 13.7537,\n      \"p99Ms\": 14.4829,\n      \"cpuP50Ms\": 0,\n      \"lexicalBytesVisited\": 65540,\n      \"historicalBytesRevisited\": 4,\n      \"parserInputBytes\": 0,\n      \"serializedBytes\": 2318071,\n      \"peakRetainedBytes\": 983360\n    },\n    {\n      \"scaleBytes\": 262144,\n      \"p50Ms\": 16.4513,\n      \"p95Ms\": 17.5885,\n      \"p99Ms\": 18.0038,\n      \"cpuP50Ms\": 0,\n      \"lexicalBytesVisited\": 262146,\n      \"historicalBytesRevisited\": 2,\n      \"parserInputBytes\": 0,\n      \"serializedBytes\": 3375865,\n      \"peakRetainedBytes\": 3932480\n    }\n  ],\n  \"concurrencyAndMemorySummary\": {\n    \"passed\": true,\n    \"isolationFailures\": 0,\n    \"initialHeapUsedBytes\": 14904000,\n    \"peakHeapUsedBytes\": 33698504,\n    \"latePlateauHeapDeltaBytes\": 63456\n  }\n}\n",
+      "stderrTail": "status=COMMITTED\n[bench] F_long_js_functions_nested_expr_64KiB_1024B (30 runs, chunks=64) p50=299.7589ms status=COMMITTED\n[bench] G_cjk_emoji_mixed_utf8_64KiB_1024B (30 runs, chunks=64) p50=13.894ms status=COMMITTED\n[bench] H_incomplete_eof_truncated_64KiB_1024B (30 runs, chunks=64) p50=72.4298ms status=RECOVERABLE\n[bench] I_invalid_tail_local_error_64KiB_1024B (30 runs, chunks=64) p50=75.0887ms status=RECOVERABLE\n[bench] A_long_markdown_256KiB_1024B (30 runs, chunks=256) p50=51.2889ms status=COMMITTED\n[bench] C_multi_ui_block_mixed_256KiB_1024B (30 runs, chunks=256) p50=111.8118ms status=COMMITTED\n[bench] D_many_small_components_256KiB_1024B (30 runs, chunks=256) p50=121.5167ms status=COMMITTED\n[bench] E_long_attribute_string_256KiB_1024B (30 runs, chunks=256) p50=65.2578ms status=COMMITTED\n[bench] F_long_js_functions_nested_expr_256KiB_1024B (30 runs, chunks=256) p50=1202.045ms status=COMMITTED\n[bench] G_cjk_emoji_mixed_utf8_256KiB_1024B (30 runs, chunks=256) p50=51.8103ms status=COMMITTED\n[bench] H_incomplete_eof_truncated_256KiB_1024B (30 runs, chunks=256) p50=111.3277ms status=RECOVERABLE\n[bench] I_invalid_tail_local_error_256KiB_1024B (30 runs, chunks=256) p50=110.9946ms status=RECOVERABLE\n[bench] ChunkSweep_WorkloadB_64KiB_1B (7 runs, chunks=65536) p50=6228.7806ms status=COMMITTED\n[bench] ChunkSweep_WorkloadB_64KiB_16B (30 runs, chunks=4096) p50=525.1827ms status=COMMITTED\n[bench] ChunkSweep_WorkloadB_64KiB_64B (30 runs, chunks=1024) p50=197.1781ms status=COMMITTED\n[bench] ChunkSweep_WorkloadB_64KiB_256B (30 runs, chunks=256) p50=97.7736ms status=COMMITTED\n[bench] ChunkSweep_WorkloadB_64KiB_1024B (30 runs, chunks=64) p50=71.0773ms status=COMMITTED\n[bench] ChunkSweep_WorkloadB_64KiB_4096B (30 runs, chunks=16) p50=72.0823ms status=COMMITTED\n[bench] ChunkSweep_WorkloadB_64KiB_realistic_token_stream (15 runs, chunks=11600) p50=1246.4291ms status=COMMITTED\n[bench] ChunkSweep_WorkloadB_64KiB_syntax_boundary_cut (30 runs, chunks=3155) p50=503.547ms status=COMMITTED\n"
+    },
+    {
+      "name": "phase02_http_sse_tcp_loopback_transport",
+      "command": "node src/run_loopback_transport.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 0.89,
+      "stdoutTail": "ytesWritten\": 2326589,\n      \"clientTcpSocketBytesRead\": 2329183,\n      \"clientTcpSocketBytesWritten\": 66256,\n      \"wireToSourceRatio\": 35.541,\n      \"patchJsonToSourceRatio\": 35.462,\n      \"consumerMatchesServerAst\": true,\n      \"layerHierarchyValid\": true,\n      \"passed\": true\n    },\n    {\n      \"scale\": \"256KiB\",\n      \"sourceInputBytes\": 262144,\n      \"chunkSize\": 1024,\n      \"chunkCount\": 256,\n      \"envelopeCount\": 260,\n      \"corePatchJsonBytes\": 3393713,\n      \"sseFramingOverheadBytes\": 7432,\n      \"httpBodyReceivedBytes\": 3401145,\n      \"serverTcpSocketBytesWritten\": 3403440,\n      \"clientTcpSocketBytesRead\": 3406042,\n      \"clientTcpSocketBytesWritten\": 264210,\n      \"wireToSourceRatio\": 12.993,\n      \"patchJsonToSourceRatio\": 12.946,\n      \"consumerMatchesServerAst\": true,\n      \"layerHierarchyValid\": true,\n      \"passed\": true\n    }\n  ],\n  \"earlyInteractiveAndCoalescingProof\": {\n    \"passed\": true,\n    \"paced32ByteStream\": {\n      \"totalChunks\": 39,\n      \"envelopeCount\": 40,\n      \"earlyDeliveryProof\": {\n        \"receivedInteractiveProgramBeforeStreamEnd\": true,\n        \"firstInteractiveProgramChunkIndex\": 6,\n        \"firstPreviewStructureChunkIndex\": 0,\n        \"firstResourcePrefetchChunkIndex\": 3\n      },\n      \"transportBytes\": {\n        \"sourceInputBytes\": 1232,\n        \"corePatchJsonBytes\": 129514,\n        \"sseFramingOverheadBytes\": 1111,\n        \"httpBodyReceivedBytes\": 130625,\n        \"serverTcpSocketBytesWritten\": 131129,\n        \"clientTcpSocketBytesRead\": 133675,\n        \"clientTcpSocketBytesWritten\": 1750\n      }\n    },\n    \"singleByteWith64BCoalescing\": {\n      \"totalChunks\": 1232,\n      \"emittedEnvelopes\": 62,\n      \"transportBytes\": {\n        \"sourceInputBytes\": 1232,\n        \"corePatchJsonBytes\": 870653,\n        \"sseFramingOverheadBytes\": 1727,\n        \"httpBodyReceivedBytes\": 872380,\n        \"serverTcpSocketBytesWritten\": 873071,\n        \"clientTcpSocketBytesRead\": 875621,\n        \"clientTcpSocketBytesWritten\": 7679\n      }\n    }\n  }\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_anti_cheat_mutation_suite",
+      "command": "node src/run_mutation_tests.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 0.837,
+      "stdoutTail": "{\n  \"allPassed\": true,\n  \"phase02MutationsSummary\": {\n    \"totalMutations\": 22,\n    \"killedMutations\": 22,\n    \"survivedMutations\": 0,\n    \"mutationScorePercent\": 100\n  },\n  \"phase01FrozenMutationRegression\": {\n    \"totalMutations\": 45,\n    \"killedMutations\": 45,\n    \"survivedMutations\": 0,\n    \"allKilled\": true\n  },\n  \"survivedMutations\": []\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_r1_review_remediation_suite",
+      "command": "node --expose-gc src/run_r1_review_verification.mjs --mode=verification_preserve_standalone_perf",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 114.175,
+      "stdoutTail": "{\n  \"allPassed\": true,\n  \"primary256KiBP50Ms\": 18.2936,\n  \"singleLongText256KiBHotRatio\": 1.9999,\n  \"transportSeededRuns\": 100,\n  \"nestedJsxConstructs\": 14,\n  \"regressionsVerified\": 26,\n  \"standard256KiBPatchJsonBytes\": 3449090\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_r2_review_remediation_suite",
+      "command": "node src/run_r2_review_verification.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 43.576,
+      "stdoutTail": "{\n  \"allPassed\": true,\n  \"programManifestParityPassed\": true,\n  \"sourceMappingDeterminismPassed\": true,\n  \"resourceBindingDeltaPassed\": true,\n  \"runtimeAbiConformancePassed\": true,\n  \"manifestSemanticMutationsPassed\": true,\n  \"reviewer60SourceMappingDiffs\": 0,\n  \"reviewer60ResourceDiffs\": 0,\n  \"semanticMutationsKilled\": \"16/16\"\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_r4_review_remediation_suite",
+      "command": "node --expose-gc src/run_r4_review_verification.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 5.32,
+      "stdoutTail": "{\n  \"mode\": \"all\",\n  \"allPassed\": true,\n  \"decoupledFromLiveBenchmark\": true,\n  \"wireFramesVerified\": 38658,\n  \"loopbackEnvelopeStringifyInvocations\": 0,\n  \"reverseMutationKilled\": true,\n  \"validatorCasesPassed\": \"29/29\"\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase02_r5_runner_and_validator_isolation_suite",
+      "command": "node src/run_r5_runner_and_validator_tests.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 16.603,
+      "stdoutTail": "{\n  \"allPassed\": true,\n  \"runnerScenariosPassed\": \"5/5\",\n  \"validatorCasesPassedUnder100MsHost\": \"29/29\",\n  \"liveBenchmarksSpawnedByValidatorSuite\": 0,\n  \"syntheticFixtureBlockedFromOfficialGate\": true,\n  \"repoRoot\": \"scripts/intelligent-ui-reconstruction/phase-02\"\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "capability_matrix_governance_gate",
+      "command": "C:\\Users\\Profe\\AppData\\Local\\Programs\\Python\\Python311\\python.exe -X utf8 G:\\develop\\campus-shopping\\var\\worktrees\\phase-02\\scripts\\intelligent-ui-reconstruction\\phase-00\\verify_capability_matrix.py",
+      "cwd": ".",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 0.091,
+      "stdoutTail": "[MATRIX_OK] Verified 16 capabilities (IUI-ARCH-001..IUI-ARCH-016) and exact 13-phase governance roadmap (Phase 00..Phase 12)\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "repo_verify_release_gate",
+      "command": "C:\\Users\\Profe\\AppData\\Local\\Programs\\Python\\Python311\\python.exe -X utf8 G:\\develop\\campus-shopping\\var\\worktrees\\phase-02\\scripts\\verify-release.py",
+      "cwd": ".",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 3.629,
+      "stdoutTail": "{\n  \"status\": \"PASS\",\n  \"kind\": \"STATIC_BOUNDARIES_WITH_REJECTION_FIXTURES\",\n  \"timestamp\": \"2027-01-01T17:26:46.295697+00:00\",\n  \"javaSources\": 519,\n  \"sqlStatements\": 242,\n  \"rejectedFixtures\": [\n    \"cross-domain type\",\n    \"wrong dependency direction\",\n    \"HTTP SDK in domain\",\n    \"raw aggregate state\",\n    \"broad service returns\",\n    \"catalog controller read composition\",\n    \"cart controller read composition\",\n    \"conversation writes proposals\",\n    \"cross-domain write\",\n    \"unapproved read\",\n    \"query write\",\n    \"query lock\",\n    \"new projection table\"\n  ],\n  \"errors\": []\n}\n{\n  \"timestamp\": \"2027-01-01T17:26:46.118956+00:00\",\n  \"type\": \"STATIC_SOURCE_AND_CONTRACT_ONLY\",\n  \"status\": \"PASS\",\n  \"counts\": {\n    \"javaSyntaxFiles\": 638,\n    \"internalInterfaceImplementations\": 80,\n    \"schemaTables\": 47,\n    \"mybatisMapperFiles\": 13,\n    \"mavenPomFiles\": 8\n  },\n  \"errors\": [],\n  \"warnings\": [],\n  \"mavenCompiled\": false,\n  \"springMySqlTested\": false\n}\n",
+      "stderrTail": ""
+    }
+  ]
+}

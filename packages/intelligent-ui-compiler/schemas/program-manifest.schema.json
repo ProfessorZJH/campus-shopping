@@ -1,0 +1,320 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-shopping.local/schemas/iui/v1.0/program-manifest.schema.json",
+  "title": "IUI ProgramManifest v1.0",
+  "description": "Platform-agnostic versioned JavaScript program representation and Phase 03 QuickJS-NG WASM Runtime handover contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "manifestVersion",
+    "protocolIdentifier",
+    "languageVersion",
+    "sessionId",
+    "messageId",
+    "conversationId",
+    "tenantId",
+    "revision",
+    "documentScopeSymbols",
+    "blockScopeIds",
+    "topLevelNodeIds",
+    "fragments",
+    "stateDeclarations",
+    "derivedDeclarations",
+    "eventHandlers",
+    "resources",
+    "componentInstructions",
+    "dependencies",
+    "runtimeValidations",
+    "sourceMappings",
+    "hostBridgeContract"
+  ],
+  "properties": {
+    "manifestVersion": { "const": "iui-program/1.0" },
+    "protocolIdentifier": { "const": "iui-lang/1.0" },
+    "languageVersion": { "const": "1.0.0" },
+    "sessionId": { "type": "string", "minLength": 1 },
+    "messageId": { "type": "string", "minLength": 1 },
+    "conversationId": { "type": "string" },
+    "tenantId": { "type": ["string", "null"] },
+    "revision": { "type": "integer", "minimum": 0 },
+    "documentScopeSymbols": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "blockScopeIds": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "topLevelNodeIds": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "fragments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fragmentId",
+          "fragmentVersion",
+          "kind",
+          "scopeId",
+          "blockId",
+          "targetNodeId",
+          "executionContext",
+          "readOnlyWriteBarrier",
+          "transactional",
+          "immutable",
+          "exportedSymbols",
+          "requiredScopeIds",
+          "requiredFragmentIds",
+          "code",
+          "codeHash",
+          "syntaxVerifiedEs2022",
+          "sourceSpan"
+        ],
+        "properties": {
+          "fragmentId": { "type": "string", "minLength": 1 },
+          "fragmentVersion": { "type": "integer", "minimum": 1 },
+          "kind": {
+            "enum": [
+              "scope_logic",
+              "prop_expression",
+              "render_expression",
+              "event_handler"
+            ]
+          },
+          "scopeId": { "type": "string", "minLength": 1 },
+          "blockId": { "type": "string", "minLength": 1 },
+          "targetNodeId": { "type": "string", "minLength": 1 },
+          "executionContext": {
+            "enum": [
+              "INITIALIZATION",
+              "PURE_DERIVED",
+              "PURE_RENDER",
+              "PURE_PROP",
+              "EVENT_HANDLER"
+            ]
+          },
+          "readOnlyWriteBarrier": { "type": "boolean" },
+          "transactional": { "type": "boolean" },
+          "immutable": { "type": "boolean" },
+          "exportedSymbols": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "requiredScopeIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "requiredFragmentIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "code": { "type": "string", "minLength": 1 },
+          "codeHash": { "type": "string", "pattern": "^fnv1a64:[0-9a-f]{16}$" },
+          "syntaxVerifiedEs2022": { "const": true },
+          "sourceSpan": { "$ref": "#/$defs/SourceSpan" }
+        }
+      }
+    },
+    "stateDeclarations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stateDeclarationId",
+          "name",
+          "scopeId",
+          "blockId",
+          "stateIdentity",
+          "initializerKind",
+          "initializerCode",
+          "staticInitType",
+          "serializable",
+          "initPolicy",
+          "fragmentId",
+          "sourceSpan"
+        ],
+        "properties": {
+          "stateDeclarationId": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "scopeId": { "type": "string", "minLength": 1 },
+          "blockId": { "type": "string", "minLength": 1 },
+          "stateIdentity": { "type": "object" },
+          "initializerKind": {
+            "enum": ["literal", "array", "object", "expression"]
+          },
+          "initializerCode": { "type": "string", "minLength": 1 },
+          "staticInitType": { "type": "string", "minLength": 1 },
+          "serializable": { "type": "boolean" },
+          "initPolicy": { "const": "INIT_ONCE_PRESERVE_USER_STATE" },
+          "fragmentId": { "type": "string", "minLength": 1 },
+          "sourceSpan": { "$ref": "#/$defs/SourceSpan" }
+        }
+      }
+    },
+    "derivedDeclarations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "derivedDeclarationId",
+          "name",
+          "scopeId",
+          "blockId",
+          "expressionCode",
+          "dependencies",
+          "pure",
+          "requiresReadOnlyBarrier",
+          "fragmentId",
+          "sourceSpan"
+        ],
+        "properties": {
+          "derivedDeclarationId": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "scopeId": { "type": "string", "minLength": 1 },
+          "blockId": { "type": "string", "minLength": 1 },
+          "expressionCode": { "type": "string", "minLength": 1 },
+          "dependencies": { "type": "array", "items": { "type": "string" } },
+          "pure": { "type": "boolean" },
+          "requiresReadOnlyBarrier": { "const": true },
+          "fragmentId": { "type": "string", "minLength": 1 },
+          "sourceSpan": { "$ref": "#/$defs/SourceSpan" }
+        }
+      }
+    },
+    "eventHandlers": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "resources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resourceId",
+          "declarationId",
+          "nodeId",
+          "messageId",
+          "blockId",
+          "scopeId",
+          "name",
+          "kind",
+          "normalizedParameters",
+          "authoritative",
+          "readOnly",
+          "targetComponentNodeIds",
+          "readyForPrefetch",
+          "revision",
+          "sourceSpan"
+        ],
+        "properties": {
+          "resourceId": { "type": "string", "minLength": 1 },
+          "declarationId": { "type": "string", "minLength": 1 },
+          "nodeId": { "type": "string", "minLength": 1 },
+          "messageId": { "type": "string", "minLength": 1 },
+          "blockId": { "type": "string", "minLength": 1 },
+          "scopeId": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "kind": {
+            "enum": [
+              "catalog.sku",
+              "catalog.snapshot",
+              "media.product_image",
+              "merchant.hours"
+            ]
+          },
+          "normalizedParameters": { "type": "object" },
+          "authoritative": { "type": "boolean" },
+          "readOnly": { "const": true },
+          "targetComponentNodeIds": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "readyForPrefetch": { "type": "boolean" },
+          "revision": { "type": "integer", "minimum": 1 },
+          "sourceSpan": { "$ref": "#/$defs/SourceSpan" }
+        }
+      }
+    },
+    "componentInstructions": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "runtimeValidations": {
+      "type": "array",
+      "items": { "type": "object" }
+    },
+    "sourceMappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["targetId", "targetKind", "sourceSpan"],
+        "properties": {
+          "targetId": { "type": "string", "minLength": 1 },
+          "targetKind": {
+            "enum": ["fragment", "state", "derived", "event", "component", "resource"]
+          },
+          "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+          "openingTagSpan": { "$ref": "#/$defs/SourceSpan" }
+        }
+      }
+    },
+    "hostBridgeContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowedCapabilities",
+        "directNetworkEgressAllowed",
+        "domAccessAllowed",
+        "directTransactionWriteAllowed"
+      ],
+      "properties": {
+        "allowedCapabilities": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "readonly_catalog_snapshot",
+              "readonly_resource_prefetch",
+              "commerce_draft_intent"
+            ]
+          }
+        },
+        "directNetworkEgressAllowed": { "const": false },
+        "domAccessAllowed": { "const": false },
+        "directTransactionWriteAllowed": { "const": false }
+      }
+    }
+  },
+  "$defs": {
+    "SourceSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "startByte",
+        "endByte",
+        "startLine",
+        "startColumn",
+        "endLine",
+        "endColumn"
+      ],
+      "properties": {
+        "startByte": { "type": "integer", "minimum": 0 },
+        "endByte": { "type": "integer", "minimum": 0 },
+        "startLine": { "type": "integer", "minimum": 1 },
+        "startColumn": { "type": "integer", "minimum": 1 },
+        "endLine": { "type": "integer", "minimum": 1 },
+        "endColumn": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

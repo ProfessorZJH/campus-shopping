@@ -1,0 +1,93 @@
+{
+  "generatedAt": "2027-01-01T17:19:14.274Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_differential_and_conformance.mjs --mode=all",
+  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "mode": "all",
+  "sharedDependencyAudit": {
+    "sharedImmutableAssets": [
+      "docs/architecture/intelligent-ui-reconstruction/phase-01/spec/component-registry.json",
+      "docs/architecture/intelligent-ui-reconstruction/phase-01/spec/ast.schema.json",
+      "docs/architecture/intelligent-ui-reconstruction/phase-01/spec/diagnostic.schema.json",
+      "docs/architecture/intelligent-ui-reconstruction/phase-01/spec/language-version.json"
+    ],
+    "sharedThirdPartyLibraries": [
+      "acorn@8.14.1 + acorn-jsx@5.3.2 (pure ESTree parser for closed JS blocks and closed JSX {...} expressions)",
+      "ajv@8.17.1 + ajv-formats@3.0.1 (Draft 2020-12 JSON Schema validation)"
+    ],
+    "strictlyIndependentImplementations": [
+      "UTF-8 decoding: Phase 02 paged Int32Array IncrementalUtf8Decoder vs Phase 01 batch StreamingUtf8Decoder",
+      "Lexical & JSX structure: Phase 02 18-mode resumable PersistentIncrementalEngine + explicit jsxStack vs Phase 01 recursive batch parseDocumentStructure",
+      "Incremental AST & patch replay: Phase 02 PatchEnvelopeEmitter + zero-parser BlockPatchConsumer (absent in Phase 01)",
+      "Static semantics & call graph: Phase 02 TypeScript IncrementalSemanticAnalyzer + ScopedCallGraph vs Phase 01 static_analyzer.mjs",
+      "Program generation: Phase 02 IncrementalProgramGenerator (ProgramManifest v1.0 + ES2022 ProgramFragments, absent in Phase 01)"
+    ],
+    "allowedNonSemanticNormalizationsForOracleDiff": [
+      "Diagnostic human-prose message string (code, severity, category, sourceSpan, recoveryAction, affectedBlock, recoverable strictly compared)",
+      "1-pass streaming vs 2-pass batch diagnostic array index ordering (node diagnosticRefs resolved to sorted semantic diagnostic tuples)"
+    ]
+  },
+  "complexExamples": {
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "chunkRuns": 60,
+    "replayParityPasses": 60,
+    "failures": []
+  },
+  "conformanceCorpus": {
+    "totalBaseCases": 126,
+    "passedBaseCases": 126,
+    "failedBaseCases": 0,
+    "chunkRuns": 630,
+    "stitchedContinuationRuns": 30,
+    "replayParityPasses": 630,
+    "chunkInvarianceFailures": 0,
+    "oracleDiffFailures": 0,
+    "unconsumedNormativeAssertionFields": 0,
+    "failures": []
+  },
+  "goldenStreamingPrefixes": {
+    "totalSteps": 14,
+    "passedSteps": 14,
+    "failedSteps": 0,
+    "failures": []
+  },
+  "staticSemantics": {
+    "total": 51,
+    "passed": 51,
+    "failed": 0,
+    "grammarGroupsTotal": 17,
+    "grammarGroupsPassed": 17,
+    "failures": []
+  },
+  "reactiveProvenance": {
+    "total": 47,
+    "passed": 47,
+    "failed": 0,
+    "failures": []
+  },
+  "oracleDiscrepanciesFound": [],
+  "allPassed": true
+}

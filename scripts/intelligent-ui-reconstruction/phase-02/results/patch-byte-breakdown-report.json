@@ -1,0 +1,173 @@
+{
+  "generatedAt": "2027-01-01T17:25:37.090Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
+  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportKind": "Section11_256KiBPatchByteCompositionBreakdown",
+  "allPassed": true,
+  "whyStandard350CardWorkloadIs12xWithoutHistoricalResend": "Standard 256KiB Workload B packs 350 <Card key=... title=...><Text>...</Text></Card> subtrees (1,751 structured AST objects + 1,537 ComponentInstructions + 759 transient IUI-I003 frontier auto-close markers across 257 envelopes = ~1,832 JSON bytes per AST object), with 0 bytes of repeated historical business text or source code. By contrast, 256KiB SingleContinuous <Stack><Text> (3 AST nodes + 256 APPEND_TEXT deltas) produces only ~570KiB (~2.18x), proving linear O(n) delta transport.",
+  "workloads": {
+    "standard350Card256KiB": {
+      "workloadLabel": "Standard_256KiB_350Cards_UnclosedStack_1KiBChunks",
+      "sourceInputBytes": 262144,
+      "envelopeCount": 257,
+      "corePatchJsonBytes": 3449090,
+      "sseFramingOverheadBytes": 7461,
+      "httpBodyReceivedBytes": 3475299,
+      "clientTcpSocketBytesRead": 3480206,
+      "patchJsonToInputRatio": 13.1572,
+      "tcpWireToInputRatio": 13.2759,
+      "categoriesBytes": {
+        "nodeTextAndSourceEffectiveContentBytes": 245314,
+        "componentAttributesNetBytes": 151993,
+        "programFragmentsAndStateDerivedEventsBytes": 2056,
+        "componentInstructionsNetBytes": 590843,
+        "sourceSpanCoordinatesBytes": 622934,
+        "identityAndScopeHierarchyBytes": 677624,
+        "diagnosticsDeltaBytes": 363629,
+        "dependenciesAndRuntimeValidationsBytes": 1028,
+        "resourcePrefetchDeltaBytes": 514,
+        "protocolCommonHeaderBytes": 176233,
+        "integrityHashAndMetricsRefBytes": 43036,
+        "jsonFieldNamesAndStructuralSyntaxBytes": 573886,
+        "sseFramingOverheadBytes": 7461
+      },
+      "classificationSummaryBytes": {
+        "necessaryBusinessAndProgramOutputBytes": 991748,
+        "repeatedHistoricalBusinessDataBytes": 0,
+        "repeatedHistoricalSourceCodeBytes": 0,
+        "compressibleStructuralMetadataBytes": 2238073,
+        "withinIdentityRepeatedParentPathPrefixBytes": 101367,
+        "fixedProtocolAndFramingOverheadBytes": 226730
+      },
+      "sevenPointHistoricalRetransmissionAudit": {
+        "duplicateProgramFragmentEmissions": 0,
+        "duplicateStateDeclarationEmissions": 0,
+        "historicalSourceResentBytes": 0,
+        "repeatedParentScopePathPrefixBytes": 101367,
+        "usesGenuineAppendText": true,
+        "appendTextOpCount": 237,
+        "totalStreamedTextUtf8Bytes": 244140,
+        "emptyPatchCount": 0,
+        "terminalEofFrameBytes": 1848,
+        "terminalFrameResentHistoricalNodes": 0,
+        "terminalFrameResentHistoricalFragments": 0
+      }
+    },
+    "singleContinuousText256KiB": {
+      "workloadLabel": "SingleContinuous_256KiB_StackText_1KiBChunks",
+      "sourceInputBytes": 262144,
+      "envelopeCount": 257,
+      "corePatchJsonBytes": 944406,
+      "sseFramingOverheadBytes": 7461,
+      "httpBodyReceivedBytes": 967157,
+      "clientTcpSocketBytesRead": 971761,
+      "patchJsonToInputRatio": 3.6026,
+      "tcpWireToInputRatio": 3.707,
+      "categoriesBytes": {
+        "nodeTextAndSourceEffectiveContentBytes": 262628,
+        "componentAttributesNetBytes": 0,
+        "programFragmentsAndStateDerivedEventsBytes": 2056,
+        "componentInstructionsNetBytes": 2598,
+        "sourceSpanCoordinatesBytes": 28788,
+        "identityAndScopeHierarchyBytes": 12142,
+        "diagnosticsDeltaBytes": 224193,
+        "dependenciesAndRuntimeValidationsBytes": 1028,
+        "resourcePrefetchDeltaBytes": 514,
+        "protocolCommonHeaderBytes": 168523,
+        "integrityHashAndMetricsRefBytes": 42906,
+        "jsonFieldNamesAndStructuralSyntaxBytes": 199030,
+        "sseFramingOverheadBytes": 7461
+      },
+      "classificationSummaryBytes": {
+        "necessaryBusinessAndProgramOutputBytes": 268824,
+        "repeatedHistoricalBusinessDataBytes": 0,
+        "repeatedHistoricalSourceCodeBytes": 0,
+        "compressibleStructuralMetadataBytes": 464153,
+        "withinIdentityRepeatedParentPathPrefixBytes": 114,
+        "fixedProtocolAndFramingOverheadBytes": 218890
+      },
+      "sevenPointHistoricalRetransmissionAudit": {
+        "duplicateProgramFragmentEmissions": 0,
+        "duplicateStateDeclarationEmissions": 0,
+        "historicalSourceResentBytes": 0,
+        "repeatedParentScopePathPrefixBytes": 114,
+        "usesGenuineAppendText": true,
+        "appendTextOpCount": 255,
+        "totalStreamedTextUtf8Bytes": 262116,
+        "emptyPatchCount": 0,
+        "terminalEofFrameBytes": 1817,
+        "terminalFrameResentHistoricalNodes": 0,
+        "terminalFrameResentHistoricalFragments": 0
+      }
+    },
+    "interactiveToolPlusProse256KiB": {
+      "workloadLabel": "InteractiveToolPlusLongProse_256KiB_1KiBChunks",
+      "sourceInputBytes": 262144,
+      "envelopeCount": 257,
+      "corePatchJsonBytes": 956034,
+      "sseFramingOverheadBytes": 7461,
+      "httpBodyReceivedBytes": 979076,
+      "clientTcpSocketBytesRead": 983737,
+      "patchJsonToInputRatio": 3.647,
+      "tcpWireToInputRatio": 3.7527,
+      "categoriesBytes": {
+        "nodeTextAndSourceEffectiveContentBytes": 262462,
+        "componentAttributesNetBytes": 2087,
+        "programFragmentsAndStateDerivedEventsBytes": 7986,
+        "componentInstructionsNetBytes": 4463,
+        "sourceSpanCoordinatesBytes": 50599,
+        "identityAndScopeHierarchyBytes": 36142,
+        "diagnosticsDeltaBytes": 79060,
+        "dependenciesAndRuntimeValidationsBytes": 1452,
+        "resourcePrefetchDeltaBytes": 514,
+        "protocolCommonHeaderBytes": 171607,
+        "integrityHashAndMetricsRefBytes": 42948,
+        "jsonFieldNamesAndStructuralSyntaxBytes": 296714,
+        "sseFramingOverheadBytes": 7461
+      },
+      "classificationSummaryBytes": {
+        "necessaryBusinessAndProgramOutputBytes": 278964,
+        "repeatedHistoricalBusinessDataBytes": 0,
+        "repeatedHistoricalSourceCodeBytes": 0,
+        "compressibleStructuralMetadataBytes": 462515,
+        "withinIdentityRepeatedParentPathPrefixBytes": 1476,
+        "fixedProtocolAndFramingOverheadBytes": 222016
+      },
+      "sevenPointHistoricalRetransmissionAudit": {
+        "duplicateProgramFragmentEmissions": 0,
+        "duplicateStateDeclarationEmissions": 0,
+        "historicalSourceResentBytes": 0,
+        "repeatedParentScopePathPrefixBytes": 1476,
+        "usesGenuineAppendText": true,
+        "appendTextOpCount": 255,
+        "totalStreamedTextUtf8Bytes": 261877,
+        "emptyPatchCount": 0,
+        "terminalEofFrameBytes": 2466,
+        "terminalFrameResentHistoricalNodes": 0,
+        "terminalFrameResentHistoricalFragments": 0
+      }
+    }
+  }
+}

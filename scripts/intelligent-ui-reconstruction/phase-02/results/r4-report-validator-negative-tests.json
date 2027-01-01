@@ -1,0 +1,436 @@
+{
+  "allPassed": true,
+  "decoupledFromLiveBenchmark": true,
+  "liveBenchmarkProcessesSpawned": 0,
+  "fixtureSource": "SYNTHETIC_IN_MEMORY_VALIDATOR_FIXTURE_ONLY__REJECTED_BY_OFFICIAL_GATE_WITHOUT_TEST_FLAG",
+  "syntheticFixtureRejectedByOfficialGate": {
+    "directValidatorUsableAsPass": false,
+    "directValidatorReasons": [
+      "SYNTHETIC_VALIDATOR_FIXTURE_FORBIDDEN_AS_OFFICIAL_EVIDENCE"
+    ],
+    "officialCliExitCode": 1
+  },
+  "totalCases": 29,
+  "passedCases": 29,
+  "failedCases": 0,
+  "fourExternalReviewerMutationsFixed": {
+    "mutationA_deleteRawSamples": {
+      "index": 2,
+      "id": "CASE_02_MUTATION_A_DELETE_RAW_SAMPLES",
+      "title": "2. 删除 rawSamples 拒绝（独立审查变异 A）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_OR_NON_ARRAY_RAW_SAMPLES"
+      ],
+      "testPassed": true
+    },
+    "mutationB_all91msDeclared36ms": {
+      "index": 3,
+      "id": "CASE_03_MUTATION_B_ALL_91MS_DECLARED_36MS",
+      "title": "3. 全部 91ms 但声明 36.9901ms 拒绝（独立审查变异 B）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "DECLARED_ACTUAL_P50_MISMATCH(declared=36.9901,recomputed=91)",
+        "DECLARED_WALL_P50_MISMATCH(declared=34,recomputed=91)",
+        "DECLARED_P95_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_P99_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MAX_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MIN_MISMATCH(declared=32.125,recomputed=91)",
+        "MISMATCHED_CHRONOLOGICAL_RAW_SAMPLE_AT_0",
+        "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=0,recomputed=35)",
+        "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=91,gate=60)"
+      ],
+      "testPassed": true
+    },
+    "mutationC_cardCount1": {
+      "index": 4,
+      "id": "CASE_04_MUTATION_C_CARD_COUNT_1",
+      "title": "4. Card 数量为 1 拒绝（独立审查变异 C）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_CARD_COUNT(1)"
+      ],
+      "testPassed": true
+    },
+    "mutationD_deleteRuns": {
+      "index": 5,
+      "id": "CASE_05_MUTATION_D_DELETE_RUNS",
+      "title": "5. 删除 runs 拒绝（独立审查变异 D）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_RUNS(undefined)"
+      ],
+      "testPassed": true
+    }
+  },
+  "cases": [
+    {
+      "index": 1,
+      "id": "CASE_01_COMPLIANT_OFFICIAL_WIRE_READY_REPORT",
+      "title": "1. 合规报告通过",
+      "expectedUsableAsPass": true,
+      "actualUsableAsPass": true,
+      "cliExitCode": 0,
+      "reasons": [],
+      "testPassed": true
+    },
+    {
+      "index": 2,
+      "id": "CASE_02_MUTATION_A_DELETE_RAW_SAMPLES",
+      "title": "2. 删除 rawSamples 拒绝（独立审查变异 A）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_OR_NON_ARRAY_RAW_SAMPLES"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 3,
+      "id": "CASE_03_MUTATION_B_ALL_91MS_DECLARED_36MS",
+      "title": "3. 全部 91ms 但声明 36.9901ms 拒绝（独立审查变异 B）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "DECLARED_ACTUAL_P50_MISMATCH(declared=36.9901,recomputed=91)",
+        "DECLARED_WALL_P50_MISMATCH(declared=34,recomputed=91)",
+        "DECLARED_P95_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_P99_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MAX_MISMATCH(declared=35.875,recomputed=91)",
+        "DECLARED_MIN_MISMATCH(declared=32.125,recomputed=91)",
+        "MISMATCHED_CHRONOLOGICAL_RAW_SAMPLE_AT_0",
+        "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=0,recomputed=35)",
+        "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=91,gate=60)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 4,
+      "id": "CASE_04_MUTATION_C_CARD_COUNT_1",
+      "title": "4. Card 数量为 1 拒绝（独立审查变异 C）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_CARD_COUNT(1)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 5,
+      "id": "CASE_05_MUTATION_D_DELETE_RUNS",
+      "title": "5. 删除 runs 拒绝（独立审查变异 D）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_RUNS(undefined)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 6,
+      "id": "CASE_06_DELETE_WARMUP",
+      "title": "6. 删除 warmup 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_WARMUP(undefined)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 7,
+      "id": "CASE_07_DELETE_SEED",
+      "title": "7. 删除 seed 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_SEED(undefined)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 8,
+      "id": "CASE_08_RUNS_STRING_35",
+      "title": "8. runs 为字符串 \"35\" 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_RUNS(35)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 9,
+      "id": "CASE_09_RUNS_NULL",
+      "title": "9. runs 为 null 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_RUNS(null)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 10,
+      "id": "CASE_10_REDUCED_SCALE_BYTES",
+      "title": "10. 缩小输入规模拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_SCALE_BYTES(65536)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 11,
+      "id": "CASE_11_MODIFIED_CHUNK_COUNT",
+      "title": "11. 修改 chunkCount 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_CHUNK_COUNT(128)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 12,
+      "id": "CASE_12_CUSTOM_GATE_999",
+      "title": "12. 自定义 gate=999 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_PARAM_GATE_THRESHOLD_MS(999)",
+        "INVALID_GATE_THRESHOLD(999)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 13,
+      "id": "CASE_13_RAW_SAMPLES_NEGATIVE",
+      "title": "13. rawSamples 存在负数拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_RAW_SAMPLE_VALUE(index=0,value=-1.25)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 14,
+      "id": "CASE_14_RAW_SAMPLES_NULL",
+      "title": "14. rawSamples 存在 null 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_RAW_SAMPLE_VALUE(index=12,value=null)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 15,
+      "id": "CASE_15_RAW_SAMPLES_MISSING_ONE",
+      "title": "15. 缺失一个样本（34 个）拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "INVALID_RAW_SAMPLES_LENGTH(expected=35,actual=34)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 16,
+      "id": "CASE_16_DECLARED_P95_MISMATCH",
+      "title": "16. 声明 P95 与重算不一致拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "DECLARED_P95_MISMATCH(declared=32.375,recomputed=35.875)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 17,
+      "id": "CASE_17_DECLARED_P99_MISMATCH",
+      "title": "17. 声明 P99 与重算不一致拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "DECLARED_P99_MISMATCH(declared=31.375,recomputed=35.875)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 18,
+      "id": "CASE_18_MISSING_BENCHMARK_SOURCE_SHA256",
+      "title": "18. 缺失 benchmarkSourceSha256 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_OR_MALFORMED_BENCHMARK_SOURCE_DIGEST"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 19,
+      "id": "CASE_19_STALE_COMPILER_SOURCE_SHA256",
+      "title": "19. 编译器源码发生变化的旧报告拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "STALE_COMPILER_SOURCE_DIGEST(report=0000000000000000000000000000000000000000000000000000000000000000,current=f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 20,
+      "id": "CASE_20A_CORE_REPORT_IMPERSONATING_WIRE_READY",
+      "title": "20A. CORE_COMPILE 报告直接冒充 WIRE_READY 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MEASUREMENT_SCOPE_MISMATCH(expected=WIRE_READY_COMPILE,actual=CORE_COMPILE)",
+        "WIRE_READY_NOT_CONSUMED_IN_TIMED_INTERVAL",
+        "INVALID_WIRE_READY_ENVELOPE_COUNT",
+        "INVALID_WIRE_READY_UTF8_BYTES"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 21,
+      "id": "CASE_20B_CORE_REPORT_FORGED_SCOPE_LABEL_IMPERSONATING_WIRE_READY",
+      "title": "20B. CORE_COMPILE 报告篡改 measurementScope 字段冒充 WIRE_READY 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "WIRE_READY_NOT_CONSUMED_IN_TIMED_INTERVAL",
+        "INVALID_WIRE_READY_ENVELOPE_COUNT",
+        "INVALID_WIRE_READY_UTF8_BYTES"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 22,
+      "id": "CASE_21_DIAGNOSTIC_REPORT_REJECTED",
+      "title": "21. DIAGNOSTIC_REPORT 诊断报告拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "NON_OFFICIAL_REPORT_KIND(expected=OFFICIAL_GATE_REPORT,actual=DIAGNOSTIC_REPORT)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 23,
+      "id": "CASE_22A_MISSING_MEASUREMENT_SCOPE",
+      "title": "22A. 缺失正式测量范围 measurementScope 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_OR_INVALID_MEASUREMENT_SCOPE(undefined)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 24,
+      "id": "CASE_22B_MISSING_TIMING_INTERVAL_SPECIFICATION",
+      "title": "22B. 缺失正式计时范围说明 timingIntervalSpecification 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_TIMING_INTERVAL_SPECIFICATION"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 25,
+      "id": "CASE_23_EXACT_BOUNDARY_P50_60MS_REJECTED",
+      "title": "23. P50 恰好等于 60.0ms 严格边界拒绝（必须 < 60ms）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=60,gate=60)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 26,
+      "id": "CASE_24_MISSING_COUNT_GE_60MS",
+      "title": "24. 缺失 >=60ms 次数统计 countGe60Ms 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=undefined,recomputed=0)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 27,
+      "id": "CASE_25_MISSING_ACTUAL_LOOPBACK_BYTES",
+      "title": "25. 缺失实际 TCP 传输字节 actualLoopbackBytes 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_ACTUAL_LOOPBACK_BYTES"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 28,
+      "id": "CASE_26_MISSING_NODE_VERSION",
+      "title": "26. 缺失 NodeVersion 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_NODE_VERSION"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 29,
+      "id": "CASE_27_MISSING_MACHINE_CPU_MODEL",
+      "title": "27. 缺失机器 CPU 信息拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_MACHINE_CPU_MODEL"
+      ],
+      "testPassed": true
+    }
+  ]
+}

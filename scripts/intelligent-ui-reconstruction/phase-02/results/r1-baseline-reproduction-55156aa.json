@@ -1,0 +1,314 @@
+{
+  "generatedAt": "2027-01-01T04:16:57.173Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/reproduce_r1_baseline.mjs",
+  "gitHeadSha": "55156aa87c71905ae7571cfe802fd744c4565b67",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "bf9502e2eb02691a8e0c34462ef5201412167681c86f40a922fe5ed10e7afe34",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "coreFindings": {
+    "P02_01_longTextHiddenQuadratic": {
+      "scales": {
+        "16KiB": {
+          "inputBytes": 16384,
+          "chunkSize": 1024,
+          "documentStatus": "COMMITTED",
+          "historicalBytesRevisited": 0,
+          "externalProbeSliceCalls": 37,
+          "externalProbeRequestedScalarSpan": 155424,
+          "externalProbeReturnedUtf8Bytes": 155424,
+          "amplificationRatio": 9.49,
+          "internalSliceTextRequestedBytes": null,
+          "internalHotPathTextMaterializationBytes": null
+        },
+        "64KiB": {
+          "inputBytes": 65536,
+          "chunkSize": 1024,
+          "documentStatus": "COMMITTED",
+          "historicalBytesRevisited": 0,
+          "externalProbeSliceCalls": 133,
+          "externalProbeRequestedScalarSpan": 2194608,
+          "externalProbeReturnedUtf8Bytes": 2194608,
+          "amplificationRatio": 33.49,
+          "internalSliceTextRequestedBytes": null,
+          "internalHotPathTextMaterializationBytes": null
+        },
+        "256KiB": {
+          "inputBytes": 262144,
+          "chunkSize": 1024,
+          "documentStatus": "COMMITTED",
+          "historicalBytesRevisited": 0,
+          "externalProbeSliceCalls": 517,
+          "externalProbeRequestedScalarSpan": 33944304,
+          "externalProbeReturnedUtf8Bytes": 33944304,
+          "amplificationRatio": 129.49,
+          "internalSliceTextRequestedBytes": null,
+          "internalHotPathTextMaterializationBytes": null
+        }
+      },
+      "growthRatio_64KiB_to_256KiB": 15.47
+    },
+    "P02_02_httpSseUtf8MidCharSplit": {
+      "passed": false,
+      "uncaughtProcessException": true,
+      "errorCode": "PATCH_INTEGRITY_HASH_MISMATCH",
+      "errorMessage": "Envelope hash mismatch at seq=1: expected fnv1a64:3fea3f2eb5bbf431, received fnv1a64:0cf9a95bb62f35c8"
+    },
+    "P02_03_jsBlockNestedJsxFunction": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Unexpected token (7:9)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "P02_04_internalSymbolCollision": {
+      "__rt": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Identifier '__rt' has already been declared (4:8)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "__scope": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Identifier '__scope' has already been declared (4:8)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      }
+    }
+  },
+  "preRemediationCaseSnapshots": {
+    "reg01_16KiB_single_text": {
+      "inputBytes": 16384,
+      "chunkSize": 1024,
+      "documentStatus": "COMMITTED",
+      "historicalBytesRevisited": 0,
+      "externalProbeSliceCalls": 37,
+      "externalProbeRequestedScalarSpan": 155424,
+      "externalProbeReturnedUtf8Bytes": 155424,
+      "amplificationRatio": 9.49,
+      "internalSliceTextRequestedBytes": null,
+      "internalHotPathTextMaterializationBytes": null
+    },
+    "reg02_64KiB_single_text": {
+      "inputBytes": 65536,
+      "chunkSize": 1024,
+      "documentStatus": "COMMITTED",
+      "historicalBytesRevisited": 0,
+      "externalProbeSliceCalls": 133,
+      "externalProbeRequestedScalarSpan": 2194608,
+      "externalProbeReturnedUtf8Bytes": 2194608,
+      "amplificationRatio": 33.49,
+      "internalSliceTextRequestedBytes": null,
+      "internalHotPathTextMaterializationBytes": null
+    },
+    "reg03_256KiB_single_text": {
+      "inputBytes": 262144,
+      "chunkSize": 1024,
+      "documentStatus": "COMMITTED",
+      "historicalBytesRevisited": 0,
+      "externalProbeSliceCalls": 517,
+      "externalProbeRequestedScalarSpan": 33944304,
+      "externalProbeReturnedUtf8Bytes": 33944304,
+      "amplificationRatio": 129.49,
+      "internalSliceTextRequestedBytes": null,
+      "internalHotPathTextMaterializationBytes": null
+    },
+    "reg04_nested_containers_64KiB": {
+      "status": "COMMITTED",
+      "probe": {
+        "calls": 141,
+        "requestedScalarSpan": 2192452,
+        "returnedUtf16Units": 2192452,
+        "returnedUtf8Bytes": 2192456
+      }
+    },
+    "reg05_long_markdown_no_newline": {
+      "status": "COMMITTED",
+      "inputBytes": 84015,
+      "probe": {
+        "calls": 167,
+        "requestedScalarSpan": 1814838,
+        "returnedUtf16Units": 1814838,
+        "returnedUtf8Bytes": 3736654
+      }
+    },
+    "reg06_append_after_first_visible": {
+      "status": "COMMITTED",
+      "firstVisiblePush": 1,
+      "probe": {
+        "calls": 519,
+        "requestedScalarSpan": 8477667,
+        "returnedUtf16Units": 8477667,
+        "returnedUtf8Bytes": 8477677
+      }
+    },
+    "reg07_whitespace_to_nonwhitespace": {
+      "status": "COMMITTED",
+      "visibleAtChunk": 128,
+      "totalChunks": 129,
+      "probe": {
+        "calls": 134,
+        "requestedScalarSpan": 2144673,
+        "returnedUtf16Units": 2144673,
+        "returnedUtf8Bytes": 2144685
+      }
+    },
+    "reg08_http_utf8_chinese_split": {
+      "passed": false,
+      "uncaughtProcessException": true,
+      "errorCode": "PATCH_INTEGRITY_HASH_MISMATCH",
+      "errorMessage": "Envelope hash mismatch at seq=1: expected fnv1a64:3fea3f2eb5bbf431, received fnv1a64:0cf9a95bb62f35c8"
+    },
+    "reg09_http_utf8_emoji_split": {
+      "passed": false,
+      "uncaughtProcessException": true,
+      "errorCode": "PATCH_INTEGRITY_HASH_MISMATCH",
+      "errorMessage": "Envelope hash mismatch at seq=1: expected fnv1a64:96425c11d2c22c62, received fnv1a64:a49f613fac129094"
+    },
+    "reg10_sse_frame_boundary_split": {
+      "passed": true,
+      "uncaughtProcessException": false,
+      "envelopeCount": 3,
+      "errorMessage": null
+    },
+    "reg11_multi_sse_events_single_packet": {
+      "passed": true,
+      "envelopeCount": 3
+    },
+    "reg14_js_fn_returns_jsx": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Unexpected token (7:9)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "reg15_arrow_fn_returns_jsx": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Unexpected token (4:31)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "reg16_jsx_fragment_in_js_block": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Unexpected token (5:9)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "reg17_map_callback_jsx_in_js_block": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Unexpected token (6:26)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "reg18_conditional_jsx_in_js_block": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Unexpected token (5:29)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "reg19_user_var___rt": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Identifier '__rt' has already been declared (4:8)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "reg20_user_var___scope": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": "SyntaxError: Identifier '__scope' has already been declared (4:8)",
+      "compilerStatus": "CRASHED_UNCAUGHT",
+      "executionEligibility": null,
+      "diagnosticCodes": [],
+      "fragmentCount": 0,
+      "allFragmentsPureEs2022": false,
+      "consumerReplayMatchesServer": false
+    },
+    "reg21_param_shadowing_internal_names": {
+      "oracleStatus": "COMMITTED",
+      "uncaughtError": null,
+      "compilerStatus": "COMMITTED",
+      "executionEligibility": "ELIGIBLE",
+      "diagnosticCodes": [],
+      "fragmentCount": 2,
+      "allFragmentsPureEs2022": true,
+      "consumerReplayMatchesServer": true,
+      "finalEnvelopeProgramFragmentsCount": 0,
+      "sampleFragmentCodes": [
+        {
+          "id": "frag::block:ui-1/js:0",
+          "kind": "scope_logic",
+          "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const base = __rt.ensureStateSlot(\"state::block:ui-1::base\", () => (10), { initOnce: true });\nfunction add(__rt, __scope) {\n  return __rt + __scope + base.value;\n}\nconst total = __rt.defineDerivedSlot(\"derived::block:ui-1::total\", [\"state::block:ui-1::base\"], () => __rt.withReadOnlyBarrier(\"PURE_DERIVED\", () => add(1, 2)));\n\n  __scope.exportSymbols({ base, add, total });\n})"
+        },
+        {
+          "id": "frag::block:ui-1/Text:1/Expr:0",
+          "kind": "render_expression",
+          "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { total } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (total.value));\n})"
+        }
+      ]
+    },
+    "reg23_prior_healthy_tool_preserved": {
+      "compilerStatus": "RECOVERABLE",
+      "executionEligibility": "BLOCKED_INVALID",
+      "diagnosticCodes": [
+        "IUI-E303",
+        "IUI-E303",
+        "IUI-E203"
+      ],
+      "fragmentCount": 2
+    },
+    "reg24_independent_consumer_replay_on_p02_03": false,
+    "reg25_eof_normal_zero_historical_program_resend": true,
+    "reg26_cross_chunking_codegen_determinism": true
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "allPassed": true,
+  "complexExamples5ChunkingsRuns": 60,
+  "category1BFramesVerified": 724,
+  "totalFramesVerified": 38658,
+  "totalWireUtf8BytesVerified": 109858778,
+  "categoriesVerifiedCount": 16,
+  "categoryChecks": [
+    {
+      "category": "01_plain_ascii",
+      "passed": true
+    },
+    {
+      "category": "02_chinese_cjk",
+      "passed": true
+    },
+    {
+      "category": "03_emoji_zwj_combining",
+      "passed": true
+    },
+    {
+      "category": "04_quotes_single_and_double",
+      "passed": true
+    },
+    {
+      "category": "05_line_endings_lf_and_crlf",
+      "passed": true
+    },
+    {
+      "category": "06_backslashes",
+      "passed": true
+    },
+    {
+      "category": "07_json_control_and_string_escapes",
+      "passed": true
+    },
+    {
+      "category": "08_multibyte_utf8_split_across_1B_chunks",
+      "passed": true
+    },
+    {
+      "category": "09_source_mappings_all_6_kinds",
+      "passed": true
+    },
+    {
+      "category": "10_resource_bindings_bind_and_unbind",
+      "passed": true
+    },
+    {
+      "category": "11_diagnostics_transient_and_error",
+      "passed": true
+    },
+    {
+      "category": "12_program_delta_fragments_states_events",
+      "passed": true
+    },
+    {
+      "category": "13_normal_eof_termination",
+      "passed": true
+    },
+    {
+      "category": "14_abnormal_and_limit_error_termination",
+      "passed": true
+    },
+    {
+      "category": "15_empty_delta_heartbeat_and_repeat_finish",
+      "passed": true
+    },
+    {
+      "category": "16_multi_block_interleaved_streaming",
+      "passed": true
+    }
+  ],
+  "loopbackZeroReserializationAudit": {
+    "envelopesDeliveredOverTcpSse": 40,
+    "corePatchJsonBytes": 152756,
+    "clientTcpSocketBytesRead": 156932,
+    "envelopeJsonStringifyInvocationsInServer": 0,
+    "reverseMutationFallbackToStringifyKilled": true,
+    "realCompiledLoopbackServerMutationKilled": true
+  }
+}

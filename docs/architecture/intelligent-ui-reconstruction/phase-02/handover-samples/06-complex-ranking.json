@@ -1,0 +1,2658 @@
+{
+  "sampleId": "06-complex-ranking",
+  "title": "Multi-Metric Weighted Product Ranking (EX06 / C04)",
+  "streamTermination": "EOF_NORMAL",
+  "rawSource": "以下榜单采用统一的**整包装蛋白质含量（g/包或提）**口径，调节两项权重即可实时重算综合评分并重排 4 款商品：\n\n:::js\nconst catalogItems = [\n  { skuId: \"sku_water_550\", title: \"农夫山泉 550ml\", price: 2.0, proteinPerPkgG: 0 },\n  { skuId: \"sku_oolong_500\", title: \"东方树叶乌龙茶 500ml\", price: 5.5, proteinPerPkgG: 0 },\n  { skuId: \"sku_milk_250x6\", title: \"伊利纯牛奶六连包\", price: 18.9, proteinPerPkgG: 48 },\n  { skuId: \"sku_jerky_100\", title: \"手撕牛肉干 100g\", price: 22.5, proteinPerPkgG: 36 }\n];\nconst priceWeight = state(60);\nconst proteinWeight = state(40);\n\nconst rankedRows = derived(() => {\n  const maxPrice = 22.5;\n  const maxProtein = 48;\n  const wSum = Math.max(1, priceWeight.value + proteinWeight.value);\n  const scored = catalogItems.map((it) => {\n    const priceScore = ((maxPrice - it.price) / maxPrice) * 100;\n    const proteinScore = (it.proteinPerPkgG / maxProtein) * 100;\n    const score = Number((((priceScore * priceWeight.value) + (proteinScore * proteinWeight.value)) / wSum).toFixed(1));\n    return { ...it, score };\n  });\n  return [...scored].sort((a, b) => b.score - a.score || a.price - b.price).map((it, idx) => ({\n    rank: idx + 1,\n    title: it.title,\n    price: `¥${it.price.toFixed(2)}`,\n    protein: `${it.proteinPerPkgG}g/包装`,\n    score: it.score\n  }));\n});\n:::\n<Card title=\"多指标动态权重排名\">\n  <Stack gap=\"md\">\n    <Row gap=\"md\">\n      <Slider label=\"低价权重\" min={0} max={100} step={5} bind={priceWeight} />\n      <Slider label=\"高蛋白权重（g/包装）\" min={0} max={100} step={5} bind={proteinWeight} />\n    </Row>\n    <Table caption=\"4款商品实时综合评分榜\" columns={[{ key: \"rank\", label: \"排名\" }, { key: \"title\", label: \"商品\" }, { key: \"price\", label: \"价格\" }, { key: \"protein\", label: \"蛋白(整包装)\" }, { key: \"score\", label: \"综合分\" }]} rows={rankedRows.value} />\n  </Stack>\n</Card>",
+  "programManifest": {
+    "manifestVersion": "iui-program/1.0",
+    "protocolIdentifier": "iui-lang/1.0",
+    "languageVersion": "1.0.0",
+    "sessionId": "sess_handover_06",
+    "messageId": "msg_handover_06",
+    "conversationId": "conv_msg_handover_06",
+    "tenantId": null,
+    "revision": 32,
+    "documentScopeSymbols": [],
+    "blockScopeIds": [
+      "block:ui-1"
+    ],
+    "topLevelNodeIds": [
+      "doc/md:0",
+      "block:ui-1/js:1",
+      "block:ui-1/Card:2"
+    ],
+    "fragments": [
+      {
+        "fragmentId": "frag::block:ui-1/js:1",
+        "fragmentVersion": 1,
+        "kind": "scope_logic",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/js:1",
+        "executionContext": "INITIALIZATION",
+        "readOnlyWriteBarrier": false,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [
+          "catalogItems",
+          "priceWeight",
+          "proteinWeight",
+          "rankedRows"
+        ],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [],
+        "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const catalogItems = [\n  { skuId: \"sku_water_550\", title: \"农夫山泉 550ml\", price: 2.0, proteinPerPkgG: 0 },\n  { skuId: \"sku_oolong_500\", title: \"东方树叶乌龙茶 500ml\", price: 5.5, proteinPerPkgG: 0 },\n  { skuId: \"sku_milk_250x6\", title: \"伊利纯牛奶六连包\", price: 18.9, proteinPerPkgG: 48 },\n  { skuId: \"sku_jerky_100\", title: \"手撕牛肉干 100g\", price: 22.5, proteinPerPkgG: 36 }\n];\nconst priceWeight = __rt.ensureStateSlot(\"state::block:ui-1::priceWeight\", () => (60), { initOnce: true });\nconst proteinWeight = __rt.ensureStateSlot(\"state::block:ui-1::proteinWeight\", () => (40), { initOnce: true });\n\nconst rankedRows = __rt.defineDerivedSlot(\"derived::block:ui-1::rankedRows\", [\"state::block:ui-1::priceWeight\",\"state::block:ui-1::proteinWeight\"], () => __rt.withReadOnlyBarrier(\"PURE_DERIVED\", () => {\n  const maxPrice = 22.5;\n  const maxProtein = 48;\n  const wSum = Math.max(1, priceWeight.value + proteinWeight.value);\n  const scored = catalogItems.map((it) => {\n    const priceScore = ((maxPrice - it.price) / maxPrice) * 100;\n    const proteinScore = (it.proteinPerPkgG / maxProtein) * 100;\n    const score = Number((((priceScore * priceWeight.value) + (proteinScore * proteinWeight.value)) / wSum).toFixed(1));\n    return { ...it, score };\n  });\n  return [...scored].sort((a, b) => b.score - a.score || a.price - b.price).map((it, idx) => ({\n    rank: idx + 1,\n    title: it.title,\n    price: `¥${it.price.toFixed(2)}`,\n    protein: `${it.proteinPerPkgG}g/包装`,\n    score: it.score\n  }));\n}));\n\n  __scope.exportSymbols({ catalogItems, priceWeight, proteinWeight, rankedRows });\n})",
+        "codeHash": "fnv1a64:31b5a8e2e1cdd373",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 155,
+          "endByte": 1372,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 31,
+          "endColumn": 4
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:min",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (0));\n})",
+        "codeHash": "fnv1a64:a9b5c0ffd8475d5b",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1489,
+          "endByte": 1496,
+          "startLine": 35,
+          "startColumn": 28,
+          "endLine": 35,
+          "endColumn": 35
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:max",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (100));\n})",
+        "codeHash": "fnv1a64:b3fd168cc4470f3b",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1497,
+          "endByte": 1506,
+          "startLine": 35,
+          "startColumn": 36,
+          "endLine": 35,
+          "endColumn": 45
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:step",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (5));\n})",
+        "codeHash": "fnv1a64:3a66fa6037060ccc",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1507,
+          "endByte": 1515,
+          "startLine": 35,
+          "startColumn": 46,
+          "endLine": 35,
+          "endColumn": 54
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:min",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (0));\n})",
+        "codeHash": "fnv1a64:a9b5c0ffd8475d5b",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1590,
+          "endByte": 1597,
+          "startLine": 36,
+          "startColumn": 35,
+          "endLine": 36,
+          "endColumn": 42
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:max",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (100));\n})",
+        "codeHash": "fnv1a64:b3fd168cc4470f3b",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1598,
+          "endByte": 1607,
+          "startLine": 36,
+          "startColumn": 43,
+          "endLine": 36,
+          "endColumn": 52
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:step",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (5));\n})",
+        "codeHash": "fnv1a64:3a66fa6037060ccc",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1608,
+          "endByte": 1616,
+          "startLine": 36,
+          "startColumn": 53,
+          "endLine": 36,
+          "endColumn": 61
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:columns",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Table:1",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => ([{ key: \"rank\", label: \"排名\" }, { key: \"title\", label: \"商品\" }, { key: \"price\", label: \"价格\" }, { key: \"protein\", label: \"蛋白(整包装)\" }, { key: \"score\", label: \"综合分\" }]));\n})",
+        "codeHash": "fnv1a64:5d27b7641e735b6d",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1705,
+          "endByte": 1905,
+          "startLine": 38,
+          "startColumn": 34,
+          "endLine": 38,
+          "endColumn": 206
+        }
+      },
+      {
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:rows",
+        "fragmentVersion": 1,
+        "kind": "prop_expression",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "targetNodeId": "block:ui-1/Card:2/Stack:0/Table:1",
+        "executionContext": "PURE_PROP",
+        "readOnlyWriteBarrier": true,
+        "transactional": false,
+        "immutable": true,
+        "exportedSymbols": [],
+        "requiredScopeIds": [
+          "doc",
+          "block:ui-1"
+        ],
+        "requiredFragmentIds": [
+          "frag::block:ui-1/js:1"
+        ],
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { rankedRows } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_PROP\", () => (rankedRows.value));\n})",
+        "codeHash": "fnv1a64:86b0177b4e253770",
+        "syntaxVerifiedEs2022": true,
+        "sourceSpan": {
+          "startByte": 1906,
+          "endByte": 1929,
+          "startLine": 38,
+          "startColumn": 207,
+          "endLine": 38,
+          "endColumn": 230
+        }
+      }
+    ],
+    "stateDeclarations": [
+      {
+        "stateDeclarationId": "state::block:ui-1::priceWeight",
+        "name": "priceWeight",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "stateIdentity": {
+          "tenantId": null,
+          "conversationId": "conv_msg_handover_06",
+          "messageId": "msg_handover_06",
+          "instanceId": "block:ui-1",
+          "stateNamespace": "conv_msg_handover_06::msg_handover_06::block:ui-1"
+        },
+        "initializerKind": "literal",
+        "initializerCode": "60",
+        "staticInitType": "number",
+        "serializable": true,
+        "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 575,
+          "endByte": 598,
+          "startLine": 10,
+          "startColumn": 7,
+          "endLine": 10,
+          "endColumn": 30
+        }
+      },
+      {
+        "stateDeclarationId": "state::block:ui-1::proteinWeight",
+        "name": "proteinWeight",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "stateIdentity": {
+          "tenantId": null,
+          "conversationId": "conv_msg_handover_06",
+          "messageId": "msg_handover_06",
+          "instanceId": "block:ui-1",
+          "stateNamespace": "conv_msg_handover_06::msg_handover_06::block:ui-1"
+        },
+        "initializerKind": "literal",
+        "initializerCode": "40",
+        "staticInitType": "number",
+        "serializable": true,
+        "initPolicy": "INIT_ONCE_PRESERVE_USER_STATE",
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 606,
+          "endByte": 631,
+          "startLine": 11,
+          "startColumn": 7,
+          "endLine": 11,
+          "endColumn": 32
+        }
+      }
+    ],
+    "derivedDeclarations": [
+      {
+        "derivedDeclarationId": "derived::block:ui-1::rankedRows",
+        "name": "rankedRows",
+        "scopeId": "block:ui-1",
+        "blockId": "block:ui-1",
+        "expressionCode": "() => {\n  const maxPrice = 22.5;\n  const maxProtein = 48;\n  const wSum = Math.max(1, priceWeight.value + proteinWeight.value);\n  const scored = catalogItems.map((it) => {\n    const priceScore = ((maxPrice - it.price) / maxPrice) * 100;\n    const proteinScore = (it.proteinPerPkgG / maxProtein) * 100;\n    const score = Number((((priceScore * priceWeight.value) + (proteinScore * proteinWeight.value)) / wSum).toFixed(1));\n    return { ...it, score };\n  });\n  return [...scored].sort((a, b) => b.score - a.score || a.price - b.price).map((it, idx) => ({\n    rank: idx + 1,\n    title: it.title,\n    price: `¥${it.price.toFixed(2)}`,\n    protein: `${it.proteinPerPkgG}g/包装`,\n    score: it.score\n  }));\n}",
+        "dependencies": [
+          "state::block:ui-1::priceWeight",
+          "state::block:ui-1::proteinWeight"
+        ],
+        "pure": true,
+        "requiresReadOnlyBarrier": true,
+        "fragmentId": "frag::block:ui-1/js:1",
+        "sourceSpan": {
+          "startByte": 640,
+          "endByte": 1367,
+          "startLine": 13,
+          "startColumn": 7,
+          "endLine": 30,
+          "endColumn": 3
+        }
+      }
+    ],
+    "eventHandlers": [],
+    "resources": [],
+    "componentInstructions": [
+      {
+        "nodeId": "doc/md:0",
+        "blockId": null,
+        "scopeId": "doc",
+        "parentNodeId": null,
+        "ordinalIndex": 0,
+        "instructionKind": "markdown",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 155,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 1
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": null,
+        "ordinalIndex": 2,
+        "instructionKind": "element",
+        "componentType": "Card",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "title",
+            "value": "多指标动态权重排名",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1373,
+          "endByte": 1951,
+          "startLine": 32,
+          "startColumn": 1,
+          "endLine": 40,
+          "endColumn": 8
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Stack",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "gap",
+            "value": "md",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0/Row:0",
+          "block:ui-1/Card:2/Stack:0/Table:1"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1418,
+          "endByte": 1943,
+          "startLine": 33,
+          "startColumn": 3,
+          "endLine": 39,
+          "endColumn": 11
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Row",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "gap",
+            "value": "md",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [
+          "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+          "block:ui-1/Card:2/Stack:0/Row:0/Slider:1"
+        ],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1439,
+          "endByte": 1651,
+          "startLine": 34,
+          "startColumn": 5,
+          "endLine": 37,
+          "endColumn": 11
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "ordinalIndex": 0,
+        "instructionKind": "element",
+        "componentType": "Slider",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "label",
+            "value": "低价权重",
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "min",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:min",
+            "containsJsx": false,
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "max",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:max",
+            "containsJsx": false,
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "step",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:step",
+            "containsJsx": false,
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "state_bind",
+            "propName": "bind",
+            "stateDeclarationId": "state::block:ui-1::priceWeight",
+            "symbolName": "priceWeight",
+            "bindValueType": "number",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1460,
+          "endByte": 1537,
+          "startLine": 35,
+          "startColumn": 7,
+          "endLine": 35,
+          "endColumn": 76
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "ordinalIndex": 1,
+        "instructionKind": "element",
+        "componentType": "Slider",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "label",
+            "value": "高蛋白权重（g/包装）",
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "min",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:min",
+            "containsJsx": false,
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "max",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:max",
+            "containsJsx": false,
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "step",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:step",
+            "containsJsx": false,
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "state_bind",
+            "propName": "bind",
+            "stateDeclarationId": "state::block:ui-1::proteinWeight",
+            "symbolName": "proteinWeight",
+            "bindValueType": "number",
+            "staticTypeStatus": "STATIC_VALID"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1544,
+          "endByte": 1640,
+          "startLine": 36,
+          "startColumn": 7,
+          "endLine": 36,
+          "endColumn": 85
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Table:1",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0",
+        "ordinalIndex": 1,
+        "instructionKind": "element",
+        "componentType": "Table",
+        "localKey": null,
+        "props": [
+          {
+            "kind": "static_literal",
+            "propName": "caption",
+            "value": "4款商品实时综合评分榜",
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "columns",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:columns",
+            "containsJsx": false,
+            "staticTypeStatus": "STATIC_VALID"
+          },
+          {
+            "kind": "expression_thunk",
+            "propName": "rows",
+            "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:rows",
+            "containsJsx": false,
+            "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED"
+          }
+        ],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 1656,
+          "endByte": 1932,
+          "startLine": 38,
+          "startColumn": 5,
+          "endLine": 38,
+          "endColumn": 233
+        }
+      }
+    ],
+    "dependencies": [
+      {
+        "fromId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+        "toId": "state::block:ui-1::priceWeight",
+        "kind": "binds_state"
+      },
+      {
+        "fromId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+        "toId": "state::block:ui-1::proteinWeight",
+        "kind": "binds_state"
+      },
+      {
+        "fromId": "derived::block:ui-1::rankedRows",
+        "toId": "state::block:ui-1::priceWeight",
+        "kind": "reads_state"
+      },
+      {
+        "fromId": "derived::block:ui-1::rankedRows",
+        "toId": "state::block:ui-1::proteinWeight",
+        "kind": "reads_state"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:rows",
+        "toId": "derived::block:ui-1::rankedRows",
+        "kind": "reads_derived"
+      }
+    ],
+    "runtimeValidations": [
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Table:1",
+        "componentType": "Table",
+        "propName": "rows",
+        "expectedValueType": "array",
+        "fragmentId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:rows",
+        "sourceSpan": {
+          "startByte": 1906,
+          "endByte": 1929,
+          "startLine": 38,
+          "startColumn": 207,
+          "endLine": 38,
+          "endColumn": 230
+        }
+      }
+    ],
+    "sourceMappings": [
+      {
+        "targetId": "frag::block:ui-1/js:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 155,
+          "endByte": 1372,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 31,
+          "endColumn": 4
+        }
+      },
+      {
+        "targetId": "state::block:ui-1::priceWeight",
+        "targetKind": "state",
+        "sourceSpan": {
+          "startByte": 575,
+          "endByte": 598,
+          "startLine": 10,
+          "startColumn": 7,
+          "endLine": 10,
+          "endColumn": 30
+        }
+      },
+      {
+        "targetId": "state::block:ui-1::proteinWeight",
+        "targetKind": "state",
+        "sourceSpan": {
+          "startByte": 606,
+          "endByte": 631,
+          "startLine": 11,
+          "startColumn": 7,
+          "endLine": 11,
+          "endColumn": 32
+        }
+      },
+      {
+        "targetId": "derived::block:ui-1::rankedRows",
+        "targetKind": "derived",
+        "sourceSpan": {
+          "startByte": 640,
+          "endByte": 1367,
+          "startLine": 13,
+          "startColumn": 7,
+          "endLine": 30,
+          "endColumn": 3
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1373,
+          "endByte": 1951,
+          "startLine": 32,
+          "startColumn": 1,
+          "endLine": 40,
+          "endColumn": 8
+        },
+        "openingTagSpan": {
+          "startByte": 1373,
+          "endByte": 1415,
+          "startLine": 32,
+          "startColumn": 1,
+          "endLine": 32,
+          "endColumn": 25
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1418,
+          "endByte": 1943,
+          "startLine": 33,
+          "startColumn": 3,
+          "endLine": 39,
+          "endColumn": 11
+        },
+        "openingTagSpan": {
+          "startByte": 1418,
+          "endByte": 1434,
+          "startLine": 33,
+          "startColumn": 3,
+          "endLine": 33,
+          "endColumn": 19
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1439,
+          "endByte": 1651,
+          "startLine": 34,
+          "startColumn": 5,
+          "endLine": 37,
+          "endColumn": 11
+        },
+        "openingTagSpan": {
+          "startByte": 1439,
+          "endByte": 1453,
+          "startLine": 34,
+          "startColumn": 5,
+          "endLine": 34,
+          "endColumn": 19
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1460,
+          "endByte": 1537,
+          "startLine": 35,
+          "startColumn": 7,
+          "endLine": 35,
+          "endColumn": 76
+        },
+        "openingTagSpan": {
+          "startByte": 1460,
+          "endByte": 1537,
+          "startLine": 35,
+          "startColumn": 7,
+          "endLine": 35,
+          "endColumn": 76
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:min",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1489,
+          "endByte": 1496,
+          "startLine": 35,
+          "startColumn": 28,
+          "endLine": 35,
+          "endColumn": 35
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:max",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1497,
+          "endByte": 1506,
+          "startLine": 35,
+          "startColumn": 36,
+          "endLine": 35,
+          "endColumn": 45
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:step",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1507,
+          "endByte": 1515,
+          "startLine": 35,
+          "startColumn": 46,
+          "endLine": 35,
+          "endColumn": 54
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1544,
+          "endByte": 1640,
+          "startLine": 36,
+          "startColumn": 7,
+          "endLine": 36,
+          "endColumn": 85
+        },
+        "openingTagSpan": {
+          "startByte": 1544,
+          "endByte": 1640,
+          "startLine": 36,
+          "startColumn": 7,
+          "endLine": 36,
+          "endColumn": 85
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:min",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1590,
+          "endByte": 1597,
+          "startLine": 36,
+          "startColumn": 35,
+          "endLine": 36,
+          "endColumn": 42
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:max",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1598,
+          "endByte": 1607,
+          "startLine": 36,
+          "startColumn": 43,
+          "endLine": 36,
+          "endColumn": 52
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:step",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1608,
+          "endByte": 1616,
+          "startLine": 36,
+          "startColumn": 53,
+          "endLine": 36,
+          "endColumn": 61
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Table:1",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 1656,
+          "endByte": 1932,
+          "startLine": 38,
+          "startColumn": 5,
+          "endLine": 38,
+          "endColumn": 233
+        },
+        "openingTagSpan": {
+          "startByte": 1656,
+          "endByte": 1932,
+          "startLine": 38,
+          "startColumn": 5,
+          "endLine": 38,
+          "endColumn": 233
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:columns",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1705,
+          "endByte": 1905,
+          "startLine": 38,
+          "startColumn": 34,
+          "endLine": 38,
+          "endColumn": 206
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Table:1:attrExpr:rows",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1906,
+          "endByte": 1929,
+          "startLine": 38,
+          "startColumn": 207,
+          "endLine": 38,
+          "endColumn": 230
+        }
+      }
+    ],
+    "hostBridgeContract": {
+      "allowedCapabilities": [
+        "readonly_catalog_snapshot",
+        "readonly_resource_prefetch",
+        "commerce_draft_intent"
+      ],
+      "directNetworkEgressAllowed": false,
+      "domAccessAllowed": false,
+      "directTransactionWriteAllowed": false
+    }
+  },
+  "patchEnvelopeCount": 32,
+  "sampleEnvelopes": [
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_06",
+      "sessionId": "sess_handover_06",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_msg_handover_06",
+        "messageId": "msg_handover_06",
+        "instanceId": "doc",
+        "stateNamespace": "conv_msg_handover_06::msg_handover_06::doc"
+      },
+      "sequence": 1,
+      "baseRevision": 0,
+      "revision": 1,
+      "operations": [
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/md:0",
+            "nodeType": "Markdown",
+            "parentNodeId": null,
+            "index": 0,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": false,
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 64,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 1,
+              "endColumn": 25
+            },
+            "initialText": "以下榜单采用统一的**整包装蛋白质含量（g/包或",
+            "containsFencedCode": false,
+            "containsInlineCode": false,
+            "escapedRawHtmlCount": 0
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 64,
+          "hasBom": false,
+          "lineEndingStyle": "none",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 64,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 1,
+            "endColumn": 25
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "NOT_APPLICABLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 0,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 64,
+          "pendingTailKind": "NONE",
+          "firstFrameMilestones": {
+            "FIRST_PARSEABLE_NODE": {
+              "reached": true,
+              "relMs": 0.211,
+              "pushIndex": 1,
+              "byteOffset": 64,
+              "triggerNodeId": "doc/md:0",
+              "verificationScope": "COMPILER_PROVEN"
+            },
+            "FIRST_PREVIEWABLE_STRUCTURE": {
+              "reached": true,
+              "relMs": 0.211,
+              "pushIndex": 1,
+              "byteOffset": 64,
+              "triggerNodeId": "doc/md:0",
+              "verificationScope": "COMPILER_PROVEN"
+            },
+            "FIRST_VISIBLE_CONTENT_CANDIDATE": {
+              "reached": true,
+              "relMs": 0.211,
+              "pushIndex": 1,
+              "byteOffset": 64,
+              "triggerNodeId": "doc/md:0",
+              "verificationScope": "COMPILER_PROVEN"
+            }
+          }
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [],
+        "retiredIds": [],
+        "nodeBindings": []
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:d47df228bfd54266",
+      "metricsReference": {
+        "sequence": 1,
+        "inputBytesTotal": 64,
+        "deltaInputBytes": 64,
+        "operationCount": 2,
+        "patchComputeMs": 0.0074
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_06",
+      "sessionId": "sess_handover_06",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_msg_handover_06",
+        "messageId": "msg_handover_06",
+        "instanceId": "doc",
+        "stateNamespace": "conv_msg_handover_06::msg_handover_06::doc"
+      },
+      "sequence": 2,
+      "baseRevision": 1,
+      "revision": 2,
+      "operations": [
+        {
+          "op": "APPEND_TEXT",
+          "nodeId": "doc/md:0",
+          "deltaText": "提）**口径，调节两项权重即可实时重算综合评",
+          "sourceSpan": {
+            "startByte": 0,
+            "endByte": 126,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 1,
+            "endColumn": 47
+          },
+          "completionStatus": "PREVIEWABLE",
+          "syntheticAutoClosed": false,
+          "containsFencedCode": false,
+          "containsInlineCode": false,
+          "escapedRawHtmlCount": 0
+        },
+        {
+          "op": "INSERT_NODE",
+          "node": {
+            "nodeId": "doc/pending:1",
+            "nodeType": "PendingNode",
+            "parentNodeId": null,
+            "index": 1,
+            "blockId": null,
+            "scopeKind": "document",
+            "scopeId": "doc",
+            "parentScopeId": null,
+            "parentScopePath": "doc",
+            "localKey": null,
+            "componentName": null,
+            "synthetic": true,
+            "completionStatus": "PENDING",
+            "executionEligibility": "DEFERRED_INCOMPLETE",
+            "sourceSpan": {
+              "startByte": 126,
+              "endByte": 128,
+              "startLine": 1,
+              "startColumn": 47,
+              "endLine": 1,
+              "endColumn": 47
+            },
+            "pendingMeta": {
+              "pendingKind": "UTF8_INCOMPLETE_SEQUENCE",
+              "lexicalBoundaryState": "UTF8_INCOMPLETE_SEQUENCE"
+            }
+          }
+        },
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 128,
+          "hasBom": false,
+          "lineEndingStyle": "none",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 128,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 1,
+            "endColumn": 47
+          },
+          "documentCompletionStatus": "PREVIEWABLE",
+          "documentExecutionEligibility": "NOT_APPLICABLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 0,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 126,
+          "pendingTailKind": "UTF8_INCOMPLETE_SEQUENCE"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [
+          {
+            "id": 1,
+            "diagnostic": {
+              "code": "IUI-I001",
+              "severity": "info",
+              "category": "streaming",
+              "sourceSpan": {
+                "startByte": 126,
+                "endByte": 128,
+                "startLine": 1,
+                "startColumn": 47,
+                "endLine": 1,
+                "endColumn": 47
+              },
+              "message": "Trailing incomplete UTF-8 multibyte sequence held pending next byte chunk",
+              "recoveryAction": "hold_pending",
+              "affectedBlock": null,
+              "recoverable": true
+            }
+          }
+        ],
+        "retiredIds": [],
+        "nodeBindings": [
+          {
+            "nodeId": "doc/pending:1",
+            "diagnosticIds": [
+              1
+            ]
+          }
+        ]
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "STREAMING",
+        "isFinal": false
+      },
+      "envelopeHash": "fnv1a64:2c873b4b1ddbfa38",
+      "metricsReference": {
+        "sequence": 2,
+        "inputBytesTotal": 128,
+        "deltaInputBytes": 64,
+        "operationCount": 3,
+        "patchComputeMs": 0.0045
+      }
+    },
+    {
+      "protocolVersion": "iui-patch/1.0",
+      "languageVersion": "1.0.0",
+      "protocolIdentifier": "iui-lang/1.0",
+      "messageId": "msg_handover_06",
+      "sessionId": "sess_handover_06",
+      "stateIdentity": {
+        "tenantId": null,
+        "conversationId": "conv_msg_handover_06",
+        "messageId": "msg_handover_06",
+        "instanceId": "doc",
+        "stateNamespace": "conv_msg_handover_06::msg_handover_06::doc"
+      },
+      "sequence": 32,
+      "baseRevision": 31,
+      "revision": 32,
+      "operations": [
+        {
+          "op": "UPDATE_COMMIT_BOUNDARY",
+          "totalBytes": 1951,
+          "hasBom": false,
+          "lineEndingStyle": "lf",
+          "documentSpan": {
+            "startByte": 0,
+            "endByte": 1951,
+            "startLine": 1,
+            "startColumn": 1,
+            "endLine": 40,
+            "endColumn": 8
+          },
+          "documentCompletionStatus": "COMMITTED",
+          "documentExecutionEligibility": "ELIGIBLE",
+          "newlyDeclaredDocumentSymbols": [],
+          "committedByteOffset": 1951,
+          "newlyCommittedNodeIds": [],
+          "pendingTailStartByte": 1951,
+          "pendingTailKind": "NONE",
+          "firstFrameMilestones": {
+            "STREAM_FINISHED": {
+              "reached": true,
+              "relMs": 10.7476,
+              "reason": "EOF_NORMAL"
+            }
+          }
+        },
+        {
+          "op": "STREAM_COMPLETE",
+          "reason": "EOF_NORMAL",
+          "totalBytes": 1951,
+          "finalDocumentStatus": "COMMITTED",
+          "finalExecutionEligibility": "ELIGIBLE"
+        }
+      ],
+      "programDelta": {
+        "commitFragments": [],
+        "retireFragmentIds": [],
+        "stateDeclarations": [],
+        "derivedDeclarations": [],
+        "eventDescriptors": [],
+        "componentInstructions": [],
+        "dependencies": [],
+        "runtimeValidations": [],
+        "sourceMappings": []
+      },
+      "diagnosticsDelta": {
+        "added": [],
+        "retiredIds": [],
+        "nodeBindings": []
+      },
+      "resourcePrefetchDelta": [],
+      "termination": {
+        "state": "EOF_NORMAL",
+        "isFinal": true
+      },
+      "envelopeHash": "fnv1a64:be22f61c9ab4a6d4",
+      "metricsReference": {
+        "sequence": 32,
+        "inputBytesTotal": 1951,
+        "deltaInputBytes": 0,
+        "operationCount": 2,
+        "patchComputeMs": 0.0014
+      }
+    }
+  ],
+  "canonicalReplayedAst": {
+    "type": "Document",
+    "specVersion": "1.0.0",
+    "astSchemaVersion": "1.0.0",
+    "sourceMeta": {
+      "totalBytes": 1951,
+      "hasBom": false,
+      "lineEndingStyle": "lf",
+      "streamTermination": "EOF_NORMAL"
+    },
+    "sourceSpan": {
+      "startByte": 0,
+      "endByte": 1951,
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 40,
+      "endColumn": 8
+    },
+    "completionStatus": "COMMITTED",
+    "executionEligibility": "ELIGIBLE",
+    "synthetic": false,
+    "scope": {
+      "scopeKind": "document",
+      "scopeId": "doc",
+      "parentScopeId": null,
+      "declaredSymbols": []
+    },
+    "identity": {
+      "nodeId": "doc",
+      "blockId": null,
+      "parentScopePath": "",
+      "localKey": null,
+      "componentType": null,
+      "stateDeclarationId": null
+    },
+    "commitBoundary": {
+      "committedByteOffset": 1951,
+      "committedNodeIds": [
+        "doc/md:0",
+        "block:ui-1/js:1",
+        "block:ui-1/Card:2"
+      ],
+      "pendingTailStartByte": 1951,
+      "pendingTailKind": "NONE"
+    },
+    "children": [
+      {
+        "type": "Markdown",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 155,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 3,
+          "endColumn": 1
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "document",
+          "scopeId": "doc",
+          "parentScopeId": null
+        },
+        "identity": {
+          "nodeId": "doc/md:0",
+          "blockId": null,
+          "parentScopePath": "doc",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "raw": "以下榜单采用统一的**整包装蛋白质含量（g/包或提）**口径，调节两项权重即可实时重算综合评分并重排 4 款商品：\n\n",
+        "containsFencedCode": false,
+        "containsInlineCode": false,
+        "escapedRawHtmlCount": 0
+      },
+      {
+        "type": "JavaScriptBlock",
+        "sourceSpan": {
+          "startByte": 155,
+          "endByte": 1372,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 31,
+          "endColumn": 4
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "block",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc",
+          "declaredSymbols": [
+            "catalogItems",
+            "priceWeight",
+            "proteinWeight",
+            "rankedRows"
+          ]
+        },
+        "identity": {
+          "nodeId": "block:ui-1/js:1",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": null,
+          "componentType": null,
+          "stateDeclarationId": null
+        },
+        "diagnosticRefs": [],
+        "blockScopeMode": "block",
+        "explicitBlockName": null,
+        "closed": true,
+        "rawCode": "const catalogItems = [\n  { skuId: \"sku_water_550\", title: \"农夫山泉 550ml\", price: 2.0, proteinPerPkgG: 0 },\n  { skuId: \"sku_oolong_500\", title: \"东方树叶乌龙茶 500ml\", price: 5.5, proteinPerPkgG: 0 },\n  { skuId: \"sku_milk_250x6\", title: \"伊利纯牛奶六连包\", price: 18.9, proteinPerPkgG: 48 },\n  { skuId: \"sku_jerky_100\", title: \"手撕牛肉干 100g\", price: 22.5, proteinPerPkgG: 36 }\n];\nconst priceWeight = state(60);\nconst proteinWeight = state(40);\n\nconst rankedRows = derived(() => {\n  const maxPrice = 22.5;\n  const maxProtein = 48;\n  const wSum = Math.max(1, priceWeight.value + proteinWeight.value);\n  const scored = catalogItems.map((it) => {\n    const priceScore = ((maxPrice - it.price) / maxPrice) * 100;\n    const proteinScore = (it.proteinPerPkgG / maxProtein) * 100;\n    const score = Number((((priceScore * priceWeight.value) + (proteinScore * proteinWeight.value)) / wSum).toFixed(1));\n    return { ...it, score };\n  });\n  return [...scored].sort((a, b) => b.score - a.score || a.price - b.price).map((it, idx) => ({\n    rank: idx + 1,\n    title: it.title,\n    price: `¥${it.price.toFixed(2)}`,\n    protein: `${it.proteinPerPkgG}g/包装`,\n    score: it.score\n  }));\n});\n",
+        "declarations": [
+          "catalogItems",
+          "priceWeight",
+          "proteinWeight",
+          "rankedRows"
+        ],
+        "stateDeclarations": [
+          {
+            "type": "StateDeclaration",
+            "name": "priceWeight",
+            "sourceSpan": {
+              "startByte": 575,
+              "endByte": 598,
+              "startLine": 10,
+              "startColumn": 7,
+              "endLine": 10,
+              "endColumn": 30
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/state:priceWeight",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "priceWeight",
+              "componentType": null,
+              "stateDeclarationId": "state::block:ui-1::priceWeight"
+            },
+            "diagnosticRefs": [],
+            "initializerRaw": "60",
+            "initializerKind": "literal",
+            "serializable": true
+          },
+          {
+            "type": "StateDeclaration",
+            "name": "proteinWeight",
+            "sourceSpan": {
+              "startByte": 606,
+              "endByte": 631,
+              "startLine": 11,
+              "startColumn": 7,
+              "endLine": 11,
+              "endColumn": 32
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/state:proteinWeight",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "proteinWeight",
+              "componentType": null,
+              "stateDeclarationId": "state::block:ui-1::proteinWeight"
+            },
+            "diagnosticRefs": [],
+            "initializerRaw": "40",
+            "initializerKind": "literal",
+            "serializable": true
+          }
+        ],
+        "derivedDeclarations": [
+          {
+            "type": "DerivedDeclaration",
+            "name": "rankedRows",
+            "sourceSpan": {
+              "startByte": 640,
+              "endByte": 1367,
+              "startLine": 13,
+              "startColumn": 7,
+              "endLine": 30,
+              "endColumn": 3
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "block",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/derived:rankedRows",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1",
+              "localKey": "rankedRows",
+              "componentType": null,
+              "stateDeclarationId": "derived::block:ui-1::rankedRows"
+            },
+            "diagnosticRefs": [],
+            "expressionRaw": "() => {\n  const maxPrice = 22.5;\n  const maxProtein = 48;\n  const wSum = Math.max(1, priceWeight.value + proteinWeight.value);\n  const scored = catalogItems.map((it) => {\n    const priceScore = ((maxPrice - it.price) / maxPrice) * 100;\n    const proteinScore = (it.proteinPerPkgG / maxProtein) * 100;\n    const score = Number((((priceScore * priceWeight.value) + (proteinScore * proteinWeight.value)) / wSum).toFixed(1));\n    return { ...it, score };\n  });\n  return [...scored].sort((a, b) => b.score - a.score || a.price - b.price).map((it, idx) => ({\n    rank: idx + 1,\n    title: it.title,\n    price: `¥${it.price.toFixed(2)}`,\n    protein: `${it.proteinPerPkgG}g/包装`,\n    score: it.score\n  }));\n}",
+            "dependencies": [
+              "priceWeight",
+              "proteinWeight"
+            ],
+            "pure": true
+          }
+        ],
+        "resourceReferences": [],
+        "helperFunctions": []
+      },
+      {
+        "type": "JSXElement",
+        "componentName": "Card",
+        "selfClosing": false,
+        "syntheticAutoClosed": false,
+        "attributes": [
+          {
+            "type": "Attribute",
+            "name": "title",
+            "valueKind": "string",
+            "literalValue": "多指标动态权重排名",
+            "staticTypeStatus": "STATIC_VALID",
+            "sourceSpan": {
+              "startByte": 1379,
+              "endByte": 1414,
+              "startLine": 32,
+              "startColumn": 7,
+              "endLine": 32,
+              "endColumn": 24
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Card:2:attr:title",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Card:2",
+              "localKey": null,
+              "componentType": "Card",
+              "stateDeclarationId": null
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "events": [],
+        "children": [
+          {
+            "type": "JSXElement",
+            "componentName": "Stack",
+            "selfClosing": false,
+            "syntheticAutoClosed": false,
+            "attributes": [
+              {
+                "type": "Attribute",
+                "name": "gap",
+                "valueKind": "string",
+                "literalValue": "md",
+                "staticTypeStatus": "STATIC_VALID",
+                "sourceSpan": {
+                  "startByte": 1425,
+                  "endByte": 1433,
+                  "startLine": 33,
+                  "startColumn": 10,
+                  "endLine": 33,
+                  "endColumn": 18
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "NOT_APPLICABLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:2/Stack:0:attr:gap",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:2/Stack:0",
+                  "localKey": null,
+                  "componentType": "Stack",
+                  "stateDeclarationId": null
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "events": [],
+            "children": [
+              {
+                "type": "JSXElement",
+                "componentName": "Row",
+                "selfClosing": false,
+                "syntheticAutoClosed": false,
+                "attributes": [
+                  {
+                    "type": "Attribute",
+                    "name": "gap",
+                    "valueKind": "string",
+                    "literalValue": "md",
+                    "staticTypeStatus": "STATIC_VALID",
+                    "sourceSpan": {
+                      "startByte": 1444,
+                      "endByte": 1452,
+                      "startLine": 34,
+                      "startColumn": 10,
+                      "endLine": 34,
+                      "endColumn": 18
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "NOT_APPLICABLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Row:0:attr:gap",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0",
+                      "localKey": null,
+                      "componentType": "Row",
+                      "stateDeclarationId": null
+                    },
+                    "diagnosticRefs": []
+                  }
+                ],
+                "events": [],
+                "children": [
+                  {
+                    "type": "JSXElement",
+                    "componentName": "Slider",
+                    "selfClosing": true,
+                    "syntheticAutoClosed": false,
+                    "attributes": [
+                      {
+                        "type": "Attribute",
+                        "name": "label",
+                        "valueKind": "string",
+                        "literalValue": "低价权重",
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1468,
+                          "endByte": 1488,
+                          "startLine": 35,
+                          "startColumn": 15,
+                          "endLine": 35,
+                          "endColumn": 27
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "NOT_APPLICABLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attr:label",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "min",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "0",
+                          "estreeKind": "Literal",
+                          "referencedIdentifiers": [],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1489,
+                            "endByte": 1496,
+                            "startLine": 35,
+                            "startColumn": 28,
+                            "endLine": 35,
+                            "endColumn": 35
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:min",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1489,
+                          "endByte": 1496,
+                          "startLine": 35,
+                          "startColumn": 28,
+                          "endLine": 35,
+                          "endColumn": 35
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attr:min",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "max",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "100",
+                          "estreeKind": "Literal",
+                          "referencedIdentifiers": [],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1497,
+                            "endByte": 1506,
+                            "startLine": 35,
+                            "startColumn": 36,
+                            "endLine": 35,
+                            "endColumn": 45
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:max",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1497,
+                          "endByte": 1506,
+                          "startLine": 35,
+                          "startColumn": 36,
+                          "endLine": 35,
+                          "endColumn": 45
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attr:max",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "step",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "5",
+                          "estreeKind": "Literal",
+                          "referencedIdentifiers": [],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1507,
+                            "endByte": 1515,
+                            "startLine": 35,
+                            "startColumn": 46,
+                            "endLine": 35,
+                            "endColumn": 54
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:step",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1507,
+                          "endByte": 1515,
+                          "startLine": 35,
+                          "startColumn": 46,
+                          "endLine": 35,
+                          "endColumn": 54
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attr:step",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "bind",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "priceWeight",
+                          "estreeKind": "Identifier",
+                          "referencedIdentifiers": [
+                            "priceWeight"
+                          ],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1516,
+                            "endByte": 1534,
+                            "startLine": 35,
+                            "startColumn": 55,
+                            "endLine": 35,
+                            "endColumn": 73
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attrExpr:bind",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1516,
+                          "endByte": 1534,
+                          "startLine": 35,
+                          "startColumn": 55,
+                          "endLine": 35,
+                          "endColumn": 73
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0:attr:bind",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      }
+                    ],
+                    "events": [],
+                    "children": [],
+                    "sourceSpan": {
+                      "startByte": 1460,
+                      "endByte": 1537,
+                      "startLine": 35,
+                      "startColumn": 7,
+                      "endLine": 35,
+                      "endColumn": 76
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "ELIGIBLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0",
+                      "localKey": null,
+                      "componentType": "Slider",
+                      "stateDeclarationId": null,
+                      "stateIdentityTemplate": {
+                        "instanceId": "block:ui-1",
+                        "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Row:0/Slider:0"
+                      }
+                    },
+                    "diagnosticRefs": []
+                  },
+                  {
+                    "type": "JSXElement",
+                    "componentName": "Slider",
+                    "selfClosing": true,
+                    "syntheticAutoClosed": false,
+                    "attributes": [
+                      {
+                        "type": "Attribute",
+                        "name": "label",
+                        "valueKind": "string",
+                        "literalValue": "高蛋白权重（g/包装）",
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1552,
+                          "endByte": 1589,
+                          "startLine": 36,
+                          "startColumn": 15,
+                          "endLine": 36,
+                          "endColumn": 34
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "NOT_APPLICABLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attr:label",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "min",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "0",
+                          "estreeKind": "Literal",
+                          "referencedIdentifiers": [],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1590,
+                            "endByte": 1597,
+                            "startLine": 36,
+                            "startColumn": 35,
+                            "endLine": 36,
+                            "endColumn": 42
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:min",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1590,
+                          "endByte": 1597,
+                          "startLine": 36,
+                          "startColumn": 35,
+                          "endLine": 36,
+                          "endColumn": 42
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attr:min",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "max",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "100",
+                          "estreeKind": "Literal",
+                          "referencedIdentifiers": [],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1598,
+                            "endByte": 1607,
+                            "startLine": 36,
+                            "startColumn": 43,
+                            "endLine": 36,
+                            "endColumn": 52
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:max",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1598,
+                          "endByte": 1607,
+                          "startLine": 36,
+                          "startColumn": 43,
+                          "endLine": 36,
+                          "endColumn": 52
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attr:max",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "step",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "5",
+                          "estreeKind": "Literal",
+                          "referencedIdentifiers": [],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1608,
+                            "endByte": 1616,
+                            "startLine": 36,
+                            "startColumn": 53,
+                            "endLine": 36,
+                            "endColumn": 61
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:step",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1608,
+                          "endByte": 1616,
+                          "startLine": 36,
+                          "startColumn": 53,
+                          "endLine": 36,
+                          "endColumn": 61
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attr:step",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      },
+                      {
+                        "type": "Attribute",
+                        "name": "bind",
+                        "valueKind": "expression",
+                        "expression": {
+                          "type": "Expression",
+                          "raw": "proteinWeight",
+                          "estreeKind": "Identifier",
+                          "referencedIdentifiers": [
+                            "proteinWeight"
+                          ],
+                          "containsJsx": false,
+                          "sourceSpan": {
+                            "startByte": 1617,
+                            "endByte": 1637,
+                            "startLine": 36,
+                            "startColumn": 62,
+                            "endLine": 36,
+                            "endColumn": 82
+                          },
+                          "completionStatus": "COMMITTED",
+                          "executionEligibility": "ELIGIBLE",
+                          "synthetic": false,
+                          "scope": {
+                            "scopeKind": "jsx_local",
+                            "scopeId": "block:ui-1",
+                            "parentScopeId": "doc"
+                          },
+                          "identity": {
+                            "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attrExpr:bind",
+                            "blockId": "block:ui-1",
+                            "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                            "localKey": null,
+                            "componentType": null,
+                            "stateDeclarationId": null
+                          },
+                          "diagnosticRefs": []
+                        },
+                        "staticTypeStatus": "STATIC_VALID",
+                        "sourceSpan": {
+                          "startByte": 1617,
+                          "endByte": 1637,
+                          "startLine": 36,
+                          "startColumn": 62,
+                          "endLine": 36,
+                          "endColumn": 82
+                        },
+                        "completionStatus": "COMMITTED",
+                        "executionEligibility": "ELIGIBLE",
+                        "synthetic": false,
+                        "scope": {
+                          "scopeKind": "jsx_local",
+                          "scopeId": "block:ui-1",
+                          "parentScopeId": "doc"
+                        },
+                        "identity": {
+                          "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1:attr:bind",
+                          "blockId": "block:ui-1",
+                          "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                          "localKey": null,
+                          "componentType": "Slider",
+                          "stateDeclarationId": null
+                        },
+                        "diagnosticRefs": []
+                      }
+                    ],
+                    "events": [],
+                    "children": [],
+                    "sourceSpan": {
+                      "startByte": 1544,
+                      "endByte": 1640,
+                      "startLine": 36,
+                      "startColumn": 7,
+                      "endLine": 36,
+                      "endColumn": 85
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "ELIGIBLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Row:0",
+                      "localKey": null,
+                      "componentType": "Slider",
+                      "stateDeclarationId": null,
+                      "stateIdentityTemplate": {
+                        "instanceId": "block:ui-1",
+                        "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Row:0/Slider:1"
+                      }
+                    },
+                    "diagnosticRefs": []
+                  }
+                ],
+                "sourceSpan": {
+                  "startByte": 1439,
+                  "endByte": 1651,
+                  "startLine": 34,
+                  "startColumn": 5,
+                  "endLine": 37,
+                  "endColumn": 11
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:2/Stack:0/Row:0",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:2/Stack:0",
+                  "localKey": null,
+                  "componentType": "Row",
+                  "stateDeclarationId": null,
+                  "stateIdentityTemplate": {
+                    "instanceId": "block:ui-1",
+                    "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Row:0"
+                  }
+                },
+                "diagnosticRefs": []
+              },
+              {
+                "type": "JSXElement",
+                "componentName": "Table",
+                "selfClosing": true,
+                "syntheticAutoClosed": false,
+                "attributes": [
+                  {
+                    "type": "Attribute",
+                    "name": "caption",
+                    "valueKind": "string",
+                    "literalValue": "4款商品实时综合评分榜",
+                    "staticTypeStatus": "STATIC_VALID",
+                    "sourceSpan": {
+                      "startByte": 1663,
+                      "endByte": 1704,
+                      "startLine": 38,
+                      "startColumn": 12,
+                      "endLine": 38,
+                      "endColumn": 33
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "NOT_APPLICABLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Table:1:attr:caption",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Table:1",
+                      "localKey": null,
+                      "componentType": "Table",
+                      "stateDeclarationId": null
+                    },
+                    "diagnosticRefs": []
+                  },
+                  {
+                    "type": "Attribute",
+                    "name": "columns",
+                    "valueKind": "expression",
+                    "expression": {
+                      "type": "Expression",
+                      "raw": "[{ key: \"rank\", label: \"排名\" }, { key: \"title\", label: \"商品\" }, { key: \"price\", label: \"价格\" }, { key: \"protein\", label: \"蛋白(整包装)\" }, { key: \"score\", label: \"综合分\" }]",
+                      "estreeKind": "ArrayExpression",
+                      "referencedIdentifiers": [],
+                      "containsJsx": false,
+                      "sourceSpan": {
+                        "startByte": 1705,
+                        "endByte": 1905,
+                        "startLine": 38,
+                        "startColumn": 34,
+                        "endLine": 38,
+                        "endColumn": 206
+                      },
+                      "completionStatus": "COMMITTED",
+                      "executionEligibility": "ELIGIBLE",
+                      "synthetic": false,
+                      "scope": {
+                        "scopeKind": "jsx_local",
+                        "scopeId": "block:ui-1",
+                        "parentScopeId": "doc"
+                      },
+                      "identity": {
+                        "nodeId": "block:ui-1/Card:2/Stack:0/Table:1:attrExpr:columns",
+                        "blockId": "block:ui-1",
+                        "parentScopePath": "block:ui-1/Card:2/Stack:0/Table:1",
+                        "localKey": null,
+                        "componentType": null,
+                        "stateDeclarationId": null
+                      },
+                      "diagnosticRefs": []
+                    },
+                    "staticTypeStatus": "STATIC_VALID",
+                    "sourceSpan": {
+                      "startByte": 1705,
+                      "endByte": 1905,
+                      "startLine": 38,
+                      "startColumn": 34,
+                      "endLine": 38,
+                      "endColumn": 206
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "ELIGIBLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Table:1:attr:columns",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Table:1",
+                      "localKey": null,
+                      "componentType": "Table",
+                      "stateDeclarationId": null
+                    },
+                    "diagnosticRefs": []
+                  },
+                  {
+                    "type": "Attribute",
+                    "name": "rows",
+                    "valueKind": "expression",
+                    "expression": {
+                      "type": "Expression",
+                      "raw": "rankedRows.value",
+                      "estreeKind": "MemberExpression",
+                      "referencedIdentifiers": [
+                        "rankedRows"
+                      ],
+                      "containsJsx": false,
+                      "sourceSpan": {
+                        "startByte": 1906,
+                        "endByte": 1929,
+                        "startLine": 38,
+                        "startColumn": 207,
+                        "endLine": 38,
+                        "endColumn": 230
+                      },
+                      "completionStatus": "COMMITTED",
+                      "executionEligibility": "ELIGIBLE",
+                      "synthetic": false,
+                      "scope": {
+                        "scopeKind": "jsx_local",
+                        "scopeId": "block:ui-1",
+                        "parentScopeId": "doc"
+                      },
+                      "identity": {
+                        "nodeId": "block:ui-1/Card:2/Stack:0/Table:1:attrExpr:rows",
+                        "blockId": "block:ui-1",
+                        "parentScopePath": "block:ui-1/Card:2/Stack:0/Table:1",
+                        "localKey": null,
+                        "componentType": null,
+                        "stateDeclarationId": null
+                      },
+                      "diagnosticRefs": []
+                    },
+                    "staticTypeStatus": "RUNTIME_VALIDATION_REQUIRED",
+                    "sourceSpan": {
+                      "startByte": 1906,
+                      "endByte": 1929,
+                      "startLine": 38,
+                      "startColumn": 207,
+                      "endLine": 38,
+                      "endColumn": 230
+                    },
+                    "completionStatus": "COMMITTED",
+                    "executionEligibility": "ELIGIBLE",
+                    "synthetic": false,
+                    "scope": {
+                      "scopeKind": "jsx_local",
+                      "scopeId": "block:ui-1",
+                      "parentScopeId": "doc"
+                    },
+                    "identity": {
+                      "nodeId": "block:ui-1/Card:2/Stack:0/Table:1:attr:rows",
+                      "blockId": "block:ui-1",
+                      "parentScopePath": "block:ui-1/Card:2/Stack:0/Table:1",
+                      "localKey": null,
+                      "componentType": "Table",
+                      "stateDeclarationId": null
+                    },
+                    "diagnosticRefs": []
+                  }
+                ],
+                "events": [],
+                "children": [],
+                "sourceSpan": {
+                  "startByte": 1656,
+                  "endByte": 1932,
+                  "startLine": 38,
+                  "startColumn": 5,
+                  "endLine": 38,
+                  "endColumn": 233
+                },
+                "completionStatus": "COMMITTED",
+                "executionEligibility": "ELIGIBLE",
+                "synthetic": false,
+                "scope": {
+                  "scopeKind": "jsx_local",
+                  "scopeId": "block:ui-1",
+                  "parentScopeId": "doc"
+                },
+                "identity": {
+                  "nodeId": "block:ui-1/Card:2/Stack:0/Table:1",
+                  "blockId": "block:ui-1",
+                  "parentScopePath": "block:ui-1/Card:2/Stack:0",
+                  "localKey": null,
+                  "componentType": "Table",
+                  "stateDeclarationId": null,
+                  "stateIdentityTemplate": {
+                    "instanceId": "block:ui-1",
+                    "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0/Table:1"
+                  }
+                },
+                "diagnosticRefs": []
+              }
+            ],
+            "sourceSpan": {
+              "startByte": 1418,
+              "endByte": 1943,
+              "startLine": 33,
+              "startColumn": 3,
+              "endLine": 39,
+              "endColumn": 11
+            },
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE",
+            "synthetic": false,
+            "scope": {
+              "scopeKind": "jsx_local",
+              "scopeId": "block:ui-1",
+              "parentScopeId": "doc"
+            },
+            "identity": {
+              "nodeId": "block:ui-1/Card:2/Stack:0",
+              "blockId": "block:ui-1",
+              "parentScopePath": "block:ui-1/Card:2",
+              "localKey": null,
+              "componentType": "Stack",
+              "stateDeclarationId": null,
+              "stateIdentityTemplate": {
+                "instanceId": "block:ui-1",
+                "stateNamespaceSuffix": "block:ui-1/Card:2/Stack:0"
+              }
+            },
+            "diagnosticRefs": []
+          }
+        ],
+        "sourceSpan": {
+          "startByte": 1373,
+          "endByte": 1951,
+          "startLine": 32,
+          "startColumn": 1,
+          "endLine": 40,
+          "endColumn": 8
+        },
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "synthetic": false,
+        "scope": {
+          "scopeKind": "jsx_local",
+          "scopeId": "block:ui-1",
+          "parentScopeId": "doc"
+        },
+        "identity": {
+          "nodeId": "block:ui-1/Card:2",
+          "blockId": "block:ui-1",
+          "parentScopePath": "block:ui-1",
+          "localKey": null,
+          "componentType": "Card",
+          "stateDeclarationId": null,
+          "stateIdentityTemplate": {
+            "instanceId": "block:ui-1",
+            "stateNamespaceSuffix": "block:ui-1/Card:2"
+          }
+        },
+        "diagnosticRefs": []
+      }
+    ],
+    "diagnostics": [],
+    "diagnosticRefs": [],
+    "resourcePrefetchPlan": []
+  }
+}
