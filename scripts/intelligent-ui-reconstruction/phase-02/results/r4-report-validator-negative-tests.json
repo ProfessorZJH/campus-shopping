@@ -1,7 +1,7 @@
 {
   "allPassed": true,
-  "totalCases": 24,
-  "passedCases": 24,
+  "totalCases": 29,
+  "passedCases": 29,
   "failedCases": 0,
   "fourExternalReviewerMutationsFixed": {
     "mutationA_deleteRawSamples": {
@@ -25,13 +25,13 @@
       "cliExitCode": 1,
       "reasons": [
         "DECLARED_ACTUAL_P50_MISMATCH(declared=36.9901,recomputed=91)",
-        "DECLARED_WALL_P50_MISMATCH(declared=22.4407,recomputed=91)",
-        "DECLARED_P95_MISMATCH(declared=26.365,recomputed=91)",
-        "DECLARED_P99_MISMATCH(declared=28.0891,recomputed=91)",
-        "DECLARED_MAX_MISMATCH(declared=28.7939,recomputed=91)",
-        "DECLARED_MIN_MISMATCH(declared=20.2349,recomputed=91)",
+        "DECLARED_WALL_P50_MISMATCH(declared=24.5262,recomputed=91)",
+        "DECLARED_P95_MISMATCH(declared=30.7844,recomputed=91)",
+        "DECLARED_P99_MISMATCH(declared=31.7637,recomputed=91)",
+        "DECLARED_MAX_MISMATCH(declared=32.1094,recomputed=91)",
+        "DECLARED_MIN_MISMATCH(declared=21.3954,recomputed=91)",
         "MISMATCHED_CHRONOLOGICAL_RAW_SAMPLE_AT_0",
-        "DECLARED_COUNT_GE_60_MISMATCH(declared=0,recomputed=35)",
+        "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=0,recomputed=35)",
         "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=91,gate=60)"
       ],
       "testPassed": true
@@ -93,13 +93,13 @@
       "cliExitCode": 1,
       "reasons": [
         "DECLARED_ACTUAL_P50_MISMATCH(declared=36.9901,recomputed=91)",
-        "DECLARED_WALL_P50_MISMATCH(declared=22.4407,recomputed=91)",
-        "DECLARED_P95_MISMATCH(declared=26.365,recomputed=91)",
-        "DECLARED_P99_MISMATCH(declared=28.0891,recomputed=91)",
-        "DECLARED_MAX_MISMATCH(declared=28.7939,recomputed=91)",
-        "DECLARED_MIN_MISMATCH(declared=20.2349,recomputed=91)",
+        "DECLARED_WALL_P50_MISMATCH(declared=24.5262,recomputed=91)",
+        "DECLARED_P95_MISMATCH(declared=30.7844,recomputed=91)",
+        "DECLARED_P99_MISMATCH(declared=31.7637,recomputed=91)",
+        "DECLARED_MAX_MISMATCH(declared=32.1094,recomputed=91)",
+        "DECLARED_MIN_MISMATCH(declared=21.3954,recomputed=91)",
         "MISMATCHED_CHRONOLOGICAL_RAW_SAMPLE_AT_0",
-        "DECLARED_COUNT_GE_60_MISMATCH(declared=0,recomputed=35)",
+        "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=0,recomputed=35)",
         "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=91,gate=60)"
       ],
       "testPassed": true
@@ -257,7 +257,7 @@
       "actualUsableAsPass": false,
       "cliExitCode": 1,
       "reasons": [
-        "DECLARED_P95_MISMATCH(declared=22.865,recomputed=26.365)"
+        "DECLARED_P95_MISMATCH(declared=27.2844,recomputed=30.7844)"
       ],
       "testPassed": true
     },
@@ -269,7 +269,7 @@
       "actualUsableAsPass": false,
       "cliExitCode": 1,
       "reasons": [
-        "DECLARED_P99_MISMATCH(declared=23.5891,recomputed=28.0891)"
+        "DECLARED_P99_MISMATCH(declared=27.2637,recomputed=31.7637)"
       ],
       "testPassed": true
     },
@@ -293,7 +293,7 @@
       "actualUsableAsPass": false,
       "cliExitCode": 1,
       "reasons": [
-        "STALE_COMPILER_SOURCE_DIGEST(report=0000000000000000000000000000000000000000000000000000000000000000,current=66ca1734cc6752ecd2b4f9acb1140a008e809e86b66a12c173d4c9f689926a50)"
+        "STALE_COMPILER_SOURCE_DIGEST(report=0000000000000000000000000000000000000000000000000000000000000000,current=4da47db5801a6fa7b5d16f0e64917ba6a7a3f67e1d13a2c64ae5bd621b8696ab)"
       ],
       "testPassed": true
     },
@@ -359,6 +359,66 @@
       "cliExitCode": 1,
       "reasons": [
         "MISSING_TIMING_INTERVAL_SPECIFICATION"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 25,
+      "id": "CASE_23_EXACT_BOUNDARY_P50_60MS_REJECTED",
+      "title": "23. P50 恰好等于 60.0ms 严格边界拒绝（必须 < 60ms）",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=60,gate=60)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 26,
+      "id": "CASE_24_MISSING_COUNT_GE_60MS",
+      "title": "24. 缺失 >=60ms 次数统计 countGe60Ms 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_OR_MISMATCHED_COUNT_GE_60(declared=undefined,recomputed=0)"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 27,
+      "id": "CASE_25_MISSING_ACTUAL_LOOPBACK_BYTES",
+      "title": "25. 缺失实际 TCP 传输字节 actualLoopbackBytes 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_ACTUAL_LOOPBACK_BYTES"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 28,
+      "id": "CASE_26_MISSING_NODE_VERSION",
+      "title": "26. 缺失 NodeVersion 拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_NODE_VERSION"
+      ],
+      "testPassed": true
+    },
+    {
+      "index": 29,
+      "id": "CASE_27_MISSING_MACHINE_CPU_MODEL",
+      "title": "27. 缺失机器 CPU 信息拒绝",
+      "expectedUsableAsPass": false,
+      "actualUsableAsPass": false,
+      "cliExitCode": 1,
+      "reasons": [
+        "MISSING_MACHINE_CPU_MODEL"
       ],
       "testPassed": true
     }

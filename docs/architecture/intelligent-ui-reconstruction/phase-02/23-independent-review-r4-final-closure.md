@@ -4,7 +4,7 @@
 - **独立审查基准 HEAD**：`89dad3856094c698dc59ba8dba645c7ec16714f1`
 - **本轮先复现后修复提交链**：
   1. `3761841ed42a1e2da335a29f51bb77318b56ef00`：在修改任何生产实现前，新增 [`benchmark_wire_ready.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/benchmark_wire_ready.mjs) 与 [`reproduce_r4_baseline.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/src/reproduce_r4_baseline.mjs)，在 `89dad385` 上真实复现并落盘 [`r4-baseline-reproduction-89dad385.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/r4-baseline-reproduction-89dad385.json)。
-  2. `b7fc18edd92c9f1e8cb70ca1d1c2c72a7ed53d76`：完成 `P1-01` Wire-ready `SerializedEnvelope` 生成与 `LoopbackServer` 零重序列化复用、`P1-02` 严格无隐式类型转换报告验收校验器、五轮独立进程性能门禁及 24 项反向测试。
+  2. `b7fc18edd92c9f1e8cb70ca1d1c2c72a7ed53d76`、`6590233ffdc28d009c5712cebb72ba9f0bf80c3c`、`46e97d009eaafdecd8854f956e94eab3a245a8cc`：完成 `P1-01` Wire-ready `SerializedEnvelope` 单遍生成与 `LoopbackServer` 零重序列化复用（含真实编译产物源码反向变异击杀）、`P1-02` 严格无隐式类型转换报告验收校验器、全五轮含真实 TCP 字节实测的独立进程性能门禁及 29 项反向测试。
 - **本轮机器可读证据文件**：
   1. [`r4-baseline-reproduction-89dad385.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/r4-baseline-reproduction-89dad385.json)
   2. [`performance-r4-five-rounds-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/performance-r4-five-rounds-report.json)
@@ -35,37 +35,37 @@
 ### 2.2 全帧序列化差分与传输层反向变异验证
 
 - **全帧差分测试**（[`r4WireReadyAndTransport.test.ts`](../../../../packages/intelligent-ui-compiler/tests/r4WireReadyAndTransport.test.ts) + [`r4-wire-ready-differential-and-transport-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/r4-wire-ready-differential-and-transport-report.json)）：覆盖全部 16 类场景（ASCII、中文、Emoji/ZWJ/组合符、单双引号、`\n`/`\r\n` 换行、反斜杠、JSON 控制符转义、`1B` 跨多字节拆包、6 类 `SourceMapping`、`BIND/UNBIND` `ResourceBindings`、瞬态与错误 `Diagnostics`、完整 `ProgramDelta`、正常 `EOF`、异常/超限错误结束、空心跳/合并空增量、多块流式输出）以及 12 组复杂示例 × 5 种分片（`60` 条完整流），逐帧校验共 **`38,658` 个补丁帧（`109,858,613` UTF-8 字节）**：`JSON.parse(serializedEnvelope.json)` 与 `JSON.parse(JSON.stringify(delta.envelope))` `100%` 深度相等且字符串逐字一致，`Buffer.byteLength(serializedEnvelope.json, 'utf8') === serializedEnvelope.utf8Bytes` `100%` 成立。
-- **LoopbackServer 零重序列化与反向变异击杀**：在真实 TCP/HTTP/SSE 流式编译与有状态会话全过程中拦截监控 `JSON.stringify`，确认对 `BlockPatchEnvelope` 的调用次数为 **`0`**；对 `envelope` 注入抛错 `toJSON` 陷阱时生产传输层 `0` 异常通过，而退回 `JSON.stringify(envelope)` 的反向变异被 `toJSON` 陷阱与调用监控双重确定性击杀（`reverseMutationFallbackToStringifyKilled = true`）。
+- **LoopbackServer 零重序列化与真实编译源码反向变异击杀**：在真实 TCP/HTTP/SSE 流式编译与有状态会话全过程中拦截监控 `JSON.stringify`，确认对 `BlockPatchEnvelope` 的调用次数为 **`0`**；同时建立双层反向变异验证：（1）对 `envelope` 注入抛错 `toJSON` 陷阱时生产传输层 `0` 异常通过；（2）在 `P1-01C` 与 [`run_r4_review_verification.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/src/run_r4_review_verification.mjs) 中将真实编译产物 `dist/src/server/loopbackServer.js` 的传输帧退回 `JSON.stringify(envelope)` 并启动真实 HTTP/SSE 服务回放，测试确定性失败拦截（`reverseMutationFallbackToStringifyKilled = true`，`realCompiledLoopbackServerMutationKilled = true`）。
 
 ---
 
 ## 3. 五轮连续独立 Node 进程正式性能门禁（`WIRE_READY_COMPILE` & `CORE_COMPILE`）
 
-按 Section 4 冻结参数（`scaleBytes = 262144`、`cardCount = 350`、`chunkBytes = 1024`、`chunkCount = 256`、`warmup = 10`、`runs = 35`、`seed = 0`、`threshold = 60ms`、输入摘要 `sha256:9b831cade0ca90aae2a7b3c21f7547e695463b1f682823408a76ef12dfa711c7`），通过 [`run_r4_five_round_gate.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/run_r4_five_round_gate.mjs) 连续启动 **5 个独立 Node 子进程**测量 `WIRE_READY_COMPILE` 与 **5 个独立 Node 子进程**测量 `CORE_COMPILE`（零挑轮、全部保留，完整 350 个原始样本载于 [`performance-r4-five-rounds-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/performance-r4-five-rounds-report.json)）：
+按 Section 4 冻结参数（`scaleBytes = 262144`、`cardCount = 350`、`chunkBytes = 1024`、`chunkCount = 256`、`warmup = 10`、`runs = 35`、`seed = 0`、`threshold = 60ms`、输入摘要 `sha256:9b831cade0ca90aae2a7b3c21f7547e695463b1f682823408a76ef12dfa711c7`），通过 [`run_r4_five_round_gate.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/run_r4_five_round_gate.mjs) 连续启动 **5 个独立 Node 子进程**测量 `WIRE_READY_COMPILE` 与 **5 个独立 Node 子进程**测量 `CORE_COMPILE`（每轮均执行真实 TCP/HTTP/SSE 回环字节计量并通过严格校验器，零挑轮、全部保留，完整 350 个原始样本载于 [`performance-r4-five-rounds-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/performance-r4-five-rounds-report.json)）：
 
 - **两指标生产路径关系如实说明**：`CORE_COMPILE` 与 `WIRE_READY_COMPILE` 运行**完全相同的单一生产 `CompilerSession` 代码路径**（未引入任何生产不需要的模式开关）。`WIRE_READY_COMPILE` 在计时区间内额外逐帧读取 `delta.serializedEnvelope.json` 并调用 `Buffer.byteLength(json, 'utf8') === utf8Bytes` 强制完成底层连续字符串物化与 UTF-8 字节核验（不再重复执行 `JSON.stringify`）。
-- **测试环境**：`Node.js v22.16.0`（`V8 12.4.254.21-node.26`），`13th Gen Intel(R) Core(TM) i5-13500HX`，Windows 11 `win32 10.0.22631 x64`，`compilerSourceSha256 = 66ca1734cc6752ecd2b4f9acb1140a008e809e86b66a12c173d4c9f689926a50`，`benchmarkSourceSha256 = ff6e2c33901c9a13c27073a85e63b6eedac6cacb484413153b74d14bd694a083`。
+- **测试环境与跨版本边界说明**：`Node.js v22.16.0`（`V8 12.4.254.21-node.26`），`13th Gen Intel(R) Core(TM) i5-13500HX`，Windows 11 `win32 10.0.22631 x64`，`compilerSourceSha256 = 4da47db5801a6fa7b5d16f0e64917ba6a7a3f67e1d13a2c64ae5bd621b8696ab`，`benchmarkSourceSha256 = 48bcdb2a863a88f329a30c5accb21e8e3bfac7f47f8ca366fbf5c95d4423a7e9`（本机仅安装 `Node.js v22.16.0`，未伪造 Linux / `Node.js v24.24.0` 数据）。
 
 | 测量范围 (`measurementScope`) | 轮次 / 汇总 | `runId` | `P50` | `P95` | `P99` | `max` | `>=60ms` 次数 | 完整 JSON 字节 | 实测 TCP 字节 | 严格校验器 |
 | :--- | :---: | :--- | ---: | ---: | ---: | ---: | :---: | ---: | ---: | :---: |
-| **`WIRE_READY_COMPILE`** | 第 1 轮 | `...67f85c43` | **`23.2023 ms`** | `25.7544 ms` | `28.6217 ms` | `29.8829 ms` | `0 / 35` | `3,377,402 B` | `3,402,678 B` | `PASS` |
-| **`WIRE_READY_COMPILE`** | 第 2 轮 | `...f279a132` | **`22.9364 ms`** | `27.5377 ms` | `28.2255 ms` | `28.2958 ms` | `0 / 35` | `3,377,405 B` | — | `PASS` |
-| **`WIRE_READY_COMPILE`** | 第 3 轮 | `...121f4abb` | **`22.9283 ms`** | `27.6530 ms` | `32.7638 ms` | `35.3768 ms` | `0 / 35` | `3,377,404 B` | — | `PASS` |
-| **`WIRE_READY_COMPILE`** | 第 4 轮 | `...dace6ba4` | **`23.0123 ms`** | `28.3070 ms` | `29.3008 ms` | `29.6987 ms` | `0 / 35` | `3,377,402 B` | — | `PASS` |
-| **`WIRE_READY_COMPILE`** | 第 5 轮 | `...76d8b136` | **`23.4632 ms`** | `28.1927 ms` | `29.4672 ms` | `29.8081 ms` | `0 / 35` | `3,377,399 B` | — | `PASS` |
-| **`WIRE_READY_COMPILE`** | **5 轮 `175` 样本总体** | — | **`23.0937 ms`** | **`27.9777 ms`** | **`29.8275 ms`** | **`35.3768 ms`** | **`0 / 175`** | `3,377,402 B` | `3,402,678 B` | **`5 / 5 PASS`** |
-| **`CORE_COMPILE`** | 第 1~5 轮 `P50` | `5` 独立进程 | `21.3537` / `20.9671` / `20.6433` / `20.7756` / `20.6466 ms` | — | — | `28.7519 ms` | `0 / 175` | `3,377,402 B` | `3,402,678 B` | `5 / 5 PASS` |
-| **`CORE_COMPILE`** | **5 轮 `175` 样本总体** | — | **`20.8218 ms`** | **`24.9075 ms`** | **`27.9460 ms`** | **`28.7519 ms`** | **`0 / 175`** | `3,377,402 B` | `3,402,678 B` | **`5 / 5 PASS`** |
+| **`WIRE_READY_COMPILE`** | 第 1 轮 | `...38ea6669` | **`24.1347 ms`** | `27.7658 ms` | `32.5842 ms` | `34.6906 ms` | `0 / 35` | `3,377,402 B` | `3,402,693 B` | `PASS` |
+| **`WIRE_READY_COMPILE`** | 第 2 轮 | `...11690674` | **`24.3120 ms`** | `27.3144 ms` | `30.7339 ms` | `32.4650 ms` | `0 / 35` | `3,377,402 B` | `3,402,700 B` | `PASS` |
+| **`WIRE_READY_COMPILE`** | 第 3 轮 | `...b9df215d` | **`24.0895 ms`** | `28.0125 ms` | `31.0246 ms` | `32.5670 ms` | `0 / 35` | `3,377,399 B` | `3,402,681 B` | `PASS` |
+| **`WIRE_READY_COMPILE`** | 第 4 轮 | `...6b5e9f9d` | **`24.5256 ms`** | `27.5108 ms` | `29.2397 ms` | `29.8420 ms` | `0 / 35` | `3,377,402 B` | `3,402,665 B` | `PASS` |
+| **`WIRE_READY_COMPILE`** | 第 5 轮 | `...0332d7a6` | **`24.7233 ms`** | `27.2227 ms` | `28.8746 ms` | `29.2148 ms` | `0 / 35` | `3,377,396 B` | `3,402,677 B` | `PASS` |
+| **`WIRE_READY_COMPILE`** | **5 轮 `175` 样本总体** | — | **`24.3881 ms`** | **`28.0125 ms`** | **`32.4915 ms`** | **`34.6906 ms`** | **`0 / 175`** | `3,377,402 B` | `3,402,693 B` | **`5 / 5 PASS`** |
+| **`CORE_COMPILE`** | 第 1~5 轮 `P50` | `5` 独立进程 | `21.9614` / `21.6860` / `22.2257` / `20.6080` / `20.8822 ms` | — | — | `30.6692 ms` | `0 / 175` | `3,377,402 B` | `3,402,680 B` | `5 / 5 PASS` |
+| **`CORE_COMPILE`** | **5 轮 `175` 样本总体** | — | **`21.5935 ms`** | **`25.9454 ms`** | **`30.3917 ms`** | **`30.6692 ms`** | **`0 / 175`** | `3,377,402 B` | `3,402,680 B` | **`5 / 5 PASS`** |
 
-此外，永久保留的 [`benchmark_wire_ready.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/benchmark_wire_ready.mjs) 三口径同批对照（[`wire-ready-benchmark-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/wire-ready-benchmark-report.json)）实测：`CORE_COMPILE p50 = 20.1980 ms`、**`WIRE_READY_COMPILE p50 = 22.4221 ms`**、历史双序列化参考 `R3_COMPAT_STRINGIFY p50 = 30.5529 ms`（消除二次 `JSON.stringify` 直接省去 `~8.13 ms / -26.6%` 总耗时）。
+此外，永久保留的 [`benchmark_wire_ready.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/benchmark_wire_ready.mjs) 三口径同批对照（[`wire-ready-benchmark-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/wire-ready-benchmark-report.json)）实测：`CORE_COMPILE p50 = 20.6787 ms`、**`WIRE_READY_COMPILE p50 = 21.9530 ms`**、历史双序列化参考 `R3_COMPAT_STRINGIFY p50 = 30.9272 ms`（消除二次 `JSON.stringify` 削除了 **`87.57%`** 的外部重序列化附加开销，总耗时缩短 `-8.97 ms / -29.02%`）。
 
 ---
 
-## 4. `P1-02` 严格报告验收校验器与 24 项强制反向测试逐项结果
+## 4. `P1-02` 严格报告验收校验器与 29 项强制反向测试逐项结果
 
-[`benchmark_phase02_gate.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs) 中的 `validatePerformanceReportFreshness` 已彻底重写：全程禁止隐式类型转换，严格校验 `reportKind === 'OFFICIAL_GATE_REPORT'`、`measurementScope === 'WIRE_READY_COMPILE'`、`wireReadyProof`、8 项冻结参数严格 `===`、`inputDigest`、`compilerSourceSha256`、`benchmarkSourceSha256`、`nodeVersion`、`v8Version`、`machine.cpuModel`、`rawSamples`（长度 `35`，每项 `typeof === 'number' && Number.isFinite && >= 0`），并从 `rawSamples` 独立重算 `P50 / P95 / P99 / min / max`（容差 `1e-3 ms`）且要求重算 `P50 < 60`。
+[`benchmark_phase02_gate.mjs`](../../../../scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs) 中的 `validatePerformanceReportFreshness` 已彻底重写：全程禁止隐式类型转换，严格校验 `reportKind === 'OFFICIAL_GATE_REPORT'`、`measurementScope === 'WIRE_READY_COMPILE'`、`wireReadyProof`、8 项冻结参数严格 `===`、`inputDigest`、`compilerSourceSha256`、`benchmarkSourceSha256`、`nodeVersion`、`v8Version`、`machine.{cpuModel,osPlatform,osRelease,osArch}`、`countGe60Ms`、`operationalMetrics.actualLoopbackBytes`（`httpBodyReceivedBytes === corePatchJsonBytes + sseFramingOverheadBytes` 且 `clientTcpSocketBytesRead > httpBodyReceivedBytes`）、`rawSamples`（长度 `35`，每项 `typeof === 'number' && Number.isFinite && >= 0`），并从 `rawSamples` 独立重算 `P50 / P95 / P99 / min / max`（容差 `1e-3 ms`）且要求重算 `P50 < 60`。
 
-使用真实校验器与真实 CLI 子进程 `--check-report` 执行的全部 **24 / 24** 项测试结果（载于 [`r4-report-validator-negative-tests.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/r4-report-validator-negative-tests.json)）：
+使用真实校验器与真实 CLI 子进程 `--check-report` 执行的全部 **29 / 29** 项测试结果（载于 [`r4-report-validator-negative-tests.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/r4-report-validator-negative-tests.json)）：
 
 | # | 测试项 | 期望 `usableAsPass` | 实测 `usableAsPass` | CLI 退出码 | 真实校验器判定原因码 | 结果 |
 | :---: | :--- | :---: | :---: | :---: | :--- | :---: |
@@ -93,18 +93,23 @@
 | 21 | `DIAGNOSTIC_REPORT` 诊断报告拒绝 | `false` | `false` | `1` | `NON_OFFICIAL_REPORT_KIND` | **PASS** |
 | 22A | 缺失正式测量范围 `measurementScope` | `false` | `false` | `1` | `MISSING_OR_INVALID_MEASUREMENT_SCOPE(undefined)` | **PASS** |
 | 22B | 缺失正式计时范围说明 `timingIntervalSpecification` | `false` | `false` | `1` | `MISSING_TIMING_INTERVAL_SPECIFICATION` | **PASS** |
+| 23 | `P50` 恰好等于 `60.0ms` 严格边界拒绝（必须 `< 60ms`） | `false` | `false` | `1` | `RECOMPUTED_P50_EXCEEDS_FROZEN_GATE(recomputedP50=60,gate=60)` | **PASS** |
+| 24 | 缺失 `>=60ms` 次数统计 `countGe60Ms` | `false` | `false` | `1` | `MISSING_OR_MISMATCHED_COUNT_GE_60(declared=undefined,recomputed=0)` | **PASS** |
+| 25 | 缺失实际 TCP 传输字节 `actualLoopbackBytes` | `false` | `false` | `1` | `MISSING_ACTUAL_LOOPBACK_BYTES` | **PASS** |
+| 26 | 缺失 `nodeVersion` | `false` | `false` | `1` | `MISSING_NODE_VERSION` | **PASS** |
+| 27 | 缺失机器 CPU 信息 `machine.cpuModel` | `false` | `false` | `1` | `MISSING_MACHINE_CPU_MODEL` | **PASS** |
 
 ---
 
 ## 5. 全量历史功能回归与外部复现命令
 
-- `python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py`：**`14 / 14` 步全部通过**（`23/23` Node 单测、`95,319/95,319` 前缀、`60/60` + `630/630` 清单回放、`SourceMapping` 确定性、`ResourceBinding` 增量绑定、`iui-runtime-abi/1.0`、`22+45+16` 变异测试、UTF-8/SSE 拆包、长文本 `1.9999x` 线性度、100 会话隔离、嵌套 JSX、符号卫生、Phase 01 冻结资产 `0` 改动、正式商城业务代码 `0` 改动）。
+- `python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py`：**`14 / 14` 步全部通过**（`24/24` Node 单测含真实编译产物源码反向变异击杀、`95,319/95,319` 前缀、`60/60` + `630/630` 清单回放、`SourceMapping` 确定性、`ResourceBinding` 增量绑定、`iui-runtime-abi/1.0`、`22+45+16` 变异测试、UTF-8/SSE 拆包、长文本 `1.9999x` 线性度、100 会话隔离、嵌套 JSX、符号卫生、Phase 01 冻结资产 `0` 改动、正式商城业务代码 `0` 改动）。
 
 ```powershell
-# 1. 构建并运行 23 项 Node 单元测试（含 R4 Wire-ready 与传输层零重序列化单测）
+# 1. 构建并运行 24 项 Node 单元测试（含 R4 Wire-ready、零重序列化与真实编译产物反向变异单测）
 npm --prefix packages/intelligent-ui-compiler test
 
-# 2. 连续五轮独立进程正式性能门禁（WIRE_READY_COMPILE + CORE_COMPILE）
+# 2. 连续五轮独立进程正式性能门禁（WIRE_READY_COMPILE + CORE_COMPILE，每轮均实测 TCP 字节）
 node scripts/intelligent-ui-reconstruction/phase-02/run_r4_five_round_gate.mjs
 
 # 3. 单轮独立正式门禁（默认 WIRE_READY_COMPILE；可传 --scope=CORE_COMPILE）与严格报告校验
@@ -114,7 +119,7 @@ node scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs -
 # 4. Wire-ready / Core / R3 双序列化兼容参考三口径对照基准
 node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/benchmark_wire_ready.mjs --scope=ALL
 
-# 5. R4 38,658 帧序列化差分 + 24 项严格报告校验器反向测试 + 14 步全量回归
+# 5. R4 38,658 帧序列化差分 + 29 项严格报告校验器反向测试 + 14 步全量回归
 node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/src/run_r4_review_verification.mjs
 python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 ```

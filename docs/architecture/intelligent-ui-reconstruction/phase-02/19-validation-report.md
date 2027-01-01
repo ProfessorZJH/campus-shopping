@@ -35,8 +35,8 @@ python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 | `run_mutation_tests` | `npm run run_mutation_tests` | **PASS** (`22/22` Phase 02 + `45/45` Phase 01) |
 | `run_r1_review_verification` | `npm run run_r1_review_verification` | **PASS** (R1 6 份专项 JSON 报告 + `26/26` 回归测试，见 [`20-independent-review-r1-response.md`](20-independent-review-r1-response.md)) |
 | `run_r2_review_verification` | `npm run run_r2_review_verification` | **PASS** (R2 5 份专项 JSON 报告 + `10/10` 流中快照 + `16/16` 语义/ABI 变异测试，见 [`21-independent-review-r2-response.md`](21-independent-review-r2-response.md)) |
-| `benchmark_phase02_gate` | `node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs` | **PASS** (R3/R4 正式 `WIRE_READY_COMPILE` 主基准 `256KiB p50 = 22.5114ms < 60ms` + 五轮独立进程总体 `p50 = 23.0937ms` + 严格报告校验器 `24/24` 反向测试，见 [`22-independent-review-r3-performance-closure.md`](22-independent-review-r3-performance-closure.md) 与 [`23-independent-review-r4-final-closure.md`](23-independent-review-r4-final-closure.md)) |
-| `run_r4_review_verification` | `npm run run_r4_review_verification` | **PASS** (`38,658` 帧 Wire-ready JSON/UTF-8 差分 + `LoopbackServer` 零重序列化 + 反向变异击杀 + `24/24` 严格报告校验与 CLI 退出码测试) |
+| `benchmark_phase02_gate` | `node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/benchmark_phase02_gate.mjs` | **PASS** (R3/R4 正式 `WIRE_READY_COMPILE` 主基准 `256KiB p50 = 24.7233ms < 60ms` + 五轮独立进程总体 `p50 = 24.3881ms` + 严格报告校验器 `29/29` 反向测试，见 [`22-independent-review-r3-performance-closure.md`](22-independent-review-r3-performance-closure.md) 与 [`23-independent-review-r4-final-closure.md`](23-independent-review-r4-final-closure.md)) |
+| `run_r4_review_verification` | `npm run run_r4_review_verification` | **PASS** (`38,658` 帧 Wire-ready JSON/UTF-8 差分 + `LoopbackServer` 零重序列化 + 真实编译产物反向变异击杀 + `29/29` 严格报告校验与 CLI 退出码测试) |
 
 ## 3. Section 29 最终验收硬门槛逐项核对（37 / 37 全部满足）
 
@@ -65,7 +65,7 @@ python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 - [x] 原 Phase 01 所有冻结测试在隔离临时目录继续 100% 通过，冻结资产 SHA-256 零变动。
 - [x] 五种分片（`whole` / `single_byte` / `utf8_char` / `seeded_random` / `syntax_boundary_cut`）最终语义一致。
 - [x] 已测量 `1KiB` 到 `256KiB` 九类负载与八种分片复杂度。
-- [x] 已验证 `256KiB < 60ms` 冻结主门槛（R4 五轮独立进程 `WIRE_READY_COMPILE` 总体 `p50 = 23.0937 ms`、`CORE_COMPILE` 总体 `p50 = 20.8218 ms`，单轮正式门禁 `p50 = 22.5114 ms`，R1 正式门禁 `p50 = 22.0401 ms`）。
+- [x] 已验证 `256KiB < 60ms` 冻结主门槛（R4 五轮独立进程 `WIRE_READY_COMPILE` 总体 `p50 = 24.3881 ms`、`CORE_COMPILE` 总体 `p50 = 21.5935 ms`，单轮正式门禁 `p50 = 24.7233 ms`，R1 正式门禁 `p50 = 22.4942 ms`）。
 - [x] 已提供完整实际性能统计与原始样本数组。
 - [x] 已完成真实本地 HTTP/SSE/TCP 回环多层字节验证。
 - [x] 已完成 100 会话并发隔离和 120 轮资源释放测试。

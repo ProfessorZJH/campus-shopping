@@ -1610,7 +1610,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.1276,
+              "relMs": 0.1754,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/js:0",
@@ -1668,13 +1668,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:b023a9a3094354ed",
+      "envelopeHash": "fnv1a64:b59a153cdaa77466",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0036
+        "patchComputeMs": 0.0035
       }
     },
     {
@@ -1786,7 +1786,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0019
+        "patchComputeMs": 0.0015
       }
     },
     {
@@ -1829,7 +1829,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 9.5524,
+              "relMs": 9.727,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1863,13 +1863,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:9cc5514b6f84e699",
+      "envelopeHash": "fnv1a64:34e59bb7f646be2c",
       "metricsReference": {
         "sequence": 20,
         "inputBytesTotal": 1198,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0018
+        "patchComputeMs": 0.0017
       }
     }
   ],

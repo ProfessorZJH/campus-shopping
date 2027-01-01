@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T14:16:26.823Z",
+  "generatedAt": "2027-01-01T15:46:04.934Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "b7fc18edd92c9f1e8cb70ca1d1c2c72a7ed53d76",
+  "gitHeadSha": "46e97d009eaafdecd8854f956e94eab3a245a8cc",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "66ca1734cc6752ecd2b4f9acb1140a008e809e86b66a12c173d4c9f689926a50",
+  "compilerSourceSha256": "4da47db5801a6fa7b5d16f0e64917ba6a7a3f67e1d13a2c64ae5bd621b8696ab",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -32,10 +32,10 @@
       "workloadLabel": "Standard_256KiB_350Cards_UnclosedStack_1KiBChunks",
       "sourceInputBytes": 262144,
       "envelopeCount": 257,
-      "corePatchJsonBytes": 3449075,
+      "corePatchJsonBytes": 3449079,
       "sseFramingOverheadBytes": 7461,
-      "httpBodyReceivedBytes": 3475293,
-      "clientTcpSocketBytesRead": 3480216,
+      "httpBodyReceivedBytes": 3475297,
+      "clientTcpSocketBytesRead": 3480217,
       "patchJsonToInputRatio": 13.1572,
       "tcpWireToInputRatio": 13.276,
       "categoriesBytes": {
@@ -49,17 +49,17 @@
         "dependenciesAndRuntimeValidationsBytes": 1028,
         "resourcePrefetchDeltaBytes": 514,
         "protocolCommonHeaderBytes": 176233,
-        "integrityHashAndMetricsRefBytes": 43021,
-        "jsonFieldNamesAndStructuralSyntaxBytes": 573886,
+        "integrityHashAndMetricsRefBytes": 43026,
+        "jsonFieldNamesAndStructuralSyntaxBytes": 573885,
         "sseFramingOverheadBytes": 7461
       },
       "classificationSummaryBytes": {
         "necessaryBusinessAndProgramOutputBytes": 991748,
         "repeatedHistoricalBusinessDataBytes": 0,
         "repeatedHistoricalSourceCodeBytes": 0,
-        "compressibleStructuralMetadataBytes": 2238073,
+        "compressibleStructuralMetadataBytes": 2238072,
         "withinIdentityRepeatedParentPathPrefixBytes": 101367,
-        "fixedProtocolAndFramingOverheadBytes": 226715
+        "fixedProtocolAndFramingOverheadBytes": 226720
       },
       "sevenPointHistoricalRetransmissionAudit": {
         "duplicateProgramFragmentEmissions": 0,
@@ -70,7 +70,7 @@
         "appendTextOpCount": 237,
         "totalStreamedTextUtf8Bytes": 244140,
         "emptyPatchCount": 0,
-        "terminalEofFrameBytes": 1848,
+        "terminalEofFrameBytes": 1847,
         "terminalFrameResentHistoricalNodes": 0,
         "terminalFrameResentHistoricalFragments": 0
       }
@@ -79,10 +79,10 @@
       "workloadLabel": "SingleContinuous_256KiB_StackText_1KiBChunks",
       "sourceInputBytes": 262144,
       "envelopeCount": 257,
-      "corePatchJsonBytes": 944458,
+      "corePatchJsonBytes": 944451,
       "sseFramingOverheadBytes": 7461,
-      "httpBodyReceivedBytes": 967156,
-      "clientTcpSocketBytesRead": 971778,
+      "httpBodyReceivedBytes": 967157,
+      "clientTcpSocketBytesRead": 971777,
       "patchJsonToInputRatio": 3.6028,
       "tcpWireToInputRatio": 3.707,
       "categoriesBytes": {
@@ -96,7 +96,7 @@
         "dependenciesAndRuntimeValidationsBytes": 1028,
         "resourcePrefetchDeltaBytes": 514,
         "protocolCommonHeaderBytes": 168523,
-        "integrityHashAndMetricsRefBytes": 42958,
+        "integrityHashAndMetricsRefBytes": 42951,
         "jsonFieldNamesAndStructuralSyntaxBytes": 199030,
         "sseFramingOverheadBytes": 7461
       },
@@ -106,7 +106,7 @@
         "repeatedHistoricalSourceCodeBytes": 0,
         "compressibleStructuralMetadataBytes": 464153,
         "withinIdentityRepeatedParentPathPrefixBytes": 114,
-        "fixedProtocolAndFramingOverheadBytes": 218942
+        "fixedProtocolAndFramingOverheadBytes": 218935
       },
       "sevenPointHistoricalRetransmissionAudit": {
         "duplicateProgramFragmentEmissions": 0,
@@ -117,7 +117,7 @@
         "appendTextOpCount": 255,
         "totalStreamedTextUtf8Bytes": 262116,
         "emptyPatchCount": 0,
-        "terminalEofFrameBytes": 1817,
+        "terminalEofFrameBytes": 1818,
         "terminalFrameResentHistoricalNodes": 0,
         "terminalFrameResentHistoricalFragments": 0
       }
@@ -126,12 +126,12 @@
       "workloadLabel": "InteractiveToolPlusLongProse_256KiB_1KiBChunks",
       "sourceInputBytes": 262144,
       "envelopeCount": 257,
-      "corePatchJsonBytes": 956006,
+      "corePatchJsonBytes": 956013,
       "sseFramingOverheadBytes": 7461,
-      "httpBodyReceivedBytes": 979069,
-      "clientTcpSocketBytesRead": 983731,
+      "httpBodyReceivedBytes": 979075,
+      "clientTcpSocketBytesRead": 983737,
       "patchJsonToInputRatio": 3.6469,
-      "tcpWireToInputRatio": 3.7526,
+      "tcpWireToInputRatio": 3.7527,
       "categoriesBytes": {
         "nodeTextAndSourceEffectiveContentBytes": 262462,
         "componentAttributesNetBytes": 2087,
@@ -143,7 +143,7 @@
         "dependenciesAndRuntimeValidationsBytes": 1452,
         "resourcePrefetchDeltaBytes": 514,
         "protocolCommonHeaderBytes": 171607,
-        "integrityHashAndMetricsRefBytes": 42920,
+        "integrityHashAndMetricsRefBytes": 42927,
         "jsonFieldNamesAndStructuralSyntaxBytes": 296714,
         "sseFramingOverheadBytes": 7461
       },
@@ -153,7 +153,7 @@
         "repeatedHistoricalSourceCodeBytes": 0,
         "compressibleStructuralMetadataBytes": 462515,
         "withinIdentityRepeatedParentPathPrefixBytes": 1476,
-        "fixedProtocolAndFramingOverheadBytes": 221988
+        "fixedProtocolAndFramingOverheadBytes": 221995
       },
       "sevenPointHistoricalRetransmissionAudit": {
         "duplicateProgramFragmentEmissions": 0,

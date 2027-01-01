@@ -927,7 +927,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0873,
+              "relMs": 0.078,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -935,7 +935,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0873,
+              "relMs": 0.078,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -943,7 +943,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0873,
+              "relMs": 0.078,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -1001,7 +1001,7 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:242813df5ccf9146",
+      "envelopeHash": "fnv1a64:72000bded32aec0d",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
@@ -1161,7 +1161,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0019
+        "patchComputeMs": 0.0018
       }
     },
     {
@@ -1204,7 +1204,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 8.9209,
+              "relMs": 7.7269,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1238,13 +1238,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:86b0613e48c27f94",
+      "envelopeHash": "fnv1a64:7fe58177711fae19",
       "metricsReference": {
         "sequence": 36,
         "inputBytesTotal": 2237,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0015
+        "patchComputeMs": 0.0014
       }
     }
   ],

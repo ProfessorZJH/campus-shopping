@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T14:16:21.742Z",
+  "generatedAt": "2027-01-01T15:45:59.825Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "b7fc18edd92c9f1e8cb70ca1d1c2c72a7ed53d76",
+  "gitHeadSha": "46e97d009eaafdecd8854f956e94eab3a245a8cc",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "66ca1734cc6752ecd2b4f9acb1140a008e809e86b66a12c173d4c9f689926a50",
+  "compilerSourceSha256": "4da47db5801a6fa7b5d16f0e64917ba6a7a3f67e1d13a2c64ae5bd621b8696ab",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -41,7 +41,7 @@
     {
       "id": "OUT-FRAG-01",
       "name": "Every single byte delivered individually (1B)",
-      "fragmentCount": 66104,
+      "fragmentCount": 66109,
       "envelopeCount": 12,
       "summarySeen": true,
       "zeroReplacementChar": true,
@@ -153,7 +153,7 @@
     {
       "id": "OUT-FRAG-09",
       "name": "SSE stream split into 3-byte micro-packets",
-      "fragmentCount": 22035,
+      "fragmentCount": 22037,
       "envelopeCount": 12,
       "summarySeen": true,
       "zeroReplacementChar": true,
@@ -293,7 +293,7 @@
       },
       {
         "seed": 18,
-        "fragmentCount": 2535,
+        "fragmentCount": 2536,
         "envelopeCount": 12,
         "passed": true
       },
@@ -311,7 +311,7 @@
       },
       {
         "seed": 21,
-        "fragmentCount": 2510,
+        "fragmentCount": 2511,
         "envelopeCount": 12,
         "passed": true
       },
@@ -323,7 +323,7 @@
       },
       {
         "seed": 23,
-        "fragmentCount": 2598,
+        "fragmentCount": 2599,
         "envelopeCount": 12,
         "passed": true
       },
@@ -389,7 +389,7 @@
       },
       {
         "seed": 34,
-        "fragmentCount": 2504,
+        "fragmentCount": 2505,
         "envelopeCount": 12,
         "passed": true
       },
@@ -401,7 +401,7 @@
       },
       {
         "seed": 36,
-        "fragmentCount": 2521,
+        "fragmentCount": 2522,
         "envelopeCount": 12,
         "passed": true
       },
@@ -437,7 +437,7 @@
       },
       {
         "seed": 42,
-        "fragmentCount": 2528,
+        "fragmentCount": 2529,
         "envelopeCount": 12,
         "passed": true
       },
@@ -485,7 +485,7 @@
       },
       {
         "seed": 50,
-        "fragmentCount": 2568,
+        "fragmentCount": 2569,
         "envelopeCount": 12,
         "passed": true
       },
@@ -539,7 +539,7 @@
       },
       {
         "seed": 59,
-        "fragmentCount": 2556,
+        "fragmentCount": 2557,
         "envelopeCount": 12,
         "passed": true
       },
@@ -563,7 +563,7 @@
       },
       {
         "seed": 63,
-        "fragmentCount": 2669,
+        "fragmentCount": 2670,
         "envelopeCount": 12,
         "passed": true
       },
@@ -599,7 +599,7 @@
       },
       {
         "seed": 69,
-        "fragmentCount": 2550,
+        "fragmentCount": 2551,
         "envelopeCount": 12,
         "passed": true
       },
@@ -641,7 +641,7 @@
       },
       {
         "seed": 76,
-        "fragmentCount": 2622,
+        "fragmentCount": 2623,
         "envelopeCount": 12,
         "passed": true
       },
@@ -719,7 +719,7 @@
       },
       {
         "seed": 89,
-        "fragmentCount": 2532,
+        "fragmentCount": 2533,
         "envelopeCount": 12,
         "passed": true
       },
@@ -749,7 +749,7 @@
       },
       {
         "seed": 94,
-        "fragmentCount": 2696,
+        "fragmentCount": 2697,
         "envelopeCount": 12,
         "passed": true
       },
@@ -761,7 +761,7 @@
       },
       {
         "seed": 96,
-        "fragmentCount": 2445,
+        "fragmentCount": 2446,
         "envelopeCount": 12,
         "passed": true
       },
@@ -795,35 +795,35 @@
     {
       "seed": 101,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63591,
+      "clientTcpSocketBytesRead": 63593,
       "astMatchesServer": true,
       "passed": true
     },
     {
       "seed": 102,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63593,
+      "clientTcpSocketBytesRead": 63589,
       "astMatchesServer": true,
       "passed": true
     },
     {
       "seed": 103,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63594,
+      "clientTcpSocketBytesRead": 63592,
       "astMatchesServer": true,
       "passed": true
     },
     {
       "seed": 104,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63593,
+      "clientTcpSocketBytesRead": 63592,
       "astMatchesServer": true,
       "passed": true
     },
     {
       "seed": 105,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63591,
+      "clientTcpSocketBytesRead": 63590,
       "astMatchesServer": true,
       "passed": true
     }
