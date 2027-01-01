@@ -9,7 +9,7 @@
     "languageVersion": "1.0.0",
     "sessionId": "sess_handover_05",
     "messageId": "msg_handover_05",
-    "conversationId": "conv_sess_handover_05",
+    "conversationId": "conv_msg_handover_05",
     "tenantId": null,
     "revision": 20,
     "documentScopeSymbols": [
@@ -349,10 +349,10 @@
         "blockId": "doc",
         "stateIdentity": {
           "tenantId": null,
-          "conversationId": "conv_sess_handover_05",
+          "conversationId": "conv_msg_handover_05",
           "messageId": "msg_handover_05",
           "instanceId": "doc",
-          "stateNamespace": "conv_sess_handover_05::msg_handover_05::doc"
+          "stateNamespace": "conv_msg_handover_05::msg_handover_05::doc"
         },
         "initializerKind": "literal",
         "initializerCode": "200",
@@ -376,10 +376,10 @@
         "blockId": "doc",
         "stateIdentity": {
           "tenantId": null,
-          "conversationId": "conv_sess_handover_05",
+          "conversationId": "conv_msg_handover_05",
           "messageId": "msg_handover_05",
           "instanceId": "doc",
-          "stateNamespace": "conv_sess_handover_05::msg_handover_05::doc"
+          "stateNamespace": "conv_msg_handover_05::msg_handover_05::doc"
         },
         "initializerKind": "literal",
         "initializerCode": "68",
@@ -671,30 +671,6 @@
         }
       },
       {
-        "nodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:0/Text:0",
-        "blockId": "block:ui-1",
-        "scopeId": "block:ui-1",
-        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:0",
-        "ordinalIndex": 0,
-        "instructionKind": "text",
-        "componentType": null,
-        "localKey": null,
-        "props": [],
-        "events": [],
-        "childNodeIds": [],
-        "syntheticAutoClosed": false,
-        "completionStatus": "COMMITTED",
-        "executionEligibility": "NOT_APPLICABLE",
-        "sourceSpan": {
-          "startByte": 515,
-          "endByte": 532,
-          "startLine": 15,
-          "startColumn": 79,
-          "endLine": 15,
-          "endColumn": 87
-        }
-      },
-      {
         "nodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:0",
         "blockId": "block:ui-1",
         "scopeId": "block:ui-1",
@@ -728,10 +704,10 @@
         }
       },
       {
-        "nodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:1/Text:0",
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:0/Text:0",
         "blockId": "block:ui-1",
         "scopeId": "block:ui-1",
-        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:0",
         "ordinalIndex": 0,
         "instructionKind": "text",
         "componentType": null,
@@ -743,12 +719,12 @@
         "completionStatus": "COMMITTED",
         "executionEligibility": "NOT_APPLICABLE",
         "sourceSpan": {
-          "startByte": 616,
-          "endByte": 628,
-          "startLine": 16,
-          "startColumn": 75,
-          "endLine": 16,
-          "endColumn": 79
+          "startByte": 515,
+          "endByte": 532,
+          "startLine": 15,
+          "startColumn": 79,
+          "endLine": 15,
+          "endColumn": 87
         }
       },
       {
@@ -789,6 +765,30 @@
           "startColumn": 7,
           "endLine": 16,
           "endColumn": 88
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:1/Text:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:2/Stack:0/Row:1/Button:1",
+        "ordinalIndex": 0,
+        "instructionKind": "text",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 616,
+          "endByte": 628,
+          "startLine": 16,
+          "startColumn": 75,
+          "endLine": 16,
+          "endColumn": 79
         }
       },
       {
@@ -1025,6 +1025,11 @@
     ],
     "dependencies": [
       {
+        "fromId": "block:ui-1/Card:2/Stack:0/Slider:0",
+        "toId": "state::doc::sharedBudget",
+        "kind": "binds_state"
+      },
+      {
         "fromId": "derived::doc::sharedRemaining",
         "toId": "state::doc::sharedBudget",
         "kind": "reads_state"
@@ -1033,11 +1038,6 @@
         "fromId": "derived::doc::sharedRemaining",
         "toId": "state::doc::sharedSpent",
         "kind": "reads_state"
-      },
-      {
-        "fromId": "block:ui-1/Card:2/Stack:0/Slider:0",
-        "toId": "state::doc::sharedBudget",
-        "kind": "binds_state"
       },
       {
         "fromId": "frag::block:ui-1/Card:2/Stack:0/Row:1/Button:0:eventExpr:onClick",
@@ -1060,12 +1060,12 @@
         "kind": "reads_state"
       },
       {
-        "fromId": "frag::block:ui-2/Card:4/Row:0/Metric:2:attrExpr:value",
+        "fromId": "frag::block:ui-2/Card:4/Row:0/Metric:2:attrExpr:tone",
         "toId": "derived::doc::sharedRemaining",
         "kind": "reads_derived"
       },
       {
-        "fromId": "frag::block:ui-2/Card:4/Row:0/Metric:2:attrExpr:tone",
+        "fromId": "frag::block:ui-2/Card:4/Row:0/Metric:2:attrExpr:value",
         "toId": "derived::doc::sharedRemaining",
         "kind": "reads_derived"
       }
@@ -1119,6 +1119,18 @@
     ],
     "sourceMappings": [
       {
+        "targetId": "frag::doc/js:0",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 169,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 4
+        }
+      },
+      {
         "targetId": "state::doc::sharedBudget",
         "targetKind": "state",
         "sourceSpan": {
@@ -1155,27 +1167,23 @@
         }
       },
       {
-        "targetId": "frag::doc/js:0",
-        "targetKind": "fragment",
-        "sourceSpan": {
-          "startByte": 0,
-          "endByte": 169,
-          "startLine": 1,
-          "startColumn": 1,
-          "endLine": 5,
-          "endColumn": 4
-        }
-      },
-      {
         "targetId": "block:ui-1/Card:2",
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 266,
-          "endByte": 320,
+          "endByte": 667,
           "startLine": 11,
           "startColumn": 1,
-          "endLine": 13,
-          "endColumn": 2
+          "endLine": 19,
+          "endColumn": 8
+        },
+        "openingTagSpan": {
+          "startByte": 266,
+          "endByte": 299,
+          "startLine": 11,
+          "startColumn": 1,
+          "endLine": 11,
+          "endColumn": 22
         }
       },
       {
@@ -1183,11 +1191,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 302,
-          "endByte": 320,
+          "endByte": 659,
           "startLine": 12,
           "startColumn": 3,
-          "endLine": 13,
-          "endColumn": 2
+          "endLine": 18,
+          "endColumn": 11
+        },
+        "openingTagSpan": {
+          "startByte": 302,
+          "endByte": 318,
+          "startLine": 12,
+          "startColumn": 3,
+          "endLine": 12,
+          "endColumn": 19
         }
       },
       {
@@ -1200,6 +1216,50 @@
           "startColumn": 5,
           "endLine": 13,
           "endColumn": 87
+        },
+        "openingTagSpan": {
+          "startByte": 323,
+          "endByte": 417,
+          "startLine": 13,
+          "startColumn": 5,
+          "endLine": 13,
+          "endColumn": 87
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Slider:0:attrExpr:min",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 355,
+          "endByte": 363,
+          "startLine": 13,
+          "startColumn": 27,
+          "endLine": 13,
+          "endColumn": 35
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Slider:0:attrExpr:max",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 364,
+          "endByte": 373,
+          "startLine": 13,
+          "startColumn": 36,
+          "endLine": 13,
+          "endColumn": 45
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Slider:0:attrExpr:step",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 374,
+          "endByte": 383,
+          "startLine": 13,
+          "startColumn": 46,
+          "endLine": 13,
+          "endColumn": 55
         }
       },
       {
@@ -1207,11 +1267,39 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 422,
-          "endByte": 448,
+          "endByte": 648,
           "startLine": 14,
           "startColumn": 5,
+          "endLine": 17,
+          "endColumn": 11
+        },
+        "openingTagSpan": {
+          "startByte": 422,
+          "endByte": 436,
+          "startLine": 14,
+          "startColumn": 5,
+          "endLine": 14,
+          "endColumn": 19
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:1/Button:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 443,
+          "endByte": 541,
+          "startLine": 15,
+          "startColumn": 7,
           "endLine": 15,
-          "endColumn": 12
+          "endColumn": 96
+        },
+        "openingTagSpan": {
+          "startByte": 443,
+          "endByte": 515,
+          "startLine": 15,
+          "startColumn": 7,
+          "endLine": 15,
+          "endColumn": 79
         }
       },
       {
@@ -1227,15 +1315,35 @@
         }
       },
       {
-        "targetId": "block:ui-1/Card:2/Stack:0/Row:1/Button:0",
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:1/Button:0:eventExpr:onClick",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 451,
+          "endByte": 514,
+          "startLine": 15,
+          "startColumn": 15,
+          "endLine": 15,
+          "endColumn": 78
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:2/Stack:0/Row:1/Button:1",
         "targetKind": "component",
         "sourceSpan": {
-          "startByte": 443,
-          "endByte": 541,
-          "startLine": 15,
+          "startByte": 548,
+          "endByte": 637,
+          "startLine": 16,
           "startColumn": 7,
-          "endLine": 15,
-          "endColumn": 96
+          "endLine": 16,
+          "endColumn": 88
+        },
+        "openingTagSpan": {
+          "startByte": 548,
+          "endByte": 616,
+          "startLine": 16,
+          "startColumn": 7,
+          "endLine": 16,
+          "endColumn": 75
         }
       },
       {
@@ -1251,15 +1359,15 @@
         }
       },
       {
-        "targetId": "block:ui-1/Card:2/Stack:0/Row:1/Button:1",
-        "targetKind": "component",
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:1/Button:1:eventExpr:onClick",
+        "targetKind": "fragment",
         "sourceSpan": {
-          "startByte": 548,
-          "endByte": 637,
+          "startByte": 572,
+          "endByte": 615,
           "startLine": 16,
-          "startColumn": 7,
+          "startColumn": 31,
           "endLine": 16,
-          "endColumn": 88
+          "endColumn": 74
         }
       },
       {
@@ -1267,11 +1375,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 811,
-          "endByte": 896,
+          "endByte": 1198,
           "startLine": 25,
           "startColumn": 1,
-          "endLine": 27,
-          "endColumn": 23
+          "endLine": 31,
+          "endColumn": 8
+        },
+        "openingTagSpan": {
+          "startByte": 811,
+          "endByte": 850,
+          "startLine": 25,
+          "startColumn": 1,
+          "endLine": 25,
+          "endColumn": 24
         }
       },
       {
@@ -1279,11 +1395,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 853,
-          "endByte": 896,
+          "endByte": 1190,
           "startLine": 26,
           "startColumn": 3,
-          "endLine": 27,
-          "endColumn": 23
+          "endLine": 30,
+          "endColumn": 9
+        },
+        "openingTagSpan": {
+          "startByte": 853,
+          "endByte": 867,
+          "startLine": 26,
+          "startColumn": 3,
+          "endLine": 26,
+          "endColumn": 17
         }
       },
       {
@@ -1296,6 +1420,26 @@
           "startColumn": 5,
           "endLine": 27,
           "endColumn": 78
+        },
+        "openingTagSpan": {
+          "startByte": 872,
+          "endByte": 955,
+          "startLine": 27,
+          "startColumn": 5,
+          "endLine": 27,
+          "endColumn": 78
+        }
+      },
+      {
+        "targetId": "frag::block:ui-2/Card:4/Row:0/Metric:0:attrExpr:value",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 904,
+          "endByte": 930,
+          "startLine": 27,
+          "startColumn": 27,
+          "endLine": 27,
+          "endColumn": 53
         }
       },
       {
@@ -1308,6 +1452,26 @@
           "startColumn": 5,
           "endLine": 28,
           "endColumn": 75
+        },
+        "openingTagSpan": {
+          "startByte": 960,
+          "endByte": 1036,
+          "startLine": 28,
+          "startColumn": 5,
+          "endLine": 28,
+          "endColumn": 75
+        }
+      },
+      {
+        "targetId": "frag::block:ui-2/Card:4/Row:0/Metric:1:attrExpr:value",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 986,
+          "endByte": 1011,
+          "startLine": 28,
+          "startColumn": 25,
+          "endLine": 28,
+          "endColumn": 50
         }
       },
       {
@@ -1320,6 +1484,38 @@
           "startColumn": 5,
           "endLine": 29,
           "endColumn": 137
+        },
+        "openingTagSpan": {
+          "startByte": 1041,
+          "endByte": 1181,
+          "startLine": 29,
+          "startColumn": 5,
+          "endLine": 29,
+          "endColumn": 137
+        }
+      },
+      {
+        "targetId": "frag::block:ui-2/Card:4/Row:0/Metric:2:attrExpr:value",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1070,
+          "endByte": 1099,
+          "startLine": 29,
+          "startColumn": 26,
+          "endLine": 29,
+          "endColumn": 55
+        }
+      },
+      {
+        "targetId": "frag::block:ui-2/Card:4/Row:0/Metric:2:attrExpr:tone",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1122,
+          "endByte": 1178,
+          "startLine": 29,
+          "startColumn": 78,
+          "endLine": 29,
+          "endColumn": 134
         }
       }
     ],
@@ -1344,10 +1540,10 @@
       "sessionId": "sess_handover_05",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_05",
+        "conversationId": "conv_msg_handover_05",
         "messageId": "msg_handover_05",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_05::msg_handover_05::doc"
+        "stateNamespace": "conv_msg_handover_05::msg_handover_05::doc"
       },
       "sequence": 1,
       "baseRevision": 0,
@@ -1414,7 +1610,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0854,
+              "relMs": 0.1736,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/js:0",
@@ -1472,13 +1668,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:f77c26eed663fa23",
+      "envelopeHash": "fnv1a64:fb12f9587e0ed112",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0064
+        "patchComputeMs": 0.0077
       }
     },
     {
@@ -1489,10 +1685,10 @@
       "sessionId": "sess_handover_05",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_05",
+        "conversationId": "conv_msg_handover_05",
         "messageId": "msg_handover_05",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_05::msg_handover_05::doc"
+        "stateNamespace": "conv_msg_handover_05::msg_handover_05::doc"
       },
       "sequence": 2,
       "baseRevision": 1,
@@ -1584,13 +1780,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:33d456ada37a07f3",
+      "envelopeHash": "fnv1a64:9a36d3c7cb26988a",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0047
+        "patchComputeMs": 0.0023
       }
     },
     {
@@ -1601,10 +1797,10 @@
       "sessionId": "sess_handover_05",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_05",
+        "conversationId": "conv_msg_handover_05",
         "messageId": "msg_handover_05",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_05::msg_handover_05::doc"
+        "stateNamespace": "conv_msg_handover_05::msg_handover_05::doc"
       },
       "sequence": 20,
       "baseRevision": 19,
@@ -1633,7 +1829,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 9.3298,
+              "relMs": 10.7964,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1667,13 +1863,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:d27bcee1fdffdadc",
+      "envelopeHash": "fnv1a64:a2604f2b409f39f3",
       "metricsReference": {
         "sequence": 20,
         "inputBytesTotal": 1198,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0031
+        "patchComputeMs": 0.0038
       }
     }
   ],

@@ -22,9 +22,10 @@ Production server-side true incremental compiler, versioned JavaScript program g
 - `src/codegen/programGenerator.ts` — Non-executing ES2022 `ProgramManifest` & `ProgramFragment` generator (`INIT_ONCE_PRESERVE_USER_STATE`, `withReadOnlyBarrier`, `createEventTransaction`, embedded `.map()` JSX lowering, verified via pure ES2022 `acorn.parse`).
 - `src/firstFrame/firstFrameJudge.ts` — 6-stage First-Frame milestone tracker separating `COMPILER_PROVEN` milestones from `REQUIRES_BROWSER_AND_RUNTIME`.
 - `src/patch/patchEmitter.ts` — Monotonic `BlockPatchEnvelope` v1.0 emitter with FNV-1a deterministic envelope hash.
-- `src/consumer/blockPatchConsumer.ts` — Platform-agnostic, zero-parser, non-executing `BlockPatchEnvelope` replay consumer preserving live node identities and client state markers.
-- `src/server/loopbackServer.ts` — Resident local `node:http` HTTP/SSE compiler loopback service & TCP byte-accounting probe.
-- `schemas/` — Draft 2020-12 JSON Schemas (`block-patch-envelope.schema.json`, `program-manifest.schema.json`).
+- `src/consumer/blockPatchConsumer.ts` — Platform-agnostic, zero-parser, non-executing `BlockPatchEnvelope` replay consumer preserving live node identities, incremental `SourceMapping` updates (`openingTagSpan` + full element `sourceSpan`), incremental `ResourceTargetBindingDelta` (`BIND_RESOURCE_TARGET` / `UNBIND_RESOURCE_TARGET`), and client state markers.
+- `src/abi/runtimeAbiVerifier.ts` — Non-executing ESTree + lexical-scope-aware Runtime ABI conformance verifier (`iui-runtime-abi/1.0`), resolving hygienic wrapper parameters (`__rt$iui0`, ...) and inner parameter shadowing without string-search fragility.
+- `src/server/loopbackServer.ts` — Resident local `node:http` HTTP/SSE compiler loopback service, streaming `TextDecoder` SSE frame decoder, & TCP byte-accounting probe.
+- `schemas/` — Draft 2020-12 JSON Schemas & frozen contracts (`block-patch-envelope.schema.json`, `program-manifest.schema.json`, `runtime-abi.json`, `runtime-abi.schema.json`).
 
 ## Usage Example
 

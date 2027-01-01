@@ -34,6 +34,7 @@ python -X utf8 scripts/intelligent-ui-reconstruction/phase-02/verify_all.py
 | `run_loopback_transport` | `npm run run_loopback_transport` | **PASS** (`1KiB..256KiB` TCP 实测 + 第 `6/39` 分片提前交互交付) |
 | `run_mutation_tests` | `npm run run_mutation_tests` | **PASS** (`22/22` Phase 02 + `45/45` Phase 01) |
 | `run_r1_review_verification` | `npm run run_r1_review_verification` | **PASS** (R1 6 份专项 JSON 报告 + `26/26` 回归测试，见 [`20-independent-review-r1-response.md`](20-independent-review-r1-response.md)) |
+| `run_r2_review_verification` | `npm run run_r2_review_verification` | **PASS** (R2 5 份专项 JSON 报告 + `10/10` 流中快照 + `16/16` 语义/ABI 变异测试，见 [`21-independent-review-r2-response.md`](21-independent-review-r2-response.md)) |
 
 ## 3. Section 29 最终验收硬门槛逐项核对（37 / 37 全部满足）
 

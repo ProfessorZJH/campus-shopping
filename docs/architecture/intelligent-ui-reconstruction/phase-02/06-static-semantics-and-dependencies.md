@@ -14,7 +14,7 @@
 6. **函数调用图与跨块函数调用**（支持 `scope="document"` 已提交辅助函数被后续 `:::js` 块和 JSX 事件/渲染表达式调用，传递闭包依赖与副作用摘要）。
 7. **间接副作用传播与参数敏感副作用摘要（R2 核心继承）**：记录每个自定义函数对第 `i` 个参数的写入路径（如 `function bump(h) { h.value++; }` 标记 `paramWritesValueHandle[0] = true`；`function pushRow(arr) { arr.push(1); }` 标记 `paramMutatesContainer[0] = true`）。当 `PURE_DERIVED` / `PURE_RENDER` / `PURE_PROP` 调用该函数时，仅当传入实参具有响应式句柄来源或非新鲜外部容器来源时精确报 `IUI-E305`，而对函数内新鲜局部副本（`[...items].sort(...)`）零误报。
 8. **响应式状态句柄别名与对象解构/浅拷贝来源追踪（`freshDepth`）**：追踪 `const alias = count; alias.value++`、`const box = { h: count }; box.h.value++`、浅拷贝 `{ ...obj }`（`freshDepth = 1`，顶层属性新鲜但嵌套响应式句柄仍受保护）以及词法遮蔽。
-9. **组件契约、属性静态类型、`DYNAMIC_REQUIRES_RUNTIME` 复验声明与事件签名校验**（未知组件 `IUI-E203`、非法属性类型/缺失必填属性 `IUI-E204`、非法事件名/非函数处理器 `IUI-E205`、子元素策略与具名插槽校验 `IUI-E206`、同父容器重复字面量 `key` 拒绝 `IUI-E207`）。
+9. **组件契约、属性静态类型、`RUNTIME_VALIDATION_REQUIRED` 复验声明与事件签名校验**（未知组件 `IUI-E203`、非法属性类型/缺失必填属性 `IUI-E204`、非法事件名/非函数处理器 `IUI-E205`、子元素策略与具名插槽校验 `IUI-E206`、同父容器重复字面量 `key` 拒绝 `IUI-E207`）。
 10. **资源白名单与安全沙箱红线**（仅允许 4 类冻结 `ResourceKind` 且静态可分析参数对象 `IUI-E309`；禁止 `eval`/`Function`/`import`/`fetch`/`XMLHttpRequest`/`WebSocket`/`window`/`document`/`globalThis`/`process`/`__proto__`/`constructor.prototype` 等逃逸原语 `IUI-E401`..`IUI-E406`；禁止业务权威关键属性伪造与外网裸 URL 注入）。
 
 ## 2. 增量分析边界、失效范围与提交时机

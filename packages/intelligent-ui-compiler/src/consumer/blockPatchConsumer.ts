@@ -11,6 +11,12 @@
  */
 
 import {
+  compareBySpanAndIdCanonical,
+  compareComponentInstructionsCanonical,
+  compareProgramDependenciesCanonical,
+  compareSourceMappingsCanonical,
+} from '../codegen/programGenerator.js';
+import {
   isolateKeyOf,
   isSameStateIdentity,
   type StateIdentity,
@@ -72,7 +78,9 @@ export type PatchConsumerErrorCode =
   | 'PATCH_AFTER_TERMINATION'
   | 'PATCH_MISSING_TARGET_NODE'
   | 'PATCH_DUPLICATE_STATE_INIT'
-  | 'PATCH_DUPLICATE_RESOURCE_PREFETCH';
+  | 'PATCH_DUPLICATE_RESOURCE_PREFETCH'
+  | 'PATCH_UNKNOWN_RESOURCE_BINDING'
+  | 'PATCH_RESOURCE_VERSION_OR_IDENTITY_MISMATCH';
 
 export class PatchConsumerError extends Error {
   readonly code: PatchConsumerErrorCode;
@@ -215,8 +223,9 @@ export class BlockPatchConsumer {
   private readonly eventsById = new Map<string, EventFunctionDescriptor>();
   private readonly instructionsByNodeId = new Map<string, ComponentInstruction>();
   private readonly dependencies: ProgramDependency[] = [];
+  private readonly dependencyKeys = new Set<string>();
   private readonly runtimeValidations: RuntimePropValidationRequirement[] = [];
-  private readonly sourceMappings: SourceMapping[] = [];
+  private readonly sourceMappingsByKey = new Map<string, SourceMapping>();
   private readonly resourcesById = new Map<string, ResourceDescriptor>();
   private readonly resourcePrefetchPlan: ResourcePrefetchEntry[] = [];
 
@@ -372,6 +381,7 @@ export class BlockPatchConsumer {
     // 8. Apply programDelta (enforcing single-init-intent invariant on StateDeclarations!)
     for (const retiredFragId of envelope.programDelta.retireFragmentIds) {
       this.fragmentsById.delete(retiredFragId);
+      this.sourceMappingsByKey.delete(`fragment::${retiredFragId}`);
     }
     for (const frag of envelope.programDelta.commitFragments) {
       this.fragmentsById.set(frag.fragmentId, frag);
@@ -399,13 +409,17 @@ export class BlockPatchConsumer {
       this.instructionsByNodeId.set(inst.nodeId, inst);
     }
     for (const dep of envelope.programDelta.dependencies) {
-      this.dependencies.push(dep);
+      const dk = `${dep.fromId}::${dep.toId}::${dep.kind}`;
+      if (!this.dependencyKeys.has(dk)) {
+        this.dependencyKeys.add(dk);
+        this.dependencies.push(dep);
+      }
     }
     for (const rv of envelope.programDelta.runtimeValidations) {
       this.runtimeValidations.push(rv);
     }
     for (const sm of envelope.programDelta.sourceMappings) {
-      this.sourceMappings.push(sm);
+      this.sourceMappingsByKey.set(`${sm.targetKind}::${sm.targetId}`, sm);
     }
 
     // 9. Apply resourcePrefetchDelta (enforcing non-duplicate prefetch registration)
@@ -422,16 +436,16 @@ export class BlockPatchConsumer {
         nodeId: rp.nodeId,
         messageId: rp.messageId,
         blockId: rp.blockId,
-        scopeId: rp.blockId,
-        name: rp.declarationId.split('::').pop() ?? rp.resourceId,
+        scopeId: rp.scopeId ?? rp.blockId,
+        name: rp.name ?? rp.declarationId.split('::').pop() ?? rp.resourceId,
         kind: rp.kind,
         normalizedParameters: rp.normalizedParameters,
         authoritative: rp.authoritative,
         readOnly: true,
-        targetComponentNodeIds: rp.targetComponentNodeIds ?? [],
+        targetComponentNodeIds: rp.targetComponentNodeIds ? [...rp.targetComponentNodeIds] : [],
         readyForPrefetch: rp.readyForPrefetch,
         revision: rp.revision,
-        sourceSpan: this.documentSpan,
+        sourceSpan: rp.sourceSpan ? { ...rp.sourceSpan } : { ...this.documentSpan },
       });
       this.resourcePrefetchPlan.push({
         declarationId: rp.declarationId,
@@ -440,6 +454,55 @@ export class BlockPatchConsumer {
         blockId: rp.blockId,
         readyForPrefetch: rp.readyForPrefetch,
       });
+    }
+
+    // 9b. Apply incremental resource target bindings (zero duplicate prefetch!)
+    if (envelope.programDelta.resourceBindings) {
+      for (const rb of envelope.programDelta.resourceBindings) {
+        if (rb.messageId !== this.lockedMessageId) {
+          throw new PatchConsumerError(
+            'PATCH_CROSS_MESSAGE_VIOLATION',
+            `Resource binding messageId "${rb.messageId}" does not match locked message "${this.lockedMessageId}"`,
+          );
+        }
+        const existingRes = this.resourcesById.get(rb.resourceId);
+        if (!existingRes) {
+          throw new PatchConsumerError(
+            'PATCH_UNKNOWN_RESOURCE_BINDING',
+            `Resource binding references undeclared resourceId "${rb.resourceId}"`,
+          );
+        }
+        if (
+          existingRes.declarationId !== rb.declarationId ||
+          existingRes.scopeId !== rb.scopeId ||
+          existingRes.revision !== rb.resourceRevision
+        ) {
+          throw new PatchConsumerError(
+            'PATCH_RESOURCE_VERSION_OR_IDENTITY_MISMATCH',
+            `Resource binding identity/revision mismatch for "${rb.resourceId}": expected (${existingRes.declarationId}, scope=${existingRes.scopeId}, rev=${existingRes.revision}), got (${rb.declarationId}, scope=${rb.scopeId}, rev=${rb.resourceRevision})`,
+          );
+        }
+        if (rb.op === 'BIND_RESOURCE_TARGET') {
+          if (!existingRes.targetComponentNodeIds.includes(rb.targetComponentNodeId)) {
+            this.resourcesById.set(rb.resourceId, {
+              ...existingRes,
+              targetComponentNodeIds: [
+                ...existingRes.targetComponentNodeIds,
+                rb.targetComponentNodeId,
+              ],
+            });
+          }
+        } else if (rb.op === 'UNBIND_RESOURCE_TARGET') {
+          if (existingRes.targetComponentNodeIds.includes(rb.targetComponentNodeId)) {
+            this.resourcesById.set(rb.resourceId, {
+              ...existingRes,
+              targetComponentNodeIds: existingRes.targetComponentNodeIds.filter(
+                (id) => id !== rb.targetComponentNodeId,
+              ),
+            });
+          }
+        }
+      }
     }
 
     // 10. Advance monotonic cursors & termination state
@@ -606,6 +669,16 @@ export class BlockPatchConsumer {
         if (rec) {
           this.removeNodeFromTree(rec);
         }
+        this.instructionsByNodeId.delete(op.nodeId);
+        this.sourceMappingsByKey.delete(`component::${op.nodeId}`);
+        for (const [rId, res] of this.resourcesById.entries()) {
+          if (res.targetComponentNodeIds.includes(op.nodeId)) {
+            this.resourcesById.set(rId, {
+              ...res,
+              targetComponentNodeIds: res.targetComponentNodeIds.filter((id) => id !== op.nodeId),
+            });
+          }
+        }
         break;
       }
 
@@ -683,6 +756,10 @@ export class BlockPatchConsumer {
           this.derivedDeclsById.clear();
           this.eventsById.clear();
           this.instructionsByNodeId.clear();
+          this.dependencies.length = 0;
+          this.dependencyKeys.clear();
+          this.runtimeValidations.length = 0;
+          this.sourceMappingsByKey.clear();
         }
         break;
       }
@@ -1190,10 +1267,101 @@ export class BlockPatchConsumer {
   exportProgramManifest(): ProgramManifest {
     const blockScopeIds = new Set<string>();
     for (const rec of this.nodesById.values()) {
-      if (rec.scopeId && rec.scopeId !== 'doc') {
+      if (rec.scopeId && rec.scopeId !== 'doc' && rec.scopeId !== 'pending') {
         blockScopeIds.add(rec.scopeId);
       }
     }
+
+    const isStreaming = this.streamTermination === 'STREAMING';
+    const liveStreamingById = new Map<
+      string,
+      { readonly sourceSpan: SourceSpan; readonly childNodeIds?: readonly string[] }
+    >();
+    if (isStreaming) {
+      for (const rec of this.nodesById.values()) {
+        if (rec.isOpenStreamingContainer) {
+          const effectiveSpan: SourceSpan = {
+            startByte: rec.sourceSpan.startByte,
+            endByte: this.documentSpan.endByte,
+            startLine: rec.sourceSpan.startLine,
+            startColumn: rec.sourceSpan.startColumn,
+            endLine: this.documentSpan.endLine,
+            endColumn: this.documentSpan.endColumn,
+          };
+          const childNodeIds: string[] = [];
+          for (const sk of rec.childIds) {
+            const childRec = this.nodesById.get(sk);
+            if (childRec && childRec.nodeType !== 'PendingNode') {
+              childNodeIds.push(childRec.nodeId);
+            }
+          }
+          liveStreamingById.set(rec.nodeId, { sourceSpan: effectiveSpan, childNodeIds });
+        } else if (rec.nodeType === 'Markdown' || rec.nodeType === 'Text') {
+          liveStreamingById.set(rec.nodeId, { sourceSpan: { ...rec.sourceSpan } });
+        }
+      }
+    }
+
+    const sortedComponentInstructions = Array.from(this.instructionsByNodeId.values())
+      .map((inst) => {
+        const live = liveStreamingById.get(inst.nodeId);
+        if (!live) return inst;
+        return {
+          ...inst,
+          sourceSpan: live.sourceSpan,
+          ...(live.childNodeIds ? { childNodeIds: live.childNodeIds } : {}),
+        };
+      })
+      .sort(compareComponentInstructionsCanonical);
+    const sortedSourceMappings = Array.from(this.sourceMappingsByKey.values())
+      .map((m) => {
+        if (m.targetKind === 'component') {
+          const live = liveStreamingById.get(m.targetId);
+          if (live) {
+            return {
+              ...m,
+              sourceSpan: live.sourceSpan,
+            };
+          }
+        }
+        return m;
+      })
+      .sort(compareSourceMappingsCanonical);
+    const sortedDependencies = [...this.dependencies].sort(compareProgramDependenciesCanonical);
+
+    const sortedFragments = Array.from(this.fragmentsById.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(a.sourceSpan, a.fragmentId, b.sourceSpan, b.fragmentId),
+    );
+    const sortedStateDecls = Array.from(this.stateDeclsById.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(
+        a.sourceSpan,
+        a.stateDeclarationId,
+        b.sourceSpan,
+        b.stateDeclarationId,
+      ),
+    );
+    const sortedDerivedDecls = Array.from(this.derivedDeclsById.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(
+        a.sourceSpan,
+        a.derivedDeclarationId,
+        b.sourceSpan,
+        b.derivedDeclarationId,
+      ),
+    );
+    const sortedEventDescs = Array.from(this.eventsById.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(a.sourceSpan, a.eventId, b.sourceSpan, b.eventId),
+    );
+    const sortedResources = Array.from(this.resourcesById.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(a.sourceSpan, a.resourceId, b.sourceSpan, b.resourceId),
+    );
+    const sortedRuntimeValidations = [...this.runtimeValidations].sort((a, b) =>
+      compareBySpanAndIdCanonical(
+        a.sourceSpan,
+        `${a.nodeId}::${a.propName}`,
+        b.sourceSpan,
+        `${b.nodeId}::${b.propName}`,
+      ),
+    );
 
     return {
       manifestVersion: PROGRAM_MANIFEST_VERSION,
@@ -1207,15 +1375,15 @@ export class BlockPatchConsumer {
       documentScopeSymbols: [...this.declaredDocumentSymbols],
       blockScopeIds: Array.from(blockScopeIds),
       topLevelNodeIds: [...this.topLevelIds],
-      fragments: Array.from(this.fragmentsById.values()),
-      stateDeclarations: Array.from(this.stateDeclsById.values()),
-      derivedDeclarations: Array.from(this.derivedDeclsById.values()),
-      eventHandlers: Array.from(this.eventsById.values()),
-      resources: Array.from(this.resourcesById.values()),
-      componentInstructions: Array.from(this.instructionsByNodeId.values()),
-      dependencies: [...this.dependencies],
-      runtimeValidations: [...this.runtimeValidations],
-      sourceMappings: [...this.sourceMappings],
+      fragments: sortedFragments,
+      stateDeclarations: sortedStateDecls,
+      derivedDeclarations: sortedDerivedDecls,
+      eventHandlers: sortedEventDescs,
+      resources: sortedResources,
+      componentInstructions: sortedComponentInstructions,
+      dependencies: sortedDependencies,
+      runtimeValidations: sortedRuntimeValidations,
+      sourceMappings: sortedSourceMappings,
       hostBridgeContract: {
         allowedCapabilities: [
           'readonly_catalog_snapshot',

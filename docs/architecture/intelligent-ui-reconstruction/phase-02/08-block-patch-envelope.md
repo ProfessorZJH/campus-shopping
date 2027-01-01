@@ -16,7 +16,7 @@
   6. `REMOVE_EPHEMERAL`：移除上一分片末尾临时生成的 `PendingNode`。
   7. `ISOLATE_ERROR`：局部隔离错误子树为 `RECOVERABLE` / `REJECTED` + `BLOCKED_INVALID`，保留兄弟健康节点。
   8. `UPDATE_COMMIT_BOUNDARY`：增量推进 `committedByteOffset`、`newlyCommittedNodeIds`、`pendingTailKind` 与新达成的首帧里程碑。
-- **`programDelta`**：仅携带当步新提交的 `commitFragments`、`stateDeclarations`、`derivedDeclarations`、`eventDescriptors`、新增/变更 `componentInstructions`、`dependencies`、`runtimeValidations` 与 `sourceMappings`。
+- **`programDelta`**：仅携带当步新提交的 `commitFragments`、`retireFragmentIds`、`stateDeclarations`、`derivedDeclarations`、`eventDescriptors`、新增/变更 `componentInstructions`、去重后的 `dependencies`、`runtimeValidations`、按键增量更新的 `sourceMappings`（`component` 显式区分 `openingTagSpan` 与完整 `sourceSpan`）以及后续资源使用者绑定增量 `resourceBindings`（`BIND_RESOURCE_TARGET` / `UNBIND_RESOURCE_TARGET`）。
 - **`diagnosticsDelta`**：增量 `added`（带单调 ID）、`retiredIds`（退役流中临时提示如 `IUI-I003`）与 `nodeBindings`。
 - **`resourcePrefetchDelta`**：流中一旦合法 `resource(kind, params)` 闭合即刻发出的预取计划。
 - **`termination` & `metricsReference`**：流状态（`STREAMING` 或终结原因）与当步字节/耗时审计引用。

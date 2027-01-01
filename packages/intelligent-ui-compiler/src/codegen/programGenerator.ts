@@ -35,15 +35,19 @@ import {
 } from '../semantics/incrementalAnalyzer.js';
 import type { EstreeLikeNode } from '../semantics/propTypeChecker.js';
 import type {
+  CompletionStatus,
   ErrorNode,
   EvaluationContext,
+  ExecutionEligibility,
   JavaScriptBlockNode,
+  JSXChildNode,
   JSXElementNode,
   JSXFragmentNode,
   MarkdownNode,
   RecoveryAction,
   SourceSpan,
   TextNode,
+  TopLevelNode,
 } from '../types/ast.js';
 import {
   PROGRAM_MANIFEST_VERSION,
@@ -60,6 +64,7 @@ import {
   type ProgramFragment,
   type ProgramManifest,
   type ResourceDescriptor,
+  type ResourceTargetBindingDelta,
   type RuntimePropValidationRequirement,
   type SourceMapping,
   type StateDeclarationDescriptor,
@@ -500,6 +505,70 @@ function buildCodegenFailureRecord(opts: {
   };
 }
 
+function isSameSourceSpan(a: SourceSpan, b: SourceSpan): boolean {
+  return (
+    a.startByte === b.startByte &&
+    a.endByte === b.endByte &&
+    a.startLine === b.startLine &&
+    a.startColumn === b.startColumn &&
+    a.endLine === b.endLine &&
+    a.endColumn === b.endColumn
+  );
+}
+
+function isSameOptionalSourceSpan(a: SourceSpan | undefined, b: SourceSpan | undefined): boolean {
+  if (a === undefined && b === undefined) return true;
+  if (a === undefined || b === undefined) return false;
+  return isSameSourceSpan(a, b);
+}
+
+export function compareComponentInstructionsCanonical(
+  a: ComponentInstruction,
+  b: ComponentInstruction,
+): number {
+  if (a.sourceSpan.startByte !== b.sourceSpan.startByte) {
+    return a.sourceSpan.startByte - b.sourceSpan.startByte;
+  }
+  if (a.sourceSpan.endByte !== b.sourceSpan.endByte) {
+    return a.sourceSpan.endByte - b.sourceSpan.endByte;
+  }
+  return a.nodeId.localeCompare(b.nodeId);
+}
+
+export function compareSourceMappingsCanonical(a: SourceMapping, b: SourceMapping): number {
+  if (a.sourceSpan.startByte !== b.sourceSpan.startByte) {
+    return a.sourceSpan.startByte - b.sourceSpan.startByte;
+  }
+  if (a.sourceSpan.endByte !== b.sourceSpan.endByte) {
+    return a.sourceSpan.endByte - b.sourceSpan.endByte;
+  }
+  const kindCmp = a.targetKind.localeCompare(b.targetKind);
+  if (kindCmp !== 0) return kindCmp;
+  return a.targetId.localeCompare(b.targetId);
+}
+
+export function compareProgramDependenciesCanonical(
+  a: ProgramDependency,
+  b: ProgramDependency,
+): number {
+  const f = a.fromId.localeCompare(b.fromId);
+  if (f !== 0) return f;
+  const t = a.toId.localeCompare(b.toId);
+  if (t !== 0) return t;
+  return a.kind.localeCompare(b.kind);
+}
+
+export function compareBySpanAndIdCanonical(
+  aSpan: SourceSpan,
+  aId: string,
+  bSpan: SourceSpan,
+  bId: string,
+): number {
+  if (aSpan.startByte !== bSpan.startByte) return aSpan.startByte - bSpan.startByte;
+  if (aSpan.endByte !== bSpan.endByte) return aSpan.endByte - bSpan.endByte;
+  return aId.localeCompare(bId);
+}
+
 export interface GeneratedBlockProgramDelta {
   readonly fragments: readonly ProgramFragment[];
   readonly stateDeclarations: readonly StateDeclarationDescriptor[];
@@ -507,6 +576,7 @@ export interface GeneratedBlockProgramDelta {
   readonly eventDescriptors: readonly EventFunctionDescriptor[];
   readonly componentInstructions: readonly ComponentInstruction[];
   readonly resources: readonly ResourceDescriptor[];
+  readonly resourceBindings: readonly ResourceTargetBindingDelta[];
   readonly dependencies: readonly ProgramDependency[];
   readonly runtimeValidations: readonly RuntimePropValidationRequirement[];
   readonly sourceMappings: readonly SourceMapping[];
@@ -529,8 +599,9 @@ export class IncrementalProgramGenerator {
   private readonly resources = new Map<string, ResourceDescriptor>();
   private readonly componentInstructions = new Map<string, ComponentInstruction>();
   private readonly dependencies: ProgramDependency[] = [];
+  private readonly dependencyKeys = new Set<string>();
   private readonly runtimeValidations: RuntimePropValidationRequirement[] = [];
-  private readonly sourceMappings: SourceMapping[] = [];
+  private readonly sourceMappings = new Map<string, SourceMapping>();
 
   private resourceRevisionCounter = 0;
   totalCodegenBytes = 0;
@@ -559,6 +630,96 @@ export class IncrementalProgramGenerator {
       messageId: this.messageId,
       instanceId,
     });
+  }
+
+  private upsertSourceMapping(sm: SourceMapping, deltaOut: SourceMapping[]): void {
+    const key = `${sm.targetKind}::${sm.targetId}`;
+    const existing = this.sourceMappings.get(key);
+    if (
+      existing &&
+      isSameSourceSpan(existing.sourceSpan, sm.sourceSpan) &&
+      isSameOptionalSourceSpan(existing.openingTagSpan, sm.openingTagSpan)
+    ) {
+      return;
+    }
+    this.sourceMappings.set(key, sm);
+    deltaOut.push(sm);
+  }
+
+  private commitUniqueDependency(edge: ProgramDependency, deltaOut: ProgramDependency[]): void {
+    const key = `${edge.fromId}::${edge.toId}::${edge.kind}`;
+    if (this.dependencyKeys.has(key)) return;
+    this.dependencyKeys.add(key);
+    this.dependencies.push(edge);
+    deltaOut.push(edge);
+  }
+
+  private unbindNodeFromAllResources(
+    nodeId: string,
+    deltaOut: ResourceTargetBindingDelta[],
+  ): void {
+    for (const [rId, existingRes] of this.resources.entries()) {
+      if (!existingRes.targetComponentNodeIds.includes(nodeId)) continue;
+      const updated: ResourceDescriptor = {
+        ...existingRes,
+        targetComponentNodeIds: existingRes.targetComponentNodeIds.filter((id) => id !== nodeId),
+      };
+      this.resources.set(rId, updated);
+      deltaOut.push({
+        op: 'UNBIND_RESOURCE_TARGET',
+        resourceId: rId,
+        declarationId: existingRes.declarationId,
+        messageId: this.messageId,
+        scopeId: existingRes.scopeId,
+        targetComponentNodeId: nodeId,
+        resourceRevision: existingRes.revision,
+      });
+    }
+  }
+
+  promoteComponentNodeToRejected(
+    nodeId: string,
+    sourceSpan: SourceSpan,
+  ): GeneratedBlockProgramDelta {
+    const existing = this.componentInstructions.get(nodeId);
+    if (!existing) {
+      return this.emptyDelta();
+    }
+    const resourceBindings: ResourceTargetBindingDelta[] = [];
+    this.unbindNodeFromAllResources(nodeId, resourceBindings);
+    if (
+      existing.completionStatus === 'REJECTED' &&
+      existing.executionEligibility === 'BLOCKED_INVALID' &&
+      resourceBindings.length === 0
+    ) {
+      return this.emptyDelta();
+    }
+    const updated: ComponentInstruction = {
+      ...existing,
+      completionStatus: 'REJECTED',
+      executionEligibility: 'BLOCKED_INVALID',
+      sourceSpan,
+    };
+    this.componentInstructions.set(nodeId, updated);
+    const sourceMappings: SourceMapping[] = [];
+    if (existing.instructionKind === 'element' || existing.instructionKind === 'fragment') {
+      const prevMap = this.sourceMappings.get(`component::${nodeId}`);
+      this.upsertSourceMapping(
+        {
+          targetId: nodeId,
+          targetKind: 'component',
+          sourceSpan,
+          ...(prevMap?.openingTagSpan ? { openingTagSpan: prevMap.openingTagSpan } : {}),
+        },
+        sourceMappings,
+      );
+    }
+    return {
+      ...this.emptyDelta(),
+      componentInstructions: [updated],
+      resourceBindings,
+      sourceMappings,
+    };
   }
 
   private resolveDependencyId(
@@ -884,10 +1045,13 @@ export class IncrementalProgramGenerator {
 
     // 3. Commit all verified descriptors atomically
     this.resourceRevisionCounter = stagedResourceRev;
+    const committedMappings: SourceMapping[] = [];
     for (const sDesc of newStates) this.stateDecls.set(sDesc.stateDeclarationId, sDesc);
     for (const dDesc of newDerived) this.derivedDecls.set(dDesc.derivedDeclarationId, dDesc);
     for (const rDesc of newResources) this.resources.set(rDesc.resourceId, rDesc);
-    this.dependencies.push(...newDeps);
+    const committedDeps: ProgramDependency[] = [];
+    for (const dep of newDeps) this.commitUniqueDependency(dep, committedDeps);
+    for (const m of newMappings) this.upsertSourceMapping(m, committedMappings);
 
     const requiredFragments = Array.from(
       new Set([...analyzer.docLogicFragmentIds, ...(blockScope ? blockScope.logicFragmentIds : [])]),
@@ -916,7 +1080,10 @@ export class IncrementalProgramGenerator {
       };
       this.eventDescs.set(evId, evDesc);
       newEvents.push(evDesc);
-      newMappings.push({ targetId: evId, targetKind: 'event', sourceSpan: jsNode.sourceSpan });
+      this.upsertSourceMapping(
+        { targetId: evId, targetKind: 'event', sourceSpan: jsNode.sourceSpan },
+        committedMappings,
+      );
     }
 
     const fragment: ProgramFragment = {
@@ -945,8 +1112,10 @@ export class IncrementalProgramGenerator {
     } else if (blockScope) {
       blockScope.logicFragmentIds.push(fragmentId);
     }
-    newMappings.push({ targetId: fragmentId, targetKind: 'fragment', sourceSpan: jsNode.sourceSpan });
-    this.sourceMappings.push(...newMappings);
+    this.upsertSourceMapping(
+      { targetId: fragmentId, targetKind: 'fragment', sourceSpan: jsNode.sourceSpan },
+      committedMappings,
+    );
 
     const codeBytes = Buffer.byteLength(fullCode, 'utf8');
     this.totalCodegenBytes += codeBytes;
@@ -959,9 +1128,10 @@ export class IncrementalProgramGenerator {
       eventDescriptors: newEvents,
       componentInstructions: [],
       resources: newResources,
-      dependencies: newDeps,
+      resourceBindings: [],
+      dependencies: committedDeps,
       runtimeValidations: [],
-      sourceMappings: newMappings,
+      sourceMappings: committedMappings,
       codegenBytes: codeBytes,
       codegenFailures: [],
     };
@@ -991,6 +1161,7 @@ export class IncrementalProgramGenerator {
         readonly ok: true;
         readonly fragment: ProgramFragment;
         readonly dependencies: readonly ProgramDependency[];
+        readonly sourceMappings: readonly SourceMapping[];
         readonly codegenBytes: number;
       }
     | {
@@ -1118,18 +1289,29 @@ export class IncrementalProgramGenerator {
     };
 
     this.fragments.set(opts.fragmentId, fragment);
-    this.dependencies.push(...deps);
-    this.sourceMappings.push({
-      targetId: opts.fragmentId,
-      targetKind: 'fragment',
-      sourceSpan: opts.sourceSpan,
-    });
+    const committedDeps: ProgramDependency[] = [];
+    for (const dep of deps) this.commitUniqueDependency(dep, committedDeps);
+    const committedMappings: SourceMapping[] = [];
+    this.upsertSourceMapping(
+      {
+        targetId: opts.fragmentId,
+        targetKind: 'fragment',
+        sourceSpan: opts.sourceSpan,
+      },
+      committedMappings,
+    );
 
     const codeBytes = Buffer.byteLength(fullCode, 'utf8');
     this.totalCodegenBytes += codeBytes;
     this.totalCodegenMs += performance.now() - t0;
 
-    return { ok: true, fragment, dependencies: deps, codegenBytes: codeBytes };
+    return {
+      ok: true,
+      fragment,
+      dependencies: committedDeps,
+      sourceMappings: committedMappings,
+      codegenBytes: codeBytes,
+    };
   }
 
   /**
@@ -1144,9 +1326,19 @@ export class IncrementalProgramGenerator {
     blockScope: BlockScopeRecord | null;
     analyzer: IncrementalSemanticAnalyzer;
     exprEstreeByNodeId?: ReadonlyMap<string, EstreeLikeNode>;
+    openingTagSpan?: SourceSpan;
   }): GeneratedBlockProgramDelta {
     const t0 = performance.now();
-    const { node, parentNodeId, ordinalIndex, contract, blockScope, analyzer, exprEstreeByNodeId } = opts;
+    const {
+      node,
+      parentNodeId,
+      ordinalIndex,
+      contract,
+      blockScope,
+      analyzer,
+      exprEstreeByNodeId,
+      openingTagSpan,
+    } = opts;
     const nodeId = node.identity.nodeId;
     const blockId = node.identity.blockId;
     const scopeId = node.scope.scopeId;
@@ -1157,6 +1349,7 @@ export class IncrementalProgramGenerator {
     const newValidations: RuntimePropValidationRequirement[] = [];
     const newMappings: SourceMapping[] = [];
     const updatedResources: ResourceDescriptor[] = [];
+    const newResourceBindings: ResourceTargetBindingDelta[] = [];
     const failures: CodegenIsolationFailure[] = [];
     let bytes = 0;
 
@@ -1260,16 +1453,27 @@ export class IncrementalProgramGenerator {
         sourceSpan: node.sourceSpan,
       };
       this.componentInstructions.set(nodeId, inst);
+      this.upsertSourceMapping(
+        {
+          targetId: nodeId,
+          targetKind: 'component',
+          sourceSpan: node.sourceSpan,
+          ...(openingTagSpan ? { openingTagSpan } : {}),
+        },
+        newMappings,
+      );
       this.totalCodegenMs += performance.now() - t0;
       return {
         ...this.emptyDelta(),
         componentInstructions: [inst],
+        sourceMappings: newMappings,
       };
     }
 
     // JSXElement
     const propBindings: ComponentPropBinding[] = [];
     const eventRefs: ComponentEventRef[] = [];
+    const stagedResourceTargets: Array<{ rId: string; propName: string }> = [];
 
     if (blockScope && node.completionStatus !== 'REJECTED') {
       for (const a of node.attributes) {
@@ -1300,9 +1504,7 @@ export class IncrementalProgramGenerator {
                 bindValueType: contract?.stateBinding.bindValueType ?? null,
                 staticTypeStatus: a.staticTypeStatus ?? 'STATIC_VALID',
               });
-              const edge: ProgramDependency = { fromId: nodeId, toId: sId, kind: 'binds_state' };
-              this.dependencies.push(edge);
-              newDeps.push(edge);
+              this.commitUniqueDependency({ fromId: nodeId, toId: sId, kind: 'binds_state' }, newDeps);
               continue;
             }
           }
@@ -1318,18 +1520,8 @@ export class IncrementalProgramGenerator {
                 symbolName: trimmedIdent,
                 staticTypeStatus: a.staticTypeStatus ?? 'STATIC_VALID',
               });
-              const existingRes = this.resources.get(rId);
-              if (existingRes && !existingRes.targetComponentNodeIds.includes(nodeId)) {
-                const updated: ResourceDescriptor = {
-                  ...existingRes,
-                  targetComponentNodeIds: [...existingRes.targetComponentNodeIds, nodeId],
-                };
-                this.resources.set(rId, updated);
-                updatedResources.push(updated);
-              }
-              const edge: ProgramDependency = { fromId: nodeId, toId: rId, kind: 'reads_resource' };
-              this.dependencies.push(edge);
-              newDeps.push(edge);
+              stagedResourceTargets.push({ rId, propName: a.name });
+              this.commitUniqueDependency({ fromId: nodeId, toId: rId, kind: 'reads_resource' }, newDeps);
               continue;
             }
           }
@@ -1357,7 +1549,13 @@ export class IncrementalProgramGenerator {
               if (built.ok) {
                 newFragments.push(built.fragment);
                 newDeps.push(...built.dependencies);
+                newMappings.push(...built.sourceMappings);
                 bytes += built.codegenBytes;
+                for (const dep of built.dependencies) {
+                  if (dep.kind === 'reads_resource') {
+                    stagedResourceTargets.push({ rId: dep.toId, propName: a.name });
+                  }
+                }
               } else {
                 failures.push(built.failure);
                 propFailed = true;
@@ -1426,6 +1624,7 @@ export class IncrementalProgramGenerator {
             if (built.ok) {
               newFragments.push(built.fragment);
               newDeps.push(...built.dependencies);
+              newMappings.push(...built.sourceMappings);
               bytes += built.codegenBytes;
             } else {
               failures.push(built.failure);
@@ -1458,9 +1657,10 @@ export class IncrementalProgramGenerator {
           };
           this.eventDescs.set(eventId, evDesc);
           newEvents.push(evDesc);
-          const sm: SourceMapping = { targetId: eventId, targetKind: 'event', sourceSpan: ev.sourceSpan };
-          this.sourceMappings.push(sm);
-          newMappings.push(sm);
+          this.upsertSourceMapping(
+            { targetId: eventId, targetKind: 'event', sourceSpan: ev.sourceSpan },
+            newMappings,
+          );
         }
 
         eventRefs.push({
@@ -1478,6 +1678,32 @@ export class IncrementalProgramGenerator {
         : node.completionStatus;
     const effectiveElig =
       failures.length > 0 ? 'BLOCKED_INVALID' : node.executionEligibility;
+
+    if (effectiveStatus === 'REJECTED' || effectiveElig === 'BLOCKED_INVALID') {
+      this.unbindNodeFromAllResources(nodeId, newResourceBindings);
+    } else {
+      for (const st of stagedResourceTargets) {
+        const existingRes = this.resources.get(st.rId);
+        if (existingRes && !existingRes.targetComponentNodeIds.includes(nodeId)) {
+          const updated: ResourceDescriptor = {
+            ...existingRes,
+            targetComponentNodeIds: [...existingRes.targetComponentNodeIds, nodeId],
+          };
+          this.resources.set(st.rId, updated);
+          updatedResources.push(updated);
+          newResourceBindings.push({
+            op: 'BIND_RESOURCE_TARGET',
+            resourceId: st.rId,
+            declarationId: existingRes.declarationId,
+            messageId: this.messageId,
+            scopeId: existingRes.scopeId,
+            targetComponentNodeId: nodeId,
+            propName: st.propName,
+            resourceRevision: existingRes.revision,
+          });
+        }
+      }
+    }
 
     const inst: ComponentInstruction = {
       nodeId,
@@ -1498,13 +1724,16 @@ export class IncrementalProgramGenerator {
       executionEligibility: effectiveElig,
       sourceSpan: node.sourceSpan,
     };
-    const isFirstSeen = !this.componentInstructions.has(nodeId);
     this.componentInstructions.set(nodeId, inst);
-    if (isFirstSeen) {
-      const sm: SourceMapping = { targetId: nodeId, targetKind: 'component', sourceSpan: node.sourceSpan };
-      this.sourceMappings.push(sm);
-      newMappings.push(sm);
-    }
+    this.upsertSourceMapping(
+      {
+        targetId: nodeId,
+        targetKind: 'component',
+        sourceSpan: node.sourceSpan,
+        ...(openingTagSpan ? { openingTagSpan } : {}),
+      },
+      newMappings,
+    );
 
     this.totalCodegenMs += performance.now() - t0;
     return {
@@ -1514,6 +1743,7 @@ export class IncrementalProgramGenerator {
       eventDescriptors: newEvents,
       componentInstructions: [inst],
       resources: updatedResources,
+      resourceBindings: newResourceBindings,
       dependencies: newDeps,
       runtimeValidations: newValidations,
       sourceMappings: newMappings,
@@ -1584,6 +1814,7 @@ export class IncrementalProgramGenerator {
       }
       newFrags.push(built.fragment);
       newDeps.push(...built.dependencies);
+      newMappings.push(...built.sourceMappings);
       bytes += built.codegenBytes;
     }
 
@@ -1620,9 +1851,10 @@ export class IncrementalProgramGenerator {
           };
           this.eventDescs.set(evId, evDesc);
           newEvents.push(evDesc);
-          const sm: SourceMapping = { targetId: evId, targetKind: 'event', sourceSpan: ev.sourceSpan };
-          this.sourceMappings.push(sm);
-          newMappings.push(sm);
+          this.upsertSourceMapping(
+            { targetId: evId, targetKind: 'event', sourceSpan: ev.sourceSpan },
+            newMappings,
+          );
         }
         for (const ch of el.children) {
           if (ch.type === 'JSXElement') collectNestedEvents([ch]);
@@ -1659,6 +1891,7 @@ export class IncrementalProgramGenerator {
       eventDescriptors: newEvents,
       componentInstructions: [inst],
       resources: [],
+      resourceBindings: [],
       dependencies: newDeps,
       runtimeValidations: [],
       sourceMappings: newMappings,
@@ -1667,11 +1900,135 @@ export class IncrementalProgramGenerator {
     };
   }
 
+  recordBlockedChildExpressionInstruction(opts: {
+    exprNodeId: string;
+    blockId: string | null;
+    scopeId: string;
+    parentNodeId: string;
+    ordinalIndex: number;
+    completionStatus: CompletionStatus;
+    executionEligibility: ExecutionEligibility;
+    sourceSpan: SourceSpan;
+  }): GeneratedBlockProgramDelta {
+    const inst: ComponentInstruction = {
+      nodeId: opts.exprNodeId,
+      blockId: opts.blockId,
+      scopeId: opts.scopeId,
+      parentNodeId: opts.parentNodeId,
+      ordinalIndex: opts.ordinalIndex,
+      instructionKind: 'expression',
+      componentType: null,
+      localKey: null,
+      props: [],
+      events: [],
+      childNodeIds: [],
+      syntheticAutoClosed: false,
+      completionStatus: opts.completionStatus,
+      executionEligibility: opts.executionEligibility,
+      sourceSpan: opts.sourceSpan,
+    };
+    this.componentInstructions.set(opts.exprNodeId, inst);
+    return {
+      ...this.emptyDelta(),
+      componentInstructions: [inst],
+    };
+  }
+
   exportManifest(
     revision: number,
     topLevelNodeIds: readonly string[],
     analyzer: IncrementalSemanticAnalyzer,
+    streamingTopNodes?: readonly TopLevelNode[],
   ): ProgramManifest {
+    const liveStreamingById = new Map<
+      string,
+      { readonly sourceSpan: SourceSpan; readonly childNodeIds?: readonly string[] }
+    >();
+    if (streamingTopNodes) {
+      const collectLive = (nodes: readonly (TopLevelNode | JSXChildNode)[]): void => {
+        for (const n of nodes) {
+          if (n.type === 'PendingNode') continue;
+          if (n.type === 'JSXElement' || n.type === 'JSXFragment') {
+            if (n.syntheticAutoClosed) {
+              liveStreamingById.set(n.identity.nodeId, {
+                sourceSpan: n.sourceSpan,
+                childNodeIds: n.children
+                  .filter((c: JSXChildNode) => c.type !== 'PendingNode')
+                  .map((c: JSXChildNode) => c.identity.nodeId),
+              });
+            }
+            collectLive(n.children);
+          } else if (n.type === 'Markdown' || n.type === 'Text') {
+            liveStreamingById.set(n.identity.nodeId, { sourceSpan: n.sourceSpan });
+          }
+        }
+      };
+      collectLive(streamingTopNodes);
+    }
+
+    const sortedComponentInstructions = Array.from(this.componentInstructions.values())
+      .map((inst) => {
+        const live = liveStreamingById.get(inst.nodeId);
+        if (!live) return inst;
+        return {
+          ...inst,
+          sourceSpan: live.sourceSpan,
+          ...(live.childNodeIds ? { childNodeIds: live.childNodeIds } : {}),
+        };
+      })
+      .sort(compareComponentInstructionsCanonical);
+
+    const sortedSourceMappings = Array.from(this.sourceMappings.values())
+      .map((m) => {
+        if (m.targetKind === 'component') {
+          const live = liveStreamingById.get(m.targetId);
+          if (live) {
+            return {
+              ...m,
+              sourceSpan: live.sourceSpan,
+            };
+          }
+        }
+        return m;
+      })
+      .sort(compareSourceMappingsCanonical);
+
+    const sortedDependencies = [...this.dependencies].sort(compareProgramDependenciesCanonical);
+
+    const sortedFragments = Array.from(this.fragments.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(a.sourceSpan, a.fragmentId, b.sourceSpan, b.fragmentId),
+    );
+    const sortedStateDecls = Array.from(this.stateDecls.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(
+        a.sourceSpan,
+        a.stateDeclarationId,
+        b.sourceSpan,
+        b.stateDeclarationId,
+      ),
+    );
+    const sortedDerivedDecls = Array.from(this.derivedDecls.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(
+        a.sourceSpan,
+        a.derivedDeclarationId,
+        b.sourceSpan,
+        b.derivedDeclarationId,
+      ),
+    );
+    const sortedEventDescs = Array.from(this.eventDescs.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(a.sourceSpan, a.eventId, b.sourceSpan, b.eventId),
+    );
+    const sortedResources = Array.from(this.resources.values()).sort((a, b) =>
+      compareBySpanAndIdCanonical(a.sourceSpan, a.resourceId, b.sourceSpan, b.resourceId),
+    );
+    const sortedRuntimeValidations = [...this.runtimeValidations].sort((a, b) =>
+      compareBySpanAndIdCanonical(
+        a.sourceSpan,
+        `${a.nodeId}::${a.propName}`,
+        b.sourceSpan,
+        `${b.nodeId}::${b.propName}`,
+      ),
+    );
+
     return {
       manifestVersion: PROGRAM_MANIFEST_VERSION,
       protocolIdentifier: 'iui-lang/1.0',
@@ -1684,15 +2041,15 @@ export class IncrementalProgramGenerator {
       documentScopeSymbols: Array.from(analyzer.documentSymbols.keys()),
       blockScopeIds: Array.from(analyzer.blockScopes.keys()),
       topLevelNodeIds: [...topLevelNodeIds],
-      fragments: Array.from(this.fragments.values()),
-      stateDeclarations: Array.from(this.stateDecls.values()),
-      derivedDeclarations: Array.from(this.derivedDecls.values()),
-      eventHandlers: Array.from(this.eventDescs.values()),
-      resources: Array.from(this.resources.values()),
-      componentInstructions: Array.from(this.componentInstructions.values()),
-      dependencies: [...this.dependencies],
-      runtimeValidations: [...this.runtimeValidations],
-      sourceMappings: [...this.sourceMappings],
+      fragments: sortedFragments,
+      stateDeclarations: sortedStateDecls,
+      derivedDeclarations: sortedDerivedDecls,
+      eventHandlers: sortedEventDescs,
+      resources: sortedResources,
+      componentInstructions: sortedComponentInstructions,
+      dependencies: sortedDependencies,
+      runtimeValidations: sortedRuntimeValidations,
+      sourceMappings: sortedSourceMappings,
       hostBridgeContract: {
         allowedCapabilities: [
           'readonly_catalog_snapshot',
@@ -1714,6 +2071,7 @@ export class IncrementalProgramGenerator {
       eventDescriptors: [],
       componentInstructions: [],
       resources: [],
+      resourceBindings: [],
       dependencies: [],
       runtimeValidations: [],
       sourceMappings: [],
@@ -1730,7 +2088,8 @@ export class IncrementalProgramGenerator {
     this.resources.clear();
     this.componentInstructions.clear();
     this.dependencies.length = 0;
+    this.dependencyKeys.clear();
     this.runtimeValidations.length = 0;
-    this.sourceMappings.length = 0;
+    this.sourceMappings.clear();
   }
 }

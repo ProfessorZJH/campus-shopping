@@ -215,6 +215,7 @@ export interface OpenJsxFrame {
   emittedNodeId: string | null;
   emittedOpenTagProgram: boolean;
   openTagClosed: boolean;
+  openTagEndIdx: number;
   selfClosing: boolean;
   hadMismatch: boolean;
   readonly attributes: AttributeNode[];
@@ -1225,6 +1226,34 @@ export class PersistentIncrementalEngine {
           initialText,
         },
       });
+      const previewTextNode: TextNode = {
+        type: 'Text',
+        value: initialText,
+        sourceSpan: span,
+        completionStatus: 'COMMITTED',
+        executionEligibility: 'NOT_APPLICABLE',
+        synthetic: false,
+        scope: { scopeKind: 'jsx_local', scopeId: frame.scopeId, parentScopeId: 'doc' },
+        identity: {
+          nodeId,
+          blockId: frame.scopeId,
+          parentScopePath: frame.nodeId,
+          localKey: null,
+          componentType: null,
+          stateDeclarationId: null,
+        },
+        diagnosticRefs: [],
+      };
+      this.collector.mergeProgramDelta(
+        this.codegen.upsertComponentNodeInstruction({
+          node: previewTextNode,
+          parentNodeId: frame.nodeId,
+          ordinalIndex: cIdx,
+          contract: null,
+          blockScope: frame.blockScope,
+          analyzer: this.analyzer,
+        }),
+      );
     } else if (upToIdx > frame.textRunFlushedEndIdx) {
       const deltaText = this.decoder.sliceText(frame.textRunFlushedEndIdx, upToIdx);
       frame.textRunChunks.push(deltaText);
@@ -1734,6 +1763,7 @@ export class PersistentIncrementalEngine {
 
   private onOpenTagClosed(frame: OpenJsxFrame, closeEndIdx: number): void {
     frame.openTagClosed = true;
+    frame.openTagEndIdx = closeEndIdx;
     this.openTagClosedNodeIds.add(frame.nodeId);
 
     const totalAttrs = frame.attributes.length + frame.events.length;
@@ -1920,6 +1950,10 @@ export class PersistentIncrementalEngine {
       }
     }
 
+    const openingTagSpan =
+      frame.openTagClosed && frame.openTagEndIdx >= frame.startIdx
+        ? this.decoder.spanFromIndices(frame.startIdx, frame.openTagEndIdx)
+        : undefined;
     const progDelta = this.codegen.upsertComponentNodeInstruction({
       node: astNode,
       parentNodeId,
@@ -1928,6 +1962,7 @@ export class PersistentIncrementalEngine {
       blockScope: frame.blockScope,
       analyzer: this.analyzer,
       exprEstreeByNodeId: frame.exprEstreeMap,
+      openingTagSpan,
     });
     if (progDelta.codegenFailures.length > 0) {
       const cgDiagIds = this.emitCodegenFailureDiagnostics(progDelta.codegenFailures);
@@ -2152,6 +2187,16 @@ export class PersistentIncrementalEngine {
         },
       },
     });
+    this.collector.mergeProgramDelta(
+      this.codegen.upsertComponentNodeInstruction({
+        node: errNode,
+        parentNodeId: parentFrame.nodeId,
+        ordinalIndex: cIdx,
+        contract: null,
+        blockScope: parentFrame.blockScope,
+        analyzer: this.analyzer,
+      }),
+    );
     this.syncOpenFrameAttributesPatch(parentFrame);
   }
 
@@ -3793,6 +3838,7 @@ export class PersistentIncrementalEngine {
         emittedNodeId: null,
         emittedOpenTagProgram: false,
         openTagClosed: true,
+        openTagEndIdx: pos + 2,
         selfClosing: false,
         hadMismatch: false,
         attributes: [],
@@ -3864,6 +3910,7 @@ export class PersistentIncrementalEngine {
       emittedNodeId: null,
       emittedOpenTagProgram: false,
       openTagClosed: false,
+      openTagEndIdx: -1,
       selfClosing: false,
       hadMismatch: false,
       attributes: [],
@@ -3955,6 +4002,17 @@ export class PersistentIncrementalEngine {
           diagnosticRefs: exprDiagIds,
         };
       }
+    } else {
+      progDelta = this.codegen.recordBlockedChildExpressionInstruction({
+        exprNodeId,
+        blockId: frame.scopeId,
+        scopeId: frame.scopeId,
+        parentNodeId: frame.nodeId,
+        ordinalIndex: cIdx,
+        completionStatus: exprNode.completionStatus,
+        executionEligibility: exprNode.executionEligibility,
+        sourceSpan: span,
+      });
     }
 
     frame.committedChildren.push(exprNode);
@@ -4231,6 +4289,8 @@ export class PersistentIncrementalEngine {
           declarationId: res.declarationId,
           messageId: res.messageId,
           blockId: res.blockId,
+          scopeId: res.scopeId,
+          name: res.name,
           nodeId: res.nodeId,
           kind: res.kind,
           normalizedParameters: res.normalizedParameters,
@@ -4238,6 +4298,7 @@ export class PersistentIncrementalEngine {
           authoritative: res.authoritative,
           readyForPrefetch: true,
           revision: res.revision,
+          sourceSpan: res.sourceSpan,
         });
       }
     }
@@ -4770,6 +4831,10 @@ export class PersistentIncrementalEngine {
                 events: f.events,
                 children: [],
               };
+          const openingTagSpan =
+            f.openTagClosed && f.openTagEndIdx >= f.startIdx
+              ? this.decoder.spanFromIndices(f.startIdx, f.openTagEndIdx)
+              : undefined;
           const progDelta = this.codegen.upsertComponentNodeInstruction({
             node: shallowOpenPreview,
             parentNodeId: parentF ? parentF.nodeId : null,
@@ -4778,6 +4843,7 @@ export class PersistentIncrementalEngine {
             blockScope: f.blockScope,
             analyzer: this.analyzer,
             exprEstreeByNodeId: f.exprEstreeMap,
+            openingTagSpan,
           });
           if (progDelta.codegenFailures.length > 0) {
             const cgDiagIds = this.emitCodegenFailureDiagnostics(progDelta.codegenFailures);
@@ -5580,6 +5646,9 @@ export class PersistentIncrementalEngine {
         executionEligibility: 'BLOCKED_INVALID',
         sourceSpan: node.sourceSpan,
       });
+      this.collector.mergeProgramDelta(
+        this.codegen.promoteComponentNodeToRejected(node.identity.nodeId, node.sourceSpan),
+      );
     }
 
     return {

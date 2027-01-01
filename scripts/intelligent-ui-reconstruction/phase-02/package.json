@@ -18,6 +18,7 @@
     "run_loopback_transport": "node src/run_loopback_transport.mjs",
     "run_mutation_tests": "node src/run_mutation_tests.mjs",
     "run_r1_performance": "node --expose-gc src/run_r1_review_verification.mjs --mode=performance",
-    "run_r1_review_verification": "node --expose-gc src/run_r1_review_verification.mjs --mode=all"
+    "run_r1_review_verification": "node --expose-gc src/run_r1_review_verification.mjs --mode=all",
+    "run_r2_review_verification": "node src/run_r2_review_verification.mjs"
   }
 }

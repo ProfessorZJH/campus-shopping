@@ -1,0 +1,233 @@
+{
+  "generatedAt": "2027-01-01T07:50:57.408Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r2_review_verification.mjs",
+  "gitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "002949d9df08d06bed9e75ddb01408d53f81999b11212804d839e7c514c0c058",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportId": "P02-R2-MANIFEST-SEMANTIC-MUTATIONS",
+  "baselineSourceBytes": 359,
+  "totalMutations": 16,
+  "killedBySemanticOrAbiChecks": 16,
+  "caughtTriviallyByEnvelopeHashCount": 0,
+  "allPassed": true,
+  "mutations": [
+    {
+      "id": "MUT-R2-01",
+      "title": "删除表达式 fragment 的 SourceMapping",
+      "expectedDetectorCode": "MISSING_FRAGMENT_SOURCE_MAPPING",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "MISSING_FRAGMENT_SOURCE_MAPPING"
+      ],
+      "firstDiffAgainstServer": "$.sourceMappings.length: phase02=12 ([{\"targetId\":\"frag::block:ui-1/js:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"targetId\":\"state::block:ui-1::count\",\"targetKind\":\"state\",\"sourceSpan\":{\"startByte\":12,\"endByte\":28,\"startLine\":2,\"startColumn\":7,\"endLine\":2,\"endColumn\":23}},{\"targetId\":\"derived::block:ui-1::doubled\",\"targetKind\":\"derived\",\"sourceSpan\":{\"startByte\":36,\"endByte\":76,\"startLine\":3,\"startColumn\":7,\"endLine\":3,\"endColumn\":47}},{\"targetId\":\"resource::block:ui-1::sku\",\"targetKind\":\"resource\",\"sourceSpan\":{\"startByte\":84,\"endByte\":137,\"startLine\":4,\"startColumn\":7,\"endLine\":4,\"endColumn\":60}},{\"targetId\":\"block:ui-1/Card:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":143,\"endByte\":355,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":201},\"openingTagSpan\":{\"startByte\":143,\"endByte\":170,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":20}},{\"targetId\":\"block:ui-1/Card:1/Slider:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89},\"openingTagSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"targetId\":\"block:ui-1/Card:1/ResourceView:3\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122},\"openingTagSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122}},{\"targetId\":\"block:ui-1/Card:1/Button:5\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":278,\"endByte\":348,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":194},\"openingTagSpan\":{\"startByte\":278,\"endByte\":324,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":170}},{\"targetId\":\"block:ui-1/Card:1/Button:5:event:onClick\",\"targetKind\":\"event\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}}]) vs oracle=13 ([{\"targetId\":\"frag::block:ui-1/js:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"targetId\":\"state::block:ui-1::count\",\"targetKind\":\"state\",\"sourceSpan\":{\"startByte\":12,\"endByte\":28,\"startLine\":2,\"startColumn\":7,\"endLine\":2,\"endColumn\":23}},{\"targetId\":\"derived::block:ui-1::doubled\",\"targetKind\":\"derived\",\"sourceSpan\":{\"startByte\":36,\"endByte\":76,\"startLine\":3,\"startColumn\":7,\"endLine\":3,\"endColumn\":47}},{\"targetId\":\"resource::block:ui-1::sku\",\"targetKind\":\"resource\",\"sourceSpan\":{\"startByte\":84,\"endByte\":137,\"startLine\":4,\"startColumn\":7,\"endLine\":4,\"endColumn\":60}},{\"targetId\":\"block:ui-1/Card:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":143,\"endByte\":355,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":201},\"openingTagSpan\":{\"startByte\":143,\"endByte\":170,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":20}},{\"targetId\":\"block:ui-1/Card:1/Slider:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89},\"openingTagSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"targetId\":\"block:ui-1/Card:1/ResourceView:3\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122},\"openingTagSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122}},{\"targetId\":\"block:ui-1/Card:1/Button:5\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":278,\"endByte\":348,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":194},\"openingTagSpan\":{\"startByte\":278,\"endByte\":324,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":170}},{\"targetId\":\"block:ui-1/Card:1/Button:5:event:onClick\",\"targetKind\":\"event\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":324,\"endByte\":339,\"startLine\":6,\"startColumn\":170,\"endLine\":6,\"endColumn\":185}}])"
+    },
+    {
+      "id": "MUT-R2-02",
+      "title": "删除事件函数的 SourceMapping",
+      "expectedDetectorCode": "MISSING_EVENT_SOURCE_MAPPING",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "MISSING_EVENT_SOURCE_MAPPING"
+      ],
+      "firstDiffAgainstServer": "$.sourceMappings.length: phase02=12 ([{\"targetId\":\"frag::block:ui-1/js:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"targetId\":\"state::block:ui-1::count\",\"targetKind\":\"state\",\"sourceSpan\":{\"startByte\":12,\"endByte\":28,\"startLine\":2,\"startColumn\":7,\"endLine\":2,\"endColumn\":23}},{\"targetId\":\"derived::block:ui-1::doubled\",\"targetKind\":\"derived\",\"sourceSpan\":{\"startByte\":36,\"endByte\":76,\"startLine\":3,\"startColumn\":7,\"endLine\":3,\"endColumn\":47}},{\"targetId\":\"resource::block:ui-1::sku\",\"targetKind\":\"resource\",\"sourceSpan\":{\"startByte\":84,\"endByte\":137,\"startLine\":4,\"startColumn\":7,\"endLine\":4,\"endColumn\":60}},{\"targetId\":\"block:ui-1/Card:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":143,\"endByte\":355,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":201},\"openingTagSpan\":{\"startByte\":143,\"endByte\":170,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":20}},{\"targetId\":\"block:ui-1/Card:1/Slider:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89},\"openingTagSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"targetId\":\"block:ui-1/Card:1/ResourceView:3\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122},\"openingTagSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122}},{\"targetId\":\"block:ui-1/Card:1/Button:5\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":278,\"endByte\":348,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":194},\"openingTagSpan\":{\"startByte\":278,\"endByte\":324,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":170}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":324,\"endByte\":339,\"startLine\":6,\"startColumn\":170,\"endLine\":6,\"endColumn\":185}}]) vs oracle=13 ([{\"targetId\":\"frag::block:ui-1/js:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"targetId\":\"state::block:ui-1::count\",\"targetKind\":\"state\",\"sourceSpan\":{\"startByte\":12,\"endByte\":28,\"startLine\":2,\"startColumn\":7,\"endLine\":2,\"endColumn\":23}},{\"targetId\":\"derived::block:ui-1::doubled\",\"targetKind\":\"derived\",\"sourceSpan\":{\"startByte\":36,\"endByte\":76,\"startLine\":3,\"startColumn\":7,\"endLine\":3,\"endColumn\":47}},{\"targetId\":\"resource::block:ui-1::sku\",\"targetKind\":\"resource\",\"sourceSpan\":{\"startByte\":84,\"endByte\":137,\"startLine\":4,\"startColumn\":7,\"endLine\":4,\"endColumn\":60}},{\"targetId\":\"block:ui-1/Card:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":143,\"endByte\":355,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":201},\"openingTagSpan\":{\"startByte\":143,\"endByte\":170,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":20}},{\"targetId\":\"block:ui-1/Card:1/Slider:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89},\"openingTagSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"targetId\":\"block:ui-1/Card:1/ResourceView:3\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122},\"openingTagSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122}},{\"targetId\":\"block:ui-1/Card:1/Button:5\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":278,\"endByte\":348,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":194},\"openingTagSpan\":{\"startByte\":278,\"endByte\":324,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":170}},{\"targetId\":\"block:ui-1/Card:1/Button:5:event:onClick\",\"targetKind\":\"event\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":324,\"endByte\":339,\"startLine\":6,\"startColumn\":170,\"endLine\":6,\"endColumn\":185}}])"
+    },
+    {
+      "id": "MUT-R2-03",
+      "title": "修改源码映射 endByte",
+      "expectedDetectorCode": "SPAN_MISMATCH_WITH_TARGET_DESCRIPTOR",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "SPAN_MISMATCH_WITH_TARGET_DESCRIPTOR"
+      ],
+      "firstDiffAgainstServer": "$.sourceMappings[1].sourceSpan.endByte: phase02=35 vs oracle=28"
+    },
+    {
+      "id": "MUT-R2-04",
+      "title": "修改程序片段所在 Block 的身份",
+      "expectedDetectorCode": "UNKNOWN_FRAGMENT_SCOPE_OR_BLOCK",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "UNKNOWN_FRAGMENT_SCOPE_OR_BLOCK"
+      ],
+      "firstDiffAgainstServer": "$.fragments[0].blockId: phase02=\"block:ui-999\" vs oracle=\"block:ui-1\""
+    },
+    {
+      "id": "MUT-R2-05",
+      "title": "删除 resource target 增量绑定",
+      "expectedDetectorCode": "MISSING_RESOURCE_TARGET_BACKLINK",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "MISSING_RESOURCE_TARGET_BACKLINK"
+      ],
+      "firstDiffAgainstServer": "$.resources[0].targetComponentNodeIds.length: phase02=0 ([]) vs oracle=1 ([\"block:ui-1/Card:1/ResourceView:3\"])"
+    },
+    {
+      "id": "MUT-R2-06",
+      "title": "指向错误的资源目标组件",
+      "expectedDetectorCode": "SPURIOUS_OR_MISMATCHED_RESOURCE_TARGET",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "MISSING_RESOURCE_TARGET_BACKLINK",
+        "SPURIOUS_OR_MISMATCHED_RESOURCE_TARGET"
+      ],
+      "firstDiffAgainstServer": "$.resources[0].targetComponentNodeIds[0]: phase02=\"block:ui-1/Card:1/Button:2\" vs oracle=\"block:ui-1/Card:1/ResourceView:3\""
+    },
+    {
+      "id": "MUT-R2-07",
+      "title": "重复添加同一个资源目标节点 ID",
+      "expectedDetectorCode": "DUPLICATE_RESOURCE_TARGET_NODE_ID",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "DUPLICATE_RESOURCE_TARGET_NODE_ID"
+      ],
+      "firstDiffAgainstServer": "$.resources[0].targetComponentNodeIds.length: phase02=2 ([\"block:ui-1/Card:1/ResourceView:3\",\"block:ui-1/Card:1/ResourceView:3\"]) vs oracle=1 ([\"block:ui-1/Card:1/ResourceView:3\"])"
+    },
+    {
+      "id": "MUT-R2-08",
+      "title": "资源绑定错误地触发重复预取",
+      "expectedDetectorCode": "PATCH_DUPLICATE_RESOURCE_PREFETCH",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "BlockPatchConsumer_SemanticProtocolCheck",
+      "detectedCodes": [
+        "PATCH_DUPLICATE_RESOURCE_PREFETCH"
+      ]
+    },
+    {
+      "id": "MUT-R2-09",
+      "title": "删除一个状态声明描述符",
+      "expectedDetectorCode": "DANGLING_STATE_DECLARATION_REFERENCE",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "DANGLING_STATE_DECLARATION_REFERENCE",
+        "DANGLING_STATE_DECLARATION_REFERENCE",
+        "DANGLING_STATE_DECLARATION_REFERENCE"
+      ],
+      "firstDiffAgainstServer": "$.sourceMappings.length: phase02=12 ([{\"targetId\":\"frag::block:ui-1/js:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"targetId\":\"derived::block:ui-1::doubled\",\"targetKind\":\"derived\",\"sourceSpan\":{\"startByte\":36,\"endByte\":76,\"startLine\":3,\"startColumn\":7,\"endLine\":3,\"endColumn\":47}},{\"targetId\":\"resource::block:ui-1::sku\",\"targetKind\":\"resource\",\"sourceSpan\":{\"startByte\":84,\"endByte\":137,\"startLine\":4,\"startColumn\":7,\"endLine\":4,\"endColumn\":60}},{\"targetId\":\"block:ui-1/Card:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":143,\"endByte\":355,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":201},\"openingTagSpan\":{\"startByte\":143,\"endByte\":170,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":20}},{\"targetId\":\"block:ui-1/Card:1/Slider:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89},\"openingTagSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"targetId\":\"block:ui-1/Card:1/ResourceView:3\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122},\"openingTagSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122}},{\"targetId\":\"block:ui-1/Card:1/Button:5\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":278,\"endByte\":348,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":194},\"openingTagSpan\":{\"startByte\":278,\"endByte\":324,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":170}},{\"targetId\":\"block:ui-1/Card:1/Button:5:event:onClick\",\"targetKind\":\"event\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":324,\"endByte\":339,\"startLine\":6,\"startColumn\":170,\"endLine\":6,\"endColumn\":185}}]) vs oracle=13 ([{\"targetId\":\"frag::block:ui-1/js:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"targetId\":\"state::block:ui-1::count\",\"targetKind\":\"state\",\"sourceSpan\":{\"startByte\":12,\"endByte\":28,\"startLine\":2,\"startColumn\":7,\"endLine\":2,\"endColumn\":23}},{\"targetId\":\"derived::block:ui-1::doubled\",\"targetKind\":\"derived\",\"sourceSpan\":{\"startByte\":36,\"endByte\":76,\"startLine\":3,\"startColumn\":7,\"endLine\":3,\"endColumn\":47}},{\"targetId\":\"resource::block:ui-1::sku\",\"targetKind\":\"resource\",\"sourceSpan\":{\"startByte\":84,\"endByte\":137,\"startLine\":4,\"startColumn\":7,\"endLine\":4,\"endColumn\":60}},{\"targetId\":\"block:ui-1/Card:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":143,\"endByte\":355,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":201},\"openingTagSpan\":{\"startByte\":143,\"endByte\":170,\"startLine\":6,\"startColumn\":1,\"endLine\":6,\"endColumn\":20}},{\"targetId\":\"block:ui-1/Card:1/Slider:1\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89},\"openingTagSpan\":{\"startByte\":172,\"endByte\":243,\"startLine\":6,\"startColumn\":22,\"endLine\":6,\"endColumn\":89}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"targetId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"targetId\":\"block:ui-1/Card:1/ResourceView:3\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122},\"openingTagSpan\":{\"startByte\":245,\"endByte\":276,\"startLine\":6,\"startColumn\":91,\"endLine\":6,\"endColumn\":122}},{\"targetId\":\"block:ui-1/Card:1/Button:5\",\"targetKind\":\"component\",\"sourceSpan\":{\"startByte\":278,\"endByte\":348,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":194},\"openingTagSpan\":{\"startByte\":278,\"endByte\":324,\"startLine\":6,\"startColumn\":124,\"endLine\":6,\"endColumn\":170}},{\"targetId\":\"block:ui-1/Card:1/Button:5:event:onClick\",\"targetKind\":\"event\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"targetId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"targetKind\":\"fragment\",\"sourceSpan\":{\"startByte\":324,\"endByte\":339,\"startLine\":6,\"startColumn\":170,\"endLine\":6,\"endColumn\":185}}])"
+    },
+    {
+      "id": "MUT-R2-10",
+      "title": "删除一个必要程序依赖（derived -> reads_state）",
+      "expectedDetectorCode": "MISSING_REQUIRED_PROGRAM_DEPENDENCY",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "MISSING_REQUIRED_PROGRAM_DEPENDENCY"
+      ],
+      "firstDiffAgainstServer": "$.dependencies.length: phase02=4 ([{\"fromId\":\"block:ui-1/Card:1/ResourceView:3\",\"toId\":\"resource::block:ui-1::sku\",\"kind\":\"reads_resource\"},{\"fromId\":\"block:ui-1/Card:1/Slider:1\",\"toId\":\"state::block:ui-1::count\",\"kind\":\"binds_state\"},{\"fromId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"toId\":\"derived::block:ui-1::doubled\",\"kind\":\"reads_derived\"},{\"fromId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"toId\":\"derived::block:ui-1::doubled\",\"kind\":\"reads_derived\"}]) vs oracle=6 ([{\"fromId\":\"block:ui-1/Card:1/ResourceView:3\",\"toId\":\"resource::block:ui-1::sku\",\"kind\":\"reads_resource\"},{\"fromId\":\"block:ui-1/Card:1/Slider:1\",\"toId\":\"state::block:ui-1::count\",\"kind\":\"binds_state\"},{\"fromId\":\"derived::block:ui-1::doubled\",\"toId\":\"state::block:ui-1::count\",\"kind\":\"reads_state\"},{\"fromId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"toId\":\"state::block:ui-1::count\",\"kind\":\"reads_state\"},{\"fromId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"toId\":\"derived::block:ui-1::doubled\",\"kind\":\"reads_derived\"},{\"fromId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"toId\":\"derived::block:ui-1::doubled\",\"kind\":\"reads_derived\"}])"
+    },
+    {
+      "id": "MUT-R2-11",
+      "title": "删除一个事件描述符",
+      "expectedDetectorCode": "DANGLING_COMPONENT_EVENT_DESCRIPTOR",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "DANGLING_COMPONENT_EVENT_DESCRIPTOR"
+      ],
+      "firstDiffAgainstServer": "$.eventHandlers.length: phase02=0 ([]) vs oracle=1 ([{\"eventId\":\"block:ui-1/Card:1/Button:5:event:onClick\",\"targetNodeId\":\"block:ui-1/Card:1/Button:5\",\"blockId\":\"block:ui-1\",\"scopeId\":\"block:ui-1\",\"componentType\":\"Button\",\"eventName\":\"onClick\",\"handlerKind\":\"arrow_function\",\"referencedFunctionName\":null,\"deliveryMode\":\"discrete_barrier\",\"payloadType\":\"void\",\"transactional\":true,\"rollbackOnException\":true,\"fragmentId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"readyWhenFragmentIds\":[\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"frag::block:ui-1/js:0\"],\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}}])"
+    },
+    {
+      "id": "MUT-R2-12",
+      "title": "删除或篡改动态属性运行时验证要求",
+      "expectedDetectorCode": "MISSING_OR_MISMATCHED_RUNTIME_PROP_VALIDATION",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "DANGLING_PROGRAM_FRAGMENT_REFERENCE",
+        "MISSING_OR_MISMATCHED_RUNTIME_PROP_VALIDATION"
+      ],
+      "firstDiffAgainstServer": "$.runtimeValidations[0].fragmentId: phase02=\"frag::tampered_mismatch\" vs oracle=\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\""
+    },
+    {
+      "id": "MUT-R2-13",
+      "title": "在临时节点真实闭合后不更新最终源码映射",
+      "expectedDetectorCode": "STALE_PREVIEW_COMPONENT_SOURCE_MAPPING",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "STALE_PREVIEW_COMPONENT_SOURCE_MAPPING"
+      ],
+      "firstDiffAgainstServer": "$.sourceMappings[0].sourceSpan.endByte: phase02=8 vs oracle=23"
+    },
+    {
+      "id": "MUT-R2-14",
+      "title": "修改运行时 ABI 函数名称（ensureStateSlot -> defineState）",
+      "expectedDetectorCode": "ABI_UNKNOWN_INTERFACE",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "ABI_UNKNOWN_INTERFACE"
+      ],
+      "firstDiffAgainstServer": "$.fragments[0].code: phase02=\"(function __iui_scope_logic(__rt, __docScope, __scope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const count = __rt.defineState(\\\"state::block:ui-1::count\\\", () => (1), { initOnce: true });\\nconst doubled = __rt.defineDerivedSlot(\\\"derived::block:ui-1::doubled\\\", [\\\"state::block:ui-1::count\\\"], () => __rt.withReadOnlyBarrier(\\\"PURE_DERIVED\\\", () => count.value * 2));\\nconst sku = __rt.bindResourceSlot(\\\"resource::block:ui-1::sku\\\", \\\"catalog.sku\\\", {\\\"skuId\\\":\\\"sku_mut_1\\\"});\\n\\n  __scope.exportSymbols({ count, doubled, sku });\\n})\" vs oracle=\"(function __iui_scope_logic(__rt, __docScope, __scope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const count = __rt.ensureStateSlot(\\\"state::block:ui-1::count\\\", () => (1), { initOnce: true });\\nconst doubled = __rt.defineDerivedSlot(\\\"derived::block:ui-1::doubled\\\", [\\\"state::block:ui-1::count\\\"], () => __rt.withReadOnlyBarrier(\\\"PURE_DERIVED\\\", () => count.value * 2));\\nconst sku = __rt.bindResourceSlot(\\\"resource::block:ui-1::sku\\\", \\\"catalog.sku\\\", {\\\"skuId\\\":\\\"sku_mut_1\\\"});\\n\\n  __scope.exportSymbols({ count, doubled, sku });\\n})\""
+    },
+    {
+      "id": "MUT-R2-15",
+      "title": "修改运行时 ABI 参数数量（3 参 ensureStateSlot 改为 2 参）",
+      "expectedDetectorCode": "ABI_ARITY_MISMATCH",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "ABI_ARITY_MISMATCH"
+      ],
+      "firstDiffAgainstServer": "$.fragments[0].code: phase02=\"(function __iui_scope_logic(__rt, __docScope, __scope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const count = __rt.ensureStateSlot(\\\"state::block:ui-1::count\\\", () => (1));\\nconst doubled = __rt.defineDerivedSlot(\\\"derived::block:ui-1::doubled\\\", [\\\"state::block:ui-1::count\\\"], () => __rt.withReadOnlyBarrier(\\\"PURE_DERIVED\\\", () => count.value * 2));\\nconst sku = __rt.bindResourceSlot(\\\"resource::block:ui-1::sku\\\", \\\"catalog.sku\\\", {\\\"skuId\\\":\\\"sku_mut_1\\\"});\\n\\n  __scope.exportSymbols({ count, doubled, sku });\\n})\" vs oracle=\"(function __iui_scope_logic(__rt, __docScope, __scope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const count = __rt.ensureStateSlot(\\\"state::block:ui-1::count\\\", () => (1), { initOnce: true });\\nconst doubled = __rt.defineDerivedSlot(\\\"derived::block:ui-1::doubled\\\", [\\\"state::block:ui-1::count\\\"], () => __rt.withReadOnlyBarrier(\\\"PURE_DERIVED\\\", () => count.value * 2));\\nconst sku = __rt.bindResourceSlot(\\\"resource::block:ui-1::sku\\\", \\\"catalog.sku\\\", {\\\"skuId\\\":\\\"sku_mut_1\\\"});\\n\\n  __scope.exportSymbols({ count, doubled, sku });\\n})\""
+    },
+    {
+      "id": "MUT-R2-16",
+      "title": "删除程序片段但保留事件与属性的无效悬挂引用",
+      "expectedDetectorCode": "DANGLING_PROGRAM_FRAGMENT_REFERENCE",
+      "caughtByHashMismatch": false,
+      "killed": true,
+      "detectionLayer": "ProgramManifest_SemanticAndAbiVerifier",
+      "detectedCodes": [
+        "DANGLING_PROGRAM_FRAGMENT_REFERENCE",
+        "DANGLING_PROGRAM_FRAGMENT_REFERENCE",
+        "DANGLING_PROGRAM_FRAGMENT_REFERENCE",
+        "MISSING_FRAGMENT_SOURCE_MAPPING"
+      ],
+      "firstDiffAgainstServer": "$.fragments.length: phase02=4 ([{\"fragmentId\":\"frag::block:ui-1/js:0\",\"fragmentVersion\":1,\"kind\":\"scope_logic\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/js:0\",\"executionContext\":\"INITIALIZATION\",\"readOnlyWriteBarrier\":false,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[\"count\",\"doubled\",\"sku\"],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[],\"code\":\"(function __iui_scope_logic(__rt, __docScope, __scope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const count = __rt.ensureStateSlot(\\\"state::block:ui-1::count\\\", () => (1), { initOnce: true });\\nconst doubled = __rt.defineDerivedSlot(\\\"derived::block:ui-1::doubled\\\", [\\\"state::block:ui-1::count\\\"], () => __rt.withReadOnlyBarrier(\\\"PURE_DERIVED\\\", () => count.value * 2));\\nconst sku = __rt.bindResourceSlot(\\\"resource::block:ui-1::sku\\\", \\\"catalog.sku\\\", {\\\"skuId\\\":\\\"sku_mut_1\\\"});\\n\\n  __scope.exportSymbols({ count, doubled, sku });\\n})\",\"codeHash\":\"fnv1a64:11547d3e082a4691\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"fragmentId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"fragmentVersion\":1,\"kind\":\"prop_expression\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/Card:1/Slider:1\",\"executionContext\":\"PURE_PROP\",\"readOnlyWriteBarrier\":true,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[\"frag::block:ui-1/js:0\"],\"code\":\"(function __iui_unit(__rt, __docScope, __blockScope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  return __rt.withReadOnlyBarrier(\\\"PURE_PROP\\\", () => (0));\\n})\",\"codeHash\":\"fnv1a64:a9b5c0ffd8475d5b\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"fragmentId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"fragmentVersion\":1,\"kind\":\"prop_expression\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/Card:1/Slider:1\",\"executionContext\":\"PURE_PROP\",\"readOnlyWriteBarrier\":true,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[\"frag::block:ui-1/js:0\"],\"code\":\"(function __iui_unit(__rt, __docScope, __blockScope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const { doubled } = __blockScope.symbols;\\n  return __rt.withReadOnlyBarrier(\\\"PURE_PROP\\\", () => (doubled.value + 10));\\n})\",\"codeHash\":\"fnv1a64:fe63804d03ebcdc0\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"fragmentId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"fragmentVersion\":1,\"kind\":\"render_expression\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/Card:1/Button:5/Expr:0\",\"executionContext\":\"PURE_RENDER\",\"readOnlyWriteBarrier\":true,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[\"frag::block:ui-1/js:0\"],\"code\":\"(function __iui_unit(__rt, __docScope, __blockScope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const { doubled } = __blockScope.symbols;\\n  return __rt.withReadOnlyBarrier(\\\"PURE_RENDER\\\", () => (doubled.value));\\n})\",\"codeHash\":\"fnv1a64:c44660a8720e79ef\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":324,\"endByte\":339,\"startLine\":6,\"startColumn\":170,\"endLine\":6,\"endColumn\":185}}]) vs oracle=5 ([{\"fragmentId\":\"frag::block:ui-1/js:0\",\"fragmentVersion\":1,\"kind\":\"scope_logic\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/js:0\",\"executionContext\":\"INITIALIZATION\",\"readOnlyWriteBarrier\":false,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[\"count\",\"doubled\",\"sku\"],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[],\"code\":\"(function __iui_scope_logic(__rt, __docScope, __scope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const count = __rt.ensureStateSlot(\\\"state::block:ui-1::count\\\", () => (1), { initOnce: true });\\nconst doubled = __rt.defineDerivedSlot(\\\"derived::block:ui-1::doubled\\\", [\\\"state::block:ui-1::count\\\"], () => __rt.withReadOnlyBarrier(\\\"PURE_DERIVED\\\", () => count.value * 2));\\nconst sku = __rt.bindResourceSlot(\\\"resource::block:ui-1::sku\\\", \\\"catalog.sku\\\", {\\\"skuId\\\":\\\"sku_mut_1\\\"});\\n\\n  __scope.exportSymbols({ count, doubled, sku });\\n})\",\"codeHash\":\"fnv1a64:11547d3e082a4691\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":0,\"endByte\":142,\"startLine\":1,\"startColumn\":1,\"endLine\":5,\"endColumn\":4}},{\"fragmentId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:min\",\"fragmentVersion\":1,\"kind\":\"prop_expression\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/Card:1/Slider:1\",\"executionContext\":\"PURE_PROP\",\"readOnlyWriteBarrier\":true,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[\"frag::block:ui-1/js:0\"],\"code\":\"(function __iui_unit(__rt, __docScope, __blockScope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  return __rt.withReadOnlyBarrier(\\\"PURE_PROP\\\", () => (0));\\n})\",\"codeHash\":\"fnv1a64:a9b5c0ffd8475d5b\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":195,\"endByte\":202,\"startLine\":6,\"startColumn\":41,\"endLine\":6,\"endColumn\":48}},{\"fragmentId\":\"frag::block:ui-1/Card:1/Slider:1:attrExpr:max\",\"fragmentVersion\":1,\"kind\":\"prop_expression\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/Card:1/Slider:1\",\"executionContext\":\"PURE_PROP\",\"readOnlyWriteBarrier\":true,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[\"frag::block:ui-1/js:0\"],\"code\":\"(function __iui_unit(__rt, __docScope, __blockScope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const { doubled } = __blockScope.symbols;\\n  return __rt.withReadOnlyBarrier(\\\"PURE_PROP\\\", () => (doubled.value + 10));\\n})\",\"codeHash\":\"fnv1a64:fe63804d03ebcdc0\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":203,\"endByte\":227,\"startLine\":6,\"startColumn\":49,\"endLine\":6,\"endColumn\":73}},{\"fragmentId\":\"frag::block:ui-1/Card:1/Button:5:eventExpr:onClick\",\"fragmentVersion\":1,\"kind\":\"event_handler\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/Card:1/Button:5\",\"executionContext\":\"EVENT_HANDLER\",\"readOnlyWriteBarrier\":false,\"transactional\":true,\"immutable\":true,\"exportedSymbols\":[],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[\"frag::block:ui-1/js:0\"],\"code\":\"(function __iui_unit(__rt, __docScope, __blockScope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const { count } = __blockScope.symbols;\\n  return __rt.createEventTransaction(\\\"discrete_barrier\\\", (() => { count.value += 1; }));\\n})\",\"codeHash\":\"fnv1a64:84e1196f59c7f837\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":286,\"endByte\":323,\"startLine\":6,\"startColumn\":132,\"endLine\":6,\"endColumn\":169}},{\"fragmentId\":\"frag::block:ui-1/Card:1/Button:5/Expr:0\",\"fragmentVersion\":1,\"kind\":\"render_expression\",\"scopeId\":\"block:ui-1\",\"blockId\":\"block:ui-1\",\"targetNodeId\":\"block:ui-1/Card:1/Button:5/Expr:0\",\"executionContext\":\"PURE_RENDER\",\"readOnlyWriteBarrier\":true,\"transactional\":false,\"immutable\":true,\"exportedSymbols\":[],\"requiredScopeIds\":[\"doc\",\"block:ui-1\"],\"requiredFragmentIds\":[\"frag::block:ui-1/js:0\"],\"code\":\"(function __iui_unit(__rt, __docScope, __blockScope) {\\n  \\\"use strict\\\";\\n  const { batch, catalog } = __rt;\\n  const { doubled } = __blockScope.symbols;\\n  return __rt.withReadOnlyBarrier(\\\"PURE_RENDER\\\", () => (doubled.value));\\n})\",\"codeHash\":\"fnv1a64:c44660a8720e79ef\",\"syntaxVerifiedEs2022\":true,\"sourceSpan\":{\"startByte\":324,\"endByte\":339,\"startLine\":6,\"startColumn\":170,\"endLine\":6,\"endColumn\":185}}])"
+    }
+  ]
+}

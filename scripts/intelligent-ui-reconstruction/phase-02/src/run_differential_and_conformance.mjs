@@ -36,8 +36,10 @@ import {
   diffFirstMismatchPath,
   getPhase02Validators,
   normalizeAstForOracleComparison,
+  normalizeManifestForChunkComparison,
   PHASE01_DOCS_DIR,
   PHASE02_RESULTS_DIR,
+  verifyProgramManifestSemanticIntegrity,
 } from './common.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -184,6 +186,7 @@ export function runDifferentialAndConformanceSuite(options = {}) {
 
       const chunkings = generateAllFiveChunkings(ex.source);
       let wholeCanonicalP2 = null;
+      let wholeManifestP2 = null;
       const exFailures = [];
 
       for (const [chunkMode, chunks] of Object.entries(chunkings)) {
@@ -199,22 +202,41 @@ export function runDifferentialAndConformanceSuite(options = {}) {
           exFailures.push(`[${chunkMode}] schema/syntax: ${run.schemaErrors.join('; ')}`);
         }
 
-        // Exact server snapshot === consumer replay parity
+        // Exact server snapshot === consumer replay parity (AST + ProgramManifest)
         if (!isDeepStrictEqual(run.serverAst, run.consumerAst)) {
           const diff = diffFirstMismatchPath(run.consumerAst, run.serverAst);
-          exFailures.push(`[${chunkMode}] consumer replay != server snapshot at ${diff}`);
+          exFailures.push(`[${chunkMode}] consumer AST != server AST at ${diff}`);
+        } else if (!isDeepStrictEqual(run.serverManifest, run.consumerManifest)) {
+          const diff = diffFirstMismatchPath(run.consumerManifest, run.serverManifest);
+          exFailures.push(`[${chunkMode}] consumer ProgramManifest != server ProgramManifest at ${diff}`);
         } else {
           report.complexExamples.replayParityPasses += 1;
         }
 
-        // Exact 5-chunking invariance within Phase 02
+        const semCheck = verifyProgramManifestSemanticIntegrity(run.consumerManifest);
+        if (!semCheck.valid) {
+          exFailures.push(
+            `[${chunkMode}] ProgramManifest semantic integrity: ${semCheck.errors.map((e) => `${e.code}: ${e.message}`).join('; ')}`,
+          );
+        }
+
+        // Exact 5-chunking invariance within Phase 02 (AST + ProgramManifest)
         const normP2 = normalizeAstForOracleComparison(run.serverAst);
         const normP2Json = JSON.stringify(normP2);
+        const normMan = normalizeManifestForChunkComparison(run.consumerManifest);
+        const normManJson = JSON.stringify(normMan);
         if (wholeCanonicalP2 === null) {
           wholeCanonicalP2 = normP2Json;
-        } else if (normP2Json !== wholeCanonicalP2) {
-          const diff = diffFirstMismatchPath(normP2, JSON.parse(wholeCanonicalP2));
-          exFailures.push(`[${chunkMode}] 5-chunking divergence from whole at ${diff}`);
+          wholeManifestP2 = normManJson;
+        } else {
+          if (normP2Json !== wholeCanonicalP2) {
+            const diff = diffFirstMismatchPath(normP2, JSON.parse(wholeCanonicalP2));
+            exFailures.push(`[${chunkMode}] 5-chunking AST divergence from whole at ${diff}`);
+          }
+          if (normManJson !== wholeManifestP2) {
+            const diff = diffFirstMismatchPath(normMan, JSON.parse(wholeManifestP2));
+            exFailures.push(`[${chunkMode}] 5-chunking ProgramManifest divergence from whole at ${diff}`);
+          }
         }
 
         // Differential parity against frozen Phase 01 Oracle
@@ -259,6 +281,7 @@ export function runDifferentialAndConformanceSuite(options = {}) {
 
       const chunkings = generateAllFiveChunkings(c.input);
       let wholeNormP2 = null;
+      let wholeNormManifestP2 = null;
       let wholeServerAst = null;
 
       for (const [chunkMode, chunks] of Object.entries(chunkings)) {
@@ -277,20 +300,40 @@ export function runDifferentialAndConformanceSuite(options = {}) {
 
         if (!isDeepStrictEqual(run.serverAst, run.consumerAst)) {
           const diff = diffFirstMismatchPath(run.consumerAst, run.serverAst);
-          caseFailures.push(`[${chunkMode}] consumer replay != server snapshot at ${diff}`);
+          caseFailures.push(`[${chunkMode}] consumer AST != server AST at ${diff}`);
+        } else if (!isDeepStrictEqual(run.serverManifest, run.consumerManifest)) {
+          const diff = diffFirstMismatchPath(run.consumerManifest, run.serverManifest);
+          caseFailures.push(`[${chunkMode}] consumer ProgramManifest != server ProgramManifest at ${diff}`);
         } else {
           report.conformanceCorpus.replayParityPasses += 1;
         }
 
+        const semCheck = verifyProgramManifestSemanticIntegrity(run.consumerManifest);
+        if (!semCheck.valid) {
+          caseFailures.push(
+            `[${chunkMode}] ProgramManifest semantic integrity: ${semCheck.errors.map((e) => `${e.code}: ${e.message}`).join('; ')}`,
+          );
+        }
+
         const normP2 = normalizeAstForOracleComparison(run.serverAst);
         const normP2Str = JSON.stringify(normP2);
+        const normMan = normalizeManifestForChunkComparison(run.consumerManifest);
+        const normManStr = JSON.stringify(normMan);
         if (wholeNormP2 === null) {
           wholeNormP2 = normP2Str;
+          wholeNormManifestP2 = normManStr;
           wholeServerAst = run.serverAst;
-        } else if (normP2Str !== wholeNormP2) {
-          report.conformanceCorpus.chunkInvarianceFailures += 1;
-          const diff = diffFirstMismatchPath(normP2, JSON.parse(wholeNormP2));
-          caseFailures.push(`[${chunkMode}] 5-chunking divergence at ${diff}`);
+        } else {
+          if (normP2Str !== wholeNormP2) {
+            report.conformanceCorpus.chunkInvarianceFailures += 1;
+            const diff = diffFirstMismatchPath(normP2, JSON.parse(wholeNormP2));
+            caseFailures.push(`[${chunkMode}] 5-chunking AST divergence at ${diff}`);
+          }
+          if (normManStr !== wholeNormManifestP2) {
+            report.conformanceCorpus.chunkInvarianceFailures += 1;
+            const diff = diffFirstMismatchPath(normMan, JSON.parse(wholeNormManifestP2));
+            caseFailures.push(`[${chunkMode}] 5-chunking ProgramManifest divergence at ${diff}`);
+          }
         }
       }
 

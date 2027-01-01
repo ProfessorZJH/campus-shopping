@@ -1,0 +1,848 @@
+{
+  "generatedAt": "2027-01-01T06:13:56.783Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/reproduce_r2_baseline.mjs",
+  "gitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "6c20c213529d3739c38f2347525fb4cf1ea45e60fd469716384b053f4a2ea9c5",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "sixtyRunReplayAudit": {
+    "totalRuns": 60,
+    "astEqualCount": 60,
+    "sourceMappingLengthDiffCount": 50,
+    "sourceMappingContentDiffCount": 50,
+    "resourceTargetDiffCount": 5,
+    "resourceFullDiffCount": 5,
+    "perExampleWholeModeCounts": {
+      "EX01": "0 / 0",
+      "EX02": "20 / 14",
+      "EX03": "14 / 12",
+      "EX04": "34 / 27",
+      "EX05": "23 / 14",
+      "EX06": "18 / 10",
+      "EX07": "16 / 13",
+      "EX08": "36 / 25",
+      "EX09": "26 / 17",
+      "EX10": "11 / 9",
+      "EX11": "0 / 0",
+      "EX12": "45 / 20"
+    },
+    "perExampleSummary": {
+      "EX01": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX02": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 20,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 20,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 20,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 20,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 20,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX03": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 14,
+          "clientSourceMappings": 12,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 14,
+          "clientSourceMappings": 12,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 14,
+          "clientSourceMappings": 12,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 14,
+          "clientSourceMappings": 12,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 14,
+          "clientSourceMappings": 12,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX04": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 34,
+          "clientSourceMappings": 27,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 34,
+          "clientSourceMappings": 27,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 34,
+          "clientSourceMappings": 27,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 34,
+          "clientSourceMappings": 27,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 34,
+          "clientSourceMappings": 27,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX05": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 23,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 23,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 23,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 23,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 23,
+          "clientSourceMappings": 14,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX06": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 18,
+          "clientSourceMappings": 10,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 18,
+          "clientSourceMappings": 10,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 18,
+          "clientSourceMappings": 10,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 18,
+          "clientSourceMappings": 10,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 18,
+          "clientSourceMappings": 10,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX07": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 16,
+          "clientSourceMappings": 13,
+          "serverResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": [
+                "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+              ]
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ],
+          "clientResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ]
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 16,
+          "clientSourceMappings": 13,
+          "serverResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": [
+                "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+              ]
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ],
+          "clientResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ]
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 16,
+          "clientSourceMappings": 13,
+          "serverResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": [
+                "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+              ]
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ],
+          "clientResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ]
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 16,
+          "clientSourceMappings": 13,
+          "serverResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": [
+                "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+              ]
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ],
+          "clientResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ]
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 16,
+          "clientSourceMappings": 13,
+          "serverResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": [
+                "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+              ]
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ],
+          "clientResourceTargets": [
+            {
+              "id": "resource::block:ui-1::snap",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuWater",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuOolong",
+              "targets": []
+            },
+            {
+              "id": "resource::block:ui-1::skuMilk",
+              "targets": []
+            }
+          ]
+        }
+      },
+      "EX08": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 36,
+          "clientSourceMappings": 25,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 36,
+          "clientSourceMappings": 25,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 36,
+          "clientSourceMappings": 25,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 36,
+          "clientSourceMappings": 25,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 36,
+          "clientSourceMappings": 25,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX09": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 26,
+          "clientSourceMappings": 17,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 26,
+          "clientSourceMappings": 17,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 26,
+          "clientSourceMappings": 17,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 26,
+          "clientSourceMappings": 17,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 26,
+          "clientSourceMappings": 17,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX10": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 11,
+          "clientSourceMappings": 9,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 11,
+          "clientSourceMappings": 9,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 11,
+          "clientSourceMappings": 9,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 11,
+          "clientSourceMappings": 9,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 11,
+          "clientSourceMappings": 9,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX11": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 0,
+          "clientSourceMappings": 0,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      },
+      "EX12": {
+        "whole": {
+          "astEqual": true,
+          "serverSourceMappings": 45,
+          "clientSourceMappings": 20,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "single_byte": {
+          "astEqual": true,
+          "serverSourceMappings": 45,
+          "clientSourceMappings": 20,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "unicode_char": {
+          "astEqual": true,
+          "serverSourceMappings": 45,
+          "clientSourceMappings": 20,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_7B": {
+          "astEqual": true,
+          "serverSourceMappings": 45,
+          "clientSourceMappings": 20,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        },
+        "fixed_31B": {
+          "astEqual": true,
+          "serverSourceMappings": 45,
+          "clientSourceMappings": 20,
+          "serverResourceTargets": [],
+          "clientResourceTargets": []
+        }
+      }
+    }
+  },
+  "P02_R2_01_minimalCounterexample": {
+    "input": ":::js const x=state(1); :::<Text>{x.value}</Text>",
+    "serverSourceMappingCount": 4,
+    "clientSourceMappingCount": 3,
+    "missingMappingsOnClient": [
+      {
+        "targetId": "frag::block:ui-1/Text:1/Expr:0",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 33,
+          "endByte": 42,
+          "startLine": 1,
+          "startColumn": 34,
+          "endLine": 1,
+          "endColumn": 43
+        }
+      }
+    ]
+  },
+  "P02_R2_02_ex07ResourceTargets": {
+    "serverResources": [
+      {
+        "id": "resource::block:ui-1::snap",
+        "targets": [
+          "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+        ]
+      },
+      {
+        "id": "resource::block:ui-1::skuWater",
+        "targets": []
+      },
+      {
+        "id": "resource::block:ui-1::skuOolong",
+        "targets": []
+      },
+      {
+        "id": "resource::block:ui-1::skuMilk",
+        "targets": []
+      }
+    ],
+    "clientResources": [
+      {
+        "id": "resource::block:ui-1::snap",
+        "targets": []
+      },
+      {
+        "id": "resource::block:ui-1::skuWater",
+        "targets": []
+      },
+      {
+        "id": "resource::block:ui-1::skuOolong",
+        "targets": []
+      },
+      {
+        "id": "resource::block:ui-1::skuMilk",
+        "targets": []
+      }
+    ]
+  },
+  "P02_R2_03_buttonCrossChunkSourceSpan": {
+    "input": "<Button>确认</Button>",
+    "wholeAstButtonSpan": {
+      "startByte": 0,
+      "endByte": 23,
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 1,
+      "endColumn": 20
+    },
+    "splitAstButtonSpan": {
+      "startByte": 0,
+      "endByte": 23,
+      "startLine": 1,
+      "startColumn": 1,
+      "endLine": 1,
+      "endColumn": 20
+    },
+    "wholeManifestComponentMappings": [
+      {
+        "targetId": "block:ui-1/Button:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 23,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 1,
+          "endColumn": 20
+        }
+      }
+    ],
+    "splitManifestComponentMappings": [
+      {
+        "targetId": "block:ui-1/Button:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 8,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 1,
+          "endColumn": 9
+        }
+      }
+    ],
+    "splitClientComponentMappings": [
+      {
+        "targetId": "block:ui-1/Button:0",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 8,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 1,
+          "endColumn": 9
+        }
+      }
+    ],
+    "wholeComponentInstructions": [
+      {
+        "nodeId": "block:ui-1/Button:0/Text:0",
+        "sourceSpan": {
+          "startByte": 8,
+          "endByte": 14,
+          "startLine": 1,
+          "startColumn": 9,
+          "endLine": 1,
+          "endColumn": 11
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Button:0",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 23,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 1,
+          "endColumn": 20
+        }
+      }
+    ],
+    "splitComponentInstructions": [
+      {
+        "nodeId": "block:ui-1/Button:0",
+        "sourceSpan": {
+          "startByte": 0,
+          "endByte": 23,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 1,
+          "endColumn": 20
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Button:0/Text:0",
+        "sourceSpan": {
+          "startByte": 8,
+          "endByte": 14,
+          "startLine": 1,
+          "startColumn": 9,
+          "endLine": 1,
+          "endColumn": 11
+        }
+      }
+    ]
+  },
+  "P02_R2_04_abiDocDrift": {
+    "contractDocContainsDefineState": true,
+    "contractDocContainsDefineResource": true,
+    "contractDocContainsDynamicRequiresRuntime": true
+  }
+}

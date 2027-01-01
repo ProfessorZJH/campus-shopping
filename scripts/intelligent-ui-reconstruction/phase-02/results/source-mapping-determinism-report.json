@@ -1,0 +1,653 @@
+{
+  "generatedAt": "2027-01-01T07:50:57.408Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r2_review_verification.mjs",
+  "gitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "002949d9df08d06bed9e75ddb01408d53f81999b11212804d839e7c514c0c058",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportId": "P02-R2-SOURCE-MAPPING-DETERMINISM",
+  "allPassed": true,
+  "p02R201MinimalExprCounterexample": {
+    "source": ":::js const x=state(1); :::<Text>{x.value}</Text>",
+    "beforeFix": {
+      "serverCount": 4,
+      "clientCount": 3,
+      "missingTargetId": "frag::block:ui-1/Text:1/Expr:0"
+    },
+    "afterFixPassed": true,
+    "runs": [
+      {
+        "chunkMode": "whole",
+        "serverCount": 4,
+        "clientCount": 4,
+        "hasExprFragmentMapping": true,
+        "exprFragmentSpan": [
+          33,
+          42
+        ],
+        "manifestEqual": true
+      },
+      {
+        "chunkMode": "single_byte",
+        "serverCount": 4,
+        "clientCount": 4,
+        "hasExprFragmentMapping": true,
+        "exprFragmentSpan": [
+          33,
+          42
+        ],
+        "manifestEqual": true
+      },
+      {
+        "chunkMode": "unicode_char",
+        "serverCount": 4,
+        "clientCount": 4,
+        "hasExprFragmentMapping": true,
+        "exprFragmentSpan": [
+          33,
+          42
+        ],
+        "manifestEqual": true
+      },
+      {
+        "chunkMode": "fixed_7B",
+        "serverCount": 4,
+        "clientCount": 4,
+        "hasExprFragmentMapping": true,
+        "exprFragmentSpan": [
+          33,
+          42
+        ],
+        "manifestEqual": true
+      },
+      {
+        "chunkMode": "fixed_31B",
+        "serverCount": 4,
+        "clientCount": 4,
+        "hasExprFragmentMapping": true,
+        "exprFragmentSpan": [
+          33,
+          42
+        ],
+        "manifestEqual": true
+      }
+    ]
+  },
+  "p02R203MinimalButtonCounterexample": {
+    "source": "<Button>确认</Button>",
+    "beforeFix": {
+      "wholeSpan": [
+        0,
+        23
+      ],
+      "twoChunkSplitSpan": [
+        0,
+        8
+      ]
+    },
+    "afterFix": {
+      "previewStepSpan": [
+        0,
+        8
+      ],
+      "finalElementSpan": [
+        0,
+        23
+      ],
+      "finalOpeningTagSpan": [
+        0,
+        8
+      ],
+      "nodeLifecycleStats": {
+        "exists": true,
+        "creationCount": 1,
+        "deletionCount": 0
+      },
+      "finishStepResentMappings": 0,
+      "matchesWholeManifest": true
+    }
+  },
+  "scenarios14": {
+    "totalScenarios": 14,
+    "passedScenarios": 14,
+    "results": [
+      {
+        "id": "S01_OPEN_TAG_UNFINISHED_CHILDREN",
+        "termination": "STREAMING",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          }
+        ]
+      },
+      {
+        "id": "S02_TEMP_AUTO_CLOSE_STREAMING",
+        "termination": "STREAMING",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          }
+        ]
+      },
+      {
+        "id": "S03_REAL_CLOSE_ARRIVED",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          }
+        ]
+      },
+      {
+        "id": "S04_SELF_CLOSING",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          }
+        ]
+      },
+      {
+        "id": "S05_JSX_FRAGMENT",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 3
+          }
+        ]
+      },
+      {
+        "id": "S06_CJK_MULTIBYTE",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          }
+        ]
+      },
+      {
+        "id": "S07_EMOJI_SURROGATE",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          }
+        ]
+      },
+      {
+        "id": "S08_CRLF_LINE_ENDINGS",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          }
+        ]
+      },
+      {
+        "id": "S09_JSX_EMBEDDED_EXPRESSION",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 4
+          }
+        ]
+      },
+      {
+        "id": "S10_NESTED_COMPONENTS",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 5
+          }
+        ]
+      },
+      {
+        "id": "S11_MULTI_UI_BLOCK",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 10
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 10
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 10
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 10
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 10
+          }
+        ]
+      },
+      {
+        "id": "S12_NORMAL_EOF",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          }
+        ]
+      },
+      {
+        "id": "S13_TRUNCATED_EOF",
+        "termination": "EOF_TRUNCATED_TOKEN_LIMIT",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 2
+          }
+        ]
+      },
+      {
+        "id": "S14_INVALID_TAIL_RECOVERY",
+        "termination": "EOF_NORMAL",
+        "passed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 7
+          },
+          {
+            "chunkMode": "single_byte",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 7
+          },
+          {
+            "chunkMode": "unicode_char",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 7
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 7
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "sourceMappingCount": 7
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,221 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://campus-shopping.example.internal/intelligent-ui/v1/runtime-abi.schema.json",
+  "title": "IUI-RuntimeABI",
+  "description": "Authoritative versioned contract between the Phase 02 Server-Side Incremental Compiler ES2022 Program Generator and the Phase 03 Isolated Client JavaScript Runtime (`iui-runtime-abi/1.0`).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "abiVersion",
+    "manifestVersion",
+    "protocolIdentifier",
+    "languageVersion",
+    "wrapperSignatures",
+    "hostBridgeContract",
+    "ownerObjects",
+    "interfaces"
+  ],
+  "properties": {
+    "abiVersion": {
+      "const": "iui-runtime-abi/1.0"
+    },
+    "manifestVersion": {
+      "const": "iui-program/1.0"
+    },
+    "protocolIdentifier": {
+      "const": "iui-lang/1.0"
+    },
+    "languageVersion": {
+      "const": "1.0.0"
+    },
+    "wrapperSignatures": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parameterCount", "parameters"],
+      "properties": {
+        "parameterCount": {
+          "const": 3
+        },
+        "parameters": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "ownerObject", "canonicalSymbols", "description"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 0, "maximum": 2 },
+              "ownerObject": {
+                "enum": ["runtime_bridge", "doc_scope", "block_scope"]
+              },
+              "canonicalSymbols": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "description": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "hostBridgeContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allowedCapabilities",
+        "directNetworkEgressAllowed",
+        "domAccessAllowed",
+        "directTransactionWriteAllowed"
+      ],
+      "properties": {
+        "allowedCapabilities": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "enum": [
+              "readonly_catalog_snapshot",
+              "readonly_resource_prefetch",
+              "commerce_draft_intent"
+            ]
+          }
+        },
+        "directNetworkEgressAllowed": { "const": false },
+        "domAccessAllowed": { "const": false },
+        "directTransactionWriteAllowed": { "const": false }
+      }
+    },
+    "ownerObjects": {
+      "type": "array",
+      "minItems": 4,
+      "items": {
+        "enum": ["runtime_bridge", "doc_scope", "block_scope", "catalog_namespace"]
+      }
+    },
+    "interfaces": {
+      "type": "array",
+      "minItems": 12,
+      "items": {
+        "$ref": "#/$defs/RuntimeAbiInterfaceContract"
+      }
+    }
+  },
+  "$defs": {
+    "EvaluationContext": {
+      "enum": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ]
+    },
+    "RuntimeAbiInterfaceContract": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "ownerObject",
+        "abiVersion",
+        "kind",
+        "arity",
+        "parameterTypes",
+        "returnType",
+        "asyncSemantics",
+        "allowedContexts",
+        "allowsStateWrite",
+        "requiresTransaction",
+        "errorHandling",
+        "lifecycle",
+        "hostAuthorityScope"
+      ],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "ownerObject": {
+          "enum": ["runtime_bridge", "doc_scope", "block_scope", "catalog_namespace"]
+        },
+        "abiVersion": { "const": "iui-runtime-abi/1.0" },
+        "kind": {
+          "enum": ["method", "property", "namespace_object"]
+        },
+        "targetNamespaceOwner": {
+          "enum": ["catalog_namespace"]
+        },
+        "arity": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["min", "max"],
+              "properties": {
+                "min": { "type": "integer", "minimum": 0 },
+                "max": { "type": "integer", "minimum": 0 }
+              }
+            }
+          ]
+        },
+        "parameterTypes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "type", "description"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "type": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "returnType": { "type": "string", "minLength": 1 },
+        "asyncSemantics": {
+          "enum": [
+            "synchronous",
+            "synchronous_handle_with_async_host_backfill"
+          ]
+        },
+        "allowedContexts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/EvaluationContext" }
+        },
+        "allowsStateWrite": { "type": "boolean" },
+        "requiresTransaction": { "type": "boolean" },
+        "errorHandling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["onError", "isolationBoundary", "rollbackState"],
+          "properties": {
+            "onError": { "type": "string", "minLength": 1 },
+            "isolationBoundary": {
+              "enum": ["scope_block", "expression_unit", "event_transaction", "resource_slot"]
+            },
+            "rollbackState": { "type": "boolean" }
+          }
+        },
+        "lifecycle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["createdWhen", "retainedAcrossPatches", "disposedWhen"],
+          "properties": {
+            "createdWhen": { "type": "string", "minLength": 1 },
+            "retainedAcrossPatches": { "type": "boolean" },
+            "disposedWhen": { "type": "string", "minLength": 1 }
+          }
+        },
+        "hostAuthorityScope": {
+          "enum": [
+            "none",
+            "readonly_catalog_snapshot",
+            "readonly_resource_prefetch",
+            "commerce_draft_intent"
+          ]
+        }
+      }
+    }
+  }
+}

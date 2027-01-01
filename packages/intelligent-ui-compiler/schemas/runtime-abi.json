@@ -1,0 +1,577 @@
+{
+  "abiVersion": "iui-runtime-abi/1.0",
+  "manifestVersion": "iui-program/1.0",
+  "protocolIdentifier": "iui-lang/1.0",
+  "languageVersion": "1.0.0",
+  "wrapperSignatures": {
+    "parameterCount": 3,
+    "parameters": [
+      {
+        "index": 0,
+        "ownerObject": "runtime_bridge",
+        "canonicalSymbols": ["__rt"],
+        "description": "Controlled sandbox runtime bridge object injected as parameter 0 (hygienically renamed to __rt$iui0, ... on model symbol collision)."
+      },
+      {
+        "index": 1,
+        "ownerObject": "doc_scope",
+        "canonicalSymbols": ["__docScope"],
+        "description": "Document-shared scope container (`scope=\"document\"`) injected as parameter 1."
+      },
+      {
+        "index": 2,
+        "ownerObject": "block_scope",
+        "canonicalSymbols": ["__scope", "__blockScope"],
+        "description": "Current block or document scope container injected as parameter 2 (`__scope` in scope_logic, `__blockScope` in unit expressions; hygienically renamed on collision)."
+      }
+    ]
+  },
+  "hostBridgeContract": {
+    "allowedCapabilities": [
+      "readonly_catalog_snapshot",
+      "readonly_resource_prefetch",
+      "commerce_draft_intent"
+    ],
+    "directNetworkEgressAllowed": false,
+    "domAccessAllowed": false,
+    "directTransactionWriteAllowed": false
+  },
+  "ownerObjects": [
+    "runtime_bridge",
+    "doc_scope",
+    "block_scope",
+    "catalog_namespace"
+  ],
+  "interfaces": [
+    {
+      "name": "ensureStateSlot",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 3, "max": 3 },
+      "parameterTypes": [
+        {
+          "name": "stateDeclarationId",
+          "type": "string",
+          "description": "Deterministic hierarchical state slot identifier (`<scopeId>::state:<name>`)."
+        },
+        {
+          "name": "initThunk",
+          "type": "() => SerializableValue",
+          "description": "Zero-argument initializer thunk invoked only when the slot does not yet exist in the 5-tuple StateIdentity namespace."
+        },
+        {
+          "name": "options",
+          "type": "{ readonly initOnce: true }",
+          "description": "Idempotent single-initialization policy preserving user-mutated values across subsequent streaming patches."
+        }
+      ],
+      "returnType": "StateHandle<SerializableValue>",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": ["INITIALIZATION"],
+      "allowsStateWrite": true,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Abort current scope_logic fragment registration, isolate affected block, and leave prior committed slots intact.",
+        "isolationBoundary": "scope_block",
+        "rollbackState": true
+      },
+      "lifecycle": {
+        "createdWhen": "First execution of the declaring scope_logic fragment for (StateIdentity, stateDeclarationId).",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "defineDerivedSlot",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 3, "max": 3 },
+      "parameterTypes": [
+        {
+          "name": "derivedDeclarationId",
+          "type": "string",
+          "description": "Deterministic derived slot identifier (`<scopeId>::derived:<name>`)."
+        },
+        {
+          "name": "dependencyIds",
+          "type": "readonly string[]",
+          "description": "Topologically acyclic upstream stateDeclarationId and derivedDeclarationId dependencies."
+        },
+        {
+          "name": "computeWithBarrierThunk",
+          "type": "() => unknown",
+          "description": "Zero-argument pure computation thunk wrapped in `withReadOnlyBarrier(\"PURE_DERIVED\", ...)`."
+        }
+      ],
+      "returnType": "ReadonlyDerivedHandle<unknown>",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": ["INITIALIZATION"],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Isolate derived slot error diagnostics without crashing sibling UI controls or mutating state.",
+        "isolationBoundary": "scope_block",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Execution of the declaring scope_logic fragment; recomputed reactively in topological order when upstream dependencies commit.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "bindResourceSlot",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 3, "max": 3 },
+      "parameterTypes": [
+        {
+          "name": "resourceId",
+          "type": "string",
+          "description": "Message-bound resource identifier (`<messageId>::<scopeId>::res:<name>`)."
+        },
+        {
+          "name": "resourceKind",
+          "type": "\"catalog.sku\" | \"catalog.snapshot\" | \"media.product_image\" | \"merchant.hours\"",
+          "description": "Allowlisted read-only resource kind."
+        },
+        {
+          "name": "normalizedParameters",
+          "type": "Readonly<Record<string, JsonValue>>",
+          "description": "Statically verified normalized JSON request parameters."
+        }
+      ],
+      "returnType": "ReadonlyResourceHandle",
+      "asyncSemantics": "synchronous_handle_with_async_host_backfill",
+      "allowedContexts": ["INITIALIZATION"],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Transition resource handle status to error/unavailable and render controlled fallback on targetComponentNodeIds.",
+        "isolationBoundary": "resource_slot",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Synchronously bound during scope_logic execution (or pre-populated by earlier host prefetch); asynchronously backfilled with monotonic resourceVersion.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "readonly_resource_prefetch"
+    },
+    {
+      "name": "withReadOnlyBarrier",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 2, "max": 2 },
+      "parameterTypes": [
+        {
+          "name": "context",
+          "type": "\"PURE_DERIVED\" | \"PURE_RENDER\" | \"PURE_PROP\"",
+          "description": "Read-only evaluation context tag."
+        },
+        {
+          "name": "computeThunk",
+          "type": "() => unknown",
+          "description": "Zero-argument pure evaluation thunk during which all `state.value` writes and transactional mutators throw an immediate barrier violation."
+        }
+      ],
+      "returnType": "unknown",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Immediately trap any dynamic alias write escape, abort thunk evaluation, and isolate the offending derived/prop/render unit.",
+        "isolationBoundary": "expression_unit",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Entered synchronously for the duration of a single pure thunk evaluation and popped in `finally`.",
+        "retainedAcrossPatches": false,
+        "disposedWhen": "Immediately upon synchronous thunk return or throw."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "createEventTransaction",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 2, "max": 2 },
+      "parameterTypes": [
+        {
+          "name": "deliveryMode",
+          "type": "\"continuous_coalesceable\" | \"discrete_barrier\"",
+          "description": "Event delivery scheduling mode from component contract."
+        },
+        {
+          "name": "handlerFn",
+          "type": "(...args: unknown[]) => void",
+          "description": "Event callback executed inside an atomic state-write transaction when dispatched by user interaction."
+        }
+      ],
+      "returnType": "TransactionalEventDispatcher",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": true,
+      "requiresTransaction": true,
+      "errorHandling": {
+        "onError": "On runtime exception, CPU budget timeout, or memory limit violation during dispatch, atomically roll back all staged state writes to pre-event snapshot while keeping healthy controls interactive.",
+        "isolationBoundary": "event_transaction",
+        "rollbackState": true
+      },
+      "lifecycle": {
+        "createdWhen": "Constructs an immutable dispatcher wrapper synchronously (in event_handler fragments or lowered dynamic JSX element event maps); opens an atomic transaction per user event dispatch.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "When owning component node or retired fragment is unmounted or session is disposed."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "createElement",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 3, "max": 3 },
+      "parameterTypes": [
+        {
+          "name": "componentType",
+          "type": "string",
+          "description": "Registered allowlisted component name."
+        },
+        {
+          "name": "descriptor",
+          "type": "{ parentScopePath: string, key: string | number | null, props: Record<string, unknown>, events: Record<string, TransactionalEventDispatcher> }",
+          "description": "Platform-agnostic virtual element props, identity scope path, local key, and transactional event map."
+        },
+        {
+          "name": "children",
+          "type": "readonly unknown[]",
+          "description": "Evaluated child virtual nodes or primitive text/number values."
+        }
+      ],
+      "returnType": "VirtualUiElement",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Reject invalid dynamic prop values at runtime validation boundary and isolate offending dynamic subtree.",
+        "isolationBoundary": "expression_unit",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Constructed synchronously during pure render/helper JSX evaluation and reconciled by stable hierarchical identity.",
+        "retainedAcrossPatches": false,
+        "disposedWhen": "Replaced or reconciled on next render pass."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "createFragment",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 1, "max": 1 },
+      "parameterTypes": [
+        {
+          "name": "children",
+          "type": "readonly unknown[]",
+          "description": "Evaluated child virtual nodes or primitive values inside `<>...</>`."
+        }
+      ],
+      "returnType": "VirtualUiFragment",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Propagate child evaluation failure to enclosing expression_unit isolation boundary.",
+        "isolationBoundary": "expression_unit",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Constructed synchronously during lowered JSXFragment evaluation.",
+        "retainedAcrossPatches": false,
+        "disposedWhen": "Replaced or reconciled on next render pass."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "batch",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 1, "max": 1 },
+      "parameterTypes": [
+        {
+          "name": "mutatorFn",
+          "type": "() => void",
+          "description": "Zero-argument synchronous state mutation callback coalescing multiple `state.value = ...` writes before derived recomputation."
+        }
+      ],
+      "returnType": "void",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": ["INITIALIZATION", "EVENT_HANDLER"],
+      "allowsStateWrite": true,
+      "requiresTransaction": true,
+      "errorHandling": {
+        "onError": "Roll back all writes staged inside the enclosing event transaction and surface runtime diagnostic.",
+        "isolationBoundary": "event_transaction",
+        "rollbackState": true
+      },
+      "lifecycle": {
+        "createdWhen": "Destructured from runtime_bridge (`const { batch } = __rt`) and invoked synchronously inside an active event transaction (or helper called from one).",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "catalog",
+      "ownerObject": "runtime_bridge",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "namespace_object",
+      "targetNamespaceOwner": "catalog_namespace",
+      "arity": null,
+      "parameterTypes": [],
+      "returnType": "ReadonlyCatalogSnapshotNamespace",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Any write attempt throws TypeError on deeply frozen snapshot object.",
+        "isolationBoundary": "expression_unit",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Injected as an immutable, deeply frozen read-only catalog snapshot namespace per message turn.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    },
+    {
+      "name": "symbols",
+      "ownerObject": "doc_scope",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "property",
+      "arity": null,
+      "parameterTypes": [],
+      "returnType": "Readonly<Record<string, unknown>>",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Read-only symbol dictionary; direct property mutation throws TypeError.",
+        "isolationBoundary": "scope_block",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Initialized with document scope container and populated via `exportSymbols` from `:::js scope=\"document\"` fragments.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "symbols",
+      "ownerObject": "block_scope",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "property",
+      "arity": null,
+      "parameterTypes": [],
+      "returnType": "Readonly<Record<string, unknown>>",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Read-only symbol dictionary; direct property mutation throws TypeError.",
+        "isolationBoundary": "scope_block",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Initialized per UI block scope (`block:ui-N`) and populated via `exportSymbols`.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "exportSymbols",
+      "ownerObject": "block_scope",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 1, "max": 1 },
+      "parameterTypes": [
+        {
+          "name": "exportedRecord",
+          "type": "Readonly<Record<string, unknown>>",
+          "description": "Object literal mapping declared state handles, derived handles, resource handles, constants, and helper functions into the active scope dictionary."
+        }
+      ],
+      "returnType": "void",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": ["INITIALIZATION"],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Abort current scope_logic export atomically so failed blocks never publish partial bindings.",
+        "isolationBoundary": "scope_block",
+        "rollbackState": true
+      },
+      "lifecycle": {
+        "createdWhen": "Invoked once at the end of an eligible `scope_logic` fragment with declarations.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "none"
+    },
+    {
+      "name": "get",
+      "ownerObject": "catalog_namespace",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 1, "max": 1 },
+      "parameterTypes": [
+        {
+          "name": "skuId",
+          "type": "string",
+          "description": "SKU identifier looked up from the frozen read-only turn catalog snapshot."
+        }
+      ],
+      "returnType": "ReadonlyCatalogItem | null",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Return null for unknown SKU IDs; never initiates network requests.",
+        "isolationBoundary": "expression_unit",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Available throughout message turn on frozen `catalog` namespace.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    },
+    {
+      "name": "list",
+      "ownerObject": "catalog_namespace",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "method",
+      "arity": { "min": 0, "max": 0 },
+      "parameterTypes": [],
+      "returnType": "readonly ReadonlyCatalogItem[]",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Returns frozen empty array when turn snapshot has no items.",
+        "isolationBoundary": "expression_unit",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Available throughout message turn on frozen `catalog` namespace.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    },
+    {
+      "name": "items",
+      "ownerObject": "catalog_namespace",
+      "abiVersion": "iui-runtime-abi/1.0",
+      "kind": "property",
+      "arity": null,
+      "parameterTypes": [],
+      "returnType": "readonly ReadonlyCatalogItem[]",
+      "asyncSemantics": "synchronous",
+      "allowedContexts": [
+        "INITIALIZATION",
+        "PURE_DERIVED",
+        "PURE_RENDER",
+        "PURE_PROP",
+        "EVENT_HANDLER"
+      ],
+      "allowsStateWrite": false,
+      "requiresTransaction": false,
+      "errorHandling": {
+        "onError": "Deeply frozen array; in-place `.sort`/`.push` throws TypeError.",
+        "isolationBoundary": "expression_unit",
+        "rollbackState": false
+      },
+      "lifecycle": {
+        "createdWhen": "Available throughout message turn on frozen `catalog` namespace.",
+        "retainedAcrossPatches": true,
+        "disposedWhen": "Client runtime message/session instance disposal."
+      },
+      "hostAuthorityScope": "readonly_catalog_snapshot"
+    }
+  ]
+}

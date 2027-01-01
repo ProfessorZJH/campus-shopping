@@ -29,8 +29,9 @@
 
 | 验收维度 | 实测结果 | 证据文件 |
 | :--- | :--- | :--- |
-| **主性能冻结门槛**（`256KiB` 未闭合大 `<Stack>`，`1KiB` 分片，10 预热 + 35 重复） | **`p50 = 34.7719 ms < 60.0 ms`**（`p95 = 39.1284 ms`，R1 达标） | [`performance-r1-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/performance-r1-report.json) |
+| **主性能冻结门槛**（`256KiB` 未闭合大 `<Stack>`，`1KiB` 分片，10 预热 + 35 重复） | **`p50 = 36.8164 ms < 60.0 ms`**（`p95 = 41.5365 ms`，`p99 = 45.2467 ms`） | [`performance-r1-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/performance-r1-report.json) |
 | **第一轮独立审查整改闭环（R1）**（`P02-01` / `P02-01B` / `P02-02` / `P02-03` / `P02-04` + 26 项回归） | `256KiB` 单长 Text 切片 `33,944,304 -> 262,143 B`（`1.0000x`）、105 组随机 SSE 跨包分片 0 损坏、14 类逻辑块嵌套 JSX 降级 ES2022、符号卫生与局部错误隔离 26/26 通过 | [`20-independent-review-r1-response.md`](20-independent-review-r1-response.md) |
+| **第二轮独立审查整改闭环（R2）**（`P02-R2-01`..`04` + 10 阶段流中快照 + 16 项语义变异） | `60/60` + `60/60` 复杂示例与 `630/630` 语料 JSON 序列化回放 `ProgramManifest` 0 差异（原 `50/60` 映射差异与 `5/60` 资源差异降为 `0`）、`iui-runtime-abi/1.0` ESTree 词法绑定一致、`16/16` 语义/ABI 变异击杀 | [`21-independent-review-r2-response.md`](21-independent-review-r2-response.md) |
 | **词法扫描复杂度**（`16KiB → 64KiB → 256KiB`） | 扫描字节拟合指数 **`1.0000`**，`256KiB` 历史重访仅 **`2 B`**，`fullDocumentReparseCount = 0` | [`complexity-and-memory-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/complexity-and-memory-report.json) |
 | **Phase 01 差分一致性**（5 种分片模式 + 消费者回放） | `12/12` 复杂示例（`60/60`）、`126/126` 语料（`630/630` + `30/30` 续传）、`14/14` 黄金前缀、`51/51` 静态语义、`47/47` 状态来源 | [`differential-and-conformance-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/differential-and-conformance-report.json) |
 | **穷举流式前缀回归** | **`95,319 / 95,319`** 合法前缀 0 提前报错、0 未闭合 JS 可执行、0 源码泄漏；`64,673 / 64,673` 实时补丁回放一致 | [`prefix-regression-report.json`](../../../../scripts/intelligent-ui-reconstruction/phase-02/results/prefix-regression-report.json) |

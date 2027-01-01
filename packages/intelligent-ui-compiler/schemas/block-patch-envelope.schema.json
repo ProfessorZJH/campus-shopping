@@ -392,7 +392,35 @@
         "componentInstructions": { "type": "array", "items": { "type": "object" } },
         "dependencies": { "type": "array", "items": { "type": "object" } },
         "runtimeValidations": { "type": "array", "items": { "type": "object" } },
-        "sourceMappings": { "type": "array", "items": { "type": "object" } }
+        "sourceMappings": { "type": "array", "items": { "type": "object" } },
+        "resourceBindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "op",
+              "resourceId",
+              "declarationId",
+              "messageId",
+              "scopeId",
+              "targetComponentNodeId",
+              "resourceRevision"
+            ],
+            "properties": {
+              "op": {
+                "enum": ["BIND_RESOURCE_TARGET", "UNBIND_RESOURCE_TARGET"]
+              },
+              "resourceId": { "type": "string", "minLength": 1 },
+              "declarationId": { "type": "string", "minLength": 1 },
+              "messageId": { "type": "string", "minLength": 1 },
+              "scopeId": { "type": "string", "minLength": 1 },
+              "targetComponentNodeId": { "type": "string", "minLength": 1 },
+              "propName": { "type": "string", "minLength": 1 },
+              "resourceRevision": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
       }
     },
     "DiagnosticsDelta": {
@@ -454,6 +482,8 @@
         "declarationId": { "type": "string", "minLength": 1 },
         "messageId": { "type": "string", "minLength": 1 },
         "blockId": { "type": "string", "minLength": 1 },
+        "scopeId": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
         "nodeId": { "type": "string", "minLength": 1 },
         "kind": {
           "enum": [
@@ -468,6 +498,7 @@
         "authoritative": { "type": "boolean" },
         "readyForPrefetch": { "type": "boolean" },
         "revision": { "type": "integer", "minimum": 1 },
+        "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
         "targetComponentNodeIds": {
           "type": "array",
           "items": { "type": "string" }

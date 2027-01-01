@@ -27,6 +27,7 @@ import type {
   EventFunctionDescriptor,
   ProgramDependency,
   ProgramFragment,
+  ResourceTargetBindingDelta,
   RuntimePropValidationRequirement,
   SourceMapping,
   StateDeclarationDescriptor,
@@ -213,6 +214,8 @@ export interface ResourcePrefetchDeltaEntry {
   readonly declarationId: string;
   readonly messageId: string;
   readonly blockId: string;
+  readonly scopeId?: string;
+  readonly name?: string;
   readonly nodeId: string;
   readonly kind: ResourceKind;
   readonly normalizedParameters: Readonly<Record<string, unknown>>;
@@ -220,6 +223,7 @@ export interface ResourcePrefetchDeltaEntry {
   readonly authoritative: boolean;
   readonly readyForPrefetch: boolean;
   readonly revision: number;
+  readonly sourceSpan?: SourceSpan;
   readonly targetComponentNodeIds?: readonly string[];
 }
 
@@ -233,6 +237,7 @@ export interface ProgramDelta {
   readonly dependencies: readonly ProgramDependency[];
   readonly runtimeValidations: readonly RuntimePropValidationRequirement[];
   readonly sourceMappings: readonly SourceMapping[];
+  readonly resourceBindings?: readonly ResourceTargetBindingDelta[];
 }
 
 export interface BlockPatchEnvelope {

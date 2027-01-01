@@ -9,7 +9,7 @@
     "languageVersion": "1.0.0",
     "sessionId": "sess_handover_07",
     "messageId": "msg_handover_07",
-    "conversationId": "conv_sess_handover_07",
+    "conversationId": "conv_msg_handover_07",
     "tenantId": null,
     "revision": 5,
     "documentScopeSymbols": [],
@@ -127,10 +127,10 @@
         "blockId": "block:ui-1",
         "stateIdentity": {
           "tenantId": null,
-          "conversationId": "conv_sess_handover_07",
+          "conversationId": "conv_msg_handover_07",
           "messageId": "msg_handover_07",
           "instanceId": "block:ui-1",
-          "stateNamespace": "conv_sess_handover_07::msg_handover_07::block:ui-1"
+          "stateNamespace": "conv_msg_handover_07::msg_handover_07::block:ui-1"
         },
         "initializerKind": "literal",
         "initializerCode": "1",
@@ -352,6 +352,18 @@
     "runtimeValidations": [],
     "sourceMappings": [
       {
+        "targetId": "frag::block:ui-1/js:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 22,
+          "endByte": 53,
+          "startLine": 2,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 4
+        }
+      },
+      {
         "targetId": "state::block:ui-1::qty",
         "targetKind": "state",
         "sourceSpan": {
@@ -364,15 +376,23 @@
         }
       },
       {
-        "targetId": "frag::block:ui-1/js:1",
-        "targetKind": "fragment",
+        "targetId": "block:ui-1/Button:ready-btn",
+        "targetKind": "component",
         "sourceSpan": {
-          "startByte": 22,
-          "endByte": 53,
-          "startLine": 2,
+          "startByte": 54,
+          "endByte": 156,
+          "startLine": 5,
           "startColumn": 1,
-          "endLine": 4,
-          "endColumn": 4
+          "endLine": 5,
+          "endColumn": 97
+        },
+        "openingTagSpan": {
+          "startByte": 54,
+          "endByte": 125,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 72
         }
       },
       {
@@ -388,15 +408,27 @@
         }
       },
       {
-        "targetId": "block:ui-1/Button:ready-btn",
-        "targetKind": "component",
+        "targetId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+        "targetKind": "fragment",
         "sourceSpan": {
-          "startByte": 54,
-          "endByte": 128,
+          "startByte": 78,
+          "endByte": 124,
           "startLine": 5,
-          "startColumn": 1,
+          "startColumn": 25,
           "endLine": 5,
-          "endColumn": 73
+          "endColumn": 71
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 135,
+          "endByte": 146,
+          "startLine": 5,
+          "startColumn": 76,
+          "endLine": 5,
+          "endColumn": 87
         }
       }
     ],
@@ -421,10 +453,10 @@
       "sessionId": "sess_handover_07",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_07",
+        "conversationId": "conv_msg_handover_07",
         "messageId": "msg_handover_07",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+        "stateNamespace": "conv_msg_handover_07::msg_handover_07::doc"
       },
       "sequence": 1,
       "baseRevision": 0,
@@ -633,10 +665,10 @@
             "blockId": "block:ui-1",
             "stateIdentity": {
               "tenantId": null,
-              "conversationId": "conv_sess_handover_07",
+              "conversationId": "conv_msg_handover_07",
               "messageId": "msg_handover_07",
               "instanceId": "block:ui-1",
-              "stateNamespace": "conv_sess_handover_07::msg_handover_07::block:ui-1"
+              "stateNamespace": "conv_msg_handover_07::msg_handover_07::block:ui-1"
             },
             "initializerKind": "literal",
             "initializerCode": "1",
@@ -757,13 +789,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:1acd845f6504e400",
+      "envelopeHash": "fnv1a64:f6c1462712e63540",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0031
+        "patchComputeMs": 0.0042
       }
     },
     {
@@ -774,10 +806,10 @@
       "sessionId": "sess_handover_07",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_07",
+        "conversationId": "conv_msg_handover_07",
         "messageId": "msg_handover_07",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+        "stateNamespace": "conv_msg_handover_07::msg_handover_07::doc"
       },
       "sequence": 2,
       "baseRevision": 1,
@@ -1116,7 +1148,7 @@
           "firstFrameMilestones": {
             "FIRST_INTERACTIVE_PROGRAM_READY": {
               "reached": true,
-              "relMs": 0.6617,
+              "relMs": 0.9624,
               "pushIndex": 2,
               "byteOffset": 128,
               "triggerNodeId": "block:ui-1/Button:ready-btn",
@@ -1222,6 +1254,30 @@
               "endLine": 5,
               "endColumn": 73
             }
+          },
+          {
+            "nodeId": "block:ui-1/Button:ready-btn/Text:0",
+            "blockId": "block:ui-1",
+            "scopeId": "block:ui-1",
+            "parentNodeId": "block:ui-1/Button:ready-btn",
+            "ordinalIndex": 0,
+            "instructionKind": "text",
+            "componentType": null,
+            "localKey": null,
+            "props": [],
+            "events": [],
+            "childNodeIds": [],
+            "syntheticAutoClosed": false,
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE",
+            "sourceSpan": {
+              "startByte": 125,
+              "endByte": 128,
+              "startLine": 5,
+              "startColumn": 72,
+              "endLine": 5,
+              "endColumn": 73
+            }
           }
         ],
         "dependencies": [
@@ -1233,6 +1289,18 @@
         ],
         "runtimeValidations": [],
         "sourceMappings": [
+          {
+            "targetId": "frag::block:ui-1/Button:ready-btn:eventExpr:onClick",
+            "targetKind": "fragment",
+            "sourceSpan": {
+              "startByte": 78,
+              "endByte": 124,
+              "startLine": 5,
+              "startColumn": 25,
+              "endLine": 5,
+              "endColumn": 71
+            }
+          },
           {
             "targetId": "block:ui-1/Button:ready-btn:event:onClick",
             "targetKind": "event",
@@ -1255,6 +1323,14 @@
               "startColumn": 1,
               "endLine": 5,
               "endColumn": 73
+            },
+            "openingTagSpan": {
+              "startByte": 54,
+              "endByte": 125,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 72
             }
           }
         ]
@@ -1299,13 +1375,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:f8a27126867301f8",
+      "envelopeHash": "fnv1a64:f65f051f5ca1cdbb",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 6,
-        "patchComputeMs": 0.0033
+        "patchComputeMs": 0.0055
       }
     },
     {
@@ -1316,10 +1392,10 @@
       "sessionId": "sess_handover_07",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_07",
+        "conversationId": "conv_msg_handover_07",
         "messageId": "msg_handover_07",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+        "stateNamespace": "conv_msg_handover_07::msg_handover_07::doc"
       },
       "sequence": 3,
       "baseRevision": 2,
@@ -1691,7 +1767,40 @@
           }
         ],
         "runtimeValidations": [],
-        "sourceMappings": []
+        "sourceMappings": [
+          {
+            "targetId": "frag::block:ui-1/Button:ready-btn/Expr:1",
+            "targetKind": "fragment",
+            "sourceSpan": {
+              "startByte": 135,
+              "endByte": 146,
+              "startLine": 5,
+              "startColumn": 76,
+              "endLine": 5,
+              "endColumn": 87
+            }
+          },
+          {
+            "targetId": "block:ui-1/Button:ready-btn",
+            "targetKind": "component",
+            "sourceSpan": {
+              "startByte": 54,
+              "endByte": 156,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 97
+            },
+            "openingTagSpan": {
+              "startByte": 54,
+              "endByte": 125,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 72
+            }
+          }
+        ]
       },
       "diagnosticsDelta": {
         "added": [
@@ -1745,13 +1854,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:4b689a02bfb27c92",
+      "envelopeHash": "fnv1a64:0afd60ba01b91531",
       "metricsReference": {
         "sequence": 3,
         "inputBytesTotal": 192,
         "deltaInputBytes": 64,
         "operationCount": 7,
-        "patchComputeMs": 0.003
+        "patchComputeMs": 0.0037
       }
     },
     {
@@ -1762,10 +1871,10 @@
       "sessionId": "sess_handover_07",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_07",
+        "conversationId": "conv_msg_handover_07",
         "messageId": "msg_handover_07",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+        "stateNamespace": "conv_msg_handover_07::msg_handover_07::doc"
       },
       "sequence": 4,
       "baseRevision": 3,
@@ -1857,13 +1966,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:20aa4da1f0404bb4",
+      "envelopeHash": "fnv1a64:58503cd324e3c855",
       "metricsReference": {
         "sequence": 4,
         "inputBytesTotal": 256,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0025
+        "patchComputeMs": 0.0031
       }
     },
     {
@@ -1874,10 +1983,10 @@
       "sessionId": "sess_handover_07",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_07",
+        "conversationId": "conv_msg_handover_07",
         "messageId": "msg_handover_07",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_07::msg_handover_07::doc"
+        "stateNamespace": "conv_msg_handover_07::msg_handover_07::doc"
       },
       "sequence": 5,
       "baseRevision": 4,
@@ -1969,13 +2078,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:16c896a097dfb071",
+      "envelopeHash": "fnv1a64:792966f29a6b0a68",
       "metricsReference": {
         "sequence": 5,
         "inputBytesTotal": 263,
         "deltaInputBytes": 7,
         "operationCount": 2,
-        "patchComputeMs": 0.0015
+        "patchComputeMs": 0.0018
       }
     }
   ],

@@ -9,7 +9,7 @@
     "languageVersion": "1.0.0",
     "sessionId": "sess_handover_03",
     "messageId": "msg_handover_03",
-    "conversationId": "conv_sess_handover_03",
+    "conversationId": "conv_msg_handover_03",
     "tenantId": null,
     "revision": 33,
     "documentScopeSymbols": [],
@@ -163,10 +163,10 @@
         "blockId": "block:ui-1",
         "stateIdentity": {
           "tenantId": null,
-          "conversationId": "conv_sess_handover_03",
+          "conversationId": "conv_msg_handover_03",
           "messageId": "msg_handover_03",
           "instanceId": "block:ui-1",
-          "stateNamespace": "conv_sess_handover_03::msg_handover_03::block:ui-1"
+          "stateNamespace": "conv_msg_handover_03::msg_handover_03::block:ui-1"
         },
         "initializerKind": "array",
         "initializerCode": "[\n  { skuId: \"sku_water_550\", qty: 2 },\n  { skuId: \"sku_oolong_500\", qty: 2 },\n  { skuId: \"sku_milk_250x6\", qty: 1 }\n]",
@@ -278,16 +278,18 @@
         },
         "authoritative": true,
         "readOnly": true,
-        "targetComponentNodeIds": [],
+        "targetComponentNodeIds": [
+          "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+        ],
         "readyForPrefetch": true,
         "revision": 1,
         "sourceSpan": {
-          "startByte": 0,
-          "endByte": 1280,
-          "startLine": 1,
-          "startColumn": 1,
-          "endLine": 37,
-          "endColumn": 4
+          "startByte": 195,
+          "endByte": 277,
+          "startLine": 4,
+          "startColumn": 7,
+          "endLine": 4,
+          "endColumn": 89
         }
       },
       {
@@ -308,12 +310,12 @@
         "readyForPrefetch": true,
         "revision": 2,
         "sourceSpan": {
-          "startByte": 0,
-          "endByte": 1280,
-          "startLine": 1,
-          "startColumn": 1,
-          "endLine": 37,
-          "endColumn": 4
+          "startByte": 285,
+          "endByte": 347,
+          "startLine": 5,
+          "startColumn": 7,
+          "endLine": 5,
+          "endColumn": 69
         }
       },
       {
@@ -334,12 +336,12 @@
         "readyForPrefetch": true,
         "revision": 3,
         "sourceSpan": {
-          "startByte": 0,
-          "endByte": 1280,
-          "startLine": 1,
-          "startColumn": 1,
-          "endLine": 37,
-          "endColumn": 4
+          "startByte": 355,
+          "endByte": 419,
+          "startLine": 6,
+          "startColumn": 7,
+          "endLine": 6,
+          "endColumn": 71
         }
       },
       {
@@ -360,12 +362,12 @@
         "readyForPrefetch": true,
         "revision": 4,
         "sourceSpan": {
-          "startByte": 0,
-          "endByte": 1280,
-          "startLine": 1,
-          "startColumn": 1,
-          "endLine": 37,
-          "endColumn": 4
+          "startByte": 427,
+          "endByte": 489,
+          "startLine": 7,
+          "startColumn": 7,
+          "endLine": 7,
+          "endColumn": 69
         }
       }
     ],
@@ -573,17 +575,17 @@
     ],
     "dependencies": [
       {
+        "fromId": "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2",
+        "toId": "resource::block:ui-1::snap",
+        "kind": "reads_resource"
+      },
+      {
         "fromId": "derived::block:ui-1::itemCount",
         "toId": "state::block:ui-1::plan",
         "kind": "reads_state"
       },
       {
-        "fromId": "frag::block:ui-1/Card:2/Stack:0/Metric:0:attrExpr:value",
-        "toId": "derived::block:ui-1::itemCount",
-        "kind": "reads_derived"
-      },
-      {
-        "fromId": "frag::block:ui-1/Card:2/Stack:0/Expr:1",
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/CommerceIntentBar:2:attrExpr:items",
         "toId": "state::block:ui-1::plan",
         "kind": "reads_state"
       },
@@ -593,14 +595,14 @@
         "kind": "calls_helper"
       },
       {
-        "fromId": "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2",
-        "toId": "resource::block:ui-1::snap",
-        "kind": "reads_resource"
-      },
-      {
-        "fromId": "frag::block:ui-1/Card:2/Stack:0/CommerceIntentBar:2:attrExpr:items",
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Expr:1",
         "toId": "state::block:ui-1::plan",
         "kind": "reads_state"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Metric:0:attrExpr:value",
+        "toId": "derived::block:ui-1::itemCount",
+        "kind": "reads_derived"
       }
     ],
     "runtimeValidations": [
@@ -636,6 +638,18 @@
       }
     ],
     "sourceMappings": [
+      {
+        "targetId": "frag::block:ui-1/js:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 183,
+          "endByte": 1276,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 36,
+          "endColumn": 4
+        }
+      },
       {
         "targetId": "resource::block:ui-1::snap",
         "targetKind": "resource",
@@ -709,27 +723,23 @@
         }
       },
       {
-        "targetId": "frag::block:ui-1/js:1",
-        "targetKind": "fragment",
-        "sourceSpan": {
-          "startByte": 183,
-          "endByte": 1276,
-          "startLine": 3,
-          "startColumn": 1,
-          "endLine": 36,
-          "endColumn": 4
-        }
-      },
-      {
         "targetId": "block:ui-1/Card:2",
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 1277,
-          "endByte": 1344,
+          "endByte": 2032,
           "startLine": 37,
           "startColumn": 1,
-          "endLine": 39,
-          "endColumn": 6
+          "endLine": 52,
+          "endColumn": 8
+        },
+        "openingTagSpan": {
+          "startByte": 1277,
+          "endByte": 1319,
+          "startLine": 37,
+          "startColumn": 1,
+          "endLine": 37,
+          "endColumn": 25
         }
       },
       {
@@ -737,11 +747,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 1322,
-          "endByte": 1344,
+          "endByte": 2024,
           "startLine": 38,
           "startColumn": 3,
-          "endLine": 39,
-          "endColumn": 6
+          "endLine": 51,
+          "endColumn": 11
+        },
+        "openingTagSpan": {
+          "startByte": 1322,
+          "endByte": 1338,
+          "startLine": 38,
+          "startColumn": 3,
+          "endLine": 38,
+          "endColumn": 19
         }
       },
       {
@@ -754,6 +772,38 @@
           "startColumn": 5,
           "endLine": 39,
           "endColumn": 63
+        },
+        "openingTagSpan": {
+          "startByte": 1343,
+          "endByte": 1415,
+          "startLine": 39,
+          "startColumn": 5,
+          "endLine": 39,
+          "endColumn": 63
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Metric:0:attrExpr:value",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1378,
+          "endByte": 1401,
+          "startLine": 39,
+          "startColumn": 28,
+          "endLine": 39,
+          "endColumn": 51
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Expr:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1420,
+          "endByte": 1949,
+          "startLine": 40,
+          "startColumn": 5,
+          "endLine": 49,
+          "endColumn": 8
         }
       },
       {
@@ -790,6 +840,26 @@
           "startColumn": 5,
           "endLine": 50,
           "endColumn": 64
+        },
+        "openingTagSpan": {
+          "startByte": 1954,
+          "endByte": 2013,
+          "startLine": 50,
+          "startColumn": 5,
+          "endLine": 50,
+          "endColumn": 64
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/CommerceIntentBar:2:attrExpr:items",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1992,
+          "endByte": 2010,
+          "startLine": 50,
+          "startColumn": 43,
+          "endLine": 50,
+          "endColumn": 61
         }
       }
     ],
@@ -814,10 +884,10 @@
       "sessionId": "sess_handover_03",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_03",
+        "conversationId": "conv_msg_handover_03",
         "messageId": "msg_handover_03",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_03::msg_handover_03::doc"
+        "stateNamespace": "conv_msg_handover_03::msg_handover_03::doc"
       },
       "sequence": 1,
       "baseRevision": 0,
@@ -908,7 +978,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0728,
+              "relMs": 0.0659,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -916,7 +986,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0728,
+              "relMs": 0.0659,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -924,7 +994,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0728,
+              "relMs": 0.0659,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -986,13 +1056,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:c615a184d7666e16",
+      "envelopeHash": "fnv1a64:ac4b992b10b733ca",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 3,
-        "patchComputeMs": 0.0044
+        "patchComputeMs": 0.0041
       }
     },
     {
@@ -1003,10 +1073,10 @@
       "sessionId": "sess_handover_03",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_03",
+        "conversationId": "conv_msg_handover_03",
         "messageId": "msg_handover_03",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_03::msg_handover_03::doc"
+        "stateNamespace": "conv_msg_handover_03::msg_handover_03::doc"
       },
       "sequence": 2,
       "baseRevision": 1,
@@ -1144,7 +1214,7 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:5685508fe630c61e",
+      "envelopeHash": "fnv1a64:5e95234194854097",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
@@ -1161,10 +1231,10 @@
       "sessionId": "sess_handover_03",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_03",
+        "conversationId": "conv_msg_handover_03",
         "messageId": "msg_handover_03",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_03::msg_handover_03::doc"
+        "stateNamespace": "conv_msg_handover_03::msg_handover_03::doc"
       },
       "sequence": 33,
       "baseRevision": 32,
@@ -1193,7 +1263,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 10.0169,
+              "relMs": 9.1358,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1227,13 +1297,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:2d0ea09fe5e49ef8",
+      "envelopeHash": "fnv1a64:a7927c5a3f578918",
       "metricsReference": {
         "sequence": 33,
         "inputBytesTotal": 2032,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0024
+        "patchComputeMs": 0.0034
       }
     }
   ],

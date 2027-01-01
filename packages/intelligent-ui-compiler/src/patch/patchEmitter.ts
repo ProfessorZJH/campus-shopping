@@ -27,6 +27,7 @@ import type {
   EventFunctionDescriptor,
   ProgramDependency,
   ProgramFragment,
+  ResourceTargetBindingDelta,
   RuntimePropValidationRequirement,
   SourceMapping,
   StateDeclarationDescriptor,
@@ -192,8 +193,11 @@ export class BlockPatchStepCollector {
   componentInstructions: ComponentInstruction[] = [];
   private readonly componentInstIndexByNodeId = new Map<string, number>();
   dependencies: ProgramDependency[] = [];
+  private readonly depKeys = new Set<string>();
   runtimeValidations: RuntimePropValidationRequirement[] = [];
   sourceMappings: SourceMapping[] = [];
+  private readonly sourceMappingIndexByKey = new Map<string, number>();
+  resourceBindings: ResourceTargetBindingDelta[] = [];
   resourcePrefetchEntries: ResourcePrefetchDeltaEntry[] = [];
 
   addOp(op: PatchOperation): void {
@@ -206,6 +210,7 @@ export class BlockPatchStepCollector {
     readonly derivedDeclarations: readonly DerivedDeclarationDescriptor[];
     readonly eventDescriptors: readonly EventFunctionDescriptor[];
     readonly componentInstructions: readonly ComponentInstruction[];
+    readonly resourceBindings?: readonly ResourceTargetBindingDelta[];
     readonly dependencies: readonly ProgramDependency[];
     readonly runtimeValidations: readonly RuntimePropValidationRequirement[];
     readonly sourceMappings: readonly SourceMapping[];
@@ -223,9 +228,27 @@ export class BlockPatchStepCollector {
         this.componentInstructions.push(inst);
       }
     }
-    this.dependencies.push(...delta.dependencies);
+    for (const dep of delta.dependencies) {
+      const dk = `${dep.fromId}::${dep.toId}::${dep.kind}`;
+      if (!this.depKeys.has(dk)) {
+        this.depKeys.add(dk);
+        this.dependencies.push(dep);
+      }
+    }
     this.runtimeValidations.push(...delta.runtimeValidations);
-    this.sourceMappings.push(...delta.sourceMappings);
+    for (const sm of delta.sourceMappings) {
+      const sk = `${sm.targetKind}::${sm.targetId}`;
+      const existingIdx = this.sourceMappingIndexByKey.get(sk);
+      if (existingIdx !== undefined) {
+        this.sourceMappings[existingIdx] = sm;
+      } else {
+        this.sourceMappingIndexByKey.set(sk, this.sourceMappings.length);
+        this.sourceMappings.push(sm);
+      }
+    }
+    if (delta.resourceBindings && delta.resourceBindings.length > 0) {
+      this.resourceBindings.push(...delta.resourceBindings);
+    }
   }
 
   hasMeaningfulChanges(diagDelta: DiagnosticsDelta, isFinal: boolean): boolean {
@@ -233,6 +256,9 @@ export class BlockPatchStepCollector {
       isFinal ||
       this.operations.length > 0 ||
       this.commitFragments.length > 0 ||
+      this.componentInstructions.length > 0 ||
+      this.sourceMappings.length > 0 ||
+      this.resourceBindings.length > 0 ||
       this.resourcePrefetchEntries.length > 0 ||
       diagDelta.added.length > 0 ||
       diagDelta.retiredIds.length > 0
@@ -249,8 +275,11 @@ export class BlockPatchStepCollector {
     this.componentInstructions = [];
     this.componentInstIndexByNodeId.clear();
     this.dependencies = [];
+    this.depKeys.clear();
     this.runtimeValidations = [];
     this.sourceMappings = [];
+    this.sourceMappingIndexByKey.clear();
+    this.resourceBindings = [];
     this.resourcePrefetchEntries = [];
   }
 }
@@ -316,6 +345,9 @@ export class PatchEnvelopeEmitter {
       dependencies: [...collector.dependencies],
       runtimeValidations: [...collector.runtimeValidations],
       sourceMappings: [...collector.sourceMappings],
+      ...(collector.resourceBindings.length > 0
+        ? { resourceBindings: [...collector.resourceBindings] }
+        : {}),
     };
 
     const operations = [...collector.operations];

@@ -1228,17 +1228,27 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
 
   exportProgramSnapshot(): ProgramManifest {
     this.assertNotDisposed();
-    const topIds = this.documentLimitRejected
-      ? []
-      : this.engine.committedTopNodes.map((n) => n.identity.nodeId);
-    const manifest = this.codegen.exportManifest(
-      this.patchEmitter.currentRevision,
-      topIds,
-      this.analyzer,
-    );
-    this.snapshotExportCount += 1;
-    this.snapshotExportBytes += Buffer.byteLength(JSON.stringify(manifest), 'utf8');
-    return manifest;
+    this.decoder.inSnapshotExport = true;
+    try {
+      const isStreaming = this.finishedState === 'STREAMING';
+      const topNodes = this.documentLimitRejected
+        ? []
+        : isStreaming
+          ? this.engine.buildCurrentTopLevelSnapshot(true)
+          : this.engine.committedTopNodes;
+      const topIds = topNodes.map((n) => n.identity.nodeId);
+      const manifest = this.codegen.exportManifest(
+        this.patchEmitter.currentRevision,
+        topIds,
+        this.analyzer,
+        isStreaming ? topNodes : undefined,
+      );
+      this.snapshotExportCount += 1;
+      this.snapshotExportBytes += Buffer.byteLength(JSON.stringify(manifest), 'utf8');
+      return manifest;
+    } finally {
+      this.decoder.inSnapshotExport = false;
+    }
   }
 
   dispose(): void {

@@ -9,7 +9,7 @@
     "languageVersion": "1.0.0",
     "sessionId": "sess_handover_02",
     "messageId": "msg_handover_02",
-    "conversationId": "conv_sess_handover_02",
+    "conversationId": "conv_msg_handover_02",
     "tenantId": null,
     "revision": 36,
     "documentScopeSymbols": [],
@@ -130,10 +130,10 @@
         "blockId": "block:ui-1",
         "stateIdentity": {
           "tenantId": null,
-          "conversationId": "conv_sess_handover_02",
+          "conversationId": "conv_msg_handover_02",
           "messageId": "msg_handover_02",
           "instanceId": "block:ui-1",
-          "stateNamespace": "conv_sess_handover_02::msg_handover_02::block:ui-1"
+          "stateNamespace": "conv_msg_handover_02::msg_handover_02::block:ui-1"
         },
         "initializerKind": "array",
         "initializerCode": "[80, 70, 50]",
@@ -157,10 +157,10 @@
         "blockId": "block:ui-1",
         "stateIdentity": {
           "tenantId": null,
-          "conversationId": "conv_sess_handover_02",
+          "conversationId": "conv_msg_handover_02",
           "messageId": "msg_handover_02",
           "instanceId": "block:ui-1",
-          "stateNamespace": "conv_sess_handover_02::msg_handover_02::block:ui-1"
+          "stateNamespace": "conv_msg_handover_02::msg_handover_02::block:ui-1"
         },
         "initializerKind": "array",
         "initializerCode": "[false, false, false]",
@@ -563,8 +563,8 @@
       },
       {
         "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
-        "toId": "sym::block:ui-1::labels",
-        "kind": "uses_scope"
+        "toId": "state::block:ui-1::locks",
+        "kind": "reads_state"
       },
       {
         "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
@@ -573,8 +573,8 @@
       },
       {
         "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
-        "toId": "state::block:ui-1::locks",
-        "kind": "reads_state"
+        "toId": "sym::block:ui-1::labels",
+        "kind": "uses_scope"
       }
     ],
     "runtimeValidations": [
@@ -595,6 +595,18 @@
       }
     ],
     "sourceMappings": [
+      {
+        "targetId": "frag::block:ui-1/js:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 197,
+          "endByte": 1553,
+          "startLine": 3,
+          "startColumn": 1,
+          "endLine": 42,
+          "endColumn": 4
+        }
+      },
       {
         "targetId": "state::block:ui-1::values",
         "targetKind": "state",
@@ -632,27 +644,23 @@
         }
       },
       {
-        "targetId": "frag::block:ui-1/js:1",
-        "targetKind": "fragment",
-        "sourceSpan": {
-          "startByte": 197,
-          "endByte": 1553,
-          "startLine": 3,
-          "startColumn": 1,
-          "endLine": 42,
-          "endColumn": 4
-        }
-      },
-      {
         "targetId": "block:ui-1/Card:2",
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 1554,
-          "endByte": 1664,
+          "endByte": 2237,
           "startLine": 43,
           "startColumn": 1,
-          "endLine": 46,
-          "endColumn": 14
+          "endLine": 58,
+          "endColumn": 8
+        },
+        "openingTagSpan": {
+          "startByte": 1554,
+          "endByte": 1603,
+          "startLine": 43,
+          "startColumn": 1,
+          "endLine": 43,
+          "endColumn": 30
         }
       },
       {
@@ -660,11 +668,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 1606,
-          "endByte": 1664,
+          "endByte": 2229,
           "startLine": 44,
           "startColumn": 3,
-          "endLine": 46,
-          "endColumn": 14
+          "endLine": 57,
+          "endColumn": 11
+        },
+        "openingTagSpan": {
+          "startByte": 1606,
+          "endByte": 1622,
+          "startLine": 44,
+          "startColumn": 3,
+          "endLine": 44,
+          "endColumn": 19
         }
       },
       {
@@ -672,11 +688,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 1627,
-          "endByte": 1664,
+          "endByte": 1818,
           "startLine": 45,
           "startColumn": 5,
-          "endLine": 46,
-          "endColumn": 14
+          "endLine": 48,
+          "endColumn": 11
+        },
+        "openingTagSpan": {
+          "startByte": 1627,
+          "endByte": 1650,
+          "startLine": 45,
+          "startColumn": 5,
+          "endLine": 45,
+          "endColumn": 28
         }
       },
       {
@@ -689,6 +713,26 @@
           "startColumn": 7,
           "endLine": 46,
           "endColumn": 92
+        },
+        "openingTagSpan": {
+          "startByte": 1657,
+          "endByte": 1756,
+          "startLine": 46,
+          "startColumn": 7,
+          "endLine": 46,
+          "endColumn": 92
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Row:0/Metric:0:attrExpr:value",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1695,
+          "endByte": 1718,
+          "startLine": 46,
+          "startColumn": 31,
+          "endLine": 46,
+          "endColumn": 54
         }
       },
       {
@@ -696,11 +740,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 1763,
-          "endByte": 1792,
+          "endByte": 1807,
           "startLine": 47,
           "startColumn": 7,
           "endLine": 47,
-          "endColumn": 32
+          "endColumn": 45
+        },
+        "openingTagSpan": {
+          "startByte": 1763,
+          "endByte": 1785,
+          "startLine": 47,
+          "startColumn": 7,
+          "endLine": 47,
+          "endColumn": 29
         }
       },
       {
@@ -708,11 +760,31 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 1823,
-          "endByte": 1856,
+          "endByte": 2218,
           "startLine": 49,
           "startColumn": 5,
-          "endLine": 50,
-          "endColumn": 17
+          "endLine": 56,
+          "endColumn": 13
+        },
+        "openingTagSpan": {
+          "startByte": 1823,
+          "endByte": 1839,
+          "startLine": 49,
+          "startColumn": 5,
+          "endLine": 49,
+          "endColumn": 21
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 1846,
+          "endByte": 2205,
+          "startLine": 50,
+          "startColumn": 7,
+          "endLine": 55,
+          "endColumn": 10
         }
       },
       {
@@ -761,10 +833,10 @@
       "sessionId": "sess_handover_02",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_02",
+        "conversationId": "conv_msg_handover_02",
         "messageId": "msg_handover_02",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_02::msg_handover_02::doc"
+        "stateNamespace": "conv_msg_handover_02::msg_handover_02::doc"
       },
       "sequence": 1,
       "baseRevision": 0,
@@ -855,7 +927,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0789,
+              "relMs": 0.0864,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -863,7 +935,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0789,
+              "relMs": 0.0864,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -871,7 +943,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0789,
+              "relMs": 0.0864,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -933,13 +1005,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:afcb63c9f04caaa9",
+      "envelopeHash": "fnv1a64:ff2692e7eff5bc20",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 3,
-        "patchComputeMs": 0.0043
+        "patchComputeMs": 0.0065
       }
     },
     {
@@ -950,10 +1022,10 @@
       "sessionId": "sess_handover_02",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_02",
+        "conversationId": "conv_msg_handover_02",
         "messageId": "msg_handover_02",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_02::msg_handover_02::doc"
+        "stateNamespace": "conv_msg_handover_02::msg_handover_02::doc"
       },
       "sequence": 2,
       "baseRevision": 1,
@@ -1091,13 +1163,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:09075428d415496e",
+      "envelopeHash": "fnv1a64:d040623208e697cf",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0016
+        "patchComputeMs": 0.0018
       }
     },
     {
@@ -1108,10 +1180,10 @@
       "sessionId": "sess_handover_02",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_02",
+        "conversationId": "conv_msg_handover_02",
         "messageId": "msg_handover_02",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_02::msg_handover_02::doc"
+        "stateNamespace": "conv_msg_handover_02::msg_handover_02::doc"
       },
       "sequence": 36,
       "baseRevision": 35,
@@ -1140,7 +1212,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 8.3226,
+              "relMs": 10.3019,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1174,13 +1246,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:f753481b59d3e582",
+      "envelopeHash": "fnv1a64:d83803be2ab60c72",
       "metricsReference": {
         "sequence": 36,
         "inputBytesTotal": 2237,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0035
+        "patchComputeMs": 0.003
       }
     }
   ],

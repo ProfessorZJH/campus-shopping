@@ -83,6 +83,23 @@ export interface SourceMapping {
     | 'component'
     | 'resource';
   readonly sourceSpan: SourceSpan;
+  /**
+   * For JSX elements/fragments whose opening tag completed (`openTagClosed === true`),
+   * records the exact `[startByte, openTagEndByte)` opening-tag span independently of the
+   * full element `sourceSpan` (`P02-R2-03`).
+   */
+  readonly openingTagSpan?: SourceSpan;
+}
+
+export interface ResourceTargetBindingDelta {
+  readonly op: 'BIND_RESOURCE_TARGET' | 'UNBIND_RESOURCE_TARGET';
+  readonly resourceId: string;
+  readonly declarationId: string;
+  readonly messageId: string;
+  readonly scopeId: string;
+  readonly targetComponentNodeId: string;
+  readonly propName?: string;
+  readonly resourceRevision: number;
 }
 
 export interface StateDeclarationDescriptor {

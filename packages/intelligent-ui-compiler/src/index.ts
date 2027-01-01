@@ -44,6 +44,10 @@ export {
   verifyPureEs2022Syntax,
   collectUsedIdentifiersFromEstree,
   allocateHygienicCompilerSymbols,
+  compareBySpanAndIdCanonical,
+  compareComponentInstructionsCanonical,
+  compareSourceMappingsCanonical,
+  compareProgramDependenciesCanonical,
   IncrementalProgramGenerator,
 } from './codegen/programGenerator.js';
 
@@ -87,3 +91,25 @@ export {
   startCompilerLoopbackServer,
   runStreamingSseLoopbackClient,
 } from './server/loopbackServer.js';
+
+export {
+  RUNTIME_ABI_VERSION,
+  type RuntimeAbiOwnerObject,
+  type RuntimeAbiInterfaceKind,
+  type RuntimeAbiAsyncSemantics,
+  type RuntimeAbiIsolationBoundary,
+  type RuntimeAbiHostAuthorityScope,
+  type RuntimeAbiParameterSpec,
+  type RuntimeAbiInterfaceContract,
+  type RuntimeAbiSpec,
+  type RuntimeAbiViolationCode,
+  type RuntimeAbiViolation,
+  type RuntimeAbiObservedUsage,
+  type FragmentAbiVerificationResult,
+  type ManifestAbiVerificationResult,
+  resolveCompilerSchemasDir,
+  validateRuntimeAbiSpecSchema,
+  loadFrozenRuntimeAbi,
+  verifyProgramFragmentAbi,
+  verifyProgramManifestAbi,
+} from './abi/runtimeAbiVerifier.js';

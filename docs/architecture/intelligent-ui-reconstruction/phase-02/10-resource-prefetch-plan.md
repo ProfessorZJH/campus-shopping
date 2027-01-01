@@ -25,17 +25,20 @@ Phase 02 严格履行**编译期预取计划生成**职责（**本阶段不实�
   "declarationId": "block:ui-1::res:snap",
   "messageId": "msg_lb_early_paced",
   "blockId": "block:ui-1",
+  "scopeId": "block:ui-1",
+  "name": "snap",
   "nodeId": "block:ui-1/js:0",
   "kind": "catalog.snapshot",
   "normalizedParameters": { "keyword": "水" },
   "dependency": [],
   "targetComponentNodeIds": [],
   "readyForPrefetch": true,
-  "revision": 4
+  "revision": 4,
+  "sourceSpan": { "startByte": 10, "endByte": 64, "startLine": 2, "startColumn": 1, "endLine": 2, "endColumn": 53 }
 }
 ```
 
-当后续 JSX 组件（如 `<ResourceView resource={snap} />` 或 `<Image src={imgRes} />`）闭合引用该资源句柄时，`ProgramManifest.resources` 中的 `targetComponentNodeIds` 与 `ProgramDependency`（`reads_resource`）精确记录回填挂载点，使后续宿主收到异步结果后可按 `(messageId, resourceId, targetComponentNodeIds)` 定向回填。
+当后续 JSX 组件（如 `<ResourceView resource={snap} />`、`<CommerceIntentBar proposalRef={snap} />` 或 `<Image src={imgRes} />`）到达并引用该资源句柄时，编译器**绝不重复触发 `resourcePrefetchDelta`**，而是通过 `programDelta.resourceBindings` 发送局部增量 `BIND_RESOURCE_TARGET`（若组件后续因局部错误被隔离则发送 `UNBIND_RESOURCE_TARGET`），使客户端独立消费者的 `ProgramManifest.resources[].targetComponentNodeIds` 与服务端最终快照 100% 增量收敛一致。
 
 ## 3. 四项安全与幂等保证
 

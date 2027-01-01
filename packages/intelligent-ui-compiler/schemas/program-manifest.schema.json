@@ -255,7 +255,19 @@
     },
     "sourceMappings": {
       "type": "array",
-      "items": { "type": "object" }
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["targetId", "targetKind", "sourceSpan"],
+        "properties": {
+          "targetId": { "type": "string", "minLength": 1 },
+          "targetKind": {
+            "enum": ["fragment", "state", "derived", "event", "component", "resource"]
+          },
+          "sourceSpan": { "$ref": "#/$defs/SourceSpan" },
+          "openingTagSpan": { "$ref": "#/$defs/SourceSpan" }
+        }
+      }
     },
     "hostBridgeContract": {
       "type": "object",

@@ -1,0 +1,286 @@
+{
+  "generatedAt": "2027-01-01T07:50:57.408Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r2_review_verification.mjs",
+  "gitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "002949d9df08d06bed9e75ddb01408d53f81999b11212804d839e7c514c0c058",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportId": "P02-R2-RESOURCE-BINDING-DELTA",
+  "allPassed": true,
+  "ex07Verification": {
+    "beforeFixClientTargets": [],
+    "expectedTargets": [
+      "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+    ],
+    "afterFixAllPassed": true,
+    "runs": [
+      {
+        "chunkMode": "whole",
+        "manifestEqual": true,
+        "snapPrefetchCount": 1,
+        "snapBindDeltaCount": 1,
+        "clientTargetComponentNodeIds": [
+          "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+        ]
+      },
+      {
+        "chunkMode": "single_byte",
+        "manifestEqual": true,
+        "snapPrefetchCount": 1,
+        "snapBindDeltaCount": 1,
+        "clientTargetComponentNodeIds": [
+          "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+        ]
+      },
+      {
+        "chunkMode": "unicode_char",
+        "manifestEqual": true,
+        "snapPrefetchCount": 1,
+        "snapBindDeltaCount": 1,
+        "clientTargetComponentNodeIds": [
+          "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+        ]
+      },
+      {
+        "chunkMode": "fixed_7B",
+        "manifestEqual": true,
+        "snapPrefetchCount": 1,
+        "snapBindDeltaCount": 1,
+        "clientTargetComponentNodeIds": [
+          "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+        ]
+      },
+      {
+        "chunkMode": "fixed_31B",
+        "manifestEqual": true,
+        "snapPrefetchCount": 1,
+        "snapBindDeltaCount": 1,
+        "clientTargetComponentNodeIds": [
+          "block:ui-1/Card:2/Stack:0/CommerceIntentBar:2"
+        ]
+      }
+    ]
+  },
+  "scenarios12": {
+    "totalScenarios": 12,
+    "passedScenarios": 12,
+    "results": [
+      {
+        "id": "RES-01",
+        "description": "Declaration arrives and triggers prefetch in chunk 1; consumer component binds in chunk 2",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 1,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "targets": [
+            "block:ui-1/ResourceView:1"
+          ]
+        }
+      },
+      {
+        "id": "RES-02",
+        "description": "One resource consumed by one component",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 1,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "targets": [
+            "block:ui-1/ResourceView:1"
+          ]
+        }
+      },
+      {
+        "id": "RES-03",
+        "description": "One resource consumed by three components without duplicate prefetch",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 3,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "targets": [
+            "block:ui-1/Stack:1/ResourceView:0",
+            "block:ui-1/Stack:1/ResourceView:1",
+            "block:ui-1/Stack:1/AuthoritativeItem:2"
+          ]
+        }
+      },
+      {
+        "id": "RES-04",
+        "description": "Same component references identical resource across multiple props (deduplicated targetComponentNodeIds)",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 1,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "targets": [
+            "block:ui-1/ResourceView:1"
+          ]
+        }
+      },
+      {
+        "id": "RES-05",
+        "description": "Multiple resources associated with a single component",
+        "manifestEqual": true,
+        "prefetchTotal": 2,
+        "bindDeltaTotal": 2,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "resources": [
+            {
+              "id": "resource::block:ui-1::img",
+              "targets": [
+                "block:ui-1/ResourceView:1"
+              ]
+            },
+            {
+              "id": "resource::block:ui-1::sku",
+              "targets": [
+                "block:ui-1/ResourceView:1"
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "RES-06",
+        "description": "Multiple UI Blocks sharing document-scoped resource (`scope=\"document\"`)",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 2,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "targets": [
+            "block:ui-1/ResourceView:1",
+            "block:ui-2/AuthoritativeItem:3"
+          ]
+        }
+      },
+      {
+        "id": "RES-07",
+        "description": "Cross-session resource isolation with identical variable name `snap`",
+        "manifestEqual": true,
+        "prefetchTotal": 2,
+        "bindDeltaTotal": 2,
+        "passed": true,
+        "details": {
+          "sessionATargets": [
+            "block:ui-1/ResourceView:1"
+          ],
+          "sessionBTargets": [
+            "block:ui-1/Card:1/ResourceView:0"
+          ]
+        }
+      },
+      {
+        "id": "RES-08",
+        "description": "Isolated error component is excluded/unbound while healthy sibling remains bound",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 1,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "targets": [
+            "block:ui-1/Stack:1/ResourceView:0"
+          ]
+        }
+      },
+      {
+        "id": "RES-09",
+        "description": "Temporary preview container transitioning to COMMITTED preserves single resource binding",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 1,
+        "passed": true,
+        "details": {
+          "passed": true,
+          "targets": [
+            "block:ui-1/Card:1/CommerceIntentBar:0"
+          ]
+        }
+      },
+      {
+        "id": "RES-10",
+        "description": "Independent JSON-deserialized replay reconstructs identical ResourceDescriptor",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 1,
+        "passed": true,
+        "details": {
+          "targets": [
+            "block:ui-1/Card:1/CommerceIntentBar:0"
+          ]
+        }
+      },
+      {
+        "id": "RES-11",
+        "description": "Idempotent duplicate BIND_RESOURCE_TARGET does not duplicate targetComponentNodeIds",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 2,
+        "passed": true,
+        "details": {
+          "targetsAfterDup": [
+            "block:ui-1/ResourceView:1"
+          ]
+        }
+      },
+      {
+        "id": "RES-12",
+        "description": "Rejects resource binding when resourceRevision or declarationId/identity mismatches",
+        "manifestEqual": true,
+        "prefetchTotal": 1,
+        "bindDeltaTotal": 1,
+        "passed": true,
+        "details": {
+          "caughtErrorCode": "PATCH_RESOURCE_VERSION_OR_IDENTITY_MISMATCH"
+        }
+      }
+    ]
+  },
+  "asyncBackfillOrderSimulations": [
+    {
+      "orderMode": "PREFETCH_RESOLVED_BEFORE_COMPONENT",
+      "hostRequests": 1,
+      "backfilledComponents": [
+        "block:ui-1/ResourceView:1"
+      ],
+      "passed": true
+    },
+    {
+      "orderMode": "COMPONENT_BOUND_BEFORE_PREFETCH_RESOLVED",
+      "hostRequests": 1,
+      "backfilledComponents": [
+        "block:ui-1/ResourceView:1"
+      ],
+      "passed": true
+    }
+  ]
+}

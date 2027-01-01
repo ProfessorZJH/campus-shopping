@@ -1,0 +1,2217 @@
+{
+  "generatedAt": "2027-01-01T07:50:57.408Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r2_review_verification.mjs",
+  "gitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "002949d9df08d06bed9e75ddb01408d53f81999b11212804d839e7c514c0c058",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportId": "P02-R2-PROGRAM-MANIFEST-PARITY",
+  "allPassed": true,
+  "normalizationPolicy": {
+    "sameSessionServerVsConsumerNormalization": "NONE (100% deep-strict equality across all fields)",
+    "allowedCrossChunkingNormalizations": [
+      "sessionId",
+      "revision",
+      "resources[*].revision"
+    ],
+    "strictlyPreservedSemanticFields": [
+      "manifestVersion",
+      "protocolIdentifier",
+      "languageVersion",
+      "messageId",
+      "conversationId",
+      "tenantId",
+      "documentScopeSymbols",
+      "blockScopeIds",
+      "topLevelNodeIds",
+      "fragments (code, codeHash, sourceSpan, executionContext, requiredScopeIds, requiredFragmentIds)",
+      "stateDeclarations (stateIdentity, initializerCode, initPolicy, sourceSpan)",
+      "derivedDeclarations (expressionCode, dependencies, sourceSpan)",
+      "eventHandlers (deliveryMode, transactional, rollbackOnException, readyWhenFragmentIds, sourceSpan)",
+      "componentInstructions (childNodeIds order, props, events, completionStatus, executionEligibility, sourceSpan)",
+      "dependencies",
+      "resources (resourceId, declarationId, normalizedParameters, targetComponentNodeIds, sourceSpan)",
+      "runtimeValidations",
+      "sourceMappings (sourceSpan, openingTagSpan)",
+      "hostBridgeContract"
+    ]
+  },
+  "baselineBeforeFixReference": {
+    "baselineGitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
+    "totalReplayRuns": 60,
+    "astEqualCount": 60,
+    "sourceMappingLengthDiffCount": 50,
+    "resourceTargetDiffCount": 5,
+    "perExampleMappingCounts": {
+      "EX01": "0 / 0",
+      "EX02": "20 / 14",
+      "EX03": "14 / 12",
+      "EX04": "34 / 27",
+      "EX05": "23 / 14",
+      "EX06": "18 / 10",
+      "EX07": "16 / 13",
+      "EX08": "36 / 25",
+      "EX09": "26 / 17",
+      "EX10": "11 / 9",
+      "EX11": "0 / 0",
+      "EX12": "45 / 20"
+    }
+  },
+  "reviewerFiveChunkingsMatrix60": {
+    "totalRuns": 60,
+    "astEqualRuns": 60,
+    "manifestEqualRuns": 60,
+    "sourceMappingDiffRuns": 0,
+    "resourceDiffRuns": 0,
+    "crossChunkDeterministicRuns": 60,
+    "semanticIntegrityPassRuns": 60,
+    "perExample": [
+      {
+        "id": "EX01",
+        "serverSourceMappings": 0,
+        "clientSourceMappings": 0,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 276,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 118,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 41,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 10,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          }
+        ]
+      },
+      {
+        "id": "EX02",
+        "serverSourceMappings": 20,
+        "clientSourceMappings": 20,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1126,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 838,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 162,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 38,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          }
+        ]
+      },
+      {
+        "id": "EX03",
+        "serverSourceMappings": 14,
+        "clientSourceMappings": 14,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 2238,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 2054,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 321,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 74,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          }
+        ]
+      },
+      {
+        "id": "EX04",
+        "serverSourceMappings": 34,
+        "clientSourceMappings": 34,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 3120,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 2934,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 447,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 102,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          }
+        ]
+      },
+      {
+        "id": "EX05",
+        "serverSourceMappings": 23,
+        "clientSourceMappings": 23,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1888,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 1678,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 271,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 62,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          }
+        ]
+      },
+      {
+        "id": "EX06",
+        "serverSourceMappings": 18,
+        "clientSourceMappings": 18,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1952,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 1711,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 280,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 64,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          }
+        ]
+      },
+      {
+        "id": "EX07",
+        "serverSourceMappings": 16,
+        "clientSourceMappings": 16,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 2033,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 1879,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 292,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 67,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          }
+        ]
+      },
+      {
+        "id": "EX08",
+        "serverSourceMappings": 36,
+        "clientSourceMappings": 36,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1522,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 1292,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 219,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 51,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          }
+        ]
+      },
+      {
+        "id": "EX09",
+        "serverSourceMappings": 26,
+        "clientSourceMappings": 26,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1199,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 996,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 173,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 40,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          }
+        ]
+      },
+      {
+        "id": "EX10",
+        "serverSourceMappings": 11,
+        "clientSourceMappings": 11,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 1,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 344,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 262,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 50,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 12,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          }
+        ]
+      },
+      {
+        "id": "EX11",
+        "serverSourceMappings": 0,
+        "clientSourceMappings": 0,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 471,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 323,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 69,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 17,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          }
+        ]
+      },
+      {
+        "id": "EX12",
+        "serverSourceMappings": 45,
+        "clientSourceMappings": 45,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 2098,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "unicode_char",
+            "envelopeCount": 1949,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "fixed_7B",
+            "envelopeCount": 301,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "fixed_31B",
+            "envelopeCount": 69,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          }
+        ]
+      }
+    ],
+    "failures": []
+  },
+  "originalPhase02FiveChunkingsMatrix60": {
+    "totalRuns": 60,
+    "astEqualRuns": 60,
+    "manifestEqualRuns": 60,
+    "sourceMappingDiffRuns": 0,
+    "resourceDiffRuns": 0,
+    "crossChunkDeterministicRuns": 60,
+    "semanticIntegrityPassRuns": 60,
+    "perExample": [
+      {
+        "id": "EX01",
+        "serverSourceMappings": 0,
+        "clientSourceMappings": 0,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 276,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 118,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 40,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 81,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          }
+        ]
+      },
+      {
+        "id": "EX02",
+        "serverSourceMappings": 20,
+        "clientSourceMappings": 20,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1126,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 838,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 163,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 225,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 20,
+            "clientSourceMappingCount": 20,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          }
+        ]
+      },
+      {
+        "id": "EX03",
+        "serverSourceMappings": 14,
+        "clientSourceMappings": 14,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 2238,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 2054,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 314,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 226,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 14,
+            "clientSourceMappingCount": 14,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          }
+        ]
+      },
+      {
+        "id": "EX04",
+        "serverSourceMappings": 34,
+        "clientSourceMappings": 34,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 3120,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 2934,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 444,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 305,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 34,
+            "clientSourceMappingCount": 34,
+            "resourceCount": 0,
+            "fragmentCount": 8
+          }
+        ]
+      },
+      {
+        "id": "EX05",
+        "serverSourceMappings": 23,
+        "clientSourceMappings": 23,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1888,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 1678,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 268,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 212,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 23,
+            "clientSourceMappingCount": 23,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          }
+        ]
+      },
+      {
+        "id": "EX06",
+        "serverSourceMappings": 18,
+        "clientSourceMappings": 18,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1952,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 1711,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 278,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 232,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 18,
+            "clientSourceMappingCount": 18,
+            "resourceCount": 0,
+            "fragmentCount": 9
+          }
+        ]
+      },
+      {
+        "id": "EX07",
+        "serverSourceMappings": 16,
+        "clientSourceMappings": 16,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 2033,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 1879,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 288,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 210,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 16,
+            "clientSourceMappingCount": 16,
+            "resourceCount": 4,
+            "fragmentCount": 4
+          }
+        ]
+      },
+      {
+        "id": "EX08",
+        "serverSourceMappings": 36,
+        "clientSourceMappings": 36,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1522,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 1292,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 213,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 249,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 36,
+            "clientSourceMappingCount": 36,
+            "resourceCount": 0,
+            "fragmentCount": 13
+          }
+        ]
+      },
+      {
+        "id": "EX09",
+        "serverSourceMappings": 26,
+        "clientSourceMappings": 26,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 1199,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 996,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 171,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 196,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 26,
+            "clientSourceMappingCount": 26,
+            "resourceCount": 0,
+            "fragmentCount": 10
+          }
+        ]
+      },
+      {
+        "id": "EX10",
+        "serverSourceMappings": 11,
+        "clientSourceMappings": 11,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 1,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 344,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 262,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 46,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 74,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 11,
+            "clientSourceMappingCount": 11,
+            "resourceCount": 0,
+            "fragmentCount": 3
+          }
+        ]
+      },
+      {
+        "id": "EX11",
+        "serverSourceMappings": 0,
+        "clientSourceMappings": 0,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 471,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 323,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 64,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 127,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 0,
+            "clientSourceMappingCount": 0,
+            "resourceCount": 0,
+            "fragmentCount": 0
+          }
+        ]
+      },
+      {
+        "id": "EX12",
+        "serverSourceMappings": 45,
+        "clientSourceMappings": 45,
+        "allChunkingsPassed": true,
+        "runs": [
+          {
+            "chunkMode": "whole",
+            "envelopeCount": 2,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "single_byte",
+            "envelopeCount": 2098,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "utf8_char",
+            "envelopeCount": 1949,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "seeded_random",
+            "envelopeCount": 295,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          },
+          {
+            "chunkMode": "syntax_boundary_cut",
+            "envelopeCount": 273,
+            "astEqual": true,
+            "manifestEqual": true,
+            "crossChunkDeterministic": true,
+            "semanticIntegrityValid": true,
+            "serverSourceMappingCount": 45,
+            "clientSourceMappingCount": 45,
+            "resourceCount": 0,
+            "fragmentCount": 26
+          }
+        ]
+      }
+    ],
+    "failures": []
+  },
+  "conformanceCorpusReplay630": {
+    "totalBaseCases": 126,
+    "totalRuns": 630,
+    "astEqualRuns": 630,
+    "manifestEqualRuns": 630,
+    "crossChunkDeterministicRuns": 630,
+    "semanticIntegrityPassRuns": 630,
+    "failures": []
+  },
+  "midStreamCheckpoints10": {
+    "totalCheckpoints": 10,
+    "allPassed": true,
+    "checkpoints": [
+      {
+        "stageId": "CP01_STATE_COMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 1,
+        "activeEventDescriptorCount": 0,
+        "resolvableSourceMappingCount": 2,
+        "resourceBindings": [],
+        "registeredStateIds": [
+          "state::block:ui-1::qty"
+        ],
+        "componentStatuses": [],
+        "errors": []
+      },
+      {
+        "stageId": "CP02_RESOURCE_COMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 2,
+        "activeEventDescriptorCount": 0,
+        "resolvableSourceMappingCount": 4,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": []
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty"
+        ],
+        "componentStatuses": [],
+        "errors": []
+      },
+      {
+        "stageId": "CP03_COMPONENT_OPEN_TAG_COMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 2,
+        "activeEventDescriptorCount": 0,
+        "resolvableSourceMappingCount": 5,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": []
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty"
+        ],
+        "componentStatuses": [
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE"
+          }
+        ],
+        "errors": []
+      },
+      {
+        "stageId": "CP04_FIRST_EXPRESSION_COMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 3,
+        "activeEventDescriptorCount": 0,
+        "resolvableSourceMappingCount": 7,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": []
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty"
+        ],
+        "componentStatuses": [
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Expr:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          }
+        ],
+        "errors": []
+      },
+      {
+        "stageId": "CP05_FIRST_EVENT_CALLBACK_COMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 4,
+        "activeEventDescriptorCount": 1,
+        "resolvableSourceMappingCount": 11,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": [
+              "block:ui-1/Card:2/ResourceView:2"
+            ]
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty"
+        ],
+        "componentStatuses": [
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Expr:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/ResourceView:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          }
+        ],
+        "errors": []
+      },
+      {
+        "stageId": "CP06_FIRST_UI_COMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 4,
+        "activeEventDescriptorCount": 1,
+        "resolvableSourceMappingCount": 11,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": [
+              "block:ui-1/Card:2/ResourceView:2"
+            ]
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty"
+        ],
+        "componentStatuses": [
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Expr:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/ResourceView:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          }
+        ],
+        "errors": []
+      },
+      {
+        "stageId": "CP07_SECOND_UI_INCOMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 6,
+        "activeEventDescriptorCount": 1,
+        "resolvableSourceMappingCount": 16,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": [
+              "block:ui-1/Card:2/ResourceView:2"
+            ]
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty",
+          "state::block:ui-2::note"
+        ],
+        "componentStatuses": [
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Expr:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/ResourceView:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "doc/md:3",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5",
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5/Text:0",
+            "completionStatus": "PREVIEWABLE",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5/Text:0/Expr:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          }
+        ],
+        "errors": []
+      },
+      {
+        "stageId": "CP08_SECOND_UI_COMPLETE",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 6,
+        "activeEventDescriptorCount": 1,
+        "resolvableSourceMappingCount": 16,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": [
+              "block:ui-1/Card:2/ResourceView:2"
+            ]
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty",
+          "state::block:ui-2::note"
+        ],
+        "componentStatuses": [
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Expr:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/ResourceView:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "doc/md:3",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5/Text:0/Expr:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          }
+        ],
+        "errors": []
+      },
+      {
+        "stageId": "CP09_NORMAL_EOF",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 6,
+        "activeEventDescriptorCount": 1,
+        "resolvableSourceMappingCount": 16,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": [
+              "block:ui-1/Card:2/ResourceView:2"
+            ]
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty",
+          "state::block:ui-2::note"
+        ],
+        "componentStatuses": [
+          {
+            "nodeId": "block:ui-1/Card:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Text:0/Expr:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/Button:1/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-1/Card:2/ResourceView:2",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "doc/md:3",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "NOT_APPLICABLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5/Text:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          },
+          {
+            "nodeId": "block:ui-2/Card:5/Text:0/Expr:0",
+            "completionStatus": "COMMITTED",
+            "executionEligibility": "ELIGIBLE"
+          }
+        ],
+        "errors": []
+      },
+      {
+        "stageId": "CP10_ABNORMAL_EOF_ABORTED_NETWORK",
+        "serverEqualsClientManifest": true,
+        "semanticAndAbiValid": true,
+        "committedFragmentCount": 6,
+        "activeEventDescriptorCount": 1,
+        "resolvableSourceMappingCount": 16,
+        "resourceBindings": [
+          {
+            "resourceId": "resource::block:ui-1::sku",
+            "targetComponentNodeIds": [
+              "block:ui-1/Card:2/ResourceView:2"
+            ]
+          }
+        ],
+        "registeredStateIds": [
+          "state::block:ui-1::qty",
+          "state::block:ui-2::note"
+        ],
+        "errors": []
+      }
+    ]
+  }
+}

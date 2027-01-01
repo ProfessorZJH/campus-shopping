@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T05:22:35.850Z",
+  "generatedAt": "2027-01-01T07:44:35.077Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_streaming_demos.mjs",
-  "gitHeadSha": "55156aa87c71905ae7571cfe802fd744c4565b67",
+  "gitHeadSha": "1452f32caf6a5e2a127629d622ebf750e1ed67dc",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "6c20c213529d3739c38f2347525fb4cf1ea45e60fd469716384b053f4a2ea9c5",
+  "compilerSourceSha256": "002949d9df08d06bed9e75ddb01408d53f81999b11212804d839e7c514c0c058",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -38,7 +38,7 @@
     "firstFrameMilestones": {
       "FIRST_PARSEABLE_NODE": {
         "reached": true,
-        "relMs": 3.1138,
+        "relMs": 3.5898,
         "pushIndex": 1,
         "byteOffset": 14,
         "triggerNodeId": "doc/md:0",
@@ -46,7 +46,7 @@
       },
       "FIRST_PREVIEWABLE_STRUCTURE": {
         "reached": true,
-        "relMs": 3.1138,
+        "relMs": 3.5898,
         "pushIndex": 1,
         "byteOffset": 14,
         "triggerNodeId": "doc/md:0",
@@ -54,7 +54,7 @@
       },
       "FIRST_VISIBLE_CONTENT_CANDIDATE": {
         "reached": true,
-        "relMs": 3.1138,
+        "relMs": 3.5898,
         "pushIndex": 1,
         "byteOffset": 14,
         "triggerNodeId": "doc/md:0",
@@ -62,7 +62,7 @@
       },
       "FIRST_INTERACTIVE_PROGRAM_READY": {
         "reached": true,
-        "relMs": 34.3585,
+        "relMs": 37.3563,
         "pushIndex": 14,
         "byteOffset": 196,
         "triggerNodeId": "block:ui-1/Button:btn-water",
@@ -86,7 +86,7 @@
       },
       "STREAM_FINISHED": {
         "reached": true,
-        "relMs": 45.6475,
+        "relMs": 56.109,
         "reason": "EOF_NORMAL"
       }
     },
@@ -418,9 +418,9 @@
         "lexicalBytesVisited": 1024,
         "historicalBytesRevisited": 0,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 91624,
-        "patchToInputRatio": 89.477,
-        "totalWallMs": 3.3461,
+        "patchPayloadBytes": 98619,
+        "patchToInputRatio": 96.308,
+        "totalWallMs": 3.5263,
         "passed": true
       },
       {
@@ -439,9 +439,9 @@
         "lexicalBytesVisited": 4096,
         "historicalBytesRevisited": 0,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 270364,
-        "patchToInputRatio": 66.007,
-        "totalWallMs": 7.1495,
+        "patchPayloadBytes": 284686,
+        "patchToInputRatio": 69.503,
+        "totalWallMs": 8.8522,
         "passed": true
       },
       {
@@ -460,9 +460,9 @@
         "lexicalBytesVisited": 16384,
         "historicalBytesRevisited": 0,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 1014353,
-        "patchToInputRatio": 61.911,
-        "totalWallMs": 19.5253,
+        "patchPayloadBytes": 1064631,
+        "patchToInputRatio": 64.98,
+        "totalWallMs": 26.0042,
         "passed": true
       },
       {
@@ -481,9 +481,9 @@
         "lexicalBytesVisited": 65540,
         "historicalBytesRevisited": 4,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 2258731,
-        "patchToInputRatio": 34.465,
-        "totalWallMs": 39.4317,
+        "patchPayloadBytes": 2394476,
+        "patchToInputRatio": 36.537,
+        "totalWallMs": 41.192,
         "passed": true
       },
       {
@@ -502,9 +502,9 @@
         "lexicalBytesVisited": 262146,
         "historicalBytesRevisited": 2,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 3228483,
-        "patchToInputRatio": 12.316,
-        "totalWallMs": 48.3861,
+        "patchPayloadBytes": 3577418,
+        "patchToInputRatio": 13.647,
+        "totalWallMs": 52.4943,
         "passed": true
       }
     ]

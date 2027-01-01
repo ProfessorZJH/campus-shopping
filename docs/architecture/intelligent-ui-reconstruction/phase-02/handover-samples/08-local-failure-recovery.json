@@ -9,7 +9,7 @@
     "languageVersion": "1.0.0",
     "sessionId": "sess_handover_08",
     "messageId": "msg_handover_08",
-    "conversationId": "conv_sess_handover_08",
+    "conversationId": "conv_msg_handover_08",
     "tenantId": null,
     "revision": 8,
     "documentScopeSymbols": [],
@@ -157,10 +157,10 @@
         "blockId": "block:ui-1",
         "stateIdentity": {
           "tenantId": null,
-          "conversationId": "conv_sess_handover_08",
+          "conversationId": "conv_msg_handover_08",
           "messageId": "msg_handover_08",
           "instanceId": "block:ui-1",
-          "stateNamespace": "conv_sess_handover_08::msg_handover_08::block:ui-1"
+          "stateNamespace": "conv_msg_handover_08::msg_handover_08::block:ui-1"
         },
         "initializerKind": "literal",
         "initializerCode": "2",
@@ -268,30 +268,6 @@
         }
       },
       {
-        "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn/Text:0",
-        "blockId": "block:ui-1",
-        "scopeId": "block:ui-1",
-        "parentNodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
-        "ordinalIndex": 0,
-        "instructionKind": "text",
-        "componentType": null,
-        "localKey": null,
-        "props": [],
-        "events": [],
-        "childNodeIds": [],
-        "syntheticAutoClosed": false,
-        "completionStatus": "COMMITTED",
-        "executionEligibility": "NOT_APPLICABLE",
-        "sourceSpan": {
-          "startByte": 179,
-          "endByte": 186,
-          "startLine": 5,
-          "startColumn": 120,
-          "endLine": 5,
-          "endColumn": 123
-        }
-      },
-      {
         "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
         "blockId": "block:ui-1",
         "scopeId": "block:ui-1",
@@ -323,6 +299,30 @@
           "startColumn": 38,
           "endLine": 5,
           "endColumn": 149
+        }
+      },
+      {
+        "nodeId": "block:ui-1/Card:healthy-card/Button:safe-btn/Text:0",
+        "blockId": "block:ui-1",
+        "scopeId": "block:ui-1",
+        "parentNodeId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "ordinalIndex": 0,
+        "instructionKind": "text",
+        "componentType": null,
+        "localKey": null,
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "NOT_APPLICABLE",
+        "sourceSpan": {
+          "startByte": 179,
+          "endByte": 186,
+          "startLine": 5,
+          "startColumn": 120,
+          "endLine": 5,
+          "endColumn": 123
         }
       },
       {
@@ -408,31 +408,6 @@
         }
       },
       {
-        "nodeId": "block:ui-2/Card:broken-card/Text:0/Expr:0",
-        "blockId": "block:ui-2",
-        "scopeId": "block:ui-2",
-        "parentNodeId": "block:ui-2/Card:broken-card/Text:0",
-        "ordinalIndex": 0,
-        "instructionKind": "expression",
-        "componentType": null,
-        "localKey": null,
-        "expressionFragmentId": "frag::block:ui-2/Card:broken-card/Text:0/Expr:0",
-        "props": [],
-        "events": [],
-        "childNodeIds": [],
-        "syntheticAutoClosed": false,
-        "completionStatus": "COMMITTED",
-        "executionEligibility": "ELIGIBLE",
-        "sourceSpan": {
-          "startByte": 386,
-          "endByte": 400,
-          "startLine": 12,
-          "startColumn": 44,
-          "endLine": 12,
-          "endColumn": 58
-        }
-      },
-      {
         "nodeId": "block:ui-2/Card:broken-card/Text:0",
         "blockId": "block:ui-2",
         "scopeId": "block:ui-2",
@@ -457,6 +432,31 @@
           "endLine": 12,
           "endColumn": 65
         }
+      },
+      {
+        "nodeId": "block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "blockId": "block:ui-2",
+        "scopeId": "block:ui-2",
+        "parentNodeId": "block:ui-2/Card:broken-card/Text:0",
+        "ordinalIndex": 0,
+        "instructionKind": "expression",
+        "componentType": null,
+        "localKey": null,
+        "expressionFragmentId": "frag::block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "props": [],
+        "events": [],
+        "childNodeIds": [],
+        "syntheticAutoClosed": false,
+        "completionStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "sourceSpan": {
+          "startByte": 386,
+          "endByte": 400,
+          "startLine": 12,
+          "startColumn": 44,
+          "endLine": 12,
+          "endColumn": 58
+        }
       }
     ],
     "dependencies": [
@@ -479,18 +479,6 @@
     "runtimeValidations": [],
     "sourceMappings": [
       {
-        "targetId": "state::block:ui-1::safeCount",
-        "targetKind": "state",
-        "sourceSpan": {
-          "startByte": 28,
-          "endByte": 48,
-          "startLine": 3,
-          "startColumn": 7,
-          "endLine": 3,
-          "endColumn": 27
-        }
-      },
-      {
         "targetId": "frag::block:ui-1/js:1",
         "targetKind": "fragment",
         "sourceSpan": {
@@ -503,15 +491,55 @@
         }
       },
       {
+        "targetId": "state::block:ui-1::safeCount",
+        "targetKind": "state",
+        "sourceSpan": {
+          "startByte": 28,
+          "endByte": 48,
+          "startLine": 3,
+          "startColumn": 7,
+          "endLine": 3,
+          "endColumn": 27
+        }
+      },
+      {
         "targetId": "block:ui-1/Card:healthy-card",
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 54,
-          "endByte": 128,
+          "endByte": 219,
           "startLine": 5,
           "startColumn": 1,
           "endLine": 5,
-          "endColumn": 69
+          "endColumn": 156
+        },
+        "openingTagSpan": {
+          "startByte": 54,
+          "endByte": 97,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 38
+        }
+      },
+      {
+        "targetId": "block:ui-1/Card:healthy-card/Button:safe-btn",
+        "targetKind": "component",
+        "sourceSpan": {
+          "startByte": 97,
+          "endByte": 212,
+          "startLine": 5,
+          "startColumn": 38,
+          "endLine": 5,
+          "endColumn": 149
+        },
+        "openingTagSpan": {
+          "startByte": 97,
+          "endByte": 179,
+          "startLine": 5,
+          "startColumn": 38,
+          "endLine": 5,
+          "endColumn": 120
         }
       },
       {
@@ -527,15 +555,27 @@
         }
       },
       {
-        "targetId": "block:ui-1/Card:healthy-card/Button:safe-btn",
-        "targetKind": "component",
+        "targetId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn:eventExpr:onClick",
+        "targetKind": "fragment",
         "sourceSpan": {
-          "startByte": 97,
-          "endByte": 192,
+          "startByte": 120,
+          "endByte": 178,
           "startLine": 5,
-          "startColumn": 38,
+          "startColumn": 61,
           "endLine": 5,
-          "endColumn": 129
+          "endColumn": 119
+        }
+      },
+      {
+        "targetId": "frag::block:ui-1/Card:healthy-card/Button:safe-btn/Expr:1",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 186,
+          "endByte": 203,
+          "startLine": 5,
+          "startColumn": 123,
+          "endLine": 5,
+          "endColumn": 140
         }
       },
       {
@@ -543,11 +583,19 @@
         "targetKind": "component",
         "sourceSpan": {
           "startByte": 335,
-          "endByte": 384,
+          "endByte": 414,
           "startLine": 12,
           "startColumn": 1,
           "endLine": 12,
-          "endColumn": 42
+          "endColumn": 72
+        },
+        "openingTagSpan": {
+          "startByte": 335,
+          "endByte": 380,
+          "startLine": 12,
+          "startColumn": 1,
+          "endLine": 12,
+          "endColumn": 38
         }
       },
       {
@@ -560,6 +608,26 @@
           "startColumn": 38,
           "endLine": 12,
           "endColumn": 65
+        },
+        "openingTagSpan": {
+          "startByte": 380,
+          "endByte": 386,
+          "startLine": 12,
+          "startColumn": 38,
+          "endLine": 12,
+          "endColumn": 44
+        }
+      },
+      {
+        "targetId": "frag::block:ui-2/Card:broken-card/Text:0/Expr:0",
+        "targetKind": "fragment",
+        "sourceSpan": {
+          "startByte": 386,
+          "endByte": 400,
+          "startLine": 12,
+          "startColumn": 44,
+          "endLine": 12,
+          "endColumn": 58
         }
       }
     ],
@@ -584,10 +652,10 @@
       "sessionId": "sess_handover_08",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_08",
+        "conversationId": "conv_msg_handover_08",
         "messageId": "msg_handover_08",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_08::msg_handover_08::doc"
+        "stateNamespace": "conv_msg_handover_08::msg_handover_08::doc"
       },
       "sequence": 1,
       "baseRevision": 0,
@@ -836,10 +904,10 @@
             "blockId": "block:ui-1",
             "stateIdentity": {
               "tenantId": null,
-              "conversationId": "conv_sess_handover_08",
+              "conversationId": "conv_msg_handover_08",
               "messageId": "msg_handover_08",
               "instanceId": "block:ui-1",
-              "stateNamespace": "conv_sess_handover_08::msg_handover_08::block:ui-1"
+              "stateNamespace": "conv_msg_handover_08::msg_handover_08::block:ui-1"
             },
             "initializerKind": "literal",
             "initializerCode": "2",
@@ -960,13 +1028,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:7b6bc53d3022db4a",
+      "envelopeHash": "fnv1a64:978d4e7dc797cb76",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 5,
-        "patchComputeMs": 0.0043
+        "patchComputeMs": 0.0032
       }
     },
     {
@@ -977,10 +1045,10 @@
       "sessionId": "sess_handover_08",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_08",
+        "conversationId": "conv_msg_handover_08",
         "messageId": "msg_handover_08",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_08::msg_handover_08::doc"
+        "stateNamespace": "conv_msg_handover_08::msg_handover_08::doc"
       },
       "sequence": 2,
       "baseRevision": 1,
@@ -1442,6 +1510,14 @@
               "startColumn": 1,
               "endLine": 5,
               "endColumn": 69
+            },
+            "openingTagSpan": {
+              "startByte": 54,
+              "endByte": 97,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 38
             }
           }
         ]
@@ -1512,7 +1588,7 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:7ef8af771ef0c356",
+      "envelopeHash": "fnv1a64:9546fe733a1dda45",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
@@ -1529,10 +1605,10 @@
       "sessionId": "sess_handover_08",
       "stateIdentity": {
         "tenantId": null,
-        "conversationId": "conv_sess_handover_08",
+        "conversationId": "conv_msg_handover_08",
         "messageId": "msg_handover_08",
         "instanceId": "doc",
-        "stateNamespace": "conv_sess_handover_08::msg_handover_08::doc"
+        "stateNamespace": "conv_msg_handover_08::msg_handover_08::doc"
       },
       "sequence": 8,
       "baseRevision": 7,
@@ -1561,7 +1637,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 2.9969,
+              "relMs": 3.6799,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1595,13 +1671,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:e0991c89b55858ad",
+      "envelopeHash": "fnv1a64:58499262f7ae7679",
       "metricsReference": {
         "sequence": 8,
         "inputBytesTotal": 414,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0042
+        "patchComputeMs": 0.0026
       }
     }
   ],

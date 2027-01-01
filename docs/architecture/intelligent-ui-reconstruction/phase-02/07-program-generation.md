@@ -25,5 +25,5 @@ OpenAI 公开架构指出服务端编译器将模型回答构建为供客户端�
 
 ## 3. 防重复初始化与零重复发送机制
 
-1. **防用户状态被后续分片覆盖**：`state(init)` 编译为 `__scope.defineState("count", "block:ui-1::state:count", () => (1), { initOnce: true })`。当后续 100 个文本分片或第二个 UI Block 到达时，一是不再重复发送前序片段，二是 Runtime 侧 `defineState(..., { initOnce: true })` 按 `stateDeclarationId` 命中已有槽位后直接返回现有句柄，绝不覆盖用户流中已操作的滑块值。
+1. **防用户状态被后续分片覆盖**：`state(init)` 编译为 `__rt.ensureStateSlot("block:ui-1::state:count", () => (1), { initOnce: true })`（若模型源码声明了同名标识符 `__rt`，内部形参按作用域符号卫生自动分配为 `__rt$iui0`，严格对齐 [`schemas/runtime-abi.json`](../../../../packages/intelligent-ui-compiler/schemas/runtime-abi.json)）。当后续 100 个文本分片或第二个 UI Block 到达时，一是不再重复发送前序片段，二是 Runtime 侧 `ensureStateSlot(..., { initOnce: true })` 按 `stateDeclarationId` 命中已有槽位后直接返回现有句柄，绝不覆盖用户流中已操作的滑块值。
 2. **已提交片段单次发射**：`ProgramGenerator` 维护 `emittedFragmentIds`、`emittedStateIds`、`emittedDerivedIds`、`emittedEventIds` 集合。已闭合且通过校验的 `scope_logic`、`event_handler`、`prop_expression`、`render_expression` 仅在闭合当次分片通过 `programDelta.commitFragments` 发送 **1 次**，后续无关 Markdown 或新 UI Block 增长时绝不重发。
