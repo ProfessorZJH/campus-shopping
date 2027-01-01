@@ -13,8 +13,10 @@
 
 import type {
   CompletionStatus,
+  DiagnosticCode,
   EvaluationContext,
   ExecutionEligibility,
+  RecoveryAction,
   ResourceKind,
   SourceSpan,
   StaticTypeStatus,
@@ -22,6 +24,34 @@ import type {
 import type { StateIdentity } from '../identity/stateIdentity.js';
 
 export const PROGRAM_MANIFEST_VERSION = 'iui-program/1.0' as const;
+
+export type CompilationFailureCategory =
+  | 'USER_MODEL_INPUT_ERROR'
+  | 'STATIC_SEMANTIC_REJECTION'
+  | 'GENERATED_CODE_VERIFICATION_ERROR'
+  | 'COMPILER_INTERNAL_DEFECT'
+  | 'UNRECOVERABLE_INFRASTRUCTURE_ERROR';
+
+export type CompilationStage =
+  | 'UTF8_DECODE'
+  | 'LEXICAL_SCAN'
+  | 'ESTREE_PARSE'
+  | 'STATIC_SEMANTICS'
+  | 'JSX_LOWERING'
+  | 'ES2022_CODEGEN_VERIFY';
+
+export interface CodegenIsolationFailure {
+  readonly failureCategory: CompilationFailureCategory;
+  readonly diagnosticCode: DiagnosticCode;
+  readonly sourceSpan: SourceSpan;
+  readonly affectedBlock: string | null;
+  readonly fragmentId: string;
+  readonly targetNodeId: string;
+  readonly compilationStage: CompilationStage;
+  readonly recoveryAction: RecoveryAction;
+  readonly message: string;
+  readonly observableInternalReason?: string;
+}
 
 export type ProgramFragmentKind =
   | 'scope_logic'

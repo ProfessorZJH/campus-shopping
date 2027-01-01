@@ -66,6 +66,17 @@ export class IncrementalUtf8Decoder {
   private readonly maxRetainedBytes: number;
   private byteCapExceeded = false;
 
+  // P02-01B Real O(1) sliceText & page-join instrumentation (distinguishes hot-path vs explicit snapshot export)
+  inSnapshotExport = false;
+  sliceTextCalls = 0;
+  sliceTextRequestedCodeUnits = 0;
+  sliceTextRequestedBytes = 0;
+  historicalTextBytesMaterialized = 0;
+  decoderPageJoins = 0;
+  snapshotSliceTextCalls = 0;
+  snapshotSliceTextBytes = 0;
+  private maxHotSlicedEndByte = 0;
+
   constructor(maxRetainedBytes = 262144) {
     this.maxRetainedBytes = maxRetainedBytes;
   }
@@ -374,19 +385,52 @@ export class IncrementalUtf8Decoder {
   sliceText(startIdx: number, endIdx: number): string {
     const lo = Math.max(0, startIdx);
     const hi = Math.min(this.scalarCount, endIdx);
+    if (this.inSnapshotExport) {
+      this.snapshotSliceTextCalls += 1;
+    } else {
+      this.sliceTextCalls += 1;
+    }
     if (hi <= lo) return '';
+
+    const sByte = this.pages[lo >>> PAGE_SHIFT].startByte[lo & PAGE_MASK];
+    const eByte = this.pages[(hi - 1) >>> PAGE_SHIFT].endByte[(hi - 1) & PAGE_MASK];
+    const utf8Bytes = Math.max(0, eByte - sByte);
+
     const startPage = lo >>> PAGE_SHIFT;
     const endPage = (hi - 1) >>> PAGE_SHIFT;
+    let out: string;
+    let joinOps: number;
     if (startPage === endPage) {
-      return this.pages[startPage].chars.slice(lo & PAGE_MASK, ((hi - 1) & PAGE_MASK) + 1).join('');
+      out = this.pages[startPage].chars.slice(lo & PAGE_MASK, ((hi - 1) & PAGE_MASK) + 1).join('');
+      joinOps = 1;
+    } else {
+      const parts: string[] = [];
+      parts.push(this.pages[startPage].chars.slice(lo & PAGE_MASK).join(''));
+      for (let p = startPage + 1; p < endPage; p += 1) {
+        parts.push(this.pages[p].chars.join(''));
+      }
+      parts.push(this.pages[endPage].chars.slice(0, ((hi - 1) & PAGE_MASK) + 1).join(''));
+      out = parts.join('');
+      joinOps = endPage - startPage + 2;
     }
-    const parts: string[] = [];
-    parts.push(this.pages[startPage].chars.slice(lo & PAGE_MASK).join(''));
-    for (let p = startPage + 1; p < endPage; p += 1) {
-      parts.push(this.pages[p].chars.join(''));
+
+    if (this.inSnapshotExport) {
+      this.snapshotSliceTextBytes += utf8Bytes;
+    } else {
+      this.sliceTextRequestedCodeUnits += out.length;
+      this.sliceTextRequestedBytes += utf8Bytes;
+      this.decoderPageJoins += joinOps;
+      if (sByte < this.maxHotSlicedEndByte) {
+        const overlap = Math.min(eByte, this.maxHotSlicedEndByte) - sByte;
+        if (overlap > 0) {
+          this.historicalTextBytesMaterialized += overlap;
+        }
+      }
+      if (eByte > this.maxHotSlicedEndByte) {
+        this.maxHotSlicedEndByte = eByte;
+      }
     }
-    parts.push(this.pages[endPage].chars.slice(0, ((hi - 1) & PAGE_MASK) + 1).join(''));
-    return parts.join('');
+    return out;
   }
 
   /**

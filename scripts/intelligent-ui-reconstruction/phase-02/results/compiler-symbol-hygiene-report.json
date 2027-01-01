@@ -1,0 +1,1616 @@
+{
+  "generatedAt": "2027-01-01T05:28:35.459Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
+  "gitHeadSha": "55156aa87c71905ae7571cfe802fd744c4565b67",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "6c20c213529d3739c38f2347525fb4cf1ea45e60fd469716384b053f4a2ea9c5",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportKind": "P02-04_CompilerSymbolHygiene_ErrorIsolation_And_26Regressions",
+  "allPassed": true,
+  "symbolHygieneVerification": {
+    "checkedInternalSymbols": [
+      "__rt",
+      "__scope",
+      "__docScope",
+      "__blockScope",
+      "__iui_scope_logic",
+      "__iui_unit",
+      "batch (destructured helper)",
+      "catalog (destructured helper)"
+    ],
+    "runtimeBridgeDirectAccessStillBlockedByE301": true,
+    "cases": [
+      {
+        "id": "HYGIENE-01",
+        "symbolTested": "__rt",
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "allocatedInternalSymbol": "__rt$iui0",
+        "allFragmentsValidEs2022": true,
+        "generatedFragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic(__rt$iui0, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt$iui0;\n  const __rt = 1;\n\n  __scope.exportSymbols({ __rt });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit(__rt$iui0, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt$iui0;\n  const { __rt } = __blockScope.symbols;\n  return __rt$iui0.withReadOnlyBarrier(\"PURE_RENDER\", () => (__rt));\n})"
+          }
+        ]
+      },
+      {
+        "id": "HYGIENE-02",
+        "symbolTested": "__scope",
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "allocatedInternalSymbol": "__scope$iui0",
+        "allFragmentsValidEs2022": true,
+        "generatedFragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic(__rt, __docScope, __scope$iui0) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const __scope = 5;\n\n  __scope$iui0.exportSymbols({ __scope });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { __scope } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (__scope));\n})"
+          }
+        ]
+      },
+      {
+        "id": "HYGIENE-03",
+        "symbolTested": "__docScope",
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "allocatedInternalSymbol": "__docScope$iui0",
+        "allFragmentsValidEs2022": true,
+        "generatedFragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic(__rt, __docScope$iui0, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const __docScope = 11;\n\n  __scope.exportSymbols({ __docScope });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit(__rt, __docScope$iui0, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { __docScope } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (__docScope));\n})"
+          }
+        ]
+      },
+      {
+        "id": "HYGIENE-04",
+        "symbolTested": "__blockScope",
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "allocatedInternalSymbol": "__blockScope$iui0",
+        "allFragmentsValidEs2022": true,
+        "generatedFragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const __blockScope = 13;\n\n  __scope.exportSymbols({ __blockScope });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit(__rt, __docScope, __blockScope$iui0) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { __blockScope } = __blockScope$iui0.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (__blockScope));\n})"
+          }
+        ]
+      },
+      {
+        "id": "HYGIENE-05",
+        "symbolTested": "__iui_scope_logic & __iui_unit",
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "allocatedInternalSymbol": "__iui_scope_logic$iui0",
+        "allFragmentsValidEs2022": true,
+        "generatedFragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic$iui0(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const __iui_scope_logic = 17;\nconst __iui_unit = 19;\n\n  __scope.exportSymbols({ __iui_scope_logic, __iui_unit });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit$iui0(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { __iui_scope_logic, __iui_unit } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (__iui_scope_logic + __iui_unit));\n})"
+          }
+        ]
+      },
+      {
+        "id": "HYGIENE-06",
+        "symbolTested": "Cascading __rt + __rt$iui0 + batch/catalog top-level declarations",
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "allocatedInternalSymbol": "__rt$iui1",
+        "allFragmentsValidEs2022": true,
+        "generatedFragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic(__rt$iui1, __docScope, __scope) {\n  \"use strict\";\n  const __rt = 1;\nconst __rt$iui0 = 2;\nconst batch = 3;\nconst catalog = 4;\n\n  __scope.exportSymbols({ __rt, __rt$iui0, batch, catalog });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit(__rt$iui1, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt$iui1;\n  const { __rt, __rt$iui0 } = __blockScope.symbols;\n  return __rt$iui1.withReadOnlyBarrier(\"PURE_RENDER\", () => (__rt + __rt$iui0 + batch + catalog));\n})"
+          }
+        ]
+      },
+      {
+        "id": "HYGIENE-07",
+        "symbolTested": "Parameter shadowing + string literals + comments + object property keys untouched",
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "allocatedInternalSymbol": "__rt$iui0",
+        "allFragmentsValidEs2022": true,
+        "generatedFragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic(__rt$iui0, __docScope, __scope$iui0) {\n  \"use strict\";\n  const { batch, catalog } = __rt$iui0;\n  // __rt __scope comment preserved\nconst cfg = { __rt: \"__rt_value\", __scope: \"__scope_value\" };\nfunction calc(__rt, __scope) {\n  return __rt$iui0.createElement(\"Text\", { parentScopePath: \"block:ui-1/js:0/fn:calc\", key: null, props: {  }, events: {  } }, [(String(__rt + __scope)), \":\", (cfg.__rt)]);\n}\n\n  __scope$iui0.exportSymbols({ cfg, calc });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Stack:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { calc } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (calc(10, 20)));\n})"
+          }
+        ]
+      }
+    ]
+  },
+  "errorIsolationVerification": {
+    "supportedCategories": [
+      "USER_MODEL_INPUT_ERROR",
+      "STATIC_SEMANTIC_REJECTION",
+      "GENERATED_CODE_VERIFICATION_ERROR",
+      "COMPILER_INTERNAL_DEFECT",
+      "UNRECOVERABLE_INFRASTRUCTURE_ERROR"
+    ],
+    "isolatedCodegenDiagnosticDetail": {
+      "failureCategory": "GENERATED_CODE_VERIFICATION_ERROR",
+      "diagnosticCode": "IUI-E401",
+      "sourceSpan": {
+        "startByte": 139,
+        "endByte": 176,
+        "startLine": 5,
+        "startColumn": 1,
+        "endLine": 7,
+        "endColumn": 4
+      },
+      "affectedBlock": "block:ui-2",
+      "fragmentId": "frag::block:ui-2/js:2",
+      "targetNodeId": "block:ui-2/js:2",
+      "compilationStage": "ES2022_CODEGEN_VERIFY",
+      "recoveryAction": "isolate_block",
+      "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
+    },
+    "priorHealthyBlockPreserved": true,
+    "subsequentHealthyBlockCompiled": true,
+    "failedBlockExecutionEligibility": "BLOCKED_INVALID",
+    "zeroCorruptedFragmentsEmitted": true,
+    "zeroMarkdownSourceLeakage": true
+  },
+  "mandatory26Regressions": [
+    {
+      "id": "R1-REG-01",
+      "title": "16KiB 单连续 Text 实际切片统计",
+      "minimalInput": "<Stack><Text> + \"a\".repeat(16356) + </Text></Stack> (16,384B @ 1024B chunks)",
+      "expectedBehavior": "COMMITTED, hot-path sliceTextRequestedBytes ~ 1.0x input (<= 4x), frontierCandidateTextBytes = 0",
+      "beforeFixResult": {
+        "inputBytes": 16384,
+        "chunkSize": 1024,
+        "documentStatus": "COMMITTED",
+        "historicalBytesRevisited": 0,
+        "externalProbeSliceCalls": 37,
+        "externalProbeRequestedScalarSpan": 155424,
+        "externalProbeReturnedUtf8Bytes": 155424,
+        "amplificationRatio": 9.49,
+        "internalSliceTextRequestedBytes": null,
+        "internalHotPathTextMaterializationBytes": null
+      },
+      "afterFixResult": {
+        "inputBytes": 16384,
+        "lexicalBytesVisited": 16384,
+        "historicalLexicalBytesRevisited": 0,
+        "sliceTextCalls": 21,
+        "sliceTextRequestedCodeUnits": 16383,
+        "sliceTextRequestedBytes": 16383,
+        "historicalTextBytesMaterialized": 6,
+        "decoderPageJoins": 21,
+        "textMaterializationBytes": 32739,
+        "frontierCandidateTextBytes": 0,
+        "milestoneNodesVisited": 8,
+        "parserInputBytes": 0,
+        "reparsedHistoricalBytes": 0,
+        "fullDocumentReparseCount": 0,
+        "semanticNodesVisited": 0,
+        "astNodesCreated": 3,
+        "astNodesUpdated": 17,
+        "snapshotExportCount": 0,
+        "snapshotExportBytes": 0,
+        "programCodegenBytes": 0,
+        "serializedEnvelopeBytes": 61490,
+        "patchPayloadBytes": 61490
+      },
+      "productionEntrypointEvidence": "createCompilerSession.pushBytes(16 x 1024B) + external IncrementalUtf8Decoder.prototype.sliceText probe",
+      "sourceSpansAndDiagnostics": {
+        "totalBytes": 16384,
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-02",
+      "title": "64KiB 单连续 Text 实际切片统计",
+      "minimalInput": "<Stack><Text> + \"a\".repeat(65508) + </Text></Stack> (65,536B @ 1024B chunks)",
+      "expectedBehavior": "COMMITTED, hot-path sliceTextRequestedBytes ~ 1.0x input (eliminating 2,194,608B = 33.49x quadratic slice)",
+      "beforeFixResult": {
+        "inputBytes": 65536,
+        "chunkSize": 1024,
+        "documentStatus": "COMMITTED",
+        "historicalBytesRevisited": 0,
+        "externalProbeSliceCalls": 133,
+        "externalProbeRequestedScalarSpan": 2194608,
+        "externalProbeReturnedUtf8Bytes": 2194608,
+        "amplificationRatio": 33.49,
+        "internalSliceTextRequestedBytes": null,
+        "internalHotPathTextMaterializationBytes": null
+      },
+      "afterFixResult": {
+        "inputBytes": 65536,
+        "lexicalBytesVisited": 65536,
+        "historicalLexicalBytesRevisited": 0,
+        "sliceTextCalls": 69,
+        "sliceTextRequestedCodeUnits": 65535,
+        "sliceTextRequestedBytes": 65535,
+        "historicalTextBytesMaterialized": 6,
+        "decoderPageJoins": 69,
+        "textMaterializationBytes": 131043,
+        "frontierCandidateTextBytes": 0,
+        "milestoneNodesVisited": 8,
+        "parserInputBytes": 0,
+        "reparsedHistoricalBytes": 0,
+        "fullDocumentReparseCount": 0,
+        "semanticNodesVisited": 0,
+        "astNodesCreated": 3,
+        "astNodesUpdated": 65,
+        "snapshotExportCount": 0,
+        "snapshotExportBytes": 0,
+        "programCodegenBytes": 0,
+        "serializedEnvelopeBytes": 228756,
+        "patchPayloadBytes": 228756
+      },
+      "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) + external prototype.sliceText probe",
+      "sourceSpansAndDiagnostics": {
+        "totalBytes": 65536,
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-03",
+      "title": "256KiB 单连续 Text 实际切片统计",
+      "minimalInput": "<Stack><Text> + \"a\".repeat(262116) + </Text></Stack> (262,144B @ 1024B chunks)",
+      "expectedBehavior": "COMMITTED, hot-path sliceTextRequestedBytes = 262,143B (1.0000x) and textMaterializationBytes <= 4x (eliminating 33,944,304B = 129.49x)",
+      "beforeFixResult": {
+        "inputBytes": 262144,
+        "chunkSize": 1024,
+        "documentStatus": "COMMITTED",
+        "historicalBytesRevisited": 0,
+        "externalProbeSliceCalls": 517,
+        "externalProbeRequestedScalarSpan": 33944304,
+        "externalProbeReturnedUtf8Bytes": 33944304,
+        "amplificationRatio": 129.49,
+        "internalSliceTextRequestedBytes": null,
+        "internalHotPathTextMaterializationBytes": null
+      },
+      "afterFixResult": {
+        "inputBytes": 262144,
+        "lexicalBytesVisited": 262144,
+        "historicalLexicalBytesRevisited": 0,
+        "sliceTextCalls": 261,
+        "sliceTextRequestedCodeUnits": 262143,
+        "sliceTextRequestedBytes": 262143,
+        "historicalTextBytesMaterialized": 6,
+        "decoderPageJoins": 261,
+        "textMaterializationBytes": 524259,
+        "frontierCandidateTextBytes": 0,
+        "milestoneNodesVisited": 8,
+        "parserInputBytes": 0,
+        "reparsedHistoricalBytes": 0,
+        "fullDocumentReparseCount": 0,
+        "semanticNodesVisited": 0,
+        "astNodesCreated": 3,
+        "astNodesUpdated": 257,
+        "snapshotExportCount": 0,
+        "snapshotExportBytes": 0,
+        "programCodegenBytes": 0,
+        "serializedEnvelopeBytes": 903037,
+        "patchPayloadBytes": 903037
+      },
+      "productionEntrypointEvidence": "createCompilerSession.pushBytes(256 x 1024B) + external prototype.sliceText probe",
+      "sourceSpansAndDiagnostics": {
+        "totalBytes": 262144,
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-04",
+      "title": "多层嵌套容器超长 Text",
+      "minimalInput": "16-level nested <Stack><Card>...<Text> + long body + closing tags (65,536B @ 1024B chunks)",
+      "expectedBehavior": "COMMITTED, O(n) delta slicing with zero historical frontier re-slicing across open ancestor frames",
+      "beforeFixResult": {
+        "status": "COMMITTED",
+        "probe": {
+          "calls": 141,
+          "requestedScalarSpan": 2192452,
+          "returnedUtf16Units": 2192452,
+          "returnedUtf8Bytes": 2192456
+        }
+      },
+      "afterFixResult": {
+        "inputBytes": 65536,
+        "lexicalBytesVisited": 65536,
+        "historicalLexicalBytesRevisited": 0,
+        "sliceTextCalls": 147,
+        "sliceTextRequestedCodeUnits": 65348,
+        "sliceTextRequestedBytes": 65364,
+        "historicalTextBytesMaterialized": 7,
+        "decoderPageJoins": 177,
+        "textMaterializationBytes": 130415,
+        "frontierCandidateTextBytes": 0,
+        "milestoneNodesVisited": 158,
+        "parserInputBytes": 0,
+        "reparsedHistoricalBytes": 0,
+        "fullDocumentReparseCount": 0,
+        "semanticNodesVisited": 0,
+        "astNodesCreated": 18,
+        "astNodesUpdated": 80,
+        "snapshotExportCount": 0,
+        "snapshotExportBytes": 0,
+        "programCodegenBytes": 0,
+        "serializedEnvelopeBytes": 756369,
+        "patchPayloadBytes": 756369
+      },
+      "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on E_deep_unclosed_nested_containers",
+      "sourceSpansAndDiagnostics": {
+        "totalBytes": 65536,
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-05",
+      "title": "长 Markdown 历史物化统计",
+      "minimalInput": "\"`导语行内代码` \" + single-line zero-newline Markdown paragraph (65,536B @ 1024B chunks)",
+      "expectedBehavior": "COMMITTED, O(1) inline backtick disambiguation & delta flushing without holding cursor at byte 0",
+      "beforeFixResult": {
+        "status": "COMMITTED",
+        "inputBytes": 84015,
+        "probe": {
+          "calls": 167,
+          "requestedScalarSpan": 1814838,
+          "returnedUtf16Units": 1814838,
+          "returnedUtf8Bytes": 3736654
+        }
+      },
+      "afterFixResult": {
+        "inputBytes": 65536,
+        "lexicalBytesVisited": 65536,
+        "historicalLexicalBytesRevisited": 0,
+        "sliceTextCalls": 384,
+        "sliceTextRequestedCodeUnits": 32176,
+        "sliceTextRequestedBytes": 67720,
+        "historicalTextBytesMaterialized": 67012,
+        "decoderPageJoins": 396,
+        "textMaterializationBytes": 133256,
+        "frontierCandidateTextBytes": 0,
+        "milestoneNodesVisited": 3,
+        "parserInputBytes": 0,
+        "reparsedHistoricalBytes": 0,
+        "fullDocumentReparseCount": 0,
+        "semanticNodesVisited": 0,
+        "astNodesCreated": 1,
+        "astNodesUpdated": 64,
+        "snapshotExportCount": 0,
+        "snapshotExportBytes": 0,
+        "programCodegenBytes": 0,
+        "serializedEnvelopeBytes": 218239,
+        "patchPayloadBytes": 218239
+      },
+      "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on C_single_long_markdown_paragraph",
+      "sourceSpansAndDiagnostics": {
+        "totalBytes": 65536,
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-06",
+      "title": "首个可见候选已确认后的持续追加",
+      "minimalInput": "<Card title=\"单卡连续长文\"><Text> + ~64KiB text (256B chunks)",
+      "expectedBehavior": "Once FIRST_VISIBLE_CONTENT_CANDIDATE is reached on chunk 1, subsequent 255 chunks perform 0 frontier candidate slicing",
+      "beforeFixResult": {
+        "status": "COMMITTED",
+        "firstVisiblePush": 1,
+        "probe": {
+          "calls": 519,
+          "requestedScalarSpan": 8477667,
+          "returnedUtf16Units": 8477667,
+          "returnedUtf8Bytes": 8477677
+        }
+      },
+      "afterFixResult": {
+        "inputBytes": 65536,
+        "sliceTextCalls": 265,
+        "sliceTextRequestedBytes": 65527,
+        "textMaterializationBytes": 131001,
+        "frontierCandidateTextBytes": 0
+      },
+      "productionEntrypointEvidence": "createCompilerSession.pushBytes(256 x 256B) + FirstFrameTracker fast-exit",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 65536,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 1,
+          "endColumn": 65525
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-07",
+      "title": "纯空白与非空白切换",
+      "minimalInput": "<Stack><Text> + 32,768 spaces + \"有效可见文字\" + </Text></Stack> (256B chunks)",
+      "expectedBehavior": "FIRST_VISIBLE_CONTENT_CANDIDATE remains false across all 128 whitespace chunks and triggers immediately on chunk 128 without re-reading spaces",
+      "beforeFixResult": {
+        "status": "COMMITTED",
+        "visibleAtChunk": 128,
+        "totalChunks": 129,
+        "probe": {
+          "calls": 134,
+          "requestedScalarSpan": 2144673,
+          "returnedUtf16Units": 2144673,
+          "returnedUtf8Bytes": 2144685
+        }
+      },
+      "afterFixResult": {
+        "visibleAtChunk": 128,
+        "totalChunks": 129,
+        "sliceTextRequestedBytes": 32813,
+        "frontierCandidateTextBytes": 0
+      },
+      "productionEntrypointEvidence": "createCompilerSession.pushBytes(129 x 256B) checking incremental textRunFirstVisibleIdx",
+      "sourceSpansAndDiagnostics": {
+        "totalBytes": 32814,
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-08",
+      "title": "HTTP 响应 UTF-8 中文跨包",
+      "minimalInput": "SSE response stream containing 3-byte Chinese characters split at +1/+2 byte boundaries",
+      "expectedBehavior": "0 character corruption, 0 envelopeHash failures, exact AST & ProgramManifest replay",
+      "beforeFixResult": {
+        "passed": false,
+        "uncaughtProcessException": true,
+        "errorCode": "PATCH_INTEGRITY_HASH_MISMATCH",
+        "errorMessage": "Envelope hash mismatch at seq=1: expected fnv1a64:3fea3f2eb5bbf431, received fnv1a64:0cf9a95bb62f35c8"
+      },
+      "afterFixResult": {
+        "id": "OUT-FRAG-02",
+        "name": "3-byte Chinese UTF-8 cut at +1 and +2 offsets",
+        "fragmentCount": 61,
+        "envelopeCount": 12,
+        "summarySeen": true,
+        "zeroReplacementChar": true,
+        "monotonicSeq": true,
+        "astMatches": true,
+        "manifestMatches": true,
+        "prefetchCount": 1,
+        "termination": "EOF_NORMAL",
+        "passed": true
+      },
+      "productionEntrypointEvidence": "startCompilerLoopbackServer + IncrementalSseStreamDecoder + BlockPatchConsumer",
+      "sourceSpansAndDiagnostics": {
+        "termination": "EOF_NORMAL",
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-09",
+      "title": "HTTP 响应 Emoji 跨包",
+      "minimalInput": "SSE response stream containing 4-byte Emoji (👋🛒🚀) split at +1/+2/+3 byte boundaries",
+      "expectedBehavior": "0 character corruption, 0 envelopeHash failures, exact AST & ProgramManifest replay",
+      "beforeFixResult": {
+        "passed": false,
+        "uncaughtProcessException": true,
+        "errorCode": "PATCH_INTEGRITY_HASH_MISMATCH",
+        "errorMessage": "Envelope hash mismatch at seq=1: expected fnv1a64:96425c11d2c22c62, received fnv1a64:a49f613fac129094"
+      },
+      "afterFixResult": {
+        "id": "OUT-FRAG-03",
+        "name": "4-byte Emoji UTF-8 cut at +1, +2, and +3 offsets",
+        "fragmentCount": 8,
+        "envelopeCount": 12,
+        "summarySeen": true,
+        "zeroReplacementChar": true,
+        "monotonicSeq": true,
+        "astMatches": true,
+        "manifestMatches": true,
+        "prefetchCount": 1,
+        "termination": "EOF_NORMAL",
+        "passed": true
+      },
+      "productionEntrypointEvidence": "startCompilerLoopbackServer + IncrementalSseStreamDecoder + BlockPatchConsumer",
+      "sourceSpansAndDiagnostics": {
+        "termination": "EOF_NORMAL",
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-10",
+      "title": "SSE 帧边界跨包",
+      "minimalInput": "SSE response stream split across data: headers and CRLF/LF blank-line separators",
+      "expectedBehavior": "Frames reassembled accurately across packet boundaries with 0 lost or partial events",
+      "beforeFixResult": {
+        "passed": true,
+        "uncaughtProcessException": false,
+        "envelopeCount": 3,
+        "errorMessage": null
+      },
+      "afterFixResult": {
+        "id": "OUT-FRAG-07",
+        "name": "Splits inside CRLF \\r|\\n\\r|\\n blank-line SSE separators",
+        "fragmentCount": 27,
+        "envelopeCount": 12,
+        "summarySeen": true,
+        "zeroReplacementChar": true,
+        "monotonicSeq": true,
+        "astMatches": true,
+        "manifestMatches": true,
+        "prefetchCount": 1,
+        "termination": "EOF_NORMAL",
+        "passed": true
+      },
+      "productionEntrypointEvidence": "IncrementalSseStreamDecoder.pushChunk + BlockPatchConsumer.applyEnvelope",
+      "sourceSpansAndDiagnostics": {
+        "termination": "EOF_NORMAL",
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-11",
+      "title": "多个 SSE 事件同包",
+      "minimalInput": "Entire multi-event SSE response delivered in 1 coalesced TCP buffer",
+      "expectedBehavior": "All patch events and summary event parsed in exact sequence order",
+      "beforeFixResult": {
+        "passed": true,
+        "envelopeCount": 3
+      },
+      "afterFixResult": {
+        "id": "OUT-FRAG-08",
+        "name": "Multiple SSE events coalesced in one packet",
+        "fragmentCount": 1,
+        "envelopeCount": 12,
+        "summarySeen": true,
+        "zeroReplacementChar": true,
+        "monotonicSeq": true,
+        "astMatches": true,
+        "manifestMatches": true,
+        "prefetchCount": 1,
+        "termination": "EOF_NORMAL",
+        "passed": true
+      },
+      "productionEntrypointEvidence": "IncrementalSseStreamDecoder.pushChunk(singleBuffer) + BlockPatchConsumer",
+      "sourceSpansAndDiagnostics": {
+        "termination": "EOF_NORMAL",
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-12",
+      "title": "截断 UTF-8 异常收尾",
+      "minimalInput": "SSE stream ending with incomplete 2-of-3 byte sequence [0xE4, 0xB8] at EOF",
+      "expectedBehavior": "Deterministically throws SseTransportDecodeError(SSE_UTF8_TRUNCATED_AT_EOF) instead of silent U+FFFD replacement",
+      "beforeFixResult": {
+        "behaviorOn55156aa": "buf.toString(\"utf8\") silently emitted U+FFFD replacement char, causing downstream JSON/hash corruption"
+      },
+      "afterFixResult": {
+        "id": "OUT-FRAG-11",
+        "name": "Truncated half-UTF8 sequence at stream EOF deterministically rejected",
+        "passed": true,
+        "errorCode": "SSE_UTF8_TRUNCATED_AT_EOF"
+      },
+      "productionEntrypointEvidence": "IncrementalSseStreamDecoder.finish() fatal TextDecoder flush",
+      "sourceSpansAndDiagnostics": {
+        "errorCode": "SSE_UTF8_TRUNCATED_AT_EOF"
+      }
+    },
+    {
+      "id": "R1-REG-13",
+      "title": "真正损坏补丁仍被拒绝",
+      "minimalInput": "BlockPatchEnvelope with mutated literalValue (\"原价¥50\" -> \"篡改价¥0.01\") without matching envelopeHash",
+      "expectedBehavior": "BlockPatchConsumer deterministically rejects with PATCH_INTEGRITY_HASH_MISMATCH",
+      "beforeFixResult": {
+        "errorCode": "PATCH_INTEGRITY_HASH_MISMATCH"
+      },
+      "afterFixResult": {
+        "rejectedCode": "PATCH_INTEGRITY_HASH_MISMATCH",
+        "passed": true
+      },
+      "productionEntrypointEvidence": "BlockPatchConsumer.applyEnvelope integrity verification",
+      "sourceSpansAndDiagnostics": {
+        "errorCode": "PATCH_INTEGRITY_HASH_MISMATCH"
+      }
+    },
+    {
+      "id": "R1-REG-14",
+      "title": "JS 函数返回 JSX",
+      "minimalInput": ":::js\\nconst z = 1;\\nfunction draw() { return <Text>Hi</Text> }\\n:::\\n<Text>{draw()}</Text>",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, lowered to __rt.createElement(\"Text\", ...) and verified by pure ES2022 Acorn parser",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Unexpected token (7:9)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 91,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 22
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 91,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 82,
+          "textMaterializationBytes": 82,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:749742786820c664",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 68,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 7,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:fd5943badd10bc72",
+            "sourceSpan": {
+              "startByte": 76,
+              "endByte": 84,
+              "startLine": 9,
+              "startColumn": 7,
+              "endLine": 9,
+              "endColumn": 15
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + IncrementalProgramGenerator.compileEligibleJsBlock",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 91,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 22
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-15",
+      "title": "箭头函数返回 JSX",
+      "minimalInput": ":::js\\nconst renderBadge = (txt) => <Badge tone=\"brand\">{txt}</Badge>;\\n:::\\n<Row>{renderBadge(\"热销\")}</Row>",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, arrow body JSX lowered to pure ES2022",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Unexpected token (4:31)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 108,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 31
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 108,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 100,
+          "textMaterializationBytes": 100,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:3d6435d5927f04ad",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 73,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 3,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Row:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:b1adcd090cfedfa6",
+            "sourceSpan": {
+              "startByte": 79,
+              "endByte": 102,
+              "startLine": 4,
+              "startColumn": 6,
+              "endLine": 4,
+              "endColumn": 25
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + IncrementalProgramGenerator.compileEligibleJsBlock",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 108,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 4,
+          "endColumn": 31
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-16",
+      "title": "JSX Fragment 嵌入逻辑块",
+      "minimalInput": ":::js\\nfunction pair() { return <><Text>左</Text><Text>右</Text></>; }\\n:::\\n<Stack>{pair()}</Stack>",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, JSXFragment lowered to __rt.createFragment([...]) in pure ES2022",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Unexpected token (5:9)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 101,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 24
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 101,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 93,
+          "textMaterializationBytes": 93,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:bbf9a86c2d4cdc59",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 77,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 5,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Stack:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:e84ace1e8bc00e3a",
+            "sourceSpan": {
+              "startByte": 85,
+              "endByte": 93,
+              "startLine": 6,
+              "startColumn": 8,
+              "endLine": 6,
+              "endColumn": 16
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + IncrementalProgramGenerator.compileEligibleJsBlock",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 101,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 6,
+          "endColumn": 24
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-17",
+      "title": "map 回调返回 JSX",
+      "minimalInput": ":::js\\nconst list = [...]; function renderCards(tag) { return list.map((it) => <Card key={it.id} title={tag}><Text>{it.name}</Text></Card>); }\\n:::\\n<Stack>{renderCards(\"早餐\")}</Stack>",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, .map() closure JSX lowered with dynamic key & lexical closure intact",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Unexpected token (6:26)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 241,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 35
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 241,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 233,
+          "textMaterializationBytes": 233,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:1e6de0b7a870e07b",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 202,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 6,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Stack:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:adc02e4dae87ba76",
+            "sourceSpan": {
+              "startByte": 210,
+              "endByte": 233,
+              "startLine": 7,
+              "startColumn": 8,
+              "endLine": 7,
+              "endColumn": 27
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + IncrementalProgramGenerator.compileEligibleJsBlock",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 241,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 35
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-18",
+      "title": "条件表达式嵌套 JSX",
+      "minimalInput": ":::js\\nconst stock = state(3); const view = (n) => (n > 0 ? <Badge tone=\"success\">有货</Badge> : <Badge tone=\"danger\">售罄</Badge>);\\n:::\\n<Row>{view(stock.value)}</Row>",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, ternary branches lowered in-place preserving short-circuit semantics",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Unexpected token (5:29)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 170,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 31
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 170,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 162,
+          "textMaterializationBytes": 162,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:25f1ca73613555e1",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 139,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 4,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Row:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:2c9389e1f3f5d5aa",
+            "sourceSpan": {
+              "startByte": 145,
+              "endByte": 164,
+              "startLine": 5,
+              "startColumn": 6,
+              "endLine": 5,
+              "endColumn": 25
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + IncrementalProgramGenerator.compileEligibleJsBlock",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 170,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 31
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-19",
+      "title": "__rt 合法用户变量",
+      "minimalInput": ":::js\\nconst __rt = 1;\\n:::\\n<Text>{__rt}</Text>",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, internal runtime param deterministically renamed to __rt$iui0 without duplicate declaration",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Identifier '__rt' has already been declared (4:8)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 46,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 20
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 46,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 37,
+          "textMaterializationBytes": 37,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:ecaab2ce3e74f450",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 25,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 3,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:ebc701be46c0c3ef",
+            "sourceSpan": {
+              "startByte": 33,
+              "endByte": 39,
+              "startLine": 5,
+              "startColumn": 7,
+              "endLine": 5,
+              "endColumn": 13
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + allocateHygienicCompilerSymbols",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 46,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 20
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-20",
+      "title": "__scope 合法用户变量",
+      "minimalInput": ":::js\\nconst __scope = 5;\\n:::\\n<Text>{__scope}</Text>",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, internal scope param deterministically renamed to __scope$iui0",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": "SyntaxError: Identifier '__scope' has already been declared (4:8)",
+        "compilerStatus": "CRASHED_UNCAUGHT",
+        "executionEligibility": null,
+        "diagnosticCodes": [],
+        "fragmentCount": 0,
+        "allFragmentsPureEs2022": false,
+        "consumerReplayMatchesServer": false
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 52,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 23
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 52,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 43,
+          "textMaterializationBytes": 43,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:1d6e96523c0e8157",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 28,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 3,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:e75bada3a23386eb",
+            "sourceSpan": {
+              "startByte": 36,
+              "endByte": 45,
+              "startLine": 5,
+              "startColumn": 7,
+              "endLine": 5,
+              "endColumn": 16
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + allocateHygienicCompilerSymbols",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 52,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 5,
+          "endColumn": 23
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-21",
+      "title": "内部变量与局部参数同名",
+      "minimalInput": ":::js\\nconst base = state(10); function add(__rt, __scope) { return __rt + __scope + base.value; } ...\\n:::",
+      "expectedBehavior": "COMMITTED + ELIGIBLE, local parameters __rt/__scope keep exact lexical meaning while outer wrapper uses __rt$iui0/__scope$iui0",
+      "beforeFixResult": {
+        "oracleStatus": "COMMITTED",
+        "uncaughtError": null,
+        "compilerStatus": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "diagnosticCodes": [],
+        "fragmentCount": 2,
+        "allFragmentsPureEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeProgramFragmentsCount": 0,
+        "sampleFragmentCodes": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "code": "(function __iui_scope_logic(__rt, __docScope, __scope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const base = __rt.ensureStateSlot(\"state::block:ui-1::base\", () => (10), { initOnce: true });\nfunction add(__rt, __scope) {\n  return __rt + __scope + base.value;\n}\nconst total = __rt.defineDerivedSlot(\"derived::block:ui-1::total\", [\"state::block:ui-1::base\"], () => __rt.withReadOnlyBarrier(\"PURE_DERIVED\", () => add(1, 2)));\n\n  __scope.exportSymbols({ base, add, total });\n})"
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { total } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (total.value));\n})"
+          }
+        ]
+      },
+      "afterFixResult": {
+        "status": "COMMITTED",
+        "executionEligibility": "ELIGIBLE",
+        "fragmentCount": 2,
+        "allFragmentsEs2022": true,
+        "consumerReplayMatchesServer": true,
+        "finalEnvelopeCommitFragmentCount": 0,
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 170,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 27
+        },
+        "diagnostics": [],
+        "metricsSummary": {
+          "inputBytes": 170,
+          "sliceTextCalls": 5,
+          "sliceTextRequestedBytes": 162,
+          "textMaterializationBytes": 162,
+          "frontierCandidateTextBytes": 0
+        },
+        "fragments": [
+          {
+            "id": "frag::block:ui-1/js:0",
+            "kind": "scope_logic",
+            "codeHash": "fnv1a64:1b8c1c52d762de59",
+            "sourceSpan": {
+              "startByte": 0,
+              "endByte": 143,
+              "startLine": 1,
+              "startColumn": 1,
+              "endLine": 7,
+              "endColumn": 4
+            }
+          },
+          {
+            "id": "frag::block:ui-1/Text:1/Expr:0",
+            "kind": "render_expression",
+            "codeHash": "fnv1a64:168b8f64e921ed63",
+            "sourceSpan": {
+              "startByte": 150,
+              "endByte": 163,
+              "startLine": 8,
+              "startColumn": 7,
+              "endLine": 8,
+              "endColumn": 20
+            }
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + collectUsedIdentifiersFromEstree",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 170,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 27
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-22",
+      "title": "输出代码语法失败局部隔离",
+      "minimalInput": "3-block response where block 2 triggers post-lowering ES2022 verification SyntaxError",
+      "expectedBehavior": "Session does not throw; emits IUI-E401 with structured {failureCategory, diagnosticCode, sourceSpan, affectedBlock, fragmentId, compilationStage, recoveryAction}; marks block 2 REJECTED + BLOCKED_INVALID; emits 0 corrupted fragments; preserves blocks 1 and 3",
+      "beforeFixResult": {
+        "behaviorOn55156aa": "verifyPureEs2022Syntax threw uncaught SyntaxError out of pushBytes(), crashing the entire CompilerSession"
+      },
+      "afterFixResult": {
+        "documentStatus": "RECOVERABLE",
+        "isolatedDiagDetail": {
+          "failureCategory": "GENERATED_CODE_VERIFICATION_ERROR",
+          "diagnosticCode": "IUI-E401",
+          "sourceSpan": {
+            "startByte": 139,
+            "endByte": 176,
+            "startLine": 5,
+            "startColumn": 1,
+            "endLine": 7,
+            "endColumn": 4
+          },
+          "affectedBlock": "block:ui-2",
+          "fragmentId": "frag::block:ui-2/js:2",
+          "targetNodeId": "block:ui-2/js:2",
+          "compilationStage": "ES2022_CODEGEN_VERIFY",
+          "recoveryAction": "isolate_block",
+          "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
+        },
+        "emittedFragmentIds": [
+          "frag::block:ui-1/js:0",
+          "frag::block:ui-1/Button:b-ok:eventExpr:onClick",
+          "frag::block:ui-3/js:4",
+          "frag::block:ui-3/Card:c-after/Text:0/Expr:0"
+        ],
+        "block1Status": "COMMITTED",
+        "block2JsStatus": "REJECTED",
+        "block3Status": "COMMITTED"
+      },
+      "productionEntrypointEvidence": "createCompilerSession(debugCodegenCorruptHook) + PersistentIncrementalEngine + BlockPatchConsumer",
+      "sourceSpansAndDiagnostics": {
+        "sourceSpan": {
+          "startByte": 139,
+          "endByte": 176,
+          "startLine": 5,
+          "startColumn": 1,
+          "endLine": 7,
+          "endColumn": 4
+        },
+        "diagnostic": {
+          "code": "IUI-E401",
+          "severity": "error",
+          "category": "syntax",
+          "sourceSpan": {
+            "startByte": 139,
+            "endByte": 176,
+            "startLine": 5,
+            "startColumn": 1,
+            "endLine": 7,
+            "endColumn": 4
+          },
+          "message": "[GENERATED_CODE_VERIFICATION_ERROR@ES2022_CODEGEN_VERIFY] Failed to emit verified ES2022 fragment \"frag::block:ui-2/js:2\": SyntaxError: Unexpected character '@' (7:3)",
+          "recoveryAction": "isolate_block",
+          "affectedBlock": "block:ui-2",
+          "recoverable": true,
+          "detail": {
+            "failureCategory": "GENERATED_CODE_VERIFICATION_ERROR",
+            "diagnosticCode": "IUI-E401",
+            "sourceSpan": {
+              "startByte": 139,
+              "endByte": 176,
+              "startLine": 5,
+              "startColumn": 1,
+              "endLine": 7,
+              "endColumn": 4
+            },
+            "affectedBlock": "block:ui-2",
+            "fragmentId": "frag::block:ui-2/js:2",
+            "targetNodeId": "block:ui-2/js:2",
+            "compilationStage": "ES2022_CODEGEN_VERIFY",
+            "recoveryAction": "isolate_block",
+            "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
+          }
+        }
+      }
+    },
+    {
+      "id": "R1-REG-23",
+      "title": "前序合法工具在后续错误后保持",
+      "minimalInput": "Healthy interactive Button block followed by impure derived() IUI-E305 + <UnknownBrokenWidget /> IUI-E203",
+      "expectedBehavior": "Document RECOVERABLE; prior Button remains COMMITTED + ELIGIBLE with intact event & state fragments",
+      "beforeFixResult": {
+        "compilerStatus": "RECOVERABLE",
+        "executionEligibility": "BLOCKED_INVALID",
+        "diagnosticCodes": [
+          "IUI-E303",
+          "IUI-E303",
+          "IUI-E203"
+        ],
+        "fragmentCount": 2
+      },
+      "afterFixResult": {
+        "status": "RECOVERABLE",
+        "fragmentCount": 2,
+        "diagnostics": [
+          {
+            "code": "IUI-E303",
+            "span": {
+              "startByte": 150,
+              "endByte": 151,
+              "startLine": 6,
+              "startColumn": 29,
+              "endLine": 6,
+              "endColumn": 30
+            },
+            "recoveryAction": "isolate_block"
+          },
+          {
+            "code": "IUI-E303",
+            "span": {
+              "startByte": 171,
+              "endByte": 172,
+              "startLine": 6,
+              "startColumn": 50,
+              "endLine": 6,
+              "endColumn": 51
+            },
+            "recoveryAction": "isolate_block"
+          },
+          {
+            "code": "IUI-E203",
+            "span": {
+              "startByte": 188,
+              "endByte": 211,
+              "startLine": 8,
+              "startColumn": 1,
+              "endLine": 8,
+              "endColumn": 24
+            },
+            "recoveryAction": "isolate_node"
+          }
+        ]
+      },
+      "productionEntrypointEvidence": "createCompilerSession + BlockPatchConsumer replay",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 211,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 8,
+          "endColumn": 24
+        },
+        "diagnostics": [
+          {
+            "code": "IUI-E303",
+            "severity": "error",
+            "category": "scope",
+            "sourceSpan": {
+              "startByte": 150,
+              "endByte": 151,
+              "startLine": 6,
+              "startColumn": 29,
+              "endLine": 6,
+              "endColumn": 30
+            },
+            "message": "Illegal cross-block reference to \"c\" declared privately in sibling scope (block:ui-1); use :::js scope=\"document\" for explicit sharing",
+            "recoveryAction": "isolate_block",
+            "affectedBlock": "block:ui-2",
+            "recoverable": true
+          },
+          {
+            "code": "IUI-E303",
+            "severity": "error",
+            "category": "scope",
+            "sourceSpan": {
+              "startByte": 171,
+              "endByte": 172,
+              "startLine": 6,
+              "startColumn": 50,
+              "endLine": 6,
+              "endColumn": 51
+            },
+            "message": "Illegal cross-block reference to \"c\" declared privately in sibling scope (block:ui-1); use :::js scope=\"document\" for explicit sharing",
+            "recoveryAction": "isolate_block",
+            "affectedBlock": "block:ui-2",
+            "recoverable": true
+          },
+          {
+            "code": "IUI-E203",
+            "severity": "error",
+            "category": "component",
+            "sourceSpan": {
+              "startByte": 188,
+              "endByte": 211,
+              "startLine": 8,
+              "startColumn": 1,
+              "endLine": 8,
+              "endColumn": 24
+            },
+            "message": "Unknown component <UnknownBrokenWidget> not registered in IUI Component Contract v1.0",
+            "recoveryAction": "isolate_node",
+            "affectedBlock": "block:ui-2",
+            "recoverable": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "R1-REG-24",
+      "title": "独立补丁消费者完整回放",
+      "minimalInput": "All 14 nested-JSX constructs + 7 symbol-hygiene cases streamed through BlockPatchConsumer",
+      "expectedBehavior": "consumer.exportCanonicalAst() is 100% deep-equal to server exportAstSnapshot() with zero raw source parsing",
+      "beforeFixResult": {
+        "p02_03_consumerReplayOn55156aa": false
+      },
+      "afterFixResult": {
+        "nestedJsx14AllMatched": true,
+        "r14ReplayMatchesServer": true
+      },
+      "productionEntrypointEvidence": "BlockPatchConsumer.applyEnvelope + exportCanonicalAst()",
+      "sourceSpansAndDiagnostics": {
+        "verifiedConstructs": 14,
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-25",
+      "title": "正常终结不重传历史程序",
+      "minimalInput": "Interactive multi-fragment response finished via finish(\"EOF_NORMAL\")",
+      "expectedBehavior": "Final STREAM_COMPLETE envelope carries 0 historical ProgramFragments, 0 StateDeclarations, and 0 historical INSERT_NODEs",
+      "beforeFixResult": {
+        "baselinePassedOnNonNestedJsx": true
+      },
+      "afterFixResult": {
+        "r14FinalEnvelopeCommitFragments": 0,
+        "r19FinalEnvelopeCommitFragments": 0
+      },
+      "productionEntrypointEvidence": "CompilerSession.finish(\"EOF_NORMAL\").envelope.programDelta.commitFragments.length === 0",
+      "sourceSpansAndDiagnostics": {
+        "documentSourceSpan": {
+          "startByte": 0,
+          "endByte": 91,
+          "startLine": 1,
+          "startColumn": 1,
+          "endLine": 9,
+          "endColumn": 22
+        },
+        "diagnostics": []
+      }
+    },
+    {
+      "id": "R1-REG-26",
+      "title": "跨分片最终代码生成确定性",
+      "minimalInput": "Nested JSX + hygienic __rt state response compiled across whole, single_byte, utf8_char, seeded_random, syntax_boundary_cut",
+      "expectedBehavior": "All 5 chunking modes produce byte-for-byte identical ProgramFragment code and FNV-1a codeHashes",
+      "beforeFixResult": {
+        "baselineNonHygieneDeterminism": true
+      },
+      "afterFixResult": {
+        "allFiveModesIdentical": true,
+        "hashesByMode": {
+          "whole": [
+            "frag::block:ui-1/js:0@fnv1a64:0d56c9735e7ed771",
+            "frag::block:ui-1/Card:det/Expr:0@fnv1a64:8af512e79f82f0c3"
+          ],
+          "single_byte": [
+            "frag::block:ui-1/js:0@fnv1a64:0d56c9735e7ed771",
+            "frag::block:ui-1/Card:det/Expr:0@fnv1a64:8af512e79f82f0c3"
+          ],
+          "utf8_char": [
+            "frag::block:ui-1/js:0@fnv1a64:0d56c9735e7ed771",
+            "frag::block:ui-1/Card:det/Expr:0@fnv1a64:8af512e79f82f0c3"
+          ],
+          "seeded_random": [
+            "frag::block:ui-1/js:0@fnv1a64:0d56c9735e7ed771",
+            "frag::block:ui-1/Card:det/Expr:0@fnv1a64:8af512e79f82f0c3"
+          ],
+          "syntax_boundary_cut": [
+            "frag::block:ui-1/js:0@fnv1a64:0d56c9735e7ed771",
+            "frag::block:ui-1/Card:det/Expr:0@fnv1a64:8af512e79f82f0c3"
+          ]
+        }
+      },
+      "productionEntrypointEvidence": "createCompilerSession across generateAllFiveChunkings(seed=42)",
+      "sourceSpansAndDiagnostics": {
+        "verifiedModes": [
+          "whole",
+          "single_byte",
+          "utf8_char",
+          "seeded_random",
+          "syntax_boundary_cut"
+        ]
+      }
+    }
+  ]
+}

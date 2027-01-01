@@ -272,6 +272,8 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
   private patchPayloadBytes = 0;
   private wireBytes = 0;
   private peakRetainedBytes = 0;
+  private snapshotExportCount = 0;
+  private snapshotExportBytes = 0;
 
   constructor(options: CompilerSessionOptions, registry?: LoadedComponentRegistry) {
     const proto = options.protocolIdentifier ?? 'iui-lang/1.0';
@@ -355,6 +357,7 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       conversationId,
       tenantId,
       registry: this.registry,
+      debugCodegenCorruptHook: options.debugCodegenCorruptHook,
     });
     this.collector = new BlockPatchStepCollector();
     this.patchEmitter = new PatchEnvelopeEmitter({
@@ -894,18 +897,18 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     relMs: number,
   ): ReturnType<FirstFrameTracker['observeNode']> {
     // Only evaluate First-Frame milestones when at least one milestone is still unreached!
-    const cur = this.firstFrameTracker.current;
-    if (
-      cur.FIRST_PARSEABLE_NODE.reached &&
-      cur.FIRST_PREVIEWABLE_STRUCTURE.reached &&
-      cur.FIRST_VISIBLE_CONTENT_CANDIDATE.reached &&
-      cur.FIRST_INTERACTIVE_PROGRAM_READY.reached
-    ) {
+    if (this.firstFrameTracker.allCompilerMilestonesReached) {
       return {};
     }
+    const cur = this.firstFrameTracker.current;
 
-    // Drain ONLY newly closed child subtrees + O(1) active top-of-stack frontier (never copies historical committedTopNodes or committedChildren!)
-    const frontierCandidates = this.engine.drainFrontierMilestoneCandidates();
+    // Drain ONLY newly closed child subtrees + O(1) active top-of-stack frontier summary (ZERO sliceText!)
+    const frontierCandidates = this.engine.drainFrontierMilestoneCandidates({
+      needParseable: !cur.FIRST_PARSEABLE_NODE.reached,
+      needPreviewable: !cur.FIRST_PREVIEWABLE_STRUCTURE.reached,
+      needVisible: !cur.FIRST_VISIBLE_CONTENT_CANDIDATE.reached,
+      needInteractive: !cur.FIRST_INTERACTIVE_PROGRAM_READY.reached,
+    });
     const merged: Record<string, unknown> = {};
     for (const candidate of frontierCandidates) {
       const d = this.firstFrameTracker.observeNode(
@@ -995,11 +998,10 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     return { docStatus, docExecElig };
   }
 
-  private accountEmittedEnvelope(envelope: NonNullable<CompileDelta['envelope']>): void {
+  private accountEmittedEnvelope(_envelope: NonNullable<CompileDelta['envelope']>): void {
     this.emittedPatchCount += 1;
-    const tSer0 = performance.now();
-    const jsonBytes = Buffer.byteLength(JSON.stringify(envelope), 'utf8');
-    this.timings.serializationMs += performance.now() - tSer0;
+    const jsonBytes = this.patchEmitter.lastBuiltEnvelopeByteLength;
+    this.timings.serializationMs += this.patchEmitter.lastBuiltSerializationMs;
     this.patchPayloadBytes += jsonBytes;
     this.serializedBytes += jsonBytes;
   }
@@ -1053,18 +1055,34 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
       decodedBytes: this.decoder.decodedBytes,
       lexicalBytesVisited: this.engine.lexicalBytesVisited,
       historicalBytesRevisited: this.engine.historicalBytesRevisited,
+      historicalLexicalBytesRevisited: this.engine.historicalBytesRevisited,
+      sliceTextCalls: this.decoder.sliceTextCalls,
+      sliceTextRequestedCodeUnits: this.decoder.sliceTextRequestedCodeUnits,
+      sliceTextRequestedBytes: this.decoder.sliceTextRequestedBytes,
+      historicalTextBytesMaterialized: this.decoder.historicalTextBytesMaterialized,
+      decoderPageJoins: this.decoder.decoderPageJoins,
+      textMaterializationBytes:
+        this.decoder.sliceTextRequestedBytes + this.engine.assembledTextJoinBytes,
+      frontierCandidateTextBytes: this.engine.frontierCandidateTextBytes,
+      milestoneNodesVisited: this.firstFrameTracker.milestoneNodesVisited,
       parserInputBytes: this.analyzer.work.parserInputBytes,
+      reparsedHistoricalBytes: this.analyzer.work.reparsedHistoricalBytes,
       semanticNodesVisited: this.analyzer.work.semanticNodesVisited,
       astNodesCreated: this.engine.astNodesCreated,
       astNodesUpdated: this.engine.astNodesUpdated,
       astNodesReused: this.engine.astNodesReused,
-      fullDocumentReparseCount: 0,
+      fullDocumentReparseCount: this.analyzer.work.fullDocumentReparseCount,
       unitCloseAnalysisCount: this.analyzer.work.unitCloseAnalysisCount,
       unitCloseAnalysisBytes: this.analyzer.work.unitCloseAnalysisBytes,
+      snapshotExportCount: this.snapshotExportCount,
+      snapshotExportBytes: this.snapshotExportBytes,
       codegenBytes: this.codegen.totalCodegenBytes,
+      programCodegenBytes: this.codegen.totalCodegenBytes,
       serializedBytes: this.serializedBytes,
+      serializedEnvelopeBytes: this.serializedBytes,
       patchPayloadBytes: this.patchPayloadBytes,
       wireBytes: this.wireBytes,
+      actualLoopbackReceivedBytes: this.wireBytes,
       pendingTailBytes,
       peakRetainedBytes: this.peakRetainedBytes,
       pushCount: this.pushCount,
@@ -1092,110 +1110,120 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
 
   exportAstSnapshot(): DocumentNode {
     this.assertNotDisposed();
-    const isStreaming = this.finishedState === 'STREAMING';
-    const { diagnostics, idToIndex } = this.diagTable.exportCompacted();
+    this.decoder.inSnapshotExport = true;
+    try {
+      const isStreaming = this.finishedState === 'STREAMING';
+      const { diagnostics, idToIndex } = this.diagTable.exportCompacted();
 
-    if (this.documentLimitRejected) {
-      return {
-        type: 'Document',
-        specVersion: '1.0.0',
-        astSchemaVersion: '1.0.0',
-        sourceMeta: {
-          totalBytes: this.decoder.totalBytes,
-          hasBom: this.decoder.hasBom,
-          lineEndingStyle: this.decoder.getLineEndingStyle(isStreaming),
-          streamTermination: this.finishedState,
-        },
-        sourceSpan: this.decoder.spanFromBytes(0, this.decoder.totalBytes),
-        completionStatus: 'REJECTED',
-        executionEligibility: 'BLOCKED_INVALID',
-        synthetic: false,
-        scope: {
-          scopeKind: 'document',
-          scopeId: 'doc',
-          parentScopeId: null,
-          declaredSymbols: [],
-        },
-        identity: {
-          nodeId: 'doc',
-          blockId: null,
-          parentScopePath: '',
-          localKey: null,
-          componentType: null,
-          stateDeclarationId: null,
-        },
-        commitBoundary: {
-          committedByteOffset: 0,
-          committedNodeIds: [],
-          pendingTailStartByte: 0,
-          pendingTailKind: 'NONE',
-        },
-        children: [],
-        diagnostics,
-        diagnosticRefs: diagnostics.map((_, i) => i),
-        resourcePrefetchPlan: [],
-      };
-    }
-
-    const rawTop = this.engine.buildCurrentTopLevelSnapshot(isStreaming);
-    const children = rawTop.map((n) => remapTopLevelNode(n, idToIndex));
-
-    const committedNodeIds: string[] = [];
-    let committedByteOffset = 0;
-    let contiguous = true;
-    for (const ch of children) {
-      if (ch.completionStatus === 'COMMITTED') {
-        committedNodeIds.push(ch.identity.nodeId);
-        if (contiguous) committedByteOffset = ch.sourceSpan.endByte;
+      let doc: DocumentNode;
+      if (this.documentLimitRejected) {
+        doc = {
+          type: 'Document',
+          specVersion: '1.0.0',
+          astSchemaVersion: '1.0.0',
+          sourceMeta: {
+            totalBytes: this.decoder.totalBytes,
+            hasBom: this.decoder.hasBom,
+            lineEndingStyle: this.decoder.getLineEndingStyle(isStreaming),
+            streamTermination: this.finishedState,
+          },
+          sourceSpan: this.decoder.spanFromBytes(0, this.decoder.totalBytes),
+          completionStatus: 'REJECTED',
+          executionEligibility: 'BLOCKED_INVALID',
+          synthetic: false,
+          scope: {
+            scopeKind: 'document',
+            scopeId: 'doc',
+            parentScopeId: null,
+            declaredSymbols: [],
+          },
+          identity: {
+            nodeId: 'doc',
+            blockId: null,
+            parentScopePath: '',
+            localKey: null,
+            componentType: null,
+            stateDeclarationId: null,
+          },
+          commitBoundary: {
+            committedByteOffset: 0,
+            committedNodeIds: [],
+            pendingTailStartByte: 0,
+            pendingTailKind: 'NONE',
+          },
+          children: [],
+          diagnostics,
+          diagnosticRefs: diagnostics.map((_, i) => i),
+          resourcePrefetchPlan: [],
+        };
       } else {
-        contiguous = false;
+        const rawTop = this.engine.buildCurrentTopLevelSnapshot(isStreaming);
+        const children = rawTop.map((n) => remapTopLevelNode(n, idToIndex));
+
+        const committedNodeIds: string[] = [];
+        let committedByteOffset = 0;
+        let contiguous = true;
+        for (const ch of children) {
+          if (ch.completionStatus === 'COMMITTED') {
+            committedNodeIds.push(ch.identity.nodeId);
+            if (contiguous) committedByteOffset = ch.sourceSpan.endByte;
+          } else {
+            contiguous = false;
+          }
+        }
+
+        const { docStatus, docExecElig } = this.computeIncrementalDocumentStatus(isStreaming);
+        const pendingTailKind: PendingTailKind = isStreaming ? this.engine.pendingTailKind : 'NONE';
+        const pendingTailStartByte =
+          pendingTailKind === 'NONE' ? this.decoder.totalBytes : this.engine.pendingTailStartByte;
+
+        doc = {
+          type: 'Document',
+          specVersion: '1.0.0',
+          astSchemaVersion: '1.0.0',
+          sourceMeta: {
+            totalBytes: this.decoder.totalBytes,
+            hasBom: this.decoder.hasBom,
+            lineEndingStyle: this.decoder.getLineEndingStyle(isStreaming),
+            streamTermination: this.finishedState,
+          },
+          sourceSpan: this.decoder.spanFromBytes(0, this.decoder.totalBytes),
+          completionStatus: docStatus,
+          executionEligibility: docExecElig,
+          synthetic: false,
+          scope: {
+            scopeKind: 'document',
+            scopeId: 'doc',
+            parentScopeId: null,
+            declaredSymbols: Array.from(this.analyzer.documentSymbols.keys()),
+          },
+          identity: {
+            nodeId: 'doc',
+            blockId: null,
+            parentScopePath: '',
+            localKey: null,
+            componentType: null,
+            stateDeclarationId: null,
+          },
+          commitBoundary: {
+            committedByteOffset,
+            committedNodeIds,
+            pendingTailStartByte,
+            pendingTailKind,
+          },
+          children,
+          diagnostics,
+          diagnosticRefs: diagnostics.map((_, i) => i),
+          resourcePrefetchPlan: [...this.analyzer.resourcePrefetchPlan],
+        };
       }
+
+      this.snapshotExportCount += 1;
+      this.snapshotExportBytes += Buffer.byteLength(JSON.stringify(doc), 'utf8');
+      return doc;
+    } finally {
+      this.decoder.inSnapshotExport = false;
     }
-
-    const { docStatus, docExecElig } = this.computeIncrementalDocumentStatus(isStreaming);
-    const pendingTailKind: PendingTailKind = isStreaming ? this.engine.pendingTailKind : 'NONE';
-    const pendingTailStartByte =
-      pendingTailKind === 'NONE' ? this.decoder.totalBytes : this.engine.pendingTailStartByte;
-
-    return {
-      type: 'Document',
-      specVersion: '1.0.0',
-      astSchemaVersion: '1.0.0',
-      sourceMeta: {
-        totalBytes: this.decoder.totalBytes,
-        hasBom: this.decoder.hasBom,
-        lineEndingStyle: this.decoder.getLineEndingStyle(isStreaming),
-        streamTermination: this.finishedState,
-      },
-      sourceSpan: this.decoder.spanFromBytes(0, this.decoder.totalBytes),
-      completionStatus: docStatus,
-      executionEligibility: docExecElig,
-      synthetic: false,
-      scope: {
-        scopeKind: 'document',
-        scopeId: 'doc',
-        parentScopeId: null,
-        declaredSymbols: Array.from(this.analyzer.documentSymbols.keys()),
-      },
-      identity: {
-        nodeId: 'doc',
-        blockId: null,
-        parentScopePath: '',
-        localKey: null,
-        componentType: null,
-        stateDeclarationId: null,
-      },
-      commitBoundary: {
-        committedByteOffset,
-        committedNodeIds,
-        pendingTailStartByte,
-        pendingTailKind,
-      },
-      children,
-      diagnostics,
-      diagnosticRefs: diagnostics.map((_, i) => i),
-      resourcePrefetchPlan: [...this.analyzer.resourcePrefetchPlan],
-    };
   }
 
   exportProgramSnapshot(): ProgramManifest {
@@ -1203,11 +1231,14 @@ class IncrementalCompilerSessionImpl implements CompilerSession {
     const topIds = this.documentLimitRejected
       ? []
       : this.engine.committedTopNodes.map((n) => n.identity.nodeId);
-    return this.codegen.exportManifest(
+    const manifest = this.codegen.exportManifest(
       this.patchEmitter.currentRevision,
       topIds,
       this.analyzer,
     );
+    this.snapshotExportCount += 1;
+    this.snapshotExportBytes += Buffer.byteLength(JSON.stringify(manifest), 'utf8');
+    return manifest;
   }
 
   dispose(): void {

@@ -39,7 +39,11 @@ export {
 } from './utf8/incrementalDecoder.js';
 
 export {
+  type HygienicCompilerSymbols,
+  type GeneratedBlockProgramDelta,
   verifyPureEs2022Syntax,
+  collectUsedIdentifiersFromEstree,
+  allocateHygienicCompilerSymbols,
   IncrementalProgramGenerator,
 } from './codegen/programGenerator.js';
 
@@ -76,6 +80,10 @@ export {
   type LoopbackServerHandle,
   type ChunkDeliveryTimelineEntry,
   type LoopbackStreamRunResult,
+  type SseTransportErrorCode,
+  type ParsedSseEventFrame,
+  SseTransportDecodeError,
+  IncrementalSseStreamDecoder,
   startCompilerLoopbackServer,
   runStreamingSseLoopbackClient,
 } from './server/loopbackServer.js';

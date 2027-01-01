@@ -262,6 +262,8 @@ export class PatchEnvelopeEmitter {
   private sequence = 0;
   private revision = 0;
   private readonly emittedResourceIds = new Set<string>();
+  lastBuiltEnvelopeByteLength = 0;
+  lastBuiltSerializationMs = 0;
 
   constructor(opts: { sessionId: string; messageId: string; stateIdentity: StateIdentity }) {
     this.sessionId = opts.sessionId;
@@ -323,7 +325,28 @@ export class PatchEnvelopeEmitter {
       isFinal,
     };
 
-    const partial = {
+    const tSer0 = performance.now();
+    const pvJson = JSON.stringify(PATCH_PROTOCOL_VERSION);
+    const lvJson = '"1.0.0"';
+    const midJson = JSON.stringify(this.messageId);
+    const sidJson = JSON.stringify(this.sessionId);
+    const idJson = JSON.stringify(this.stateIdentity);
+    const opsJson = JSON.stringify(operations);
+    const progJson = JSON.stringify(programDelta);
+    const diagJson = JSON.stringify(diagnosticsDelta);
+    const resJson = JSON.stringify(resourcePrefetchDelta);
+    const termJson = JSON.stringify(termination);
+
+    const hashCanonicalJson = `{"pv":${pvJson},"lv":${lvJson},"mid":${midJson},"sid":${sidJson},"id":${idJson},"seq":${this.sequence},"base":${baseRevision},"rev":${this.revision},"ops":${opsJson},"prog":${progJson},"diag":${diagJson},"res":${resJson},"term":${termJson}}`;
+    const envelopeHash = computeDeterministicHash(hashCanonicalJson);
+    const roundedComputeMs = Number(opts.patchComputeMs.toFixed(4));
+    const metricsRefJson = `{"sequence":${this.sequence},"inputBytesTotal":${opts.inputBytesTotal},"deltaInputBytes":${opts.deltaInputBytes},"operationCount":${operations.length},"patchComputeMs":${roundedComputeMs}}`;
+    const fullEnvelopeJson = `{"protocolVersion":${pvJson},"languageVersion":${lvJson},"protocolIdentifier":"iui-lang/1.0","messageId":${midJson},"sessionId":${sidJson},"stateIdentity":${idJson},"sequence":${this.sequence},"baseRevision":${baseRevision},"revision":${this.revision},"operations":${opsJson},"programDelta":${progJson},"diagnosticsDelta":${diagJson},"resourcePrefetchDelta":${resJson},"termination":${termJson},"envelopeHash":${JSON.stringify(envelopeHash)},"metricsReference":${metricsRefJson}}`;
+    this.lastBuiltEnvelopeByteLength = Buffer.byteLength(fullEnvelopeJson, 'utf8');
+    this.lastBuiltSerializationMs = performance.now() - tSer0;
+    collector.reset();
+
+    return {
       protocolVersion: PATCH_PROTOCOL_VERSION,
       languageVersion: '1.0.0' as const,
       protocolIdentifier: 'iui-lang/1.0' as const,
@@ -338,20 +361,13 @@ export class PatchEnvelopeEmitter {
       diagnosticsDelta,
       resourcePrefetchDelta,
       termination,
-    };
-
-    const envelopeHash = computeEnvelopeHash(partial);
-    collector.reset();
-
-    return {
-      ...partial,
       envelopeHash,
       metricsReference: {
         sequence: this.sequence,
         inputBytesTotal: opts.inputBytesTotal,
         deltaInputBytes: opts.deltaInputBytes,
         operationCount: operations.length,
-        patchComputeMs: Number(opts.patchComputeMs.toFixed(4)),
+        patchComputeMs: roundedComputeMs,
       },
     };
   }

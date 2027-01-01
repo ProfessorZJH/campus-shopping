@@ -15,7 +15,11 @@
  *   `ISOLATE_ERROR`).
  */
 
-import type { IncrementalProgramGenerator } from '../codegen/programGenerator.js';
+import type {
+  GeneratedBlockProgramDelta,
+  IncrementalProgramGenerator,
+} from '../codegen/programGenerator.js';
+import type { CodegenIsolationFailure } from '../types/program.js';
 import type { ComponentContract } from '../registry/componentRegistry.js';
 import {
   hasForbiddenExternalUrl,
@@ -129,9 +133,12 @@ function isWhitespace(ch: string): boolean {
 interface ActiveMarkdownState {
   active: boolean;
   startIdx: number;
-  hasNonTrivia: boolean;
+  checkedTriviaIdx: number;
+  firstNonTriviaIdx: number;
+  milestoneReported: boolean;
   emittedNodeId: string | null;
   flushedEndIdx: number;
+  flushedChunks: string[];
   topIndex: number;
   containsFencedCode: boolean;
   containsInlineCode: boolean;
@@ -158,6 +165,8 @@ interface ActiveJsBlockState {
   emittedOpenPatch: boolean;
   emittedPatchNodeId: string | null;
   flushedRawEndIdx: number;
+  flushedChunks: string[];
+  milestoneReported: boolean;
   transientStreamingDiagId: number | null;
   provisionalCloseAtIdx: number; // >= 0 when `:::` is right at stream end awaiting 4th-char confirmation
 }
@@ -171,6 +180,8 @@ interface ActiveJsxExpressionState {
   subMode: 'CODE' | 'SINGLE' | 'DOUBLE' | 'TEMPLATE' | 'LINE_COMMENT' | 'BLOCK_COMMENT';
   escaped: boolean;
   tmplBraceStack: number[];
+  flushedExprIdx: number;
+  flushedExprChunks: string[];
 }
 
 interface ActiveJsxAttrStringState {
@@ -222,10 +233,13 @@ export interface OpenJsxFrame {
   // Active JSXText run inside JSX_CHILDREN
   textRunStartIdx: number;
   textRunAllWhitespace: boolean;
+  textRunFirstVisibleIdx: number;
   textRunHasLineBreak: boolean;
   textRunEmittedNodeId: string | null;
   textRunOrdinalIdx: number;
   textRunFlushedEndIdx: number;
+  textRunChunks: string[];
+  milestoneEvaluatedStageMask: number;
 }
 
 interface EphemeralTailRecord {
@@ -252,6 +266,8 @@ export class PersistentIncrementalEngine {
   // Accounting metrics (strictly measured from actual path)
   lexicalBytesVisited = 0;
   historicalBytesRevisited = 0;
+  assembledTextJoinBytes = 0;
+  frontierCandidateTextBytes = 0;
   astNodesCreated = 0;
   astNodesUpdated = 0;
   astNodesReused = 0;
@@ -306,13 +322,48 @@ export class PersistentIncrementalEngine {
     this.collector = opts.collector;
   }
 
+  private emitCodegenFailureDiagnostics(failures: readonly CodegenIsolationFailure[]): number[] {
+    const ids: number[] = [];
+    for (const f of failures) {
+      ids.push(
+        this.diagTable.emit({
+          code: f.diagnosticCode,
+          severity: 'error',
+          category: 'syntax',
+          sourceSpan: f.sourceSpan,
+          message: f.message,
+          recoveryAction: f.recoveryAction,
+          affectedBlock: f.affectedBlock,
+          recoverable: true,
+          detail: {
+            failureCategory: f.failureCategory,
+            diagnosticCode: f.diagnosticCode,
+            sourceSpan: f.sourceSpan,
+            affectedBlock: f.affectedBlock,
+            fragmentId: f.fragmentId,
+            targetNodeId: f.targetNodeId,
+            compilationStage: f.compilationStage,
+            recoveryAction: f.recoveryAction,
+            ...(f.observableInternalReason
+              ? { observableInternalReason: f.observableInternalReason }
+              : {}),
+          },
+        }),
+      );
+    }
+    return ids;
+  }
+
   private createEmptyMd(): ActiveMarkdownState {
     return {
       active: false,
       startIdx: -1,
-      hasNonTrivia: false,
+      checkedTriviaIdx: -1,
+      firstNonTriviaIdx: -1,
+      milestoneReported: false,
       emittedNodeId: null,
       flushedEndIdx: -1,
+      flushedChunks: [],
       topIndex: -1,
       containsFencedCode: false,
       containsInlineCode: false,
@@ -323,13 +374,38 @@ export class PersistentIncrementalEngine {
     };
   }
 
+  private hasCharInRange(startIdx: number, endIdx: number, ch: string): boolean {
+    for (let k = startIdx; k < endIdx; k += 1) {
+      if (this.decoder.charAt(k) === ch) return true;
+    }
+    return false;
+  }
+
+  private advanceMdNonTriviaCheck(upToIdx: number): boolean {
+    if (!this.md.active || upToIdx <= this.md.startIdx) return false;
+    if (this.md.firstNonTriviaIdx !== -1) {
+      return this.md.firstNonTriviaIdx < upToIdx;
+    }
+    let k = Math.max(this.md.startIdx, this.md.checkedTriviaIdx);
+    while (k < upToIdx) {
+      if (!isWhitespace(this.decoder.charAt(k))) {
+        this.md.firstNonTriviaIdx = k;
+        this.md.checkedTriviaIdx = k + 1;
+        return true;
+      }
+      k += 1;
+    }
+    this.md.checkedTriviaIdx = upToIdx;
+    return false;
+  }
+
   get provisionalStreamingCommittedByteOffset(): number {
     if (
       this.mode === 'PENDING_DELIMITER' &&
       this.jsxStack.length === 0 &&
       this.md.active &&
       this.cursor > this.md.startIdx &&
-      (this.md.hasNonTrivia ||
+      ((this.md.firstNonTriviaIdx !== -1 && this.md.firstNonTriviaIdx < this.cursor) ||
         this.md.containsFencedCode ||
         this.md.containsInlineCode ||
         this.md.escapedRawHtmlCount > 0 ||
@@ -411,7 +487,7 @@ export class PersistentIncrementalEngine {
 
   private hasActiveTopConstruct(): boolean {
     return (
-      (this.md.active && this.md.hasNonTrivia) ||
+      (this.md.active && this.md.firstNonTriviaIdx !== -1) ||
       this.activeJs !== null ||
       this.jsxStack.length > 0
     );
@@ -441,40 +517,75 @@ export class PersistentIncrementalEngine {
     if (!this.md.active) {
       this.md.active = true;
       this.md.startIdx = idx;
+      this.md.checkedTriviaIdx = idx;
       this.md.flushedEndIdx = idx;
     }
   }
 
   private markMdNonTrivia(atIdx: number): void {
     this.ensureMdStarted(atIdx);
-    this.md.hasNonTrivia = true;
+    if (this.md.firstNonTriviaIdx === -1 || atIdx < this.md.firstNonTriviaIdx) {
+      this.md.firstNonTriviaIdx = atIdx;
+    }
   }
 
   private flushAndCommitMd(endIdx: number, isFinal: boolean): void {
     if (!this.md.active || endIdx <= this.md.startIdx) {
+      if (this.md.emittedNodeId !== null) {
+        this.collector.addOp({
+          op: 'REMOVE_EPHEMERAL',
+          nodeId: this.md.emittedNodeId,
+          parentNodeId: null,
+          reason: 'rolled_back_empty_markdown_prefix',
+        });
+      }
       this.md = this.createEmptyMd();
       return;
     }
+    const hasNonWs = this.advanceMdNonTriviaCheck(endIdx);
     if (
-      !this.md.hasNonTrivia &&
+      !hasNonWs &&
       !this.md.containsFencedCode &&
       !this.md.containsInlineCode &&
       this.md.escapedRawHtmlCount === 0 &&
       this.md.diagIds.length === 0
     ) {
-      const checkRaw = this.decoder.sliceText(this.md.startIdx, endIdx);
-      if (checkRaw.trim().length === 0) {
-        this.md = this.createEmptyMd();
-        return;
+      if (this.md.emittedNodeId !== null) {
+        this.collector.addOp({
+          op: 'REMOVE_EPHEMERAL',
+          nodeId: this.md.emittedNodeId,
+          parentNodeId: null,
+          reason: 'rolled_back_whitespace_markdown_prefix',
+        });
       }
+      this.md = this.createEmptyMd();
+      return;
     }
 
     const tAst = performance.now();
-    const raw = this.decoder.sliceText(this.md.startIdx, endIdx);
-    if (raw.trim().length > 0) {
+    const span = this.decoder.spanFromIndices(this.md.startIdx, endIdx);
+    let raw: string;
+    let trailingDeltaText: string | null = null;
+
+    if (!this.md.emittedNodeId || endIdx < this.md.flushedEndIdx) {
+      raw = this.decoder.sliceText(this.md.startIdx, endIdx);
+    } else {
+      if (endIdx > this.md.flushedEndIdx) {
+        trailingDeltaText = this.decoder.sliceText(this.md.flushedEndIdx, endIdx);
+        this.md.flushedChunks.push(trailingDeltaText);
+        this.md.flushedEndIdx = endIdx;
+      }
+      if (this.md.flushedChunks.length <= 1) {
+        raw = this.md.flushedChunks[0] ?? '';
+      } else {
+        raw = this.md.flushedChunks.join('');
+        this.assembledTextJoinBytes += Math.max(0, span.endByte - span.startByte);
+      }
+    }
+
+    if (hasNonWs) {
       this.analyzer.closeActiveBlockScopeOnProse();
     }
-    const span = this.decoder.spanFromIndices(this.md.startIdx, endIdx);
     const topIdx = this.md.emittedNodeId ? this.md.topIndex : this.nextTopIndex();
     const nodeId = this.md.emittedNodeId ?? `doc/md:${topIdx}`;
     if (!this.md.emittedNodeId) {
@@ -568,11 +679,11 @@ export class PersistentIncrementalEngine {
           },
         });
       } else {
-        if (endIdx > this.md.flushedEndIdx) {
+        if (trailingDeltaText !== null && trailingDeltaText.length > 0) {
           this.collector.addOp({
             op: 'APPEND_TEXT',
             nodeId,
-            deltaText: this.decoder.sliceText(this.md.flushedEndIdx, endIdx),
+            deltaText: trailingDeltaText,
             sourceSpan: span,
             completionStatus: status,
             syntheticAutoClosed: this.md.syntheticAutoClosed,
@@ -608,17 +719,15 @@ export class PersistentIncrementalEngine {
   private emitStreamingMdPreviewUpTo(previewEndIdx: number, tailStatus: CompletionStatus, synthClosed: boolean, extraFence: boolean, extraInline: boolean): void {
     if (!this.md.active || previewEndIdx <= this.md.startIdx) return;
     const hasMeaningful =
-      this.md.hasNonTrivia ||
+      this.advanceMdNonTriviaCheck(previewEndIdx) ||
       extraFence ||
       extraInline ||
       this.md.containsFencedCode ||
       this.md.containsInlineCode ||
       this.md.escapedRawHtmlCount > 0 ||
-      this.md.diagIds.length > 0 ||
-      this.decoder.sliceText(this.md.startIdx, previewEndIdx).trim().length > 0;
+      this.md.diagIds.length > 0;
     if (!hasMeaningful) return;
 
-    this.md.hasNonTrivia = true;
     const span = this.decoder.spanFromIndices(this.md.startIdx, previewEndIdx);
     if (!this.md.emittedNodeId) {
       const topIdx = this.nextTopIndex();
@@ -630,6 +739,7 @@ export class PersistentIncrementalEngine {
       this.checkNodeBudget(span);
       this.astNodesCreated += 1;
       const text = this.decoder.sliceText(this.md.startIdx, previewEndIdx);
+      this.md.flushedChunks = [text];
       this.collector.addOp({
         op: 'INSERT_NODE',
         node: {
@@ -658,6 +768,7 @@ export class PersistentIncrementalEngine {
       this.diagTable.bindNodeDiagnostics(nodeId, this.md.diagIds);
     } else if (previewEndIdx > this.md.flushedEndIdx) {
       const deltaText = this.decoder.sliceText(this.md.flushedEndIdx, previewEndIdx);
+      this.md.flushedChunks.push(deltaText);
       this.md.flushedEndIdx = previewEndIdx;
       this.md.lastEmittedStatus = tailStatus;
       this.astNodesUpdated += 1;
@@ -960,20 +1071,39 @@ export class PersistentIncrementalEngine {
     const emittedId = frame.textRunEmittedNodeId;
     const flushedEnd = frame.textRunFlushedEndIdx;
     const ord = frame.textRunOrdinalIdx;
+    const prevChunks = frame.textRunChunks;
 
     frame.textRunStartIdx = -1;
     frame.textRunAllWhitespace = true;
+    frame.textRunFirstVisibleIdx = -1;
     frame.textRunHasLineBreak = false;
     frame.textRunEmittedNodeId = null;
     frame.textRunOrdinalIdx = -1;
     frame.textRunFlushedEndIdx = -1;
+    frame.textRunChunks = [];
 
     if (endIdx <= startIdx || (allWs && hasLb)) {
       return null; // pure JSX indentation whitespace dropped cleanly!
     }
 
-    const rawText = this.decoder.sliceText(startIdx, endIdx);
     const span = this.decoder.spanFromIndices(startIdx, endIdx);
+    let rawText: string;
+    let trailingDelta: string | null = null;
+    if (!emittedId) {
+      rawText = this.decoder.sliceText(startIdx, endIdx);
+    } else {
+      if (endIdx > flushedEnd) {
+        trailingDelta = this.decoder.sliceText(flushedEnd, endIdx);
+        prevChunks.push(trailingDelta);
+      }
+      if (prevChunks.length <= 1) {
+        rawText = prevChunks[0] ?? '';
+      } else {
+        rawText = prevChunks.join('');
+        this.assembledTextJoinBytes += Math.max(0, span.endByte - span.startByte);
+      }
+    }
+
     const cIdx = emittedId ? ord : frame.childOrdinalCounter++;
     const nodeId = emittedId ?? `${frame.nodeId}/Text:${cIdx}`;
 
@@ -1028,11 +1158,11 @@ export class PersistentIncrementalEngine {
             initialText: rawText,
           },
         });
-      } else if (endIdx > flushedEnd) {
+      } else if (trailingDelta !== null && trailingDelta.length > 0) {
         this.collector.addOp({
           op: 'APPEND_TEXT',
           nodeId,
-          deltaText: this.decoder.sliceText(flushedEnd, endIdx),
+          deltaText: trailingDelta,
           sourceSpan: span,
           completionStatus: 'COMMITTED',
         });
@@ -1072,6 +1202,8 @@ export class PersistentIncrementalEngine {
       frame.textRunFlushedEndIdx = upToIdx;
       this.checkNodeBudget(span, frame.scopeId);
       this.astNodesCreated += 1;
+      const initialText = this.decoder.sliceText(frame.textRunStartIdx, upToIdx);
+      frame.textRunChunks = [initialText];
       this.collector.addOp({
         op: 'INSERT_NODE',
         node: {
@@ -1090,11 +1222,12 @@ export class PersistentIncrementalEngine {
           completionStatus: 'COMMITTED',
           executionEligibility: 'NOT_APPLICABLE',
           sourceSpan: span,
-          initialText: this.decoder.sliceText(frame.textRunStartIdx, upToIdx),
+          initialText,
         },
       });
     } else if (upToIdx > frame.textRunFlushedEndIdx) {
       const deltaText = this.decoder.sliceText(frame.textRunFlushedEndIdx, upToIdx);
+      frame.textRunChunks.push(deltaText);
       frame.textRunFlushedEndIdx = upToIdx;
       this.astNodesUpdated += 1;
       this.collector.addOp({
@@ -1787,8 +1920,6 @@ export class PersistentIncrementalEngine {
       }
     }
 
-    this.diagTable.bindNodeDiagnostics(frame.nodeId, frame.diagIds);
-
     const progDelta = this.codegen.upsertComponentNodeInstruction({
       node: astNode,
       parentNodeId,
@@ -1798,6 +1929,23 @@ export class PersistentIncrementalEngine {
       analyzer: this.analyzer,
       exprEstreeByNodeId: frame.exprEstreeMap,
     });
+    if (progDelta.codegenFailures.length > 0) {
+      const cgDiagIds = this.emitCodegenFailureDiagnostics(progDelta.codegenFailures);
+      frame.diagIds.push(...cgDiagIds);
+      (astNode.diagnosticRefs as number[]).push(...cgDiagIds);
+      (astNode as { executionEligibility: ExecutionEligibility }).executionEligibility = 'BLOCKED_INVALID';
+      if (astNode.completionStatus === 'COMMITTED') {
+        (astNode as { completionStatus: CompletionStatus }).completionStatus = 'RECOVERABLE';
+      }
+      this.collector.addOp({
+        op: 'ISOLATE_ERROR',
+        nodeId: frame.nodeId,
+        completionStatus: astNode.completionStatus === 'REJECTED' ? 'REJECTED' : 'RECOVERABLE',
+        executionEligibility: 'BLOCKED_INVALID',
+        sourceSpan: span,
+      });
+    }
+    this.diagTable.bindNodeDiagnostics(frame.nodeId, frame.diagIds);
     this.collector.mergeProgramDelta(progDelta);
 
     if (parentFrame) {
@@ -2094,53 +2242,69 @@ export class PersistentIncrementalEngine {
           const pos = this.cursor;
           const ch = this.visitScalar(pos);
 
-          // 1. Line-start fenced code block check (`0..3` spaces + `>=3` ` or ~)
+          // 1. Line-start fenced code block check (`0..3` spaces + `>=3` ` or ~) — O(1) prefix filter!
           if (this.atLineStart(pos) && (ch === ' ' || ch === '`' || ch === '~')) {
-            let lineEnd = pos;
-            while (lineEnd < N && !isLineBreak(this.decoder.charAt(lineEnd))) {
-              lineEnd += 1;
+            let s = pos;
+            let ind = 0;
+            while (s < N && this.decoder.charAt(s) === ' ' && ind < 3) {
+              s += 1;
+              ind += 1;
             }
-            if (lineEnd >= N && isStreaming) {
-              // Check if `[pos..N)` can still become or is a fenced code opener line
-              let s = pos;
-              let ind = 0;
-              while (s < N && this.decoder.charAt(s) === ' ' && ind < 3) {
-                s += 1;
-                ind += 1;
-              }
-              if (s >= N) {
-                // Only 1..3 leading spaces at line start so far; next chunk may start with ```!
-                this.ensureMdStarted(pos);
-                break mainLoop;
-              }
-              const fc = this.decoder.charAt(s);
-              if (fc === '`' || fc === '~') {
-                // Hold cursor at `pos` until line break confirms fence vs single-line inline code!
-                this.ensureMdStarted(pos);
-                break mainLoop;
-              }
-            } else if (
-              lineEnd < N &&
-              this.decoder.charAt(lineEnd) === '\r' &&
-              lineEnd + 1 >= N &&
-              isStreaming
-            ) {
-              // Hold for `\n` of CRLF at end of fence info line
+            if (s >= N && isStreaming) {
+              // Only 1..3 leading spaces at line start touching stream tail; next chunk may start with ```!
               this.ensureMdStarted(pos);
               break mainLoop;
             }
-
-            const fence = this.matchFenceOpenOnLine(pos, lineEnd);
-            if (fence) {
-              for (let v = pos + 1; v < fence.afterInfoLineIdx; v += 1) this.visitScalar(v);
-              this.markMdNonTrivia(pos);
-              this.md.containsFencedCode = true;
-              this.fenceChar = fence.fenceChar;
-              this.fenceLen = fence.fenceLen;
-              this.fenceOpenStartIdx = pos;
-              this.cursor = fence.afterInfoLineIdx;
-              this.mode = 'MARKDOWN_FENCED_CODE';
-              continue mainLoop;
+            const fc = s < N ? this.decoder.charAt(s) : '';
+            if (fc === '`' || fc === '~') {
+              let run = 1;
+              while (s + run < N && this.decoder.charAt(s + run) === fc) {
+                run += 1;
+              }
+              if (s + run >= N && isStreaming) {
+                // Backtick/tilde run touches stream tail (` or `` may still extend to ```)
+                this.ensureMdStarted(pos);
+                break mainLoop;
+              }
+              if (run >= 3) {
+                let lineEnd = s + run;
+                let disqualifiedBacktickFence = false;
+                while (lineEnd < N && !isLineBreak(this.decoder.charAt(lineEnd))) {
+                  if (fc === '`' && this.decoder.charAt(lineEnd) === '`') {
+                    // CommonMark: backtick fence info string cannot contain backticks -> single-line inline code!
+                    disqualifiedBacktickFence = true;
+                    break;
+                  }
+                  lineEnd += 1;
+                }
+                if (!disqualifiedBacktickFence) {
+                  if (lineEnd >= N && isStreaming) {
+                    this.ensureMdStarted(pos);
+                    break mainLoop;
+                  }
+                  if (
+                    lineEnd < N &&
+                    this.decoder.charAt(lineEnd) === '\r' &&
+                    lineEnd + 1 >= N &&
+                    isStreaming
+                  ) {
+                    this.ensureMdStarted(pos);
+                    break mainLoop;
+                  }
+                  const fence = this.matchFenceOpenOnLine(pos, lineEnd);
+                  if (fence) {
+                    for (let v = pos + 1; v < fence.afterInfoLineIdx; v += 1) this.visitScalar(v);
+                    this.markMdNonTrivia(pos);
+                    this.md.containsFencedCode = true;
+                    this.fenceChar = fence.fenceChar;
+                    this.fenceLen = fence.fenceLen;
+                    this.fenceOpenStartIdx = pos;
+                    this.cursor = fence.afterInfoLineIdx;
+                    this.mode = 'MARKDOWN_FENCED_CODE';
+                    continue mainLoop;
+                  }
+                }
+              }
             }
           }
 
@@ -2223,6 +2387,8 @@ export class PersistentIncrementalEngine {
               emittedOpenPatch: false,
               emittedPatchNodeId: null,
               flushedRawEndIdx: pos + 5,
+              flushedChunks: [],
+              milestoneReported: false,
               transientStreamingDiagId: null,
               provisionalCloseAtIdx: -1,
             };
@@ -2404,7 +2570,7 @@ export class PersistentIncrementalEngine {
           // 8. Default plain Markdown scalar
           this.ensureMdStarted(pos);
           if (!isWhitespace(ch)) {
-            this.md.hasNonTrivia = true;
+            this.markMdNonTrivia(pos);
           }
           this.cursor = pos + 1;
           continue mainLoop;
@@ -2852,6 +3018,8 @@ export class PersistentIncrementalEngine {
               subMode: 'CODE',
               escaped: false,
               tmplBraceStack: [],
+              flushedExprIdx: pos + 1,
+              flushedExprChunks: [],
             };
             this.cursor = pos + 1;
             this.mode = 'JSX_EXPRESSION';
@@ -2961,6 +3129,8 @@ export class PersistentIncrementalEngine {
               subMode: 'CODE',
               escaped: false,
               tmplBraceStack: [],
+              flushedExprIdx: v + 1,
+              flushedExprChunks: [],
             };
             this.activePropStartIdx = -1;
             this.cursor = v + 1;
@@ -3111,7 +3281,23 @@ export class PersistentIncrementalEngine {
                   const closeEnd = pos + 1;
                   const exprStartIdx = expr.openBraceIdx + 1;
                   const exprEndIdx = pos;
-                  const exprRaw = this.decoder.sliceText(exprStartIdx, exprEndIdx);
+                  let exprRaw: string;
+                  if (expr.flushedExprChunks.length > 0 && exprEndIdx >= expr.flushedExprIdx) {
+                    if (exprEndIdx > expr.flushedExprIdx) {
+                      expr.flushedExprChunks.push(this.decoder.sliceText(expr.flushedExprIdx, exprEndIdx));
+                    }
+                    if (expr.flushedExprChunks.length === 1) {
+                      exprRaw = expr.flushedExprChunks[0];
+                    } else {
+                      exprRaw = expr.flushedExprChunks.join('');
+                      this.assembledTextJoinBytes += Math.max(
+                        0,
+                        this.decoder.endByteOf(exprEndIdx) - this.decoder.startByteOf(exprStartIdx),
+                      );
+                    }
+                  } else {
+                    exprRaw = this.decoder.sliceText(exprStartIdx, exprEndIdx);
+                  }
                   const finished = expr;
                   this.activeExpr = null;
                   this.cursor = closeEnd;
@@ -3238,6 +3424,8 @@ export class PersistentIncrementalEngine {
               subMode: 'CODE',
               escaped: false,
               tmplBraceStack: [],
+              flushedExprIdx: pos + 1,
+              flushedExprChunks: [],
             };
             this.cursor = pos + 1;
             this.mode = 'JSX_EXPRESSION';
@@ -3346,14 +3534,19 @@ export class PersistentIncrementalEngine {
           if (frame.textRunStartIdx === -1) {
             frame.textRunStartIdx = pos;
             frame.textRunAllWhitespace = true;
+            frame.textRunFirstVisibleIdx = -1;
             frame.textRunHasLineBreak = false;
             frame.textRunEmittedNodeId = null;
             frame.textRunOrdinalIdx = -1;
             frame.textRunFlushedEndIdx = pos;
+            frame.textRunChunks = [];
           }
           if (ch === '\r' || ch === '\n') {
             frame.textRunHasLineBreak = true;
           } else if (ch !== ' ' && ch !== '\t') {
+            if (frame.textRunAllWhitespace) {
+              frame.textRunFirstVisibleIdx = pos;
+            }
             frame.textRunAllWhitespace = false;
           }
           this.cursor = pos + 1;
@@ -3616,10 +3809,13 @@ export class PersistentIncrementalEngine {
         childDeferredExprCount: 0,
         textRunStartIdx: -1,
         textRunAllWhitespace: true,
+        textRunFirstVisibleIdx: -1,
         textRunHasLineBreak: false,
         textRunEmittedNodeId: null,
         textRunOrdinalIdx: -1,
         textRunFlushedEndIdx: -1,
+        textRunChunks: [],
+        milestoneEvaluatedStageMask: 0,
       });
       this.openTagClosedNodeIds.add(nodeId);
       this.cursor = pos + 2;
@@ -3684,10 +3880,13 @@ export class PersistentIncrementalEngine {
       childDeferredExprCount: 0,
       textRunStartIdx: -1,
       textRunAllWhitespace: true,
+      textRunFirstVisibleIdx: -1,
       textRunHasLineBreak: false,
       textRunEmittedNodeId: null,
       textRunOrdinalIdx: -1,
       textRunFlushedEndIdx: -1,
+      textRunChunks: [],
+      milestoneEvaluatedStageMask: 0,
     });
     this.cursor = i;
     this.mode = 'JSX_OPEN_TAG';
@@ -3730,12 +3929,40 @@ export class PersistentIncrementalEngine {
       exprNodeId,
       'PURE_RENDER',
     );
-    frame.committedChildren.push(r.exprNode);
-    if (r.exprNode.completionStatus === 'REJECTED') {
+    let exprNode = r.exprNode;
+    const exprDiagIds = [...r.diagIds];
+    let progDelta: GeneratedBlockProgramDelta | null = null;
+    if (r.estree && exprNode.executionEligibility === 'ELIGIBLE') {
+      progDelta = this.codegen.compileChildRenderExpression({
+        exprNodeId,
+        rawExpr: exprRaw,
+        estree: r.estree,
+        referencedIdentifiers: exprNode.referencedIdentifiers,
+        nestedJsxElements: exprNode.nestedJsxElements,
+        parentNodeId: frame.nodeId,
+        ordinalIndex: cIdx,
+        sourceSpan: span,
+        blockScope: frame.blockScope,
+        analyzer: this.analyzer,
+      });
+      if (progDelta.codegenFailures.length > 0) {
+        const cgDiagIds = this.emitCodegenFailureDiagnostics(progDelta.codegenFailures);
+        exprDiagIds.push(...cgDiagIds);
+        exprNode = {
+          ...exprNode,
+          completionStatus: 'REJECTED',
+          executionEligibility: 'BLOCKED_INVALID',
+          diagnosticRefs: exprDiagIds,
+        };
+      }
+    }
+
+    frame.committedChildren.push(exprNode);
+    if (exprNode.completionStatus === 'REJECTED') {
       frame.childRejectedOrErrorCount += 1;
     }
 
-    this.diagTable.bindNodeDiagnostics(exprNodeId, r.diagIds);
+    this.diagTable.bindNodeDiagnostics(exprNodeId, exprDiagIds);
     this.collector.addOp({
       op: 'INSERT_NODE',
       node: {
@@ -3751,32 +3978,20 @@ export class PersistentIncrementalEngine {
         localKey: null,
         componentName: null,
         synthetic: false,
-        completionStatus: r.exprNode.completionStatus,
-        executionEligibility: r.exprNode.executionEligibility,
+        completionStatus: exprNode.completionStatus,
+        executionEligibility: exprNode.executionEligibility,
         sourceSpan: span,
         expressionMeta: {
-          raw: r.exprNode.raw,
-          estreeKind: r.exprNode.estreeKind,
-          referencedIdentifiers: r.exprNode.referencedIdentifiers,
-          containsJsx: r.exprNode.containsJsx,
-          ...(r.exprNode.nestedJsxElements ? { nestedJsxElements: r.exprNode.nestedJsxElements } : {}),
+          raw: exprNode.raw,
+          estreeKind: exprNode.estreeKind,
+          referencedIdentifiers: exprNode.referencedIdentifiers,
+          containsJsx: exprNode.containsJsx,
+          ...(exprNode.nestedJsxElements ? { nestedJsxElements: exprNode.nestedJsxElements } : {}),
         },
       },
     });
 
-    if (r.estree && r.exprNode.executionEligibility === 'ELIGIBLE') {
-      const progDelta = this.codegen.compileChildRenderExpression({
-        exprNodeId,
-        rawExpr: exprRaw,
-        estree: r.estree,
-        referencedIdentifiers: r.exprNode.referencedIdentifiers,
-        nestedJsxElements: r.exprNode.nestedJsxElements,
-        parentNodeId: frame.nodeId,
-        ordinalIndex: cIdx,
-        sourceSpan: span,
-        blockScope: frame.blockScope,
-        analyzer: this.analyzer,
-      });
+    if (progDelta) {
       this.collector.mergeProgramDelta(progDelta);
     }
     this.astBuildUpdateMs += performance.now() - tAst;
@@ -3846,8 +4061,30 @@ export class PersistentIncrementalEngine {
       js.transientStreamingDiagId = null;
     }
 
-    const rawCode = this.decoder.sliceText(js.bodyStartIdx, bodyEndIdx);
     const jsBytes = this.decoder.endByteOf(bodyEndIdx) - this.decoder.startByteOf(js.bodyStartIdx);
+    let rawCode: string;
+    let trailingJsDelta: string | null = null;
+    if (!js.emittedOpenPatch) {
+      rawCode = this.decoder.sliceText(js.bodyStartIdx, bodyEndIdx);
+    } else if (bodyEndIdx >= js.flushedRawEndIdx) {
+      if (bodyEndIdx > js.flushedRawEndIdx) {
+        trailingJsDelta = this.decoder.sliceText(js.flushedRawEndIdx, bodyEndIdx);
+        js.flushedChunks.push(trailingJsDelta);
+      }
+      if (js.flushedChunks.length <= 1) {
+        rawCode = js.flushedChunks[0] ?? '';
+      } else {
+        rawCode = js.flushedChunks.join('');
+        this.assembledTextJoinBytes += Math.max(0, jsBytes);
+      }
+    } else {
+      // 1..2 provisional trailing `:` chars were flushed in prior chunk before `:::` closed
+      const joined = js.flushedChunks.length <= 1 ? (js.flushedChunks[0] ?? '') : js.flushedChunks.join('');
+      if (js.flushedChunks.length > 1) {
+        this.assembledTextJoinBytes += Math.max(0, jsBytes);
+      }
+      rawCode = joined.slice(0, Math.max(0, joined.length - (js.flushedRawEndIdx - bodyEndIdx)));
+    }
     const span = this.decoder.spanFromIndices(js.startIdx, blockEndIdx);
     this.checkNodeBudget(span, js.scopeId !== 'pending' ? js.scopeId : null);
 
@@ -3884,21 +4121,50 @@ export class PersistentIncrementalEngine {
       },
     });
 
+    let finalJsNode = analyzed.astNode;
+    const finalJsDiagIds = [...analyzed.diagIds];
+    let jsProgDelta: GeneratedBlockProgramDelta | null = null;
+    if (analyzed.estree && finalJsNode.executionEligibility === 'ELIGIBLE') {
+      jsProgDelta = this.codegen.compileEligibleJsBlock(
+        finalJsNode,
+        analyzed.estree,
+        analyzed.scopeRecord,
+        this.analyzer,
+      );
+      if (jsProgDelta.codegenFailures.length > 0) {
+        const cgDiagIds = this.emitCodegenFailureDiagnostics(jsProgDelta.codegenFailures);
+        finalJsDiagIds.push(...cgDiagIds);
+        this.analyzer.revokeResourcePrefetches(analyzed.newResourcePrefetches);
+        this.analyzer.poisonDeclarationsFromFailedFragment(
+          finalJsNode.scope.scopeId,
+          analyzed.scopeRecord,
+          finalJsNode.declarations,
+          jsProgDelta.codegenFailures[0].fragmentId,
+        );
+        finalJsNode = {
+          ...finalJsNode,
+          completionStatus: 'REJECTED',
+          executionEligibility: 'BLOCKED_INVALID',
+          diagnosticRefs: finalJsDiagIds,
+        };
+      }
+    }
+
     const tAst = performance.now();
-    this.committedTopNodes.push(analyzed.astNode);
+    this.committedTopNodes.push(finalJsNode);
     this.checkTopLevelBudget();
-    this.diagTable.bindNodeDiagnostics(analyzed.astNode.identity.nodeId, analyzed.diagIds);
+    this.diagTable.bindNodeDiagnostics(finalJsNode.identity.nodeId, finalJsDiagIds);
 
     const jsMeta: PatchNodePayload['jsBlockMeta'] = {
-      blockScopeMode: analyzed.astNode.blockScopeMode,
-      explicitBlockName: analyzed.astNode.explicitBlockName ?? null,
+      blockScopeMode: finalJsNode.blockScopeMode,
+      explicitBlockName: finalJsNode.explicitBlockName ?? null,
       closed: true,
-      rawCode: js.emittedOpenPatch ? '' : analyzed.astNode.rawCode,
-      declarations: analyzed.astNode.declarations,
-      stateDeclarations: analyzed.astNode.stateDeclarations,
-      derivedDeclarations: analyzed.astNode.derivedDeclarations,
-      resourceReferences: analyzed.astNode.resourceReferences,
-      helperFunctions: analyzed.astNode.helperFunctions,
+      rawCode: js.emittedOpenPatch ? '' : finalJsNode.rawCode,
+      declarations: finalJsNode.declarations,
+      stateDeclarations: finalJsNode.stateDeclarations,
+      derivedDeclarations: finalJsNode.derivedDeclarations,
+      resourceReferences: finalJsNode.resourceReferences,
+      helperFunctions: finalJsNode.helperFunctions,
     };
 
     if (!js.emittedOpenPatch) {
@@ -3906,57 +4172,60 @@ export class PersistentIncrementalEngine {
       this.collector.addOp({
         op: 'INSERT_NODE',
         node: {
-          nodeId: analyzed.astNode.identity.nodeId,
+          nodeId: finalJsNode.identity.nodeId,
           nodeType: 'JavaScriptBlock',
           parentNodeId: null,
           index: js.topIndex,
-          blockId: analyzed.astNode.identity.blockId,
-          scopeKind: analyzed.astNode.scope.scopeKind,
-          scopeId: analyzed.astNode.scope.scopeId,
-          parentScopeId: analyzed.astNode.scope.parentScopeId,
-          parentScopePath: analyzed.astNode.identity.parentScopePath,
+          blockId: finalJsNode.identity.blockId,
+          scopeKind: finalJsNode.scope.scopeKind,
+          scopeId: finalJsNode.scope.scopeId,
+          parentScopeId: finalJsNode.scope.parentScopeId,
+          parentScopePath: finalJsNode.identity.parentScopePath,
           localKey: null,
           componentName: null,
           synthetic: false,
-          completionStatus: analyzed.astNode.completionStatus,
-          executionEligibility: analyzed.astNode.executionEligibility,
+          completionStatus: finalJsNode.completionStatus,
+          executionEligibility: finalJsNode.executionEligibility,
           sourceSpan: span,
-          jsBlockMeta: { ...jsMeta, rawCode: analyzed.astNode.rawCode },
+          jsBlockMeta: { ...jsMeta, rawCode: finalJsNode.rawCode },
         },
       });
     } else {
       this.astNodesUpdated += 1;
-      if (bodyEndIdx > js.flushedRawEndIdx) {
+      if (trailingJsDelta !== null && trailingJsDelta.length > 0) {
         this.collector.addOp({
           op: 'APPEND_TEXT',
-          nodeId: analyzed.astNode.identity.nodeId,
-          deltaText: this.decoder.sliceText(js.flushedRawEndIdx, bodyEndIdx),
+          nodeId: finalJsNode.identity.nodeId,
+          deltaText: trailingJsDelta,
           sourceSpan: span,
         });
       }
       this.collector.addOp({
         op: 'CONFIRM_CLOSE',
-        nodeId: analyzed.astNode.identity.nodeId,
-        completionStatus: analyzed.astNode.completionStatus,
-        executionEligibility: analyzed.astNode.executionEligibility,
+        nodeId: finalJsNode.identity.nodeId,
+        completionStatus: finalJsNode.completionStatus,
+        executionEligibility: finalJsNode.executionEligibility,
         sourceSpan: span,
         jsBlockMeta: jsMeta,
         ...(js.flushedRawEndIdx > bodyEndIdx
-          ? { truncateTextToLength: analyzed.astNode.rawCode.length }
+          ? { truncateTextToLength: finalJsNode.rawCode.length }
           : {}),
       });
+      if (finalJsNode.completionStatus === 'REJECTED') {
+        this.collector.addOp({
+          op: 'ISOLATE_ERROR',
+          nodeId: finalJsNode.identity.nodeId,
+          completionStatus: 'REJECTED',
+          executionEligibility: 'BLOCKED_INVALID',
+          sourceSpan: span,
+        });
+      }
     }
     this.astBuildUpdateMs += performance.now() - tAst;
 
-    if (analyzed.estree && analyzed.astNode.executionEligibility === 'ELIGIBLE') {
-      const progDelta = this.codegen.compileEligibleJsBlock(
-        analyzed.astNode,
-        analyzed.estree,
-        analyzed.scopeRecord,
-        this.analyzer,
-      );
-      this.collector.mergeProgramDelta(progDelta);
-      for (const res of progDelta.resources) {
+    if (jsProgDelta && jsProgDelta.codegenFailures.length === 0) {
+      this.collector.mergeProgramDelta(jsProgDelta);
+      for (const res of jsProgDelta.resources) {
         this.collector.resourcePrefetchEntries.push({
           resourceId: res.resourceId,
           declarationId: res.declarationId,
@@ -4290,7 +4559,7 @@ export class PersistentIncrementalEngine {
             synthClosed = true;
             this.currentPendingTailKind = 'MARKDOWN_UNCLOSED_FENCE';
             this.currentPendingTailStartByte = this.decoder.startByteOf(this.cursor);
-          } else if (this.decoder.sliceText(this.cursor, N).includes('`')) {
+          } else if (this.hasCharInRange(this.cursor, N, '`')) {
             extraInline = true;
             this.currentPendingTailKind = 'MARKDOWN_INLINE';
             this.currentPendingTailStartByte = this.decoder.startByteOf(this.cursor);
@@ -4388,6 +4657,8 @@ export class PersistentIncrementalEngine {
           js.emittedOpenPatch = true;
           js.emittedPatchNodeId = curNodeId;
           js.flushedRawEndIdx = bodyEnd;
+          const initRaw = this.mode === 'JS_BLOCK_HEADER' ? '' : this.decoder.sliceText(js.bodyStartIdx, bodyEnd);
+          js.flushedChunks = initRaw.length > 0 ? [initRaw] : [];
           this.astNodesCreated += 1;
           this.collector.addOp({
             op: 'INSERT_NODE',
@@ -4411,7 +4682,7 @@ export class PersistentIncrementalEngine {
                 blockScopeMode: js.scopeMode,
                 explicitBlockName: js.explicitBlockName,
                 closed: false,
-                rawCode: this.mode === 'JS_BLOCK_HEADER' ? '' : this.decoder.sliceText(js.bodyStartIdx, bodyEnd),
+                rawCode: initRaw,
                 declarations: [],
                 stateDeclarations: [],
                 derivedDeclarations: [],
@@ -4421,11 +4692,13 @@ export class PersistentIncrementalEngine {
             },
           });
         } else if (bodyEnd > js.flushedRawEndIdx) {
+          const deltaJs = this.decoder.sliceText(js.flushedRawEndIdx, bodyEnd);
+          js.flushedChunks.push(deltaJs);
           this.astNodesUpdated += 1;
           this.collector.addOp({
             op: 'APPEND_TEXT',
             nodeId: curNodeId,
-            deltaText: this.decoder.sliceText(js.flushedRawEndIdx, bodyEnd),
+            deltaText: deltaJs,
             sourceSpan: span,
           });
           js.flushedRawEndIdx = bodyEnd;
@@ -4506,6 +4779,11 @@ export class PersistentIncrementalEngine {
             analyzer: this.analyzer,
             exprEstreeByNodeId: f.exprEstreeMap,
           });
+          if (progDelta.codegenFailures.length > 0) {
+            const cgDiagIds = this.emitCodegenFailureDiagnostics(progDelta.codegenFailures);
+            f.diagIds.push(...cgDiagIds);
+            this.syncOpenFrameAttributesPatch(f);
+          }
           this.collector.mergeProgramDelta(progDelta);
         }
         if (f.transientAutoCloseDiagId !== null) {
@@ -4761,7 +5039,19 @@ export class PersistentIncrementalEngine {
             kind: 'pending_attr',
             ownerNodeId: topFrame.nodeId,
           });
-          const exprRaw = this.decoder.sliceText(this.activeExpr.openBraceIdx + 1, N);
+          let exprRaw = '';
+          if (/^on[A-Z]/.test(this.activeExpr.propName)) {
+            if (N > this.activeExpr.flushedExprIdx) {
+              this.activeExpr.flushedExprChunks.push(
+                this.decoder.sliceText(this.activeExpr.flushedExprIdx, N),
+              );
+              this.activeExpr.flushedExprIdx = N;
+            }
+            exprRaw =
+              this.activeExpr.flushedExprChunks.length <= 1
+                ? (this.activeExpr.flushedExprChunks[0] ?? '')
+                : this.activeExpr.flushedExprChunks.join('');
+          }
           const pendingAttr = this.buildTransientPendingAttrOrEvent(
             topFrame,
             this.activeExpr.propName,
@@ -5011,7 +5301,26 @@ export class PersistentIncrementalEngine {
         );
       }
 
-      const rawCode = this.mode === 'JS_BLOCK_HEADER' ? '' : this.decoder.sliceText(js.bodyStartIdx, N);
+      let rawCode = '';
+      if (this.mode !== 'JS_BLOCK_HEADER') {
+        if (!js.emittedOpenPatch) {
+          rawCode = this.decoder.sliceText(js.bodyStartIdx, N);
+        } else {
+          if (N > js.flushedRawEndIdx) {
+            js.flushedChunks.push(this.decoder.sliceText(js.flushedRawEndIdx, N));
+            js.flushedRawEndIdx = N;
+          }
+          if (js.flushedChunks.length <= 1) {
+            rawCode = js.flushedChunks[0] ?? '';
+          } else {
+            rawCode = js.flushedChunks.join('');
+            this.assembledTextJoinBytes += Math.max(
+              0,
+              this.decoder.endByteOf(N) - this.decoder.startByteOf(js.bodyStartIdx),
+            );
+          }
+        }
+      }
       const jsNode: JavaScriptBlockNode = {
         type: 'JavaScriptBlock',
         sourceSpan: span,
@@ -5316,12 +5625,11 @@ export class PersistentIncrementalEngine {
         hasPendingOrPreview = true;
       } else if (this.md.active && N > this.md.startIdx) {
         const hasVisibleMd =
-          this.md.hasNonTrivia ||
+          this.advanceMdNonTriviaCheck(N) ||
           this.md.containsFencedCode ||
           this.md.containsInlineCode ||
           this.md.escapedRawHtmlCount > 0 ||
-          this.md.diagIds.length > 0 ||
-          (this.cursor < N && this.decoder.sliceText(this.cursor, N).trim().length > 0);
+          this.md.diagIds.length > 0;
         if (hasVisibleMd) {
           activeNodeCount += 1;
           hasValidCommittedOrPreview = true;
@@ -5334,7 +5642,7 @@ export class PersistentIncrementalEngine {
       if (
         this.md.active &&
         this.cursor > this.md.startIdx &&
-        (this.md.hasNonTrivia ||
+        ((this.md.firstNonTriviaIdx !== -1 && this.md.firstNonTriviaIdx < this.cursor) ||
           this.md.containsFencedCode ||
           this.md.containsInlineCode ||
           this.md.escapedRawHtmlCount > 0 ||
@@ -5380,7 +5688,7 @@ export class PersistentIncrementalEngine {
         (this.mode === 'JSX_CHILDREN' && this.cursor < N && this.decoder.charAt(this.cursor) === '<') ||
         (this.mode === 'JSX_ATTRIBUTE' &&
           this.activePropStartIdx >= 0 &&
-          this.decoder.sliceText(this.activePropStartIdx, N).includes('='))
+          this.hasCharInRange(this.activePropStartIdx, N, '='))
       ) {
         stackHasDeferred = true;
       }
@@ -5409,12 +5717,25 @@ export class PersistentIncrementalEngine {
     };
   }
 
-  drainFrontierMilestoneCandidates(): TopLevelNode[] {
+  drainFrontierMilestoneCandidates(needed: {
+    needParseable: boolean;
+    needPreviewable: boolean;
+    needVisible: boolean;
+    needInteractive: boolean;
+  }): TopLevelNode[] {
     const out: TopLevelNode[] = [...this.stepFrontierMilestoneCandidates];
     this.stepFrontierMilestoneCandidates = [];
     const N = this.decoder.length;
 
-    if (this.md.active && N > this.md.startIdx && this.md.hasNonTrivia) {
+    if (
+      this.md.active &&
+      N > this.md.startIdx &&
+      this.md.firstNonTriviaIdx !== -1 &&
+      this.md.firstNonTriviaIdx < N &&
+      !this.md.milestoneReported &&
+      (needed.needParseable || needed.needPreviewable || needed.needVisible)
+    ) {
+      this.md.milestoneReported = true;
       out.push({
         type: 'Markdown',
         sourceSpan: this.decoder.spanFromIndices(this.md.startIdx, N),
@@ -5438,7 +5759,8 @@ export class PersistentIncrementalEngine {
       });
     }
 
-    if (this.activeJs) {
+    if (this.activeJs && needed.needParseable && !this.activeJs.milestoneReported) {
+      this.activeJs.milestoneReported = true;
       out.push({
         type: 'JavaScriptBlock',
         sourceSpan: this.decoder.spanFromIndices(this.activeJs.startIdx, N),
@@ -5474,13 +5796,39 @@ export class PersistentIncrementalEngine {
 
     if (this.jsxStack.length > 0) {
       const top = this.jsxStack[this.jsxStack.length - 1];
-      const activeTextChildren: JSXChildNode[] = [];
-      if (top.textRunStartIdx !== -1 && N > top.textRunStartIdx) {
-        const textEnd = this.mode === 'PENDING_DELIMITER' ? this.cursor : N;
-        if (textEnd > top.textRunStartIdx && !(top.textRunAllWhitespace && top.textRunHasLineBreak)) {
+      const textEnd = this.mode === 'PENDING_DELIMITER' ? this.cursor : N;
+      const hasNonWhitespaceText =
+        top.textRunStartIdx !== -1 &&
+        textEnd > top.textRunStartIdx &&
+        top.textRunFirstVisibleIdx !== -1 &&
+        top.textRunFirstVisibleIdx < textEnd;
+
+      // Encode top frame's milestone-relevant structural stage into a compact 3-bit mask:
+      // bit 0 = created/parseable, bit 1 = openTagClosed, bit 2 = hasNonWhitespaceText
+      const stageMask =
+        1 | (top.openTagClosed ? 2 : 0) | (hasNonWhitespaceText ? 4 : 0);
+
+      // Only materialize a lightweight O(1) frontier summary node (ZERO sliceText!) when top's
+      // milestone-relevant stage mask actually advanced AND a still-unreached milestone could match it!
+      const topCanAffectInteractive =
+        !top.isFragment &&
+        top.openTagClosed &&
+        (top.events.length > 0 || top.seenPropNames.has('bind'));
+
+      const relevantToUnreached =
+        needed.needParseable ||
+        needed.needPreviewable ||
+        needed.needVisible ||
+        (needed.needInteractive && topCanAffectInteractive);
+
+      if (relevantToUnreached && (top.milestoneEvaluatedStageMask & stageMask) !== stageMask) {
+        top.milestoneEvaluatedStageMask |= stageMask;
+        const activeTextChildren: JSXChildNode[] = [];
+        if (hasNonWhitespaceText) {
+          // O(1) non-whitespace summary placeholder ('x') — ZERO decoder.sliceText on growing historical text!
           activeTextChildren.push({
             type: 'Text',
-            value: this.decoder.sliceText(top.textRunStartIdx, textEnd),
+            value: 'x',
             sourceSpan: this.decoder.spanFromIndices(top.textRunStartIdx, textEnd),
             completionStatus: 'COMMITTED',
             executionEligibility: 'NOT_APPLICABLE',
@@ -5497,59 +5845,60 @@ export class PersistentIncrementalEngine {
             diagnosticRefs: [],
           });
         }
-      }
-      const hasErr = this.analyzer.hasErrorDiag(top.diagIds) || top.childRejectedOrErrorCount > 0;
-      const status: CompletionStatus = hasErr ? 'RECOVERABLE' : 'PREVIEWABLE';
-      const elig: ExecutionEligibility = hasErr
-        ? 'BLOCKED_INVALID'
-        : !top.openTagClosed || top.childDeferredExprCount > 0
-          ? 'DEFERRED_INCOMPLETE'
-          : 'ELIGIBLE';
 
-      if (top.isFragment) {
-        out.push({
-          type: 'JSXFragment',
-          syntheticAutoClosed: true,
-          sourceSpan: this.decoder.spanFromIndices(top.startIdx, N),
-          completionStatus: status,
-          executionEligibility: 'DEFERRED_INCOMPLETE',
-          synthetic: false,
-          scope: { scopeKind: 'jsx_local', scopeId: top.scopeId, parentScopeId: 'doc' },
-          identity: {
-            nodeId: top.nodeId,
-            blockId: top.scopeId,
-            parentScopePath: top.parentScopePath,
-            localKey: null,
-            componentType: 'Fragment',
-            stateDeclarationId: null,
-          },
-          diagnosticRefs: [...top.diagIds],
-          children: activeTextChildren,
-        });
-      } else {
-        out.push({
-          type: 'JSXElement',
-          componentName: top.componentName,
-          selfClosing: top.selfClosing,
-          syntheticAutoClosed: true,
-          sourceSpan: this.decoder.spanFromIndices(top.startIdx, N),
-          completionStatus: status,
-          executionEligibility: elig,
-          synthetic: false,
-          scope: { scopeKind: 'jsx_local', scopeId: top.scopeId, parentScopeId: 'doc' },
-          identity: {
-            nodeId: top.nodeId,
-            blockId: top.scopeId,
-            parentScopePath: top.parentScopePath,
-            localKey: top.localKey,
-            componentType: top.componentName,
-            stateDeclarationId: null,
-          },
-          diagnosticRefs: [...top.diagIds],
-          attributes: top.attributes,
-          events: top.events,
-          children: activeTextChildren,
-        });
+        const hasErr = this.analyzer.hasErrorDiag(top.diagIds) || top.childRejectedOrErrorCount > 0;
+        const status: CompletionStatus = hasErr ? 'RECOVERABLE' : 'PREVIEWABLE';
+        const elig: ExecutionEligibility = hasErr
+          ? 'BLOCKED_INVALID'
+          : !top.openTagClosed || top.childDeferredExprCount > 0
+            ? 'DEFERRED_INCOMPLETE'
+            : 'ELIGIBLE';
+
+        if (top.isFragment) {
+          out.push({
+            type: 'JSXFragment',
+            syntheticAutoClosed: true,
+            sourceSpan: this.decoder.spanFromIndices(top.startIdx, N),
+            completionStatus: status,
+            executionEligibility: 'DEFERRED_INCOMPLETE',
+            synthetic: false,
+            scope: { scopeKind: 'jsx_local', scopeId: top.scopeId, parentScopeId: 'doc' },
+            identity: {
+              nodeId: top.nodeId,
+              blockId: top.scopeId,
+              parentScopePath: top.parentScopePath,
+              localKey: null,
+              componentType: 'Fragment',
+              stateDeclarationId: null,
+            },
+            diagnosticRefs: [...top.diagIds],
+            children: activeTextChildren,
+          });
+        } else {
+          out.push({
+            type: 'JSXElement',
+            componentName: top.componentName,
+            selfClosing: top.selfClosing,
+            syntheticAutoClosed: true,
+            sourceSpan: this.decoder.spanFromIndices(top.startIdx, N),
+            completionStatus: status,
+            executionEligibility: elig,
+            synthetic: false,
+            scope: { scopeKind: 'jsx_local', scopeId: top.scopeId, parentScopeId: 'doc' },
+            identity: {
+              nodeId: top.nodeId,
+              blockId: top.scopeId,
+              parentScopePath: top.parentScopePath,
+              localKey: top.localKey,
+              componentType: top.componentName,
+              stateDeclarationId: null,
+            },
+            diagnosticRefs: [...top.diagIds],
+            attributes: top.attributes,
+            events: top.events,
+            children: activeTextChildren,
+          });
+        }
       }
     }
 

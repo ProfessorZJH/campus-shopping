@@ -298,6 +298,7 @@ export interface ScopeSymbolInfo {
   initStaticType?: InferredStaticType | null;
   provenance?: Provenance;
   declarationId?: string;
+  poisonedByFragmentId?: string;
 }
 
 export interface BlockScopeRecord {
@@ -316,6 +317,8 @@ export interface DiagnosticSink {
 
 export interface SemanticWorkAccounting {
   parserInputBytes: number;
+  reparsedHistoricalBytes: number;
+  fullDocumentReparseCount: number;
   semanticNodesVisited: number;
   dependencyStepsVisited: number;
   estreeParseMs: number;
@@ -541,9 +544,12 @@ export class IncrementalSemanticAnalyzer {
 
   private activeBlockScope: BlockScopeRecord | null = null;
   private blockSeq = 0;
+  private readonly parsedByteIntervals: Array<{ startByte: number; endByte: number }> = [];
 
   readonly work: SemanticWorkAccounting = {
     parserInputBytes: 0,
+    reparsedHistoricalBytes: 0,
+    fullDocumentReparseCount: 0,
     semanticNodesVisited: 0,
     dependencyStepsVisited: 0,
     estreeParseMs: 0,
@@ -552,6 +558,33 @@ export class IncrementalSemanticAnalyzer {
     unitCloseAnalysisCount: 0,
     unitCloseAnalysisBytes: 0,
   };
+
+  private recordParsedByteInterval(startByte: number, endByte: number): void {
+    const s = Math.max(0, startByte);
+    const e = Math.max(s, endByte);
+    const len = Math.max(0, e - s);
+    this.work.parserInputBytes += len;
+    this.work.unitCloseAnalysisCount += 1;
+    this.work.unitCloseAnalysisBytes += len;
+    if (len === 0) return;
+
+    let overlap = 0;
+    for (const prev of this.parsedByteIntervals) {
+      const lo = Math.max(s, prev.startByte);
+      const hi = Math.min(e, prev.endByte);
+      if (hi > lo) overlap += hi - lo;
+    }
+    if (overlap > 0) {
+      this.work.reparsedHistoricalBytes += overlap;
+      const docTotal = this.decoder.totalBytes;
+      if (this.parsedByteIntervals.length > 0 && s === 0 && docTotal > 0 && e >= docTotal) {
+        this.work.fullDocumentReparseCount += 1;
+      } else if (docTotal >= 64 && overlap >= Math.floor(docTotal * 0.8)) {
+        this.work.fullDocumentReparseCount += 1;
+      }
+    }
+    this.parsedByteIntervals.push({ startByte: s, endByte: e });
+  }
 
   constructor(
     registry: LoadedComponentRegistry,
@@ -2003,6 +2036,19 @@ export class IncrementalSemanticAnalyzer {
           return;
         }
         const resolved = this.lookupSymbol(name, ctx.localStack, ctx.currentBlockScope);
+        if (resolved?.info.poisonedByFragmentId) {
+          ctx.diagIds.push(
+            this.addErrorDiag(
+              'IUI-E401',
+              'syntax',
+              spanOf(node),
+              `Identifier "${name}" depends on isolated failed program fragment "${resolved.info.poisonedByFragmentId}"`,
+              'isolate_block',
+              ctx.affectedBlock,
+            ),
+          );
+          return;
+        }
         if (!resolved) {
           const otherBlocks = this.symbolToBlocks.get(name);
           if (otherBlocks && otherBlocks.size > 0) {
@@ -2913,6 +2959,12 @@ export class IncrementalSemanticAnalyzer {
           parentScopePath: `${ctx.parentScopePath}/${compName}:${localKey ?? '0'}`,
         });
         childNodes.push(sub);
+      } else if (ch.type === 'JSXFragment') {
+        this.walkEstree(ch, {
+          ...ctx,
+          parentScopePath: `${ctx.parentScopePath}/${compName}:${localKey ?? '0'}`,
+          isTopLevelStmt: false,
+        });
       } else if (
         ch.type === 'JSXExpressionContainer' &&
         (ch.expression as EstreeLikeNode).type !== 'JSXEmptyExpression'
@@ -3009,10 +3061,10 @@ export class IncrementalSemanticAnalyzer {
     }
 
     const utf16ToByte = this.decoder.buildUtf16ToByteMap(rawJs.bodyStartIdx, rawJs.bodyEndIdx);
-    const codeByteLen = this.decoder.endByteOf(rawJs.bodyEndIdx) - this.decoder.startByteOf(rawJs.bodyStartIdx);
-    this.work.parserInputBytes += Math.max(0, codeByteLen);
-    this.work.unitCloseAnalysisCount += 1;
-    this.work.unitCloseAnalysisBytes += Math.max(0, codeByteLen);
+    this.recordParsedByteInterval(
+      this.decoder.startByteOf(rawJs.bodyStartIdx),
+      this.decoder.endByteOf(rawJs.bodyEndIdx),
+    );
 
     let estree: EstreeLikeNode | null = null;
     const tParse0 = performance.now();
@@ -3716,10 +3768,10 @@ export class IncrementalSemanticAnalyzer {
     const scopeId = blockScope.blockId;
     const wrapped = `(${rawExpr})`;
     const utf16ToByte = this.decoder.buildUtf16ToByteMap(exprStartIdx, exprEndIdx);
-    const exprByteLen = this.decoder.endByteOf(exprEndIdx) - this.decoder.startByteOf(exprStartIdx);
-    this.work.parserInputBytes += Math.max(0, exprByteLen);
-    this.work.unitCloseAnalysisCount += 1;
-    this.work.unitCloseAnalysisBytes += Math.max(0, exprByteLen);
+    this.recordParsedByteInterval(
+      this.decoder.startByteOf(exprStartIdx),
+      this.decoder.endByteOf(exprEndIdx),
+    );
 
     let estree: EstreeLikeNode | null = null;
     const tParse0 = performance.now();
@@ -3851,6 +3903,32 @@ export class IncrementalSemanticAnalyzer {
       );
     }
     return contract;
+  }
+
+  revokeResourcePrefetches(entries: readonly ResourcePrefetchEntry[]): void {
+    if (entries.length === 0) return;
+    const revokeIds = new Set(entries.map((e) => e.declarationId));
+    for (let i = this.resourcePrefetchPlan.length - 1; i >= 0; i -= 1) {
+      if (revokeIds.has(this.resourcePrefetchPlan[i].declarationId)) {
+        this.resourcePrefetchPlan.splice(i, 1);
+      }
+    }
+  }
+
+  poisonDeclarationsFromFailedFragment(
+    scopeId: string,
+    blockScope: BlockScopeRecord | null,
+    declarations: readonly string[],
+    fragmentId: string,
+  ): void {
+    const targetMap = scopeId === 'doc' ? this.documentSymbols : blockScope?.symbols;
+    if (!targetMap) return;
+    for (const declName of declarations) {
+      const existing = targetMap.get(declName);
+      if (existing) {
+        existing.poisonedByFragmentId = fragmentId;
+      }
+    }
   }
 
   dispose(): void {

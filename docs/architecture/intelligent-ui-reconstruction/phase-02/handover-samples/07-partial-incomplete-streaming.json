@@ -763,7 +763,7 @@
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0032
+        "patchComputeMs": 0.0031
       }
     },
     {
@@ -1116,7 +1116,7 @@
           "firstFrameMilestones": {
             "FIRST_INTERACTIVE_PROGRAM_READY": {
               "reached": true,
-              "relMs": 1.4636,
+              "relMs": 0.6617,
               "pushIndex": 2,
               "byteOffset": 128,
               "triggerNodeId": "block:ui-1/Button:ready-btn",
@@ -1299,13 +1299,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:579bdfc42e79058e",
+      "envelopeHash": "fnv1a64:f8a27126867301f8",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 6,
-        "patchComputeMs": 0.003
+        "patchComputeMs": 0.0033
       }
     },
     {
@@ -1863,7 +1863,7 @@
         "inputBytesTotal": 256,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0023
+        "patchComputeMs": 0.0025
       }
     },
     {

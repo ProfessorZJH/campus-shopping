@@ -966,7 +966,7 @@
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 5,
-        "patchComputeMs": 0.0028
+        "patchComputeMs": 0.0043
       }
     },
     {
@@ -1518,7 +1518,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 7,
-        "patchComputeMs": 0.0025
+        "patchComputeMs": 0.0027
       }
     },
     {
@@ -1561,7 +1561,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 2.9387,
+              "relMs": 2.9969,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1595,13 +1595,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:85183e3ff100dbd7",
+      "envelopeHash": "fnv1a64:e0991c89b55858ad",
       "metricsReference": {
         "sequence": 8,
         "inputBytesTotal": 414,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0025
+        "patchComputeMs": 0.0042
       }
     }
   ],

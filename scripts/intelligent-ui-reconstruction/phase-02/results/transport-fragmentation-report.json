@@ -1,0 +1,831 @@
+{
+  "generatedAt": "2027-01-01T05:28:32.243Z",
+  "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
+  "gitHeadSha": "55156aa87c71905ae7571cfe802fd744c4565b67",
+  "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
+  "compilerSourceSha256": "6c20c213529d3739c38f2347525fb4cf1ea45e60fd469716384b053f4a2ea9c5",
+  "environment": {
+    "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
+    "cpuLogicalCores": 20,
+    "osPlatform": "win32",
+    "osRelease": "10.0.22631",
+    "osArch": "x64",
+    "totalMemoryBytes": 34038341632,
+    "nodeVersion": "v22.16.0",
+    "pythonVersion": "Python 3.11.9",
+    "dependencies": {
+      "acorn": "8.14.1",
+      "acorn-jsx": "5.3.2",
+      "ajv": "8.17.1",
+      "ajv-formats": "3.0.1"
+    },
+    "devDependencies": {
+      "@types/node": "22.15.3",
+      "typescript": "5.8.3"
+    }
+  },
+  "reportKind": "P02-02_HttpSseTransportUtf8AndFrameFragmentation",
+  "allPassed": true,
+  "summary": {
+    "deterministicScenarioCount": 12,
+    "seededRandomRunCount": 100,
+    "realTcpSocketRandomProxyRunCount": 5,
+    "characterCorruptionCount": 0,
+    "validStreamPatchHashMismatchCount": 0,
+    "astMismatchCount": 0,
+    "programFragmentMismatchCount": 0,
+    "uncaughtExceptionCount": 0,
+    "tamperedPatchNegativeControlRejectedCode": "PATCH_INTEGRITY_HASH_MISMATCH"
+  },
+  "deterministicScenarios": [
+    {
+      "id": "OUT-FRAG-01",
+      "name": "Every single byte delivered individually (1B)",
+      "fragmentCount": 64783,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-02",
+      "name": "3-byte Chinese UTF-8 cut at +1 and +2 offsets",
+      "fragmentCount": 61,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-03",
+      "name": "4-byte Emoji UTF-8 cut at +1, +2, and +3 offsets",
+      "fragmentCount": 8,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-04",
+      "name": "Mixed CJK, English, Emoji & combining acute accent split",
+      "fragmentCount": 5,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-05",
+      "name": "Splits across JSON backslash escape sequences",
+      "fragmentCount": 88,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-06",
+      "name": "Splits inside SSE data: field header",
+      "fragmentCount": 27,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-07",
+      "name": "Splits inside CRLF \\r|\\n\\r|\\n blank-line SSE separators",
+      "fragmentCount": 27,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-08",
+      "name": "Multiple SSE events coalesced in one packet",
+      "fragmentCount": 1,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-09",
+      "name": "SSE stream split into 3-byte micro-packets",
+      "fragmentCount": 21595,
+      "envelopeCount": 12,
+      "summarySeen": true,
+      "zeroReplacementChar": true,
+      "monotonicSeq": true,
+      "astMatches": true,
+      "manifestMatches": true,
+      "prefetchCount": 1,
+      "termination": "EOF_NORMAL",
+      "passed": true
+    },
+    {
+      "id": "OUT-FRAG-10",
+      "name": "Final byte of multibyte UTF-8 sequence delivered in separate packet before frame end",
+      "passed": true,
+      "recoveredData": "末尾汉字完整收尾🚀"
+    },
+    {
+      "id": "OUT-FRAG-11",
+      "name": "Truncated half-UTF8 sequence at stream EOF deterministically rejected",
+      "passed": true,
+      "errorCode": "SSE_UTF8_TRUNCATED_AT_EOF"
+    },
+    {
+      "id": "OUT-FRAG-12",
+      "name": "Abrupt TCP connection abort rejected cleanly with zero uncaught process exception",
+      "passed": true,
+      "rejectedWith": "socket hang up"
+    }
+  ],
+  "seededRandomRunsSummary": {
+    "totalSeeds": 100,
+    "passedSeeds": 100,
+    "minFragments": 2371,
+    "maxFragments": 2669,
+    "runs": [
+      {
+        "seed": 1,
+        "fragmentCount": 2559,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 2,
+        "fragmentCount": 2622,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 3,
+        "fragmentCount": 2669,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 4,
+        "fragmentCount": 2645,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 5,
+        "fragmentCount": 2560,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 6,
+        "fragmentCount": 2518,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 7,
+        "fragmentCount": 2455,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 8,
+        "fragmentCount": 2590,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 9,
+        "fragmentCount": 2503,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 10,
+        "fragmentCount": 2411,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 11,
+        "fragmentCount": 2556,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 12,
+        "fragmentCount": 2510,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 13,
+        "fragmentCount": 2626,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 14,
+        "fragmentCount": 2527,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 15,
+        "fragmentCount": 2486,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 16,
+        "fragmentCount": 2521,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 17,
+        "fragmentCount": 2585,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 18,
+        "fragmentCount": 2478,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 19,
+        "fragmentCount": 2552,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 20,
+        "fragmentCount": 2586,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 21,
+        "fragmentCount": 2462,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 22,
+        "fragmentCount": 2458,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 23,
+        "fragmentCount": 2557,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 24,
+        "fragmentCount": 2502,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 25,
+        "fragmentCount": 2495,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 26,
+        "fragmentCount": 2453,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 27,
+        "fragmentCount": 2555,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 28,
+        "fragmentCount": 2541,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 29,
+        "fragmentCount": 2428,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 30,
+        "fragmentCount": 2561,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 31,
+        "fragmentCount": 2483,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 32,
+        "fragmentCount": 2458,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 33,
+        "fragmentCount": 2431,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 34,
+        "fragmentCount": 2457,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 35,
+        "fragmentCount": 2623,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 36,
+        "fragmentCount": 2484,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 37,
+        "fragmentCount": 2560,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 38,
+        "fragmentCount": 2494,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 39,
+        "fragmentCount": 2473,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 40,
+        "fragmentCount": 2532,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 41,
+        "fragmentCount": 2578,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 42,
+        "fragmentCount": 2482,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 43,
+        "fragmentCount": 2571,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 44,
+        "fragmentCount": 2488,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 45,
+        "fragmentCount": 2388,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 46,
+        "fragmentCount": 2600,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 47,
+        "fragmentCount": 2478,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 48,
+        "fragmentCount": 2444,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 49,
+        "fragmentCount": 2504,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 50,
+        "fragmentCount": 2517,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 51,
+        "fragmentCount": 2551,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 52,
+        "fragmentCount": 2451,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 53,
+        "fragmentCount": 2559,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 54,
+        "fragmentCount": 2537,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 55,
+        "fragmentCount": 2597,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 56,
+        "fragmentCount": 2499,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 57,
+        "fragmentCount": 2614,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 58,
+        "fragmentCount": 2406,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 59,
+        "fragmentCount": 2497,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 60,
+        "fragmentCount": 2594,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 61,
+        "fragmentCount": 2437,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 62,
+        "fragmentCount": 2603,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 63,
+        "fragmentCount": 2604,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 64,
+        "fragmentCount": 2507,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 65,
+        "fragmentCount": 2508,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 66,
+        "fragmentCount": 2556,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 67,
+        "fragmentCount": 2584,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 68,
+        "fragmentCount": 2495,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 69,
+        "fragmentCount": 2511,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 70,
+        "fragmentCount": 2556,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 71,
+        "fragmentCount": 2568,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 72,
+        "fragmentCount": 2409,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 73,
+        "fragmentCount": 2507,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 74,
+        "fragmentCount": 2539,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 75,
+        "fragmentCount": 2638,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 76,
+        "fragmentCount": 2564,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 77,
+        "fragmentCount": 2371,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 78,
+        "fragmentCount": 2534,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 79,
+        "fragmentCount": 2509,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 80,
+        "fragmentCount": 2469,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 81,
+        "fragmentCount": 2632,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 82,
+        "fragmentCount": 2573,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 83,
+        "fragmentCount": 2475,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 84,
+        "fragmentCount": 2594,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 85,
+        "fragmentCount": 2422,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 86,
+        "fragmentCount": 2479,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 87,
+        "fragmentCount": 2520,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 88,
+        "fragmentCount": 2601,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 89,
+        "fragmentCount": 2486,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 90,
+        "fragmentCount": 2661,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 91,
+        "fragmentCount": 2591,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 92,
+        "fragmentCount": 2598,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 93,
+        "fragmentCount": 2561,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 94,
+        "fragmentCount": 2634,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 95,
+        "fragmentCount": 2586,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 96,
+        "fragmentCount": 2409,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 97,
+        "fragmentCount": 2392,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 98,
+        "fragmentCount": 2549,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 99,
+        "fragmentCount": 2582,
+        "envelopeCount": 12,
+        "passed": true
+      },
+      {
+        "seed": 100,
+        "fragmentCount": 2466,
+        "envelopeCount": 12,
+        "passed": true
+      }
+    ]
+  },
+  "realTcpSocketRandomProxyRuns": [
+    {
+      "seed": 101,
+      "envelopeCount": 11,
+      "clientTcpSocketBytesRead": 62442,
+      "astMatchesServer": true,
+      "passed": true
+    },
+    {
+      "seed": 102,
+      "envelopeCount": 11,
+      "clientTcpSocketBytesRead": 62449,
+      "astMatchesServer": true,
+      "passed": true
+    },
+    {
+      "seed": 103,
+      "envelopeCount": 11,
+      "clientTcpSocketBytesRead": 62449,
+      "astMatchesServer": true,
+      "passed": true
+    },
+    {
+      "seed": 104,
+      "envelopeCount": 11,
+      "clientTcpSocketBytesRead": 62450,
+      "astMatchesServer": true,
+      "passed": true
+    },
+    {
+      "seed": 105,
+      "envelopeCount": 11,
+      "clientTcpSocketBytesRead": 62446,
+      "astMatchesServer": true,
+      "passed": true
+    }
+  ]
+}

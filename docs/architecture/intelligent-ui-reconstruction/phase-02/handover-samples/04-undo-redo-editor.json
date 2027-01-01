@@ -272,8 +272,8 @@
         "requiredFragmentIds": [
           "frag::block:ui-1/js:1"
         ],
-        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { items } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (items.value.map((it) => (\n        __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3\", key: (it.id), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row\", key: null, props: {  }, events: {  } }, [(it.name), \"（¥\", (it.price), \" × \", (it.qty), \"）\"]), __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row\", key: null, props: { \"gap\": \"xs\" }, events: {  } }, [__rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row/Row\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => adjustQty(it.id, -1))) } }, [\"-\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row/Row\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => adjustQty(it.id, 1))) } }, [\"+\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row/Row\", key: null, props: { \"size\": \"sm\", \"variant\": \"danger\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => removeItem(it.id))) } }, [\"删除\"])])])\n      ))));\n})",
-        "codeHash": "fnv1a64:6e34263c770280b9",
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { items } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (items.value.map((it) => (\n        __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3\", key: (it.id), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"Text\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row:expr:it.id\", key: null, props: {  }, events: {  } }, [(it.name), \"（¥\", (it.price), \" × \", (it.qty), \"）\"]), __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row:expr:it.id\", key: null, props: { \"gap\": \"xs\" }, events: {  } }, [__rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row:expr:it.id/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => adjustQty(it.id, -1))) } }, [\"-\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row:expr:it.id/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => adjustQty(it.id, 1))) } }, [\"+\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:3/Row:expr:it.id/Row:1\", key: null, props: { \"size\": \"sm\", \"variant\": \"danger\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => removeItem(it.id))) } }, [\"删除\"])])])\n      ))));\n})",
+        "codeHash": "fnv1a64:4a45e08477394597",
         "syntaxVerifiedEs2022": true,
         "sourceSpan": {
           "startByte": 2620,
@@ -1765,7 +1765,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0774,
+              "relMs": 0.0701,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -1773,7 +1773,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0774,
+              "relMs": 0.0701,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -1781,7 +1781,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0774,
+              "relMs": 0.0701,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -1843,13 +1843,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:f8b6460cc86d5233",
+      "envelopeHash": "fnv1a64:601e17a47946f55f",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 3,
-        "patchComputeMs": 0.0048
+        "patchComputeMs": 0.0039
       }
     },
     {
@@ -2055,7 +2055,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 5,
-        "patchComputeMs": 0.0025
+        "patchComputeMs": 0.0027
       }
     },
     {
@@ -2098,7 +2098,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 11.3158,
+              "relMs": 9.1451,
               "reason": "EOF_NORMAL"
             }
           }
@@ -2132,13 +2132,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:a85be34fb27b8f14",
+      "envelopeHash": "fnv1a64:5622623e1bbcead7",
       "metricsReference": {
         "sequence": 50,
         "inputBytesTotal": 3119,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0028
+        "patchComputeMs": 0.0027
       }
     }
   ],

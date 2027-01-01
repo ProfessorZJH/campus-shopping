@@ -168,7 +168,21 @@ def main() -> int:
         )
     )
 
-    # 9. Phase 00 16-capability & 13-phase governance matrix verifier
+    # 9. Phase 02 R1 Independent Review Remediation Suite (6 JSON reports + 26 regressions)
+    steps.append(
+        run_step(
+            "phase02_r1_review_remediation_suite",
+            [
+                "node",
+                "--expose-gc",
+                "src/run_r1_review_verification.mjs",
+                "--mode=verification_preserve_standalone_perf",
+            ],
+            SCRIPTS_PHASE02_DIR,
+        )
+    )
+
+    # 10. Phase 00 16-capability & 13-phase governance matrix verifier
     steps.append(
         run_step(
             "capability_matrix_governance_gate",

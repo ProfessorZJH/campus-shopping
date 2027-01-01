@@ -52,6 +52,16 @@ export interface CompilerSessionOptions {
    * defaults to 0 (emit patch immediately on every meaningful state change without waiting for EOF).
    */
   readonly minCoalesceBytes?: number;
+  /**
+   * Deterministic fault-injection hook for verifying post-lowering ES2022 codegen syntax isolation
+   * through the real production pipeline (Phase 02 R1 Section 9 & Regression #22).
+   */
+  readonly debugCodegenCorruptHook?: (info: {
+    readonly fragmentId: string;
+    readonly kind: string;
+    readonly scopeId: string;
+    readonly generatedCode: string;
+  }) => string;
 }
 
 export interface MilestoneRecord {
@@ -100,7 +110,29 @@ export interface CompilerMetrics {
   decodedBytes: number;
   lexicalBytesVisited: number;
   historicalBytesRevisited: number;
+  /** P02-01B explicit lexical cursor revisit bytes (`idx < maxVisitedScalar`). */
+  historicalLexicalBytesRevisited: number;
+
+  /** P02-01B hot-path IncrementalUtf8Decoder.sliceText invocation count (excludes explicit snapshot exports). */
+  sliceTextCalls: number;
+  /** P02-01B hot-path UTF-16 code units returned by IncrementalUtf8Decoder.sliceText (`str.length`). */
+  sliceTextRequestedCodeUnits: number;
+  /** P02-01B hot-path UTF-8 bytes spanned by IncrementalUtf8Decoder.sliceText (`endByte - startByte` in O(1)). */
+  sliceTextRequestedBytes: number;
+  /** P02-01B hot-path UTF-8 bytes re-materialized from already-sliced historical byte intervals `[0, maxSlicedEndByte)`. */
+  historicalTextBytesMaterialized: number;
+  /** P02-01B number of page/chunk array `.join('')` calls inside IncrementalUtf8Decoder.sliceText. */
+  decoderPageJoins: number;
+  /** P02-01B total hot-path UTF-8 text bytes materialized (`sliceTextRequestedBytes` + multi-chunk string assembly joins). */
+  textMaterializationBytes: number;
+  /** P02-01B UTF-8 text bytes materialized specifically while constructing First-Frame frontier candidates. */
+  frontierCandidateTextBytes: number;
+  /** P02-01B AST / candidate nodes visited by FirstFrameTracker milestone evaluation. */
+  milestoneNodesVisited: number;
+
   parserInputBytes: number;
+  /** P02-01B UTF-8 bytes re-parsed across overlapping Acorn parser intervals. */
+  reparsedHistoricalBytes: number;
   semanticNodesVisited: number;
   astNodesCreated: number;
   astNodesUpdated: number;
@@ -108,10 +140,23 @@ export interface CompilerMetrics {
   fullDocumentReparseCount: number;
   unitCloseAnalysisCount: number;
   unitCloseAnalysisBytes: number;
+
+  /** P02-01B explicit `exportAstSnapshot()` / `exportProgramSnapshot()` call count. */
+  snapshotExportCount: number;
+  /** P02-01B UTF-8 JSON bytes produced by explicit `exportAstSnapshot()` / `exportProgramSnapshot()` calls. */
+  snapshotExportBytes: number;
+
   codegenBytes: number;
+  /** P02-01B generated ES2022 ProgramFragment UTF-8 code bytes. */
+  programCodegenBytes: number;
   serializedBytes: number;
+  /** P02-01B serialized BlockPatchEnvelope UTF-8 JSON bytes. */
+  serializedEnvelopeBytes: number;
   patchPayloadBytes: number;
   wireBytes: number;
+  /** P02-01B actual HTTP/SSE/TCP bytes received over loopback transport when attached. */
+  actualLoopbackReceivedBytes: number;
+
   pendingTailBytes: number;
   peakRetainedBytes: number;
   pushCount: number;

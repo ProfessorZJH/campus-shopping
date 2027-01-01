@@ -40,6 +40,203 @@ export interface LoopbackServerOptions {
   readonly registry?: LoadedComponentRegistry;
 }
 
+export type SseTransportErrorCode =
+  | 'SSE_UTF8_INVALID_ENCODING'
+  | 'SSE_UTF8_TRUNCATED_AT_EOF'
+  | 'SSE_INCOMPLETE_FRAME_AT_EOF'
+  | 'SSE_CONNECTION_ABORTED'
+  | 'SSE_MISSING_METRICS_SUMMARY';
+
+export class SseTransportDecodeError extends Error {
+  readonly code: SseTransportErrorCode;
+
+  constructor(code: SseTransportErrorCode, message: string) {
+    super(message);
+    this.name = 'SseTransportDecodeError';
+    this.code = code;
+  }
+}
+
+export interface ParsedSseEventFrame {
+  readonly eventId: string | null;
+  readonly eventType: string;
+  readonly data: string;
+  readonly dataUtf8Bytes: number;
+  readonly rawFrameUtf8Bytes: number;
+  readonly framingOverheadBytes: number;
+}
+
+function findNextSseBlankLineBoundary(
+  buf: string,
+  isFinalFlush: boolean,
+): { endOfBody: number; nextStart: number } | null {
+  const len = buf.length;
+  for (let i = 0; i < len; i += 1) {
+    const c0 = buf.charCodeAt(i);
+    if (c0 !== 10 && c0 !== 13) continue; // '\n' = 10, '\r' = 13
+
+    // First line break
+    let afterFirst = i + 1;
+    if (c0 === 13) {
+      if (afterFirst >= len && !isFinalFlush) {
+        // Trailing '\r' at chunk end — could be '\r\n', wait for next chunk!
+        return null;
+      }
+      if (afterFirst < len && buf.charCodeAt(afterFirst) === 10) {
+        afterFirst += 1;
+      }
+    }
+
+    if (afterFirst >= len) {
+      return null;
+    }
+
+    const c1 = buf.charCodeAt(afterFirst);
+    if (c1 === 10) {
+      return { endOfBody: i, nextStart: afterFirst + 1 };
+    }
+    if (c1 === 13) {
+      if (afterFirst + 1 >= len && !isFinalFlush) {
+        // Trailing '\r\n\r' or '\n\r' at chunk end — wait to see if '\n' follows!
+        return null;
+      }
+      const afterSecond =
+        afterFirst + 1 < len && buf.charCodeAt(afterFirst + 1) === 10
+          ? afterFirst + 2
+          : afterFirst + 1;
+      return { endOfBody: i, nextStart: afterSecond };
+    }
+  }
+  return null;
+}
+
+/**
+ * Per-response stateful UTF-8 + SSE frame incremental decoder (resolves P02-02).
+ *
+ * - Owns an isolated `TextDecoder('utf-8', { fatal: true })` instance per HTTP/SSE response.
+ * - Cleanly separates UTF-8 multibyte character boundaries (`{ stream: true }`) from SSE event
+ *   frame boundaries (`\n\n`, `\r\n\r\n`, `\r\r`, mixed CRLF/LF).
+ * - Never emits `U+FFFD` replacement corruption on split multibyte characters, and deterministically
+ *   distinguishes incomplete in-flight bytes from invalid UTF-8 bytes or truncated EOF tails.
+ */
+export class IncrementalSseStreamDecoder {
+  private readonly utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+  private sseBuffer = '';
+  private finished = false;
+  private rawBytesPushed = 0;
+
+  get totalRawBytesPushed(): number {
+    return this.rawBytesPushed;
+  }
+
+  pushChunk(chunk: Uint8Array): ParsedSseEventFrame[] {
+    if (this.finished) {
+      throw new SseTransportDecodeError(
+        'SSE_CONNECTION_ABORTED',
+        'Cannot push chunk into an already finished IncrementalSseStreamDecoder',
+      );
+    }
+    this.rawBytesPushed += chunk.byteLength;
+    let decodedText: string;
+    try {
+      decodedText = this.utf8Decoder.decode(chunk, { stream: true });
+    } catch (err) {
+      this.finished = true;
+      this.sseBuffer = '';
+      throw new SseTransportDecodeError(
+        'SSE_UTF8_INVALID_ENCODING',
+        `Invalid UTF-8 byte sequence in HTTP/SSE stream: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
+    if (decodedText.length > 0) {
+      this.sseBuffer += decodedText;
+    }
+    return this.drainCompleteFrames(false);
+  }
+
+  finish(): ParsedSseEventFrame[] {
+    if (this.finished) return [];
+    this.finished = true;
+    let tailText: string;
+    try {
+      tailText = this.utf8Decoder.decode(new Uint8Array(0), { stream: false });
+    } catch (err) {
+      this.sseBuffer = '';
+      throw new SseTransportDecodeError(
+        'SSE_UTF8_TRUNCATED_AT_EOF',
+        `Truncated incomplete UTF-8 multibyte character at end of HTTP/SSE stream: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (tailText.length > 0) {
+      this.sseBuffer += tailText;
+    }
+    const frames = this.drainCompleteFrames(true);
+    if (this.sseBuffer.trim().length > 0) {
+      const leftover = this.sseBuffer.slice(0, 64);
+      this.sseBuffer = '';
+      throw new SseTransportDecodeError(
+        'SSE_INCOMPLETE_FRAME_AT_EOF',
+        `Incomplete SSE frame without terminating blank line at stream end: ${JSON.stringify(leftover)}`,
+      );
+    }
+    this.sseBuffer = '';
+    return frames;
+  }
+
+  reset(): void {
+    this.finished = true;
+    this.sseBuffer = '';
+  }
+
+  private drainCompleteFrames(isFinalFlush: boolean): ParsedSseEventFrame[] {
+    const out: ParsedSseEventFrame[] = [];
+    let boundary = findNextSseBlankLineBoundary(this.sseBuffer, isFinalFlush);
+    while (boundary !== null) {
+      const rawBody = this.sseBuffer.slice(0, boundary.endOfBody);
+      const rawFrameWithDelim = this.sseBuffer.slice(0, boundary.nextStart);
+      this.sseBuffer = this.sseBuffer.slice(boundary.nextStart);
+
+      if (rawBody.length > 0) {
+        let eventId: string | null = null;
+        let eventType = 'message';
+        const dataLines: string[] = [];
+
+        for (const line of rawBody.split(/\r\n|\r|\n/)) {
+          if (line.length === 0 || line.startsWith(':')) continue;
+          const colonIdx = line.indexOf(':');
+          const field = colonIdx === -1 ? line : line.slice(0, colonIdx);
+          let val = colonIdx === -1 ? '' : line.slice(colonIdx + 1);
+          if (val.startsWith(' ')) val = val.slice(1); // WHATWG SSE: strip at most one leading U+0020
+
+          if (field === 'id') {
+            eventId = val;
+          } else if (field === 'event') {
+            eventType = val.trim() || 'message';
+          } else if (field === 'data') {
+            dataLines.push(val);
+          }
+        }
+
+        const data = dataLines.join('\n');
+        const rawFrameUtf8Bytes = Buffer.byteLength(rawFrameWithDelim, 'utf8');
+        const dataUtf8Bytes = Buffer.byteLength(data, 'utf8');
+        out.push({
+          eventId,
+          eventType,
+          data,
+          dataUtf8Bytes,
+          rawFrameUtf8Bytes,
+          framingOverheadBytes: Math.max(0, rawFrameUtf8Bytes - dataUtf8Bytes),
+        });
+      }
+
+      boundary = findNextSseBlankLineBoundary(this.sseBuffer, isFinalFlush);
+    }
+    return out;
+  }
+}
+
 interface ManagedSessionEntry {
   readonly session: CompilerSession;
   readonly sseClients: Set<http.ServerResponse>;
@@ -229,7 +426,10 @@ export async function startCompilerLoopbackServer(
         });
 
         req.on('error', () => {
-          session.dispose();
+          if (!session.isDisposed) session.dispose();
+        });
+        res.on('close', () => {
+          if (!session.isDisposed) session.dispose();
         });
         return;
       }
@@ -498,6 +698,104 @@ export async function runStreamingSseLoopbackClient(opts: {
     let patchWaitResolver: (() => void) | null = null;
     let clientSocketBytesReadStart = 0;
     let clientSocketBytesWrittenStart = 0;
+    let settled = false;
+    let responseEndedCleanly = false;
+    const sseDecoder = new IncrementalSseStreamDecoder();
+
+    const releaseWaiter = (): void => {
+      if (patchWaitResolver) {
+        const fn = patchWaitResolver;
+        patchWaitResolver = null;
+        fn();
+      }
+    };
+
+    const failOnce = (err: unknown, reqRef?: http.ClientRequest, resRef?: http.IncomingMessage): void => {
+      if (settled) return;
+      settled = true;
+      sseDecoder.reset();
+      releaseWaiter();
+      try {
+        resRef?.destroy();
+      } catch {
+        // ignore socket destroy errors during cleanup
+      }
+      try {
+        reqRef?.destroy();
+      } catch {
+        // ignore request destroy errors during cleanup
+      }
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
+
+    const handleParsedSseFrames = (frames: readonly ParsedSseEventFrame[]): void => {
+      for (const frame of frames) {
+        if (frame.eventType === 'patch') {
+          corePatchJsonBytes += frame.dataUtf8Bytes;
+          sseFramingOverheadBytes += frame.framingOverheadBytes;
+
+          const envelope = JSON.parse(frame.data) as BlockPatchEnvelope;
+          consumer.applyEnvelope(envelope);
+          envelopeCount += 1;
+
+          const curManifest = consumer.exportProgramManifest();
+          const curAst = consumer.exportCanonicalAst();
+
+          if (
+            firstPreviewStructureChunkIndex === null &&
+            curAst.children.some(
+              (c) =>
+                c.completionStatus === 'PREVIEWABLE' || c.completionStatus === 'COMMITTED',
+            )
+          ) {
+            firstPreviewStructureChunkIndex = currentSendChunkIndex;
+          }
+
+          if (curManifest.eventHandlers.length > 0) {
+            if (firstInteractiveProgramChunkIndex === null) {
+              firstInteractiveProgramChunkIndex = currentSendChunkIndex;
+            }
+            if (!requestEnded && currentSendChunkIndex < opts.chunks.length - 1) {
+              receivedInteractiveProgramBeforeStreamEnd = true;
+            }
+          }
+
+          if (
+            firstResourcePrefetchChunkIndex === null &&
+            envelope.resourcePrefetchDelta.length > 0
+          ) {
+            firstResourcePrefetchChunkIndex = currentSendChunkIndex;
+          }
+
+          timeline.push({
+            chunkIndex: currentSendChunkIndex,
+            cumulativeInputBytesSent: cumulativeBytesSent,
+            receivedSequence: envelope.sequence,
+            receivedRevision: envelope.revision,
+            envelopeJsonBytes: frame.dataUtf8Bytes,
+            sseEventTotalBytes: frame.rawFrameUtf8Bytes,
+            consumerCommittedTopNodes: curAst.commitBoundary.committedNodeIds.length,
+            consumerCommittedProgramFragments: curManifest.fragments.length,
+            consumerResourcePrefetches: curManifest.resources.length,
+            relMs: Number((performance.now() - tStart).toFixed(3)),
+          });
+
+          releaseWaiter();
+        } else if (frame.eventType === 'metrics') {
+          // Do not count the diagnostic `event: metrics` test-harness footer toward patch body bytes
+          httpBodyReceivedBytes -= frame.rawFrameUtf8Bytes;
+          const parsed = JSON.parse(frame.data) as {
+            metrics: CompilerMetrics;
+            serverTransport: {
+              preSummaryTcpBytesWritten: number;
+            };
+          };
+          serverMetrics = parsed.metrics;
+          serverPreSummaryTcpBytesWritten =
+            parsed.serverTransport.preSummaryTcpBytesWritten;
+        }
+      }
+    };
 
     const req = http.request(
       {
@@ -512,150 +810,111 @@ export async function runStreamingSseLoopbackClient(opts: {
         },
       },
       (res) => {
-        let sseBuffer = '';
-
         res.on('data', (buf: Buffer) => {
-          httpBodyReceivedBytes += buf.byteLength;
-          sseBuffer += buf.toString('utf8');
-
-          let sepIdx = sseBuffer.indexOf('\n\n');
-          while (sepIdx !== -1) {
-            const rawEvent = sseBuffer.slice(0, sepIdx);
-            sseBuffer = sseBuffer.slice(sepIdx + 2);
-            const rawEventBytes = Buffer.byteLength(rawEvent + '\n\n', 'utf8');
-
-            let eventType = 'message';
-            const dataLines: string[] = [];
-            for (const line of rawEvent.split('\n')) {
-              if (line.startsWith('event:')) {
-                eventType = line.slice(6).trim();
-              } else if (line.startsWith('data:')) {
-                dataLines.push(line.slice(5).trimStart());
-              }
-            }
-            const dataStr = dataLines.join('\n');
-
-            if (eventType === 'patch') {
-              const jsonBytes = Buffer.byteLength(dataStr, 'utf8');
-              corePatchJsonBytes += jsonBytes;
-              sseFramingOverheadBytes += rawEventBytes - jsonBytes;
-              httpBodyReceivedBytes += 0;
-
-              const envelope = JSON.parse(dataStr) as BlockPatchEnvelope;
-              consumer.applyEnvelope(envelope);
-              envelopeCount += 1;
-
-              const curManifest = consumer.exportProgramManifest();
-              const curAst = consumer.exportCanonicalAst();
-
-              if (
-                firstPreviewStructureChunkIndex === null &&
-                curAst.children.some(
-                  (c) =>
-                    c.completionStatus === 'PREVIEWABLE' || c.completionStatus === 'COMMITTED',
-                )
-              ) {
-                firstPreviewStructureChunkIndex = currentSendChunkIndex;
-              }
-
-              if (curManifest.eventHandlers.length > 0) {
-                if (firstInteractiveProgramChunkIndex === null) {
-                  firstInteractiveProgramChunkIndex = currentSendChunkIndex;
-                }
-                if (!requestEnded && currentSendChunkIndex < opts.chunks.length - 1) {
-                  receivedInteractiveProgramBeforeStreamEnd = true;
-                }
-              }
-
-              if (
-                firstResourcePrefetchChunkIndex === null &&
-                envelope.resourcePrefetchDelta.length > 0
-              ) {
-                firstResourcePrefetchChunkIndex = currentSendChunkIndex;
-              }
-
-              timeline.push({
-                chunkIndex: currentSendChunkIndex,
-                cumulativeInputBytesSent: cumulativeBytesSent,
-                receivedSequence: envelope.sequence,
-                receivedRevision: envelope.revision,
-                envelopeJsonBytes: jsonBytes,
-                sseEventTotalBytes: rawEventBytes,
-                consumerCommittedTopNodes: curAst.commitBoundary.committedNodeIds.length,
-                consumerCommittedProgramFragments: curManifest.fragments.length,
-                consumerResourcePrefetches: curManifest.resources.length,
-                relMs: Number((performance.now() - tStart).toFixed(3)),
-              });
-
-              if (patchWaitResolver) {
-                const fn = patchWaitResolver;
-                patchWaitResolver = null;
-                fn();
-              }
-            } else if (eventType === 'metrics') {
-              // Do not count the diagnostic `event: metrics` test-harness footer toward patch body bytes
-              httpBodyReceivedBytes -= rawEventBytes;
-              const parsed = JSON.parse(dataStr) as {
-                metrics: CompilerMetrics;
-                serverTransport: {
-                  preSummaryTcpBytesWritten: number;
-                };
-              };
-              serverMetrics = parsed.metrics;
-              serverPreSummaryTcpBytesWritten =
-                parsed.serverTransport.preSummaryTcpBytesWritten;
-            }
-
-            sepIdx = sseBuffer.indexOf('\n\n');
+          if (settled) return;
+          try {
+            httpBodyReceivedBytes += buf.byteLength;
+            const frames = sseDecoder.pushChunk(
+              new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength),
+            );
+            handleParsedSseFrames(frames);
+          } catch (err) {
+            failOnce(err, req, res);
           }
+        });
+
+        res.on('aborted', () => {
+          failOnce(
+            new SseTransportDecodeError(
+              'SSE_CONNECTION_ABORTED',
+              'HTTP/SSE response stream aborted prematurely by peer',
+            ),
+            req,
+            res,
+          );
         });
 
         res.on('end', () => {
-          const sock = req.socket;
-          const clientTcpRead = sock
-            ? sock.bytesRead - clientSocketBytesReadStart
-            : httpBodyReceivedBytes;
-          const clientTcpWritten = sock
-            ? sock.bytesWritten - clientSocketBytesWrittenStart
-            : sourceInputBytes;
+          if (settled) return;
+          responseEndedCleanly = true;
+          try {
+            const tailFrames = sseDecoder.finish();
+            handleParsedSseFrames(tailFrames);
 
-          if (!serverMetrics) {
-            reject(new Error('Loopback SSE stream ended without metrics summary frame'));
-            return;
+            const sock = req.socket;
+            const clientTcpRead = sock
+              ? sock.bytesRead - clientSocketBytesReadStart
+              : httpBodyReceivedBytes;
+            const clientTcpWritten = sock
+              ? sock.bytesWritten - clientSocketBytesWrittenStart
+              : sourceInputBytes;
+
+            if (!serverMetrics) {
+              failOnce(
+                new SseTransportDecodeError(
+                  'SSE_MISSING_METRICS_SUMMARY',
+                  'Loopback SSE stream ended without metrics summary frame',
+                ),
+                req,
+                res,
+              );
+              return;
+            }
+
+            settled = true;
+            const enrichedServerMetrics: CompilerMetrics = {
+              ...serverMetrics,
+              actualLoopbackReceivedBytes: httpBodyReceivedBytes,
+            };
+
+            resolve({
+              sessionId: opts.sessionId,
+              messageId: opts.messageId,
+              chunkCount: opts.chunks.length,
+              envelopeCount,
+              transportBytes: {
+                sourceInputBytes,
+                corePatchJsonBytes,
+                sseFramingOverheadBytes,
+                httpBodyReceivedBytes,
+                serverTcpSocketBytesWritten: serverPreSummaryTcpBytesWritten,
+                clientTcpSocketBytesRead: clientTcpRead,
+                clientTcpSocketBytesWritten: clientTcpWritten,
+              },
+              earlyDeliveryProof: {
+                receivedInteractiveProgramBeforeStreamEnd,
+                firstInteractiveProgramChunkIndex,
+                firstPreviewStructureChunkIndex,
+                firstResourcePrefetchChunkIndex,
+              },
+              serverMetrics: enrichedServerMetrics,
+              consumerAst: consumer.exportCanonicalAst(),
+              consumerManifest: consumer.exportProgramManifest(),
+              timeline,
+            });
+          } catch (err) {
+            failOnce(err, req, res);
           }
-
-          resolve({
-            sessionId: opts.sessionId,
-            messageId: opts.messageId,
-            chunkCount: opts.chunks.length,
-            envelopeCount,
-            transportBytes: {
-              sourceInputBytes,
-              corePatchJsonBytes,
-              sseFramingOverheadBytes,
-              httpBodyReceivedBytes,
-              serverTcpSocketBytesWritten: serverPreSummaryTcpBytesWritten,
-              clientTcpSocketBytesRead: clientTcpRead,
-              clientTcpSocketBytesWritten: clientTcpWritten,
-            },
-            earlyDeliveryProof: {
-              receivedInteractiveProgramBeforeStreamEnd,
-              firstInteractiveProgramChunkIndex,
-              firstPreviewStructureChunkIndex,
-              firstResourcePrefetchChunkIndex,
-            },
-            serverMetrics,
-            consumerAst: consumer.exportCanonicalAst(),
-            consumerManifest: consumer.exportProgramManifest(),
-            timeline,
-          });
         });
 
-        res.on('error', reject);
+        res.on('close', () => {
+          if (!settled && !responseEndedCleanly) {
+            failOnce(
+              new SseTransportDecodeError(
+                'SSE_CONNECTION_ABORTED',
+                'Underlying TCP/HTTP socket closed before HTTP/SSE response completed',
+              ),
+              req,
+              res,
+            );
+          }
+        });
+
+        res.on('error', (err) => failOnce(err, req, res));
       },
     );
 
-    req.on('error', reject);
+    req.on('error', (err) => failOnce(err, req));
 
     req.on('socket', (sock) => {
       sock.setNoDelay(true);
@@ -678,20 +937,26 @@ export async function runStreamingSseLoopbackClient(opts: {
               : null;
 
           await new Promise<void>((r, errCb) => {
+            if (settled) {
+              r();
+              return;
+            }
             req.write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength), (err) =>
               err ? errCb(err) : r(),
             );
           });
 
-          if (waitPatch) {
+          if (waitPatch && !settled) {
             await waitPatch;
           }
         }
         requestEnded = true;
-        req.end();
+        if (!settled) {
+          req.end();
+        }
       };
 
-      pumpChunks().catch(reject);
+      pumpChunks().catch((err) => failOnce(err, req));
     });
   });
 }

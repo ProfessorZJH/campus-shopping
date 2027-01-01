@@ -1,20 +1,20 @@
 /**
  * Non-Executing Platform-Agnostic Versioned JavaScript Program Generator (`iui-program/1.0`).
  *
- * Strictly satisfies Phase 02 Section 14 & Section 28:
- * - Compiles verified `JavaScriptBlock`, `JSXElement` props/events, and JSX `{expression}` (including
- *   embedded `.map(it => <Row .../>)` JSX) into self-contained, platform-agnostic ES2022 JavaScript
- *   program fragments + typed descriptors (`StateDeclarationDescriptor`, `DerivedDeclarationDescriptor`,
- *   `EventFunctionDescriptor`, `ComponentInstruction`, `ResourceDescriptor`, `ProgramDependency`,
- *   `SourceMapping`).
- * - Preserves full standard JS algorithm expressiveness (custom functions, loops, conditionals,
- *   array/object transforms, proportional redistribution, Undo/Redo stacks, nonlinear solvers).
- * - Enforces `ensureStateSlot(stateId, initThunk, { initOnce: true })` so subsequent streaming deltas
- *   NEVER re-initialize or overwrite user-modified state (`userDirtyEpoch > 0`).
- * - Wraps pure derived/render/prop evaluations in `__rt.withReadOnlyBarrier(context, thunk)` and event
- *   callbacks in `__rt.createEventTransaction(deliveryMode, handler)`.
- * - Verifies EVERY generated JS fragment using standard `acorn.parse(code, { ecmaVersion: 2022 })`
- *   (WITHOUT JSX plugin and WITHOUT executing any code!).
+ * Strictly satisfies Phase 02 Section 14, Section 28 & R1 Remediation (`P02-03`, `P02-04`, Section 9):
+ * - Full AST-based recursive JSX lowering across entire `JavaScriptBlock` (`FunctionDeclaration`,
+ *   `ArrowFunctionExpression`, `FunctionExpression`, `JSXFragment`, nested JSX, ternaries/logical
+ *   short-circuit, `.map()` callbacks, `ReturnStatement`, local variable initializers, JSX child &
+ *   attribute expressions, closures, event callbacks, hierarchical `key`/`parentScopePath`, and
+ *   cross-block symbol dependencies) into pure standard ES2022 JavaScript (`createElement` / `createFragment`).
+ * - Scope-aware deterministic compiler internal symbol hygiene (`__rt`, `__docScope`, `__scope`,
+ *   `__blockScope`, `__iui_scope_logic`, `__iui_unit` -> `${base}$iui0`, ...) via ESTree identifier
+ *   scanning without string `replaceAll`, preserving string literals, comments, object property keys,
+ *   local variables, and parameter shadowing while keeping the runtime bridge strictly isolated.
+ * - Structured codegen error isolation (`CodegenIsolationFailure`): rolls back staged descriptors on
+ *   any lowering or ES2022 syntax verification failure, never emits empty/corrupted fragments, never
+ *   crashes the session on localized program failures, and rethrows genuine infrastructure errors.
+ * - Zero server-side execution of model-authored JavaScript (`eval`, `Function`, `vm` strictly absent).
  */
 
 import * as acorn from 'acorn';
@@ -35,17 +35,21 @@ import {
 } from '../semantics/incrementalAnalyzer.js';
 import type { EstreeLikeNode } from '../semantics/propTypeChecker.js';
 import type {
+  ErrorNode,
   EvaluationContext,
   JavaScriptBlockNode,
   JSXElementNode,
   JSXFragmentNode,
   MarkdownNode,
+  RecoveryAction,
   SourceSpan,
   TextNode,
-  ErrorNode,
 } from '../types/ast.js';
 import {
   PROGRAM_MANIFEST_VERSION,
+  type CodegenIsolationFailure,
+  type CompilationFailureCategory,
+  type CompilationStage,
   type ComponentEventRef,
   type ComponentInstruction,
   type ComponentPropBinding,
@@ -60,6 +64,7 @@ import {
   type SourceMapping,
   type StateDeclarationDescriptor,
 } from '../types/program.js';
+import type { CompilerSessionOptions } from '../types/session.js';
 
 export function verifyPureEs2022Syntax(jsCode: string): boolean {
   acorn.parse(jsCode, {
@@ -91,50 +96,233 @@ function estreeTagName(nameNode: EstreeLikeNode): string {
   return 'Unknown';
 }
 
+export interface HygienicCompilerSymbols {
+  readonly rtSym: string;
+  readonly docScopeSym: string;
+  readonly scopeSym: string;
+  readonly blockScopeSym: string;
+  readonly scopeLogicFnSym: string;
+  readonly unitFnSym: string;
+}
+
 /**
- * Lowers an ESTree expression (potentially containing nested JSXElement / JSXFragment nodes)
- * into pure standard ES2022 JavaScript (`__rt.createElement` / `__rt.createFragment`).
+ * Walks an ESTree subtree and collects every `Identifier` and `JSXIdentifier` name
+ * (declarations, parameters, references, property identifiers, local bindings) so internal
+ * compiler bindings never collide with or get shadowed by any model identifier.
  */
-function lowerEstreeExpressionToEs2022(
+export function collectUsedIdentifiersFromEstree(
+  root: unknown,
+  out: Set<string> = new Set<string>(),
+): Set<string> {
+  const visit = (cur: unknown): void => {
+    if (!cur || typeof cur !== 'object') return;
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i += 1) visit(cur[i]);
+      return;
+    }
+    const rec = cur as Record<string, unknown>;
+    const t = rec.type;
+    if (typeof t === 'string') {
+      if ((t === 'Identifier' || t === 'JSXIdentifier') && typeof rec.name === 'string') {
+        out.add(rec.name);
+      }
+      for (const [k, v] of Object.entries(rec)) {
+        if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+        if (v && typeof v === 'object') visit(v);
+      }
+    }
+  };
+  visit(root);
+  return out;
+}
+
+function allocateSingleHygienicSymbol(
+  base: string,
+  used: ReadonlySet<string>,
+  allocated: Set<string>,
+): string {
+  if (!used.has(base) && !allocated.has(base)) {
+    allocated.add(base);
+    return base;
+  }
+  let idx = 0;
+  while (true) {
+    const candidate = `${base}$iui${idx}`;
+    if (!used.has(candidate) && !allocated.has(candidate)) {
+      allocated.add(candidate);
+      return candidate;
+    }
+    idx += 1;
+  }
+}
+
+export function allocateHygienicCompilerSymbols(
+  usedIdentifiers: ReadonlySet<string>,
+): HygienicCompilerSymbols {
+  const allocated = new Set<string>();
+  return {
+    rtSym: allocateSingleHygienicSymbol('__rt', usedIdentifiers, allocated),
+    docScopeSym: allocateSingleHygienicSymbol('__docScope', usedIdentifiers, allocated),
+    scopeSym: allocateSingleHygienicSymbol('__scope', usedIdentifiers, allocated),
+    blockScopeSym: allocateSingleHygienicSymbol('__blockScope', usedIdentifiers, allocated),
+    scopeLogicFnSym: allocateSingleHygienicSymbol('__iui_scope_logic', usedIdentifiers, allocated),
+    unitFnSym: allocateSingleHygienicSymbol('__iui_unit', usedIdentifiers, allocated),
+  };
+}
+
+/**
+ * Collects unbound/top-level referenced identifier names inside an ESTree node for dependency tracking
+ * (excluding non-computed MemberExpression `.property` and non-computed ObjectExpression `Property.key`).
+ */
+function collectReferencedSymbolCandidates(root: EstreeLikeNode, out: Set<string>): void {
+  const visit = (cur: unknown): void => {
+    if (!cur || typeof cur !== 'object') return;
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i += 1) visit(cur[i]);
+      return;
+    }
+    const en = cur as EstreeLikeNode;
+    if (typeof en.type !== 'string') return;
+    if (en.type === 'Identifier' && typeof en.name === 'string') {
+      out.add(en.name);
+      return;
+    }
+    if (en.type === 'MemberExpression') {
+      visit(en.object);
+      if (Boolean(en.computed)) visit(en.property);
+      return;
+    }
+    if (en.type === 'Property') {
+      if (Boolean(en.computed)) visit(en.key);
+      visit(en.value);
+      return;
+    }
+    for (const [k, v] of Object.entries(en)) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+      if (v && typeof v === 'object') visit(v);
+    }
+  };
+  visit(root);
+}
+
+interface EmbeddedEventCapture {
+  readonly elementScopePath: string;
+  readonly componentType: string;
+  readonly eventName: string;
+  readonly handlerKind: 'arrow_function' | 'function_reference';
+  readonly referencedFunctionName: string | null;
+  readonly deliveryMode: EventDeliveryMode;
+  readonly payloadType: string;
+}
+
+interface JsxLoweringContext {
+  readonly rtSym: string;
+  readonly registry: LoadedComponentRegistry;
+  readonly parentScopePath: string;
+  readonly onEmbeddedEvent?: (ev: EmbeddedEventCapture) => void;
+}
+
+/**
+ * Recursively lowers ANY ESTree node (`Statement`, `Declaration`, `Expression`, `JSXElement`,
+ * `JSXFragment`) into pure standard ES2022 JavaScript (`${rtSym}.createElement` / `${rtSym}.createFragment`),
+ * preserving lexical scopes, parameter bindings, closures, short-circuit evaluation, keys, and event transactions.
+ */
+function lowerEstreeNodeToEs2022(
   node: EstreeLikeNode,
   rawSlice: string,
   offsetDelta: number,
-  registry: LoadedComponentRegistry,
-  parentScopePath: string,
+  ctx: JsxLoweringContext,
+  ordinalInParent = 0,
 ): string {
   if (node.type === 'JSXElement') {
     const opening = node.openingElement as EstreeLikeNode;
     const compName = estreeTagName(opening.name as EstreeLikeNode);
-    const contract = registry.byName.get(compName) ?? null;
+    const contract = ctx.registry.byName.get(compName) ?? null;
+    const rawAttrs = ((opening.attributes as EstreeLikeNode[]) ?? []).filter(
+      (a) => a.type === 'JSXAttribute',
+    );
+
+    // 1. Pre-resolve local key segment so nested JSX children/props get a deterministic hierarchical parentScopePath
+    let localKeySegment = String(ordinalInParent);
+    for (const attr of rawAttrs) {
+      const pName = String((attr.name as EstreeLikeNode).name);
+      if (pName !== 'key') continue;
+      const val = attr.value as EstreeLikeNode | null | undefined;
+      if (val && val.type === 'Literal') {
+        localKeySegment = String(val.value);
+      } else if (val && val.type === 'JSXExpressionContainer') {
+        const inner = val.expression as EstreeLikeNode;
+        if (inner.type !== 'JSXEmptyExpression') {
+          localKeySegment = `expr:${rawSlice.slice(inner.start + offsetDelta, inner.end + offsetDelta).trim()}`;
+        }
+      }
+    }
+    const elementScopePath = `${ctx.parentScopePath}/${compName}:${localKeySegment}`;
+
+    // 2. Lower attributes, keys, and event handlers (including JSX expressions inside attributes!)
     let keyExpr = 'null';
     const propEntries: string[] = [];
     const eventEntries: string[] = [];
 
-    for (const attr of (opening.attributes as EstreeLikeNode[]) ?? []) {
-      if (attr.type !== 'JSXAttribute') continue;
+    for (const attr of rawAttrs) {
       const pName = String((attr.name as EstreeLikeNode).name);
       const val = attr.value as EstreeLikeNode | null | undefined;
+      const attrCtx: JsxLoweringContext = {
+        ...ctx,
+        parentScopePath: `${elementScopePath}:attr:${pName}`,
+      };
       let valCode = 'true';
+      let innerExpr: EstreeLikeNode | null = null;
+
       if (val) {
         if (val.type === 'Literal') {
           valCode = JSON.stringify(val.value);
+        } else if (val.type === 'JSXElement' || val.type === 'JSXFragment') {
+          innerExpr = val;
+          valCode = `(${lowerEstreeNodeToEs2022(val, rawSlice, offsetDelta, attrCtx, 0)})`;
         } else if (val.type === 'JSXExpressionContainer') {
           const inner = val.expression as EstreeLikeNode;
-          valCode = `(${lowerEstreeExpressionToEs2022(inner, rawSlice, offsetDelta, registry, `${parentScopePath}/${compName}`)})`;
+          if (inner.type === 'JSXEmptyExpression') {
+            valCode = 'undefined';
+          } else {
+            innerExpr = inner;
+            valCode = `(${lowerEstreeNodeToEs2022(inner, rawSlice, offsetDelta, attrCtx, 0)})`;
+          }
         }
       }
+
       if (pName === 'key') {
         keyExpr = valCode;
       } else if (/^on[A-Z]/.test(pName)) {
-        const mode: EventDeliveryMode =
-          contract?.eventsByName.get(pName)?.deliveryMode ?? 'discrete_barrier';
-        eventEntries.push(`${JSON.stringify(pName)}: __rt.createEventTransaction(${JSON.stringify(mode)}, ${valCode})`);
+        const evDef = contract?.eventsByName.get(pName);
+        const mode: EventDeliveryMode = evDef?.deliveryMode ?? 'discrete_barrier';
+        eventEntries.push(
+          `${JSON.stringify(pName)}: ${ctx.rtSym}.createEventTransaction(${JSON.stringify(mode)}, ${valCode})`,
+        );
+        if (ctx.onEmbeddedEvent && innerExpr) {
+          const isRef = innerExpr.type === 'Identifier';
+          ctx.onEmbeddedEvent({
+            elementScopePath,
+            componentType: compName,
+            eventName: pName,
+            handlerKind: isRef ? 'function_reference' : 'arrow_function',
+            referencedFunctionName: isRef ? String(innerExpr.name) : null,
+            deliveryMode: mode,
+            payloadType: evDef?.payloadType ?? 'unknown',
+          });
+        }
       } else {
         propEntries.push(`${JSON.stringify(pName)}: ${valCode}`);
       }
     }
 
+    // 3. Lower children recursively
+    const childCtx: JsxLoweringContext = {
+      ...ctx,
+      parentScopePath: elementScopePath,
+    };
     const childExprs: string[] = [];
+    let childOrdinal = 0;
     for (const ch of (node.children as EstreeLikeNode[]) ?? []) {
       if (ch.type === 'JSXText') {
         const txt = String(ch.value ?? '');
@@ -145,21 +333,27 @@ function lowerEstreeExpressionToEs2022(
         const inner = ch.expression as EstreeLikeNode;
         if (inner.type !== 'JSXEmptyExpression') {
           childExprs.push(
-            `(${lowerEstreeExpressionToEs2022(inner, rawSlice, offsetDelta, registry, `${parentScopePath}/${compName}`)})`,
+            `(${lowerEstreeNodeToEs2022(inner, rawSlice, offsetDelta, childCtx, childOrdinal++)})`,
           );
         }
       } else if (ch.type === 'JSXElement' || ch.type === 'JSXFragment') {
         childExprs.push(
-          lowerEstreeExpressionToEs2022(ch, rawSlice, offsetDelta, registry, `${parentScopePath}/${compName}`),
+          lowerEstreeNodeToEs2022(ch, rawSlice, offsetDelta, childCtx, childOrdinal++),
         );
       }
     }
 
-    return `__rt.createElement(${JSON.stringify(compName)}, { parentScopePath: ${JSON.stringify(parentScopePath)}, key: ${keyExpr}, props: { ${propEntries.join(', ')} }, events: { ${eventEntries.join(', ')} } }, [${childExprs.join(', ')}])`;
+    return `${ctx.rtSym}.createElement(${JSON.stringify(compName)}, { parentScopePath: ${JSON.stringify(ctx.parentScopePath)}, key: ${keyExpr}, props: { ${propEntries.join(', ')} }, events: { ${eventEntries.join(', ')} } }, [${childExprs.join(', ')}])`;
   }
 
   if (node.type === 'JSXFragment') {
+    const fragScopePath = `${ctx.parentScopePath}/Fragment:${ordinalInParent}`;
+    const childCtx: JsxLoweringContext = {
+      ...ctx,
+      parentScopePath: fragScopePath,
+    };
     const childExprs: string[] = [];
+    let childOrdinal = 0;
     for (const ch of (node.children as EstreeLikeNode[]) ?? []) {
       if (ch.type === 'JSXText') {
         const txt = String(ch.value ?? '');
@@ -170,36 +364,69 @@ function lowerEstreeExpressionToEs2022(
         const inner = ch.expression as EstreeLikeNode;
         if (inner.type !== 'JSXEmptyExpression') {
           childExprs.push(
-            `(${lowerEstreeExpressionToEs2022(inner, rawSlice, offsetDelta, registry, parentScopePath)})`,
+            `(${lowerEstreeNodeToEs2022(inner, rawSlice, offsetDelta, childCtx, childOrdinal++)})`,
           );
         }
       } else if (ch.type === 'JSXElement' || ch.type === 'JSXFragment') {
-        childExprs.push(lowerEstreeExpressionToEs2022(ch, rawSlice, offsetDelta, registry, parentScopePath));
+        childExprs.push(
+          lowerEstreeNodeToEs2022(ch, rawSlice, offsetDelta, childCtx, childOrdinal++),
+        );
       }
     }
-    return `__rt.createFragment([${childExprs.join(', ')}])`;
+    return `${ctx.rtSym}.createFragment([${childExprs.join(', ')}])`;
   }
 
-  // Find direct or nested JSX subtrees and splice them cleanly
+  // Non-JSX Statement / Declaration / Expression: locate outermost JSX subtrees and splice them cleanly
   const replacements: Array<{ start: number; end: number; code: string }> = [];
-  const collectJsx = (cur: unknown): void => {
+  let jsxOrdinal = 0;
+
+  const collectJsx = (cur: unknown, scopePath: string): void => {
     if (!cur || typeof cur !== 'object') return;
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i += 1) collectJsx(cur[i], scopePath);
+      return;
+    }
     const en = cur as EstreeLikeNode;
+    if (typeof en.type !== 'string') return;
     if (en !== node && (en.type === 'JSXElement' || en.type === 'JSXFragment')) {
       replacements.push({
         start: en.start + offsetDelta,
         end: en.end + offsetDelta,
-        code: lowerEstreeExpressionToEs2022(en, rawSlice, offsetDelta, registry, parentScopePath),
+        code: lowerEstreeNodeToEs2022(
+          en,
+          rawSlice,
+          offsetDelta,
+          { ...ctx, parentScopePath: scopePath },
+          jsxOrdinal++,
+        ),
       });
       return;
     }
+
+    let nextScopePath = scopePath;
+    if (en !== node) {
+      if (
+        (en.type === 'FunctionDeclaration' || en.type === 'FunctionExpression') &&
+        en.id &&
+        typeof (en.id as EstreeLikeNode).name === 'string'
+      ) {
+        nextScopePath = `${scopePath}/fn:${String((en.id as EstreeLikeNode).name)}`;
+      } else if (
+        en.type === 'VariableDeclarator' &&
+        en.id &&
+        (en.id as EstreeLikeNode).type === 'Identifier'
+      ) {
+        nextScopePath = `${scopePath}/var:${String((en.id as EstreeLikeNode).name)}`;
+      }
+    }
+
     for (const [k, v] of Object.entries(en)) {
       if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
-      if (Array.isArray(v)) v.forEach(collectJsx);
-      else if (v && typeof (v as { type?: unknown }).type === 'string') collectJsx(v);
+      if (v && typeof v === 'object') collectJsx(v, nextScopePath);
     }
   };
-  collectJsx(node);
+
+  collectJsx(node, ctx.parentScopePath);
 
   const baseStart = node.start + offsetDelta;
   const baseEnd = node.end + offsetDelta;
@@ -217,6 +444,62 @@ function lowerEstreeExpressionToEs2022(
   return out;
 }
 
+function isUnrecoverableInfrastructureError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const rec = err as { failureCategory?: unknown; name?: unknown; message?: unknown };
+  if (rec.failureCategory === 'UNRECOVERABLE_INFRASTRUCTURE_ERROR') return true;
+  if (
+    err instanceof RangeError &&
+    typeof rec.message === 'string' &&
+    /Maximum call stack|out of memory|allocation failed/i.test(rec.message)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function buildCodegenFailureRecord(opts: {
+  err: unknown;
+  stage: CompilationStage;
+  fragmentId: string;
+  targetNodeId: string;
+  affectedBlock: string | null;
+  sourceSpan: SourceSpan;
+  recoveryAction: RecoveryAction;
+}): CodegenIsolationFailure {
+  if (isUnrecoverableInfrastructureError(opts.err)) {
+    throw opts.err;
+  }
+  const e = opts.err as { name?: string; message?: string; stack?: string };
+  const errName = e?.name ?? 'Error';
+  const errMsg = e?.message ?? String(opts.err);
+  const stackLine =
+    typeof e?.stack === 'string'
+      ? e.stack
+          .split('\n')
+          .slice(1, 3)
+          .map((l) => l.trim())
+          .join(' <- ')
+      : '';
+  const category: CompilationFailureCategory =
+    opts.stage === 'ES2022_CODEGEN_VERIFY'
+      ? 'GENERATED_CODE_VERIFICATION_ERROR'
+      : 'COMPILER_INTERNAL_DEFECT';
+
+  return {
+    failureCategory: category,
+    diagnosticCode: 'IUI-E401',
+    sourceSpan: opts.sourceSpan,
+    affectedBlock: opts.affectedBlock,
+    fragmentId: opts.fragmentId,
+    targetNodeId: opts.targetNodeId,
+    compilationStage: opts.stage,
+    recoveryAction: opts.recoveryAction,
+    message: `[${category}@${opts.stage}] Failed to emit verified ES2022 fragment "${opts.fragmentId}": ${errName}: ${errMsg}`,
+    observableInternalReason: stackLine ? `${errName}: ${errMsg} (${stackLine})` : `${errName}: ${errMsg}`,
+  };
+}
+
 export interface GeneratedBlockProgramDelta {
   readonly fragments: readonly ProgramFragment[];
   readonly stateDeclarations: readonly StateDeclarationDescriptor[];
@@ -228,6 +511,7 @@ export interface GeneratedBlockProgramDelta {
   readonly runtimeValidations: readonly RuntimePropValidationRequirement[];
   readonly sourceMappings: readonly SourceMapping[];
   readonly codegenBytes: number;
+  readonly codegenFailures: readonly CodegenIsolationFailure[];
 }
 
 export class IncrementalProgramGenerator {
@@ -236,6 +520,7 @@ export class IncrementalProgramGenerator {
   private readonly conversationId: string;
   private readonly tenantId: string | null;
   private readonly registry: LoadedComponentRegistry;
+  private readonly debugCodegenCorruptHook?: CompilerSessionOptions['debugCodegenCorruptHook'];
 
   private readonly fragments = new Map<string, ProgramFragment>();
   private readonly stateDecls = new Map<string, StateDeclarationDescriptor>();
@@ -257,12 +542,14 @@ export class IncrementalProgramGenerator {
     conversationId: string;
     tenantId: string | null;
     registry: LoadedComponentRegistry;
+    debugCodegenCorruptHook?: CompilerSessionOptions['debugCodegenCorruptHook'];
   }) {
     this.sessionId = opts.sessionId;
     this.messageId = opts.messageId;
     this.conversationId = opts.conversationId;
     this.tenantId = opts.tenantId;
     this.registry = opts.registry;
+    this.debugCodegenCorruptHook = opts.debugCodegenCorruptHook;
   }
 
   private buildInstanceIdentity(instanceId: string): StateIdentity {
@@ -299,7 +586,8 @@ export class IncrementalProgramGenerator {
 
   /**
    * Compiles an ELIGIBLE closed `JavaScriptBlock` ONCE into a `scope_logic` ProgramFragment
-   * and emits State, Derived, and Resource descriptors. Never re-emits on future pushes!
+   * and emits State, Derived, Event (for embedded JSX), and Resource descriptors.
+   * Atomically isolates and rolls back if JSX lowering or ES2022 syntax verification fails.
    */
   compileEligibleJsBlock(
     jsNode: JavaScriptBlockNode,
@@ -316,142 +604,6 @@ export class IncrementalProgramGenerator {
       return this.emptyDelta();
     }
 
-    const newStates: StateDeclarationDescriptor[] = [];
-    const newDerived: DerivedDeclarationDescriptor[] = [];
-    const newResources: ResourceDescriptor[] = [];
-    const newDeps: ProgramDependency[] = [];
-    const newMappings: SourceMapping[] = [];
-
-    const stateByName = new Map(jsNode.stateDeclarations.map((s) => [s.name, s]));
-    const derivedByName = new Map(jsNode.derivedDeclarations.map((d) => [d.name, d]));
-    const resourceByName = new Map(jsNode.resourceReferences.map((r) => [r.name, r]));
-
-    // Splice state(), derived(), and resource() call expressions into platform-agnostic __rt.* slots
-    const splices: Array<{ start: number; end: number; code: string }> = [];
-    for (const stmt of (estree.body as EstreeLikeNode[]) ?? []) {
-      if (stmt.type !== 'VariableDeclaration') continue;
-      for (const decl of (stmt.declarations as EstreeLikeNode[]) ?? []) {
-        const dId = decl.id as EstreeLikeNode;
-        const init = decl.init as EstreeLikeNode | null | undefined;
-        if (dId.type !== 'Identifier' || !init || init.type !== 'CallExpression') continue;
-        const callee = init.callee as EstreeLikeNode;
-        if (callee.type !== 'Identifier') continue;
-        const cname = String(callee.name);
-        const varName = String(dId.name);
-
-        if (cname === 'state' && stateByName.has(varName)) {
-          const sNode = stateByName.get(varName)!;
-          const sId = sNode.identity.stateDeclarationId!;
-          const arg0 = ((init.arguments as EstreeLikeNode[]) ?? [])[0];
-          const initCode = arg0
-            ? lowerEstreeExpressionToEs2022(arg0, jsNode.rawCode, 0, this.registry, scopeId)
-            : 'undefined';
-          splices.push({
-            start: init.start,
-            end: init.end,
-            code: `__rt.ensureStateSlot(${JSON.stringify(sId)}, () => (${initCode}), { initOnce: true })`,
-          });
-
-          const symInfo = (blockScope ? blockScope.symbols : analyzer.documentSymbols).get(varName);
-          const sDesc: StateDeclarationDescriptor = {
-            stateDeclarationId: sId,
-            name: varName,
-            scopeId,
-            blockId,
-            stateIdentity: this.buildInstanceIdentity(blockId),
-            initializerKind: sNode.initializerKind,
-            initializerCode: initCode,
-            staticInitType: symInfo?.initStaticType?.kind ?? 'unknown',
-            serializable: sNode.serializable,
-            initPolicy: 'INIT_ONCE_PRESERVE_USER_STATE',
-            fragmentId,
-            sourceSpan: sNode.sourceSpan,
-          };
-          this.stateDecls.set(sId, sDesc);
-          newStates.push(sDesc);
-          newMappings.push({ targetId: sId, targetKind: 'state', sourceSpan: sNode.sourceSpan });
-        } else if (cname === 'derived' && derivedByName.has(varName)) {
-          const dNode = derivedByName.get(varName)!;
-          const dId = dNode.identity.stateDeclarationId!;
-          const fnArg = ((init.arguments as EstreeLikeNode[]) ?? [])[0];
-          const fnCode = fnArg
-            ? lowerEstreeExpressionToEs2022(fnArg, jsNode.rawCode, 0, this.registry, scopeId)
-            : '() => undefined';
-          const resolvedDepIds: string[] = [];
-          for (const depSym of dNode.dependencies) {
-            const depTarget = this.resolveDependencyId(depSym, blockScope, analyzer);
-            const depId = depTarget?.targetId ?? buildStateDeclarationId(scopeId, depSym);
-            resolvedDepIds.push(depId);
-            const edge: ProgramDependency = {
-              fromId: dId,
-              toId: depId,
-              kind: depTarget?.kind ?? 'reads_state',
-            };
-            this.dependencies.push(edge);
-            newDeps.push(edge);
-          }
-          splices.push({
-            start: init.start,
-            end: init.end,
-            code: `__rt.defineDerivedSlot(${JSON.stringify(dId)}, ${JSON.stringify(resolvedDepIds)}, () => __rt.withReadOnlyBarrier("PURE_DERIVED", ${fnCode}))`,
-          });
-
-          const dDesc: DerivedDeclarationDescriptor = {
-            derivedDeclarationId: dId,
-            name: varName,
-            scopeId,
-            blockId,
-            expressionCode: fnCode,
-            dependencies: resolvedDepIds,
-            pure: dNode.pure,
-            requiresReadOnlyBarrier: true,
-            fragmentId,
-            sourceSpan: dNode.sourceSpan,
-          };
-          this.derivedDecls.set(dId, dDesc);
-          newDerived.push(dDesc);
-          newMappings.push({ targetId: dId, targetKind: 'derived', sourceSpan: dNode.sourceSpan });
-        } else if (cname === 'resource' && resourceByName.has(varName)) {
-          const rNode = resourceByName.get(varName)!;
-          const rId = rNode.identity.stateDeclarationId!;
-          const normParams = normalizeJsonObject(rNode.params);
-          splices.push({
-            start: init.start,
-            end: init.end,
-            code: `__rt.bindResourceSlot(${JSON.stringify(rId)}, ${JSON.stringify(rNode.resourceKind)}, ${JSON.stringify(normParams)})`,
-          });
-
-          this.resourceRevisionCounter += 1;
-          const rDesc: ResourceDescriptor = {
-            resourceId: rId,
-            declarationId: rId,
-            nodeId: rNode.identity.nodeId,
-            messageId: this.messageId,
-            blockId,
-            scopeId,
-            name: varName,
-            kind: rNode.resourceKind,
-            normalizedParameters: normParams,
-            authoritative: rNode.authoritative,
-            readOnly: true,
-            targetComponentNodeIds: [],
-            readyForPrefetch: true,
-            revision: this.resourceRevisionCounter,
-            sourceSpan: rNode.sourceSpan,
-          };
-          this.resources.set(rId, rDesc);
-          newResources.push(rDesc);
-          newMappings.push({ targetId: rId, targetKind: 'resource', sourceSpan: rNode.sourceSpan });
-        }
-      }
-    }
-
-    splices.sort((a, b) => b.start - a.start);
-    let transformedBody = jsNode.rawCode;
-    for (const sp of splices) {
-      transformedBody = `${transformedBody.slice(0, sp.start)}${sp.code}${transformedBody.slice(sp.end)}`;
-    }
-
     const declaredSet = new Set(jsNode.declarations);
     const importedDocSyms =
       scopeId === 'doc'
@@ -466,28 +618,306 @@ export class IncrementalProgramGenerator {
           )
         : [];
 
-    const docImportLine =
-      importedDocSyms.length > 0 ? `  const { ${importedDocSyms.join(', ')} } = __docScope.symbols;\n` : '';
-    const blockImportLine =
-      priorBlockSyms.length > 0 ? `  const { ${priorBlockSyms.join(', ')} } = __scope.symbols;\n` : '';
-    const exportLine =
-      jsNode.declarations.length > 0
-        ? `\n  __scope.exportSymbols({ ${Array.from(declaredSet).join(', ')} });`
-        : '';
+    // 1. Scope-aware deterministic internal symbol hygiene (P02-04)
+    const usedIds = collectUsedIdentifiersFromEstree(estree);
+    for (const d of declaredSet) usedIds.add(d);
+    for (const d of importedDocSyms) usedIds.add(d);
+    for (const d of priorBlockSyms) usedIds.add(d);
+    const syms = allocateHygienicCompilerSymbols(usedIds);
 
-    const fullCode = [
-      `(function __iui_scope_logic(__rt, __docScope, __scope) {`,
-      `  "use strict";`,
-      `  const { batch, catalog } = __rt;`,
-      docImportLine + blockImportLine + `  ${transformedBody}${exportLine}`,
-      `})`,
-    ].join('\n');
+    const newStates: StateDeclarationDescriptor[] = [];
+    const newDerived: DerivedDeclarationDescriptor[] = [];
+    const newResources: ResourceDescriptor[] = [];
+    const newEvents: EventFunctionDescriptor[] = [];
+    const newDeps: ProgramDependency[] = [];
+    const seenDepEdges = new Set<string>();
+    const newMappings: SourceMapping[] = [];
+    const embeddedEvents: EmbeddedEventCapture[] = [];
+    let stagedResourceRev = this.resourceRevisionCounter;
 
-    const syntaxOk = verifyPureEs2022Syntax(fullCode);
-    const requiredFragments = [
-      ...analyzer.docLogicFragmentIds,
-      ...(blockScope ? blockScope.logicFragmentIds : []),
-    ];
+    const addUniqueDep = (fromId: string, toId: string, kind: ProgramDependency['kind']): void => {
+      const key = `${fromId}::${toId}::${kind}`;
+      if (seenDepEdges.has(key)) return;
+      seenDepEdges.add(key);
+      newDeps.push({ fromId, toId, kind });
+    };
+
+    const stateByName = new Map(jsNode.stateDeclarations.map((s) => [s.name, s]));
+    const derivedByName = new Map(jsNode.derivedDeclarations.map((d) => [d.name, d]));
+    const resourceByName = new Map(jsNode.resourceReferences.map((r) => [r.name, r]));
+
+    const baseLowerCtx: JsxLoweringContext = {
+      rtSym: syms.rtSym,
+      registry: this.registry,
+      parentScopePath: jsNode.identity.nodeId,
+      onEmbeddedEvent: (ev) => embeddedEvents.push(ev),
+    };
+
+    let fullCode = '';
+    let currentStage: CompilationStage = 'JSX_LOWERING';
+
+    try {
+      // 2. Unified recursive lowering across ALL top-level statements (state/derived/resource + arbitrary nested JSX)
+      const splices: Array<{ start: number; end: number; code: string }> = [];
+      const stmts = (estree.body as EstreeLikeNode[]) ?? [];
+
+      for (let sIdx = 0; sIdx < stmts.length; sIdx += 1) {
+        const stmt = stmts[sIdx];
+        if (stmt.type === 'VariableDeclaration') {
+          for (const decl of (stmt.declarations as EstreeLikeNode[]) ?? []) {
+            const dId = decl.id as EstreeLikeNode;
+            const init = decl.init as EstreeLikeNode | null | undefined;
+            const callee =
+              init && init.type === 'CallExpression' ? (init.callee as EstreeLikeNode) : null;
+            const cname = callee && callee.type === 'Identifier' ? String(callee.name) : null;
+            const varName = dId.type === 'Identifier' ? String(dId.name) : null;
+
+            if (varName && init && cname === 'state' && stateByName.has(varName)) {
+              const sNode = stateByName.get(varName)!;
+              const sId = sNode.identity.stateDeclarationId!;
+              const arg0 = ((init.arguments as EstreeLikeNode[]) ?? [])[0];
+              const initCode = arg0
+                ? lowerEstreeNodeToEs2022(arg0, jsNode.rawCode, 0, {
+                    ...baseLowerCtx,
+                    parentScopePath: `${jsNode.identity.nodeId}/state:${varName}`,
+                  })
+                : 'undefined';
+              splices.push({
+                start: init.start,
+                end: init.end,
+                code: `${syms.rtSym}.ensureStateSlot(${JSON.stringify(sId)}, () => (${initCode}), { initOnce: true })`,
+              });
+
+              const symInfo = (blockScope ? blockScope.symbols : analyzer.documentSymbols).get(varName);
+              const sDesc: StateDeclarationDescriptor = {
+                stateDeclarationId: sId,
+                name: varName,
+                scopeId,
+                blockId,
+                stateIdentity: this.buildInstanceIdentity(blockId),
+                initializerKind: sNode.initializerKind,
+                initializerCode: initCode,
+                staticInitType: symInfo?.initStaticType?.kind ?? 'unknown',
+                serializable: sNode.serializable,
+                initPolicy: 'INIT_ONCE_PRESERVE_USER_STATE',
+                fragmentId,
+                sourceSpan: sNode.sourceSpan,
+              };
+              newStates.push(sDesc);
+              newMappings.push({ targetId: sId, targetKind: 'state', sourceSpan: sNode.sourceSpan });
+              continue;
+            }
+
+            if (varName && init && cname === 'derived' && derivedByName.has(varName)) {
+              const dNode = derivedByName.get(varName)!;
+              const dId = dNode.identity.stateDeclarationId!;
+              const fnArg = ((init.arguments as EstreeLikeNode[]) ?? [])[0];
+              const fnCode = fnArg
+                ? lowerEstreeNodeToEs2022(fnArg, jsNode.rawCode, 0, {
+                    ...baseLowerCtx,
+                    parentScopePath: `${jsNode.identity.nodeId}/derived:${varName}`,
+                  })
+                : '() => undefined';
+              const resolvedDepIds: string[] = [];
+              for (const depSym of dNode.dependencies) {
+                const depTarget = this.resolveDependencyId(depSym, blockScope, analyzer);
+                const depId = depTarget?.targetId ?? buildStateDeclarationId(scopeId, depSym);
+                resolvedDepIds.push(depId);
+                addUniqueDep(dId, depId, depTarget?.kind ?? 'reads_state');
+              }
+              splices.push({
+                start: init.start,
+                end: init.end,
+                code: `${syms.rtSym}.defineDerivedSlot(${JSON.stringify(dId)}, ${JSON.stringify(resolvedDepIds)}, () => ${syms.rtSym}.withReadOnlyBarrier("PURE_DERIVED", ${fnCode}))`,
+              });
+
+              const dDesc: DerivedDeclarationDescriptor = {
+                derivedDeclarationId: dId,
+                name: varName,
+                scopeId,
+                blockId,
+                expressionCode: fnCode,
+                dependencies: resolvedDepIds,
+                pure: dNode.pure,
+                requiresReadOnlyBarrier: true,
+                fragmentId,
+                sourceSpan: dNode.sourceSpan,
+              };
+              newDerived.push(dDesc);
+              newMappings.push({ targetId: dId, targetKind: 'derived', sourceSpan: dNode.sourceSpan });
+              continue;
+            }
+
+            if (varName && init && cname === 'resource' && resourceByName.has(varName)) {
+              const rNode = resourceByName.get(varName)!;
+              const rId = rNode.identity.stateDeclarationId!;
+              const normParams = normalizeJsonObject(rNode.params);
+              splices.push({
+                start: init.start,
+                end: init.end,
+                code: `${syms.rtSym}.bindResourceSlot(${JSON.stringify(rId)}, ${JSON.stringify(rNode.resourceKind)}, ${JSON.stringify(normParams)})`,
+              });
+
+              stagedResourceRev += 1;
+              const rDesc: ResourceDescriptor = {
+                resourceId: rId,
+                declarationId: rId,
+                nodeId: rNode.identity.nodeId,
+                messageId: this.messageId,
+                blockId,
+                scopeId,
+                name: varName,
+                kind: rNode.resourceKind,
+                normalizedParameters: normParams,
+                authoritative: rNode.authoritative,
+                readOnly: true,
+                targetComponentNodeIds: [],
+                readyForPrefetch: true,
+                revision: stagedResourceRev,
+                sourceSpan: rNode.sourceSpan,
+              };
+              newResources.push(rDesc);
+              newMappings.push({ targetId: rId, targetKind: 'resource', sourceSpan: rNode.sourceSpan });
+              continue;
+            }
+
+            // General VariableDeclarator (e.g. `const hdr = <Text>Hi</Text>` or `const draw = () => <Card/>`)
+            const loweredDecl = lowerEstreeNodeToEs2022(decl, jsNode.rawCode, 0, {
+              ...baseLowerCtx,
+              parentScopePath: varName
+                ? `${jsNode.identity.nodeId}/var:${varName}`
+                : `${jsNode.identity.nodeId}/decl:${sIdx}`,
+            });
+            if (loweredDecl !== jsNode.rawCode.slice(decl.start, decl.end)) {
+              splices.push({ start: decl.start, end: decl.end, code: loweredDecl });
+            }
+          }
+          continue;
+        }
+
+        // Any other Statement / FunctionDeclaration in `estree.body`
+        const stmtScopePath =
+          stmt.type === 'FunctionDeclaration' &&
+          stmt.id &&
+          typeof (stmt.id as EstreeLikeNode).name === 'string'
+            ? `${jsNode.identity.nodeId}/fn:${String((stmt.id as EstreeLikeNode).name)}`
+            : `${jsNode.identity.nodeId}/stmt:${sIdx}`;
+        const loweredStmt = lowerEstreeNodeToEs2022(stmt, jsNode.rawCode, 0, {
+          ...baseLowerCtx,
+          parentScopePath: stmtScopePath,
+        });
+        if (loweredStmt !== jsNode.rawCode.slice(stmt.start, stmt.end)) {
+          splices.push({ start: stmt.start, end: stmt.end, code: loweredStmt });
+        }
+      }
+
+      // Record cross-block & block-level symbol dependencies referenced anywhere in this JS block
+      const refCandidates = new Set<string>();
+      collectReferencedSymbolCandidates(estree, refCandidates);
+      for (const refName of refCandidates) {
+        if (SAFE_BUILTINS.has(refName) || declaredSet.has(refName)) continue;
+        const depTarget = this.resolveDependencyId(refName, blockScope, analyzer);
+        if (depTarget) {
+          addUniqueDep(fragmentId, depTarget.targetId, depTarget.kind);
+        }
+      }
+
+      splices.sort((a, b) => b.start - a.start);
+      let transformedBody = jsNode.rawCode;
+      for (const sp of splices) {
+        transformedBody = `${transformedBody.slice(0, sp.start)}${sp.code}${transformedBody.slice(sp.end)}`;
+      }
+
+      const importedDocSet = new Set(importedDocSyms);
+      const priorBlockSet = new Set(priorBlockSyms);
+      const rtDestructured = ['batch', 'catalog'].filter(
+        (h) => !declaredSet.has(h) && !importedDocSet.has(h) && !priorBlockSet.has(h),
+      );
+      const rtHelperLine =
+        rtDestructured.length > 0 ? `  const { ${rtDestructured.join(', ')} } = ${syms.rtSym};` : '';
+      const docImportLine =
+        importedDocSyms.length > 0
+          ? `  const { ${importedDocSyms.join(', ')} } = ${syms.docScopeSym}.symbols;\n`
+          : '';
+      const blockImportLine =
+        priorBlockSyms.length > 0
+          ? `  const { ${priorBlockSyms.join(', ')} } = ${syms.scopeSym}.symbols;\n`
+          : '';
+      const exportLine =
+        jsNode.declarations.length > 0
+          ? `\n  ${syms.scopeSym}.exportSymbols({ ${Array.from(declaredSet).join(', ')} });`
+          : '';
+
+      const lines = [`(function ${syms.scopeLogicFnSym}(${syms.rtSym}, ${syms.docScopeSym}, ${syms.scopeSym}) {`, `  "use strict";`];
+      if (rtHelperLine) lines.push(rtHelperLine);
+      lines.push(docImportLine + blockImportLine + `  ${transformedBody}${exportLine}`);
+      lines.push(`})`);
+      fullCode = lines.join('\n');
+
+      if (this.debugCodegenCorruptHook) {
+        fullCode = this.debugCodegenCorruptHook({
+          fragmentId,
+          kind: 'scope_logic',
+          scopeId,
+          generatedCode: fullCode,
+        });
+      }
+
+      currentStage = 'ES2022_CODEGEN_VERIFY';
+      verifyPureEs2022Syntax(fullCode);
+    } catch (err) {
+      const failure = buildCodegenFailureRecord({
+        err,
+        stage: currentStage,
+        fragmentId,
+        targetNodeId: jsNode.identity.nodeId,
+        affectedBlock: blockId,
+        sourceSpan: jsNode.sourceSpan,
+        recoveryAction: 'isolate_block',
+      });
+      this.totalCodegenMs += performance.now() - t0;
+      return {
+        ...this.emptyDelta(),
+        codegenFailures: [failure],
+      };
+    }
+
+    // 3. Commit all verified descriptors atomically
+    this.resourceRevisionCounter = stagedResourceRev;
+    for (const sDesc of newStates) this.stateDecls.set(sDesc.stateDeclarationId, sDesc);
+    for (const dDesc of newDerived) this.derivedDecls.set(dDesc.derivedDeclarationId, dDesc);
+    for (const rDesc of newResources) this.resources.set(rDesc.resourceId, rDesc);
+    this.dependencies.push(...newDeps);
+
+    const requiredFragments = Array.from(
+      new Set([...analyzer.docLogicFragmentIds, ...(blockScope ? blockScope.logicFragmentIds : [])]),
+    );
+
+    let embeddedEvtSeq = 0;
+    for (const ev of embeddedEvents) {
+      const baseEvId = `${ev.elementScopePath}:event:${ev.eventName}`;
+      const evId = this.eventDescs.has(baseEvId) ? `${baseEvId}:${embeddedEvtSeq++}` : baseEvId;
+      const evDesc: EventFunctionDescriptor = {
+        eventId: evId,
+        targetNodeId: ev.elementScopePath,
+        blockId,
+        scopeId,
+        componentType: ev.componentType,
+        eventName: ev.eventName,
+        handlerKind: ev.handlerKind,
+        referencedFunctionName: ev.referencedFunctionName,
+        deliveryMode: ev.deliveryMode,
+        payloadType: ev.payloadType,
+        transactional: true,
+        rollbackOnException: true,
+        fragmentId,
+        readyWhenFragmentIds: [fragmentId, ...requiredFragments],
+        sourceSpan: jsNode.sourceSpan,
+      };
+      this.eventDescs.set(evId, evDesc);
+      newEvents.push(evDesc);
+      newMappings.push({ targetId: evId, targetKind: 'event', sourceSpan: jsNode.sourceSpan });
+    }
 
     const fragment: ProgramFragment = {
       fragmentId,
@@ -502,10 +932,10 @@ export class IncrementalProgramGenerator {
       immutable: true,
       exportedSymbols: Array.from(declaredSet),
       requiredScopeIds: scopeId === 'doc' ? ['doc'] : ['doc', scopeId],
-      requiredFragmentIds: Array.from(new Set(requiredFragments)),
+      requiredFragmentIds: requiredFragments,
       code: fullCode,
       codeHash: computeDeterministicHash(fullCode),
-      syntaxVerifiedEs2022: syntaxOk,
+      syntaxVerifiedEs2022: true,
       sourceSpan: jsNode.sourceSpan,
     };
 
@@ -526,18 +956,20 @@ export class IncrementalProgramGenerator {
       fragments: [fragment],
       stateDeclarations: newStates,
       derivedDeclarations: newDerived,
-      eventDescriptors: [],
+      eventDescriptors: newEvents,
       componentInstructions: [],
       resources: newResources,
       dependencies: newDeps,
       runtimeValidations: [],
       sourceMappings: newMappings,
       codegenBytes: codeBytes,
+      codegenFailures: [],
     };
   }
 
   /**
-   * Compiles an ELIGIBLE JSX expression or event handler into a pure ES2022 ProgramFragment.
+   * Compiles an ELIGIBLE JSX expression or event handler into a pure ES2022 ProgramFragment
+   * with full symbol hygiene and structured error isolation.
    */
   compileExpressionFragment(opts: {
     fragmentId: string;
@@ -553,16 +985,19 @@ export class IncrementalProgramGenerator {
     sourceSpan: SourceSpan;
     blockScope: BlockScopeRecord;
     analyzer: IncrementalSemanticAnalyzer;
-  }): { fragment: ProgramFragment; dependencies: readonly ProgramDependency[]; codegenBytes: number } {
+    recoveryAction?: RecoveryAction;
+  }):
+    | {
+        readonly ok: true;
+        readonly fragment: ProgramFragment;
+        readonly dependencies: readonly ProgramDependency[];
+        readonly codegenBytes: number;
+      }
+    | {
+        readonly ok: false;
+        readonly failure: CodegenIsolationFailure;
+      } {
     const t0 = performance.now();
-    const lowered = lowerEstreeExpressionToEs2022(
-      opts.estree,
-      `(${opts.rawExpr})`,
-      0,
-      this.registry,
-      opts.parentScopePath,
-    );
-
     const blockSyms: string[] = [];
     const docSyms: string[] = [];
     const deps: ProgramDependency[] = [];
@@ -576,32 +1011,88 @@ export class IncrementalProgramGenerator {
       }
       const depTarget = this.resolveDependencyId(ref, opts.blockScope, opts.analyzer);
       if (depTarget) {
-        const edge: ProgramDependency = {
+        deps.push({
           fromId: opts.fragmentId,
           toId: depTarget.targetId,
           kind: depTarget.kind,
-        };
-        this.dependencies.push(edge);
-        deps.push(edge);
+        });
       }
     }
 
-    const docLine = docSyms.length > 0 ? `  const { ${docSyms.join(', ')} } = __docScope.symbols;\n` : '';
-    const blkLine = blockSyms.length > 0 ? `  const { ${blockSyms.join(', ')} } = __blockScope.symbols;\n` : '';
+    const usedIds = collectUsedIdentifiersFromEstree(opts.estree);
+    for (const s of blockSyms) usedIds.add(s);
+    for (const s of docSyms) usedIds.add(s);
+    for (const s of opts.referencedIdentifiers) usedIds.add(s);
+    const syms = allocateHygienicCompilerSymbols(usedIds);
+
     const isEvent = opts.context === 'EVENT_HANDLER';
-    const returnBody = isEvent
-      ? `  return __rt.createEventTransaction(${JSON.stringify(opts.deliveryMode ?? 'discrete_barrier')}, (${lowered}));`
-      : `  return __rt.withReadOnlyBarrier(${JSON.stringify(opts.context)}, () => (${lowered}));`;
+    const kind = isEvent
+      ? 'event_handler'
+      : opts.context === 'PURE_PROP'
+        ? 'prop_expression'
+        : 'render_expression';
+    let fullCode = '';
+    let currentStage: CompilationStage = 'JSX_LOWERING';
 
-    const fullCode = [
-      `(function __iui_unit(__rt, __docScope, __blockScope) {`,
-      `  "use strict";`,
-      `  const { batch, catalog } = __rt;`,
-      docLine + blkLine + returnBody,
-      `})`,
-    ].join('\n');
+    try {
+      const lowered = lowerEstreeNodeToEs2022(
+        opts.estree,
+        `(${opts.rawExpr})`,
+        0,
+        {
+          rtSym: syms.rtSym,
+          registry: this.registry,
+          parentScopePath: opts.parentScopePath,
+        },
+        0,
+      );
 
-    const syntaxOk = verifyPureEs2022Syntax(fullCode);
+      const importedSet = new Set([...docSyms, ...blockSyms]);
+      const rtDestructured = ['batch', 'catalog'].filter((h) => !importedSet.has(h));
+      const rtHelperLine =
+        rtDestructured.length > 0 ? `  const { ${rtDestructured.join(', ')} } = ${syms.rtSym};` : '';
+      const docLine =
+        docSyms.length > 0 ? `  const { ${docSyms.join(', ')} } = ${syms.docScopeSym}.symbols;\n` : '';
+      const blkLine =
+        blockSyms.length > 0 ? `  const { ${blockSyms.join(', ')} } = ${syms.blockScopeSym}.symbols;\n` : '';
+      const returnBody = isEvent
+        ? `  return ${syms.rtSym}.createEventTransaction(${JSON.stringify(opts.deliveryMode ?? 'discrete_barrier')}, (${lowered}));`
+        : `  return ${syms.rtSym}.withReadOnlyBarrier(${JSON.stringify(opts.context)}, () => (${lowered}));`;
+
+      const lines = [
+        `(function ${syms.unitFnSym}(${syms.rtSym}, ${syms.docScopeSym}, ${syms.blockScopeSym}) {`,
+        `  "use strict";`,
+      ];
+      if (rtHelperLine) lines.push(rtHelperLine);
+      lines.push(docLine + blkLine + returnBody);
+      lines.push(`})`);
+      fullCode = lines.join('\n');
+
+      if (this.debugCodegenCorruptHook) {
+        fullCode = this.debugCodegenCorruptHook({
+          fragmentId: opts.fragmentId,
+          kind,
+          scopeId: opts.scopeId,
+          generatedCode: fullCode,
+        });
+      }
+
+      currentStage = 'ES2022_CODEGEN_VERIFY';
+      verifyPureEs2022Syntax(fullCode);
+    } catch (err) {
+      const failure = buildCodegenFailureRecord({
+        err,
+        stage: currentStage,
+        fragmentId: opts.fragmentId,
+        targetNodeId: opts.targetNodeId,
+        affectedBlock: opts.blockId,
+        sourceSpan: opts.sourceSpan,
+        recoveryAction: opts.recoveryAction ?? (isEvent ? 'disable_event' : 'isolate_node'),
+      });
+      this.totalCodegenMs += performance.now() - t0;
+      return { ok: false, failure };
+    }
+
     const reqFrags = Array.from(
       new Set([...opts.analyzer.docLogicFragmentIds, ...opts.blockScope.logicFragmentIds]),
     );
@@ -609,11 +1100,7 @@ export class IncrementalProgramGenerator {
     const fragment: ProgramFragment = {
       fragmentId: opts.fragmentId,
       fragmentVersion: 1,
-      kind: isEvent
-        ? 'event_handler'
-        : opts.context === 'PURE_PROP'
-          ? 'prop_expression'
-          : 'render_expression',
+      kind,
       scopeId: opts.scopeId,
       blockId: opts.blockId,
       targetNodeId: opts.targetNodeId,
@@ -626,11 +1113,12 @@ export class IncrementalProgramGenerator {
       requiredFragmentIds: reqFrags,
       code: fullCode,
       codeHash: computeDeterministicHash(fullCode),
-      syntaxVerifiedEs2022: syntaxOk,
+      syntaxVerifiedEs2022: true,
       sourceSpan: opts.sourceSpan,
     };
 
     this.fragments.set(opts.fragmentId, fragment);
+    this.dependencies.push(...deps);
     this.sourceMappings.push({
       targetId: opts.fragmentId,
       targetKind: 'fragment',
@@ -641,7 +1129,7 @@ export class IncrementalProgramGenerator {
     this.totalCodegenBytes += codeBytes;
     this.totalCodegenMs += performance.now() - t0;
 
-    return { fragment, dependencies: deps, codegenBytes: codeBytes };
+    return { ok: true, fragment, dependencies: deps, codegenBytes: codeBytes };
   }
 
   /**
@@ -669,6 +1157,7 @@ export class IncrementalProgramGenerator {
     const newValidations: RuntimePropValidationRequirement[] = [];
     const newMappings: SourceMapping[] = [];
     const updatedResources: ResourceDescriptor[] = [];
+    const failures: CodegenIsolationFailure[] = [];
     let bytes = 0;
 
     if (node.type === 'Markdown') {
@@ -799,7 +1288,6 @@ export class IncrementalProgramGenerator {
 
         if (a.valueKind === 'expression' && a.expression && a.expression.executionEligibility === 'ELIGIBLE') {
           const trimmedIdent = a.expression.raw.trim();
-          // Direct state signal binding: `bind={budget}`
           if (propDef?.valueType === 'state_signal') {
             const sym = analyzer.lookupSymbol(trimmedIdent, [], blockScope);
             if (sym && sym.info.kind === 'state') {
@@ -819,7 +1307,6 @@ export class IncrementalProgramGenerator {
             }
           }
 
-          // Direct resource handle binding: `resource={img}` / `skuRef={sku}` / `proposalRef={snap}`
           if (propDef?.valueType === 'resource_handle') {
             const sym = analyzer.lookupSymbol(trimmedIdent, [], blockScope);
             if (sym && sym.info.kind === 'resource') {
@@ -847,8 +1334,8 @@ export class IncrementalProgramGenerator {
             }
           }
 
-          // General expression thunk
           const fragId = `frag::${a.expression.identity.nodeId}`;
+          let propFailed = false;
           if (!this.fragments.has(fragId)) {
             const estree = exprEstreeByNodeId?.get(a.expression.identity.nodeId);
             if (estree) {
@@ -865,12 +1352,21 @@ export class IncrementalProgramGenerator {
                 sourceSpan: a.expression.sourceSpan,
                 blockScope,
                 analyzer,
+                recoveryAction: 'drop_prop',
               });
-              newFragments.push(built.fragment);
-              newDeps.push(...built.dependencies);
-              bytes += built.codegenBytes;
+              if (built.ok) {
+                newFragments.push(built.fragment);
+                newDeps.push(...built.dependencies);
+                bytes += built.codegenBytes;
+              } else {
+                failures.push(built.failure);
+                propFailed = true;
+              }
             }
           }
+
+          if (propFailed) continue;
+
           propBindings.push({
             kind: 'expression_thunk',
             propName: a.name,
@@ -907,6 +1403,7 @@ export class IncrementalProgramGenerator {
         const eventId = ev.identity.nodeId;
         const fragId = `frag::${ev.expression.identity.nodeId}`;
 
+        let eventFailed = false;
         if (!this.fragments.has(fragId)) {
           const estree = exprEstreeByNodeId?.get(ev.expression.identity.nodeId);
           if (estree) {
@@ -924,12 +1421,20 @@ export class IncrementalProgramGenerator {
               sourceSpan: ev.expression.sourceSpan,
               blockScope,
               analyzer,
+              recoveryAction: 'disable_event',
             });
-            newFragments.push(built.fragment);
-            newDeps.push(...built.dependencies);
-            bytes += built.codegenBytes;
+            if (built.ok) {
+              newFragments.push(built.fragment);
+              newDeps.push(...built.dependencies);
+              bytes += built.codegenBytes;
+            } else {
+              failures.push(built.failure);
+              eventFailed = true;
+            }
           }
         }
+
+        if (eventFailed) continue;
 
         const frag = this.fragments.get(fragId);
         if (!this.eventDescs.has(eventId)) {
@@ -967,6 +1472,13 @@ export class IncrementalProgramGenerator {
       }
     }
 
+    const effectiveStatus =
+      failures.length > 0 && node.completionStatus === 'COMMITTED'
+        ? 'RECOVERABLE'
+        : node.completionStatus;
+    const effectiveElig =
+      failures.length > 0 ? 'BLOCKED_INVALID' : node.executionEligibility;
+
     const inst: ComponentInstruction = {
       nodeId,
       blockId,
@@ -982,8 +1494,8 @@ export class IncrementalProgramGenerator {
         .filter((c) => c.type !== 'PendingNode')
         .map((c) => c.identity.nodeId),
       syntheticAutoClosed: node.syntheticAutoClosed,
-      completionStatus: node.completionStatus,
-      executionEligibility: node.executionEligibility,
+      completionStatus: effectiveStatus,
+      executionEligibility: effectiveElig,
       sourceSpan: node.sourceSpan,
     };
     const isFirstSeen = !this.componentInstructions.has(nodeId);
@@ -1006,6 +1518,7 @@ export class IncrementalProgramGenerator {
       runtimeValidations: newValidations,
       sourceMappings: newMappings,
       codegenBytes: bytes,
+      codegenFailures: failures,
     };
   }
 
@@ -1042,7 +1555,33 @@ export class IncrementalProgramGenerator {
         sourceSpan: opts.sourceSpan,
         blockScope: opts.blockScope,
         analyzer: opts.analyzer,
+        recoveryAction: 'isolate_node',
       });
+      if (!built.ok) {
+        const failedInst: ComponentInstruction = {
+          nodeId: opts.exprNodeId,
+          blockId: opts.blockScope.blockId,
+          scopeId: opts.blockScope.blockId,
+          parentNodeId: opts.parentNodeId,
+          ordinalIndex: opts.ordinalIndex,
+          instructionKind: 'expression',
+          componentType: null,
+          localKey: null,
+          props: [],
+          events: [],
+          childNodeIds: [],
+          syntheticAutoClosed: false,
+          completionStatus: 'REJECTED',
+          executionEligibility: 'BLOCKED_INVALID',
+          sourceSpan: opts.sourceSpan,
+        };
+        this.componentInstructions.set(opts.exprNodeId, failedInst);
+        return {
+          ...this.emptyDelta(),
+          componentInstructions: [failedInst],
+          codegenFailures: [built.failure],
+        };
+      }
       newFrags.push(built.fragment);
       newDeps.push(...built.dependencies);
       bytes += built.codegenBytes;
@@ -1124,6 +1663,7 @@ export class IncrementalProgramGenerator {
       runtimeValidations: [],
       sourceMappings: newMappings,
       codegenBytes: bytes,
+      codegenFailures: [],
     };
   }
 
@@ -1178,6 +1718,7 @@ export class IncrementalProgramGenerator {
       runtimeValidations: [],
       sourceMappings: [],
       codegenBytes: 0,
+      codegenFailures: [],
     };
   }
 

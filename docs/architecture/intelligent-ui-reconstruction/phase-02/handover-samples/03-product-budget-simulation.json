@@ -111,8 +111,8 @@
         "requiredFragmentIds": [
           "frag::block:ui-1/js:1"
         ],
-        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { plan, resolveRef } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (plan.value.map((row, idx) => (\n      __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0\", key: (row.skuId), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"AuthoritativeItem\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row\", key: null, props: { \"skuRef\": (resolveRef(row.skuId)), \"quantity\": (row.qty) }, events: { \"onQuantityChange\": __rt.createEventTransaction(\"discrete_barrier\", ((q) => setQty(row.skuId, q))) } }, []), __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row\", key: null, props: { \"gap\": \"xs\" }, events: {  } }, [__rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row/Row\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, -1))) } }, [\"上移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row/Row\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, 1))) } }, [\"下移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row/Row\", key: null, props: { \"size\": \"sm\", \"variant\": \"danger\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => setQty(row.skuId, 0))) } }, [\"移除\"])])])\n    ))));\n})",
-        "codeHash": "fnv1a64:c6003ab72048149b",
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { plan, resolveRef } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (plan.value.map((row, idx) => (\n      __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0\", key: (row.skuId), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"AuthoritativeItem\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId\", key: null, props: { \"skuRef\": (resolveRef(row.skuId)), \"quantity\": (row.qty) }, events: { \"onQuantityChange\": __rt.createEventTransaction(\"discrete_barrier\", ((q) => setQty(row.skuId, q))) } }, []), __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId\", key: null, props: { \"gap\": \"xs\" }, events: {  } }, [__rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, -1))) } }, [\"上移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, 1))) } }, [\"下移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\", \"variant\": \"danger\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => setQty(row.skuId, 0))) } }, [\"移除\"])])])\n    ))));\n})",
+        "codeHash": "fnv1a64:5917f0c361dcd4e6",
         "syntaxVerifiedEs2022": true,
         "sourceSpan": {
           "startByte": 1420,
@@ -908,7 +908,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0855,
+              "relMs": 0.0728,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -916,7 +916,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0855,
+              "relMs": 0.0728,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -924,7 +924,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0855,
+              "relMs": 0.0728,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -986,13 +986,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:048d960305921529",
+      "envelopeHash": "fnv1a64:c615a184d7666e16",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 3,
-        "patchComputeMs": 0.0048
+        "patchComputeMs": 0.0044
       }
     },
     {
@@ -1150,7 +1150,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0026
+        "patchComputeMs": 0.0018
       }
     },
     {
@@ -1193,7 +1193,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 7.5897,
+              "relMs": 10.0169,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1227,7 +1227,7 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:f0dbe46e9caa8e7f",
+      "envelopeHash": "fnv1a64:2d0ea09fe5e49ef8",
       "metricsReference": {
         "sequence": 33,
         "inputBytesTotal": 2032,

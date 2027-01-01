@@ -118,14 +118,16 @@ export function findVisibleContentCandidateInJsx(
   node: JSXElementNode | JSXFragmentNode,
   registry: LoadedComponentRegistry,
   openTagClosedLookup?: ReadonlySet<string>,
+  visitCounter?: { count: number },
 ): string | null {
+  if (visitCounter) visitCounter.count += 1;
   if (node.completionStatus === 'REJECTED' || node.completionStatus === 'PENDING') {
     return null;
   }
 
   if (node.type === 'JSXFragment') {
     for (const ch of node.children) {
-      const hit = findVisibleInChild(ch, registry, openTagClosedLookup);
+      const hit = findVisibleInChild(ch, registry, openTagClosedLookup, visitCounter);
       if (hit) return hit;
     }
     return null;
@@ -187,7 +189,7 @@ export function findVisibleContentCandidateInJsx(
   // 5. Typography / Button / Layout containers: require at least one genuinely visible child!
   //    Empty `<Stack></Stack>`, `<Card></Card>`, `<Text>   </Text>`, `<Button></Button>` return null!
   for (const ch of node.children) {
-    const hit = findVisibleInChild(ch, registry, openTagClosedLookup);
+    const hit = findVisibleInChild(ch, registry, openTagClosedLookup, visitCounter);
     if (hit) {
       // If a Button / Text / Heading / Badge has visible text/expr inside it, report the semantic component
       if (['Button', 'Text', 'Heading', 'Badge', 'Alert', 'SvgText'].includes(node.componentName)) {
@@ -204,18 +206,22 @@ function findVisibleInChild(
   ch: JSXChildNode,
   registry: LoadedComponentRegistry,
   openTagClosedLookup?: ReadonlySet<string>,
+  visitCounter?: { count: number },
 ): string | null {
   if (ch.type === 'Text') {
+    if (visitCounter) visitCounter.count += 1;
     return ch.value.trim().length > 0 ? ch.identity.nodeId : null;
   }
   if (ch.type === 'Expression') {
+    if (visitCounter) visitCounter.count += 1;
     return ch.completionStatus === 'COMMITTED' && ch.executionEligibility === 'ELIGIBLE'
       ? ch.identity.nodeId
       : null;
   }
   if (ch.type === 'JSXElement' || ch.type === 'JSXFragment') {
-    return findVisibleContentCandidateInJsx(ch, registry, openTagClosedLookup);
+    return findVisibleContentCandidateInJsx(ch, registry, openTagClosedLookup, visitCounter);
   }
+  if (visitCounter) visitCounter.count += 1;
   return null; // ErrorNode and PendingNode are NEVER visible content candidates!
 }
 
@@ -223,18 +229,21 @@ export function findInteractiveProgramCandidateInJsx(
   node: JSXElementNode | JSXFragmentNode,
   registry: LoadedComponentRegistry,
   openTagClosedLookup?: ReadonlySet<string>,
+  visitCounter?: { count: number },
 ): string | null {
+  if (visitCounter) visitCounter.count += 1;
   if (node.completionStatus === 'REJECTED' || node.completionStatus === 'PENDING') {
     return null;
   }
   if (node.type === 'JSXFragment') {
     for (const ch of node.children) {
       if (ch.type === 'JSXElement' || ch.type === 'JSXFragment') {
-        const hit = findInteractiveProgramCandidateInJsx(ch, registry, openTagClosedLookup);
+        const hit = findInteractiveProgramCandidateInJsx(ch, registry, openTagClosedLookup, visitCounter);
         if (hit) return hit;
       } else if (ch.type === 'Expression' && ch.executionEligibility === 'ELIGIBLE' && ch.nestedJsxElements) {
+        if (visitCounter) visitCounter.count += 1;
         for (const sub of ch.nestedJsxElements) {
-          const hit = findInteractiveProgramCandidateInJsx(sub, registry);
+          const hit = findInteractiveProgramCandidateInJsx(sub, registry, undefined, visitCounter);
           if (hit) return hit;
         }
       }
@@ -274,7 +283,7 @@ export function findInteractiveProgramCandidateInJsx(
     const buttonContentReady =
       node.componentName !== 'Button' ||
       !node.syntheticAutoClosed ||
-      findVisibleContentCandidateInJsx(node, registry, openTagClosedLookup) !== null;
+      findVisibleContentCandidateInJsx(node, registry, openTagClosedLookup, visitCounter) !== null;
 
     if ((hasEligibleEvent || hasEligibleBind) && allAttrsReady && !disabledStaticTrue && buttonContentReady) {
       return node.identity.nodeId;
@@ -283,11 +292,12 @@ export function findInteractiveProgramCandidateInJsx(
 
   for (const ch of node.children) {
     if (ch.type === 'JSXElement' || ch.type === 'JSXFragment') {
-      const hit = findInteractiveProgramCandidateInJsx(ch, registry, openTagClosedLookup);
+      const hit = findInteractiveProgramCandidateInJsx(ch, registry, openTagClosedLookup, visitCounter);
       if (hit) return hit;
     } else if (ch.type === 'Expression' && ch.executionEligibility === 'ELIGIBLE' && ch.nestedJsxElements) {
+      if (visitCounter) visitCounter.count += 1;
       for (const sub of ch.nestedJsxElements) {
-        const hit = findInteractiveProgramCandidateInJsx(sub, registry);
+        const hit = findInteractiveProgramCandidateInJsx(sub, registry, undefined, visitCounter);
         if (hit) return hit;
       }
     }
@@ -298,9 +308,19 @@ export function findInteractiveProgramCandidateInJsx(
 
 export class FirstFrameTracker {
   private milestones: FirstFrameMilestones = createInitialFirstFrameMilestones();
+  milestoneNodesVisited = 0;
 
   get current(): FirstFrameMilestones {
     return this.milestones;
+  }
+
+  get allCompilerMilestonesReached(): boolean {
+    return (
+      this.milestones.FIRST_PARSEABLE_NODE.reached &&
+      this.milestones.FIRST_PREVIEWABLE_STRUCTURE.reached &&
+      this.milestones.FIRST_VISIBLE_CONTENT_CANDIDATE.reached &&
+      this.milestones.FIRST_INTERACTIVE_PROGRAM_READY.reached
+    );
   }
 
   observeNode(
@@ -311,6 +331,10 @@ export class FirstFrameTracker {
     byteOffset: number,
     openTagClosedLookup?: ReadonlySet<string>,
   ): Partial<FirstFrameMilestones> {
+    if (this.allCompilerMilestonesReached) {
+      return {};
+    }
+    const visitBox = { count: 0 };
     const delta: Partial<Record<keyof FirstFrameMilestones, unknown>> = {};
 
     const mark = (
@@ -334,30 +358,45 @@ export class FirstFrameTracker {
       delta[key] = rec;
     };
 
-    if (node.type !== 'PendingNode' && node.type !== 'ErrorNode') {
+    if (!this.milestones.FIRST_PARSEABLE_NODE.reached && node.type !== 'PendingNode' && node.type !== 'ErrorNode') {
+      visitBox.count += 1;
       mark('FIRST_PARSEABLE_NODE', node.identity.nodeId);
     }
 
     if (
+      !this.milestones.FIRST_PREVIEWABLE_STRUCTURE.reached &&
       (node.type === 'Markdown' || node.type === 'JSXElement' || node.type === 'JSXFragment') &&
       (node.completionStatus === 'PREVIEWABLE' || node.completionStatus === 'COMMITTED')
     ) {
+      visitBox.count += 1;
       mark('FIRST_PREVIEWABLE_STRUCTURE', node.identity.nodeId);
     }
 
-    if (node.type === 'Markdown' && node.raw.trim().length > 0) {
-      mark('FIRST_VISIBLE_CONTENT_CANDIDATE', node.identity.nodeId);
-    } else if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
-      const visId = findVisibleContentCandidateInJsx(node, registry, openTagClosedLookup);
-      if (visId) {
-        mark('FIRST_VISIBLE_CONTENT_CANDIDATE', visId);
+    if (!this.milestones.FIRST_VISIBLE_CONTENT_CANDIDATE.reached) {
+      if (node.type === 'Markdown') {
+        visitBox.count += 1;
+        if (node.raw.trim().length > 0) {
+          mark('FIRST_VISIBLE_CONTENT_CANDIDATE', node.identity.nodeId);
+        }
+      } else if (node.type === 'JSXElement' || node.type === 'JSXFragment') {
+        const visId = findVisibleContentCandidateInJsx(node, registry, openTagClosedLookup, visitBox);
+        if (visId) {
+          mark('FIRST_VISIBLE_CONTENT_CANDIDATE', visId);
+        }
       }
-      const intId = findInteractiveProgramCandidateInJsx(node, registry, openTagClosedLookup);
+    }
+
+    if (
+      !this.milestones.FIRST_INTERACTIVE_PROGRAM_READY.reached &&
+      (node.type === 'JSXElement' || node.type === 'JSXFragment')
+    ) {
+      const intId = findInteractiveProgramCandidateInJsx(node, registry, openTagClosedLookup, visitBox);
       if (intId) {
         mark('FIRST_INTERACTIVE_PROGRAM_READY', intId);
       }
     }
 
+    this.milestoneNodesVisited += visitBox.count;
     return delta as Partial<FirstFrameMilestones>;
   }
 
