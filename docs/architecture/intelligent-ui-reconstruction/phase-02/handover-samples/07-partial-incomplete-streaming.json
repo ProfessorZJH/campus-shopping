@@ -769,14 +769,6 @@
         "retiredIds": [],
         "nodeBindings": [
           {
-            "nodeId": "doc/md:0",
-            "diagnosticIds": []
-          },
-          {
-            "nodeId": "block:ui-1/js:1",
-            "diagnosticIds": []
-          },
-          {
             "nodeId": "block:ui-1/Button:2",
             "diagnosticIds": [
               2
@@ -789,13 +781,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:f6c1462712e63540",
+      "envelopeHash": "fnv1a64:746bc963ddd1663e",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.003
+        "patchComputeMs": 0.0021
       }
     },
     {
@@ -1148,7 +1140,7 @@
           "firstFrameMilestones": {
             "FIRST_INTERACTIVE_PROGRAM_READY": {
               "reached": true,
-              "relMs": 0.9715,
+              "relMs": 0.7954,
               "pushIndex": 2,
               "byteOffset": 128,
               "triggerNodeId": "block:ui-1/Button:ready-btn",
@@ -1375,13 +1367,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:4fb3294c04d3f83c",
+      "envelopeHash": "fnv1a64:182ab513a187b703",
       "metricsReference": {
         "sequence": 2,
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 6,
-        "patchComputeMs": 0.0021
+        "patchComputeMs": 0.002
       }
     },
     {
@@ -1798,15 +1790,7 @@
         ],
         "nodeBindings": [
           {
-            "nodeId": "block:ui-1/Button:ready-btn/Expr:1",
-            "diagnosticIds": []
-          },
-          {
             "nodeId": "block:ui-1/Button:ready-btn",
-            "diagnosticIds": []
-          },
-          {
-            "nodeId": "doc/md:3",
             "diagnosticIds": []
           },
           {
@@ -1822,13 +1806,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:2b2808275e8f7337",
+      "envelopeHash": "fnv1a64:69852bf5a5920de1",
       "metricsReference": {
         "sequence": 3,
         "inputBytesTotal": 192,
         "deltaInputBytes": 64,
         "operationCount": 7,
-        "patchComputeMs": 0.0024
+        "patchComputeMs": 0.0018
       }
     },
     {
@@ -1940,7 +1924,7 @@
         "inputBytesTotal": 256,
         "deltaInputBytes": 64,
         "operationCount": 2,
-        "patchComputeMs": 0.0015
+        "patchComputeMs": 0.0016
       }
     },
     {
@@ -2052,7 +2036,7 @@
         "inputBytesTotal": 263,
         "deltaInputBytes": 7,
         "operationCount": 2,
-        "patchComputeMs": 0.0011
+        "patchComputeMs": 0.001
       }
     }
   ],
