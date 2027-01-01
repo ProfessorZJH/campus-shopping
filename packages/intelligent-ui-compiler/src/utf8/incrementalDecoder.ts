@@ -25,13 +25,13 @@ const IS_LITTLE_ENDIAN = os.endianness() === 'LE';
 const ASCII_CHARS: readonly string[] = Array.from({ length: 128 }, (_, i) =>
   String.fromCharCode(i),
 );
+const ASCII_SLICE_BUF = Buffer.allocUnsafe(PAGE_SIZE);
 
 interface ScalarPage {
-  readonly cp: Int32Array;
-  readonly ascii: Uint8Array;
+  cp: Int32Array | null;
   readonly u16: Uint16Array;
   readonly startByte: Int32Array;
-  readonly endByte: Int32Array;
+  readonly byteLen: Uint8Array;
   readonly line: Int32Array;
   readonly col: Int32Array;
   filledCount: number;
@@ -40,40 +40,55 @@ interface ScalarPage {
 }
 
 function createScalarPage(): ScalarPage {
+  // Single contiguous 60 KiB slab per 4096-scalar page (1 ArrayBuffer instead of 7)
+  const slab = new ArrayBuffer(PAGE_SIZE * 15);
   return {
-    cp: new Int32Array(PAGE_SIZE),
-    ascii: new Uint8Array(PAGE_SIZE),
-    u16: new Uint16Array(PAGE_SIZE),
-    startByte: new Int32Array(PAGE_SIZE),
-    endByte: new Int32Array(PAGE_SIZE),
-    line: new Int32Array(PAGE_SIZE),
-    col: new Int32Array(PAGE_SIZE),
+    cp: null,
+    startByte: new Int32Array(slab, 0, PAGE_SIZE),
+    line: new Int32Array(slab, PAGE_SIZE * 4, PAGE_SIZE),
+    col: new Int32Array(slab, PAGE_SIZE * 8, PAGE_SIZE),
+    u16: new Uint16Array(slab, PAGE_SIZE * 12, PAGE_SIZE),
+    byteLen: new Uint8Array(slab, PAGE_SIZE * 14, PAGE_SIZE),
     filledCount: 0,
     hasNonAscii: false,
     hasAstral: false,
   };
 }
 
+function ensureAstralCp(page: ScalarPage): Int32Array {
+  if (page.cp !== null) return page.cp;
+  const cp = new Int32Array(PAGE_SIZE);
+  const u16 = page.u16;
+  const count = page.filledCount;
+  for (let i = 0; i < count; i += 1) {
+    cp[i] = u16[i];
+  }
+  page.cp = cp;
+  return cp;
+}
+
 function slicePageRange(page: ScalarPage, s0: number, s1: number): string {
   const len = s1 - s0;
   if (len <= 0) return '';
   if (!page.hasAstral) {
+    const u = page.u16;
     if (len === 1) {
-      const c = page.u16[s0];
+      const c = u[s0];
       return c <= 0x7f ? ASCII_CHARS[c] : String.fromCharCode(c);
     }
     if (!page.hasNonAscii) {
-      const a = page.ascii;
-      if (len <= 20) {
-        let acc = ASCII_CHARS[a[s0]];
+      if (len <= 24) {
+        let acc = ASCII_CHARS[u[s0]];
         for (let k = s0 + 1; k < s1; k += 1) {
-          acc += ASCII_CHARS[a[k]];
+          acc += ASCII_CHARS[u[k]];
         }
         return acc;
       }
-      return Buffer.from(a.buffer, a.byteOffset + s0, len).toString('latin1');
+      for (let k = 0; k < len; k += 1) {
+        ASCII_SLICE_BUF[k] = u[s0 + k];
+      }
+      return ASCII_SLICE_BUF.toString('latin1', 0, len);
     }
-    const u = page.u16;
     if (len <= 20 || !IS_LITTLE_ENDIAN) {
       let acc = String.fromCharCode(u[s0]);
       for (let k = s0 + 1; k < s1; k += 1) {
@@ -84,7 +99,7 @@ function slicePageRange(page: ScalarPage, s0: number, s1: number): string {
     return Buffer.from(u.buffer, u.byteOffset + s0 * 2, len * 2).toString('utf16le');
   }
   const parts = new Array<string>(len);
-  const cpArr = page.cp;
+  const cpArr = page.cp!;
   for (let k = 0; k < len; k += 1) {
     const c = cpArr[s0 + k];
     parts[k] = c <= 0x7f ? ASCII_CHARS[c] : String.fromCodePoint(c);
@@ -113,7 +128,8 @@ export class IncrementalUtf8Decoder {
 
   private rawBytesTotal = 0;
   private decodedBytesTotal = 0;
-  private pendingBytes: number[] = [];
+  private readonly pendingBuf = new Uint8Array(4);
+  private pendingLen = 0;
   private pendingStartByte = 0;
 
   private allInvalidSequences: InvalidUtf8Sequence[] = [];
@@ -166,15 +182,15 @@ export class IncrementalUtf8Decoder {
   }
 
   get hasIncompleteTail(): boolean {
-    return this.pendingBytes.length > 0;
+    return this.pendingLen > 0;
   }
 
   get incompleteTailStartByte(): number {
-    return this.pendingBytes.length > 0 ? this.pendingStartByte : this.rawBytesTotal;
+    return this.pendingLen > 0 ? this.pendingStartByte : this.rawBytesTotal;
   }
 
   get pendingByteCount(): number {
-    return this.pendingBytes.length;
+    return this.pendingLen;
   }
 
   get invalidSequences(): readonly InvalidUtf8Sequence[] {
@@ -182,8 +198,11 @@ export class IncrementalUtf8Decoder {
   }
 
   get retainedMemoryBytesEstimate(): number {
-    // 5 Int32Arrays * 4B * 4096 = 81920B + ~16KB string refs per allocated 4096-scalar page
-    return this.pages.length * (PAGE_SIZE * 20 + PAGE_SIZE * 4);
+    let total = this.pages.length * (PAGE_SIZE * 15);
+    for (let i = 0; i < this.pages.length; i += 1) {
+      if (this.pages[i].cp !== null) total += PAGE_SIZE * 4;
+    }
+    return total;
   }
 
   private expectedUtf8Len(b0: number): number {
@@ -194,29 +213,28 @@ export class IncrementalUtf8Decoder {
     return 0;
   }
 
-  private validateAndDecode(bytes: readonly number[]): number {
-    const len = bytes.length;
-    if (len === 1) return bytes[0];
+  private validateAndDecode(bytes: Uint8Array, offset: number, len: number): number {
+    if (len === 1) return bytes[offset];
     if (len === 2) {
-      const b0 = bytes[0];
-      const b1 = bytes[1];
+      const b0 = bytes[offset];
+      const b1 = bytes[offset + 1];
       if ((b1 & 0xc0) !== 0x80) return -1;
       return ((b0 & 0x1f) << 6) | (b1 & 0x3f);
     }
     if (len === 3) {
-      const b0 = bytes[0];
-      const b1 = bytes[1];
-      const b2 = bytes[2];
+      const b0 = bytes[offset];
+      const b1 = bytes[offset + 1];
+      const b2 = bytes[offset + 2];
       if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return -1;
       if (b0 === 0xe0 && b1 < 0xa0) return -1; // overlong 3-byte
       if (b0 === 0xed && b1 >= 0xa0) return -1; // UTF-16 surrogate half
       return ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
     }
     if (len === 4) {
-      const b0 = bytes[0];
-      const b1 = bytes[1];
-      const b2 = bytes[2];
-      const b3 = bytes[3];
+      const b0 = bytes[offset];
+      const b1 = bytes[offset + 1];
+      const b2 = bytes[offset + 2];
+      const b3 = bytes[offset + 3];
       if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) return -1;
       if (b0 === 0xf0 && b1 < 0x90) return -1; // overlong 4-byte
       if (b0 === 0xf4 && b1 > 0x8f) return -1; // > U+10FFFF
@@ -259,18 +277,21 @@ export class IncrementalUtf8Decoder {
         this.pages.push(createScalarPage());
       }
       const page = this.pages[pageIdx];
-      page.cp[slot] = cp;
       page.startByte[slot] = startByte;
-      page.endByte[slot] = endByte;
+      page.byteLen[slot] = endByte - startByte;
       page.line[slot] = sLine;
       page.col[slot] = sCol;
       if (cp <= 0x7f) {
-        page.ascii[slot] = cp;
         page.u16[slot] = cp;
+        if (page.cp !== null) page.cp[slot] = cp;
       } else if (cp <= 0xffff) {
         page.u16[slot] = cp;
         page.hasNonAscii = true;
+        if (page.cp !== null) page.cp[slot] = cp;
       } else {
+        const cpArr = ensureAstralCp(page);
+        cpArr[slot] = cp;
+        page.u16[slot] = 0xfffd;
         page.hasNonAscii = true;
         page.hasAstral = true;
       }
@@ -303,7 +324,7 @@ export class IncrementalUtf8Decoder {
 
     for (let i = 0; i < chunk.length; i += 1) {
       if (
-        this.pendingBytes.length === 0 &&
+        this.pendingLen === 0 &&
         !this.prevWasCr &&
         !this.byteCapExceeded &&
         this.rawBytesTotal < this.maxRetainedBytes
@@ -317,11 +338,9 @@ export class IncrementalUtf8Decoder {
             this.pages.push(createScalarPage());
           }
           const page = this.pages[pageIdx];
-          const cpArr = page.cp;
-          const ascArr = page.ascii;
           const u16Arr = page.u16;
           const sbArr = page.startByte;
-          const ebArr = page.endByte;
+          const blArr = page.byteLen;
           const lnArr = page.line;
           const clArr = page.col;
           const maxRun = Math.min(
@@ -338,11 +357,9 @@ export class IncrementalUtf8Decoder {
           while (k < maxRun) {
             const c = chunk[i + k];
             if (c === 0 || c > 0x7f || c === 0x0d) break;
-            cpArr[s] = c;
-            ascArr[s] = c;
             u16Arr[s] = c;
             sbArr[s] = bp;
-            ebArr[s] = bp + 1;
+            blArr[s] = 1;
             lnArr[s] = line;
             clArr[s] = col;
             if (c === 0x0a) {
@@ -356,6 +373,12 @@ export class IncrementalUtf8Decoder {
             bp += 1;
             k += 1;
           }
+          if (page.cp !== null) {
+            const cpArr = page.cp;
+            for (let m = slot0; m < s; m += 1) {
+              cpArr[m] = u16Arr[m];
+            }
+          }
           page.filledCount = s;
           this.scalarCount = idx0 + k;
           this.rawBytesTotal = bp;
@@ -365,6 +388,24 @@ export class IncrementalUtf8Decoder {
           this.lfCount = lf;
           i += k - 1;
           continue;
+        }
+        if (bFast >= 0xc2 && bFast <= 0xf4) {
+          const expFast = bFast <= 0xdf ? 2 : bFast <= 0xef ? 3 : 4;
+          if (
+            i + expFast <= chunk.length &&
+            this.rawBytesTotal + expFast <= this.maxRetainedBytes
+          ) {
+            const cpFast = this.validateAndDecode(chunk, i, expFast);
+            if (cpFast >= 0) {
+              const startBp = this.rawBytesTotal;
+              const endBp = startBp + expFast;
+              this.rawBytesTotal = endBp;
+              this.decodedBytesTotal += expFast;
+              this.emitScalar(cpFast, startBp, endBp, newInvalids);
+              i += expFast - 1;
+              continue;
+            }
+          }
         }
       }
 
@@ -377,13 +418,14 @@ export class IncrementalUtf8Decoder {
         hitCapNow = true;
       }
 
-      if (this.pendingBytes.length === 0) {
+      if (this.pendingLen === 0) {
         const exp = this.expectedUtf8Len(b);
         if (exp === 1) {
           this.decodedBytesTotal += 1;
           this.emitScalar(b, bytePos, bytePos + 1, newInvalids);
         } else if (exp > 1) {
-          this.pendingBytes = [b];
+          this.pendingBuf[0] = b;
+          this.pendingLen = 1;
           this.pendingStartByte = bytePos;
         } else {
           this.decodedBytesTotal += 1;
@@ -397,7 +439,7 @@ export class IncrementalUtf8Decoder {
         }
       } else {
         if ((b & 0xc0) !== 0x80) {
-          this.decodedBytesTotal += this.pendingBytes.length;
+          this.decodedBytesTotal += this.pendingLen;
           const inv: InvalidUtf8Sequence = {
             startByte: this.pendingStartByte,
             endByte: bytePos,
@@ -405,16 +447,17 @@ export class IncrementalUtf8Decoder {
           };
           this.allInvalidSequences.push(inv);
           newInvalids.push(inv);
-          this.pendingBytes = [];
+          this.pendingLen = 0;
           // Reprocess current byte as new lead byte
           this.rawBytesTotal -= 1;
           i -= 1;
           continue;
         }
-        this.pendingBytes.push(b);
-        const exp = this.expectedUtf8Len(this.pendingBytes[0]);
-        if (this.pendingBytes.length === exp) {
-          const cp = this.validateAndDecode(this.pendingBytes);
+        this.pendingBuf[this.pendingLen] = b;
+        this.pendingLen += 1;
+        const exp = this.expectedUtf8Len(this.pendingBuf[0]);
+        if (this.pendingLen === exp) {
+          const cp = this.validateAndDecode(this.pendingBuf, 0, exp);
           const endByte = bytePos + 1;
           this.decodedBytesTotal += exp;
           if (cp >= 0) {
@@ -428,7 +471,7 @@ export class IncrementalUtf8Decoder {
             this.allInvalidSequences.push(inv);
             newInvalids.push(inv);
           }
-          this.pendingBytes = [];
+          this.pendingLen = 0;
         }
       }
     }
@@ -446,8 +489,8 @@ export class IncrementalUtf8Decoder {
   finalizeStream(reason: StreamTermination): readonly InvalidUtf8Sequence[] {
     if (reason === 'STREAMING') return [];
     const newInvalids: InvalidUtf8Sequence[] = [];
-    if (this.pendingBytes.length > 0) {
-      this.decodedBytesTotal += this.pendingBytes.length;
+    if (this.pendingLen > 0) {
+      this.decodedBytesTotal += this.pendingLen;
       const inv: InvalidUtf8Sequence = {
         startByte: this.pendingStartByte,
         endByte: this.rawBytesTotal,
@@ -455,7 +498,7 @@ export class IncrementalUtf8Decoder {
       };
       this.allInvalidSequences.push(inv);
       newInvalids.push(inv);
-      this.pendingBytes = [];
+      this.pendingLen = 0;
     }
     if (this.prevWasCr) {
       this.crOnlyCount += 1;
@@ -479,7 +522,9 @@ export class IncrementalUtf8Decoder {
 
   charAt(idx: number): string {
     if (idx < 0 || idx >= this.scalarCount) return '';
-    const cp = this.pages[idx >>> PAGE_SHIFT].cp[idx & PAGE_MASK];
+    const p = this.pages[idx >>> PAGE_SHIFT];
+    const s = idx & PAGE_MASK;
+    const cp = p.cp !== null ? p.cp[s] : p.u16[s];
     return cp <= 0x7f ? ASCII_CHARS[cp] : String.fromCodePoint(cp);
   }
 
@@ -490,8 +535,8 @@ export class IncrementalUtf8Decoder {
     }
     const p = this.pages[idx >>> PAGE_SHIFT];
     const s = idx & PAGE_MASK;
-    this.lastScalarByteLen = p.endByte[s] - p.startByte[s];
-    const cp = p.cp[s];
+    this.lastScalarByteLen = p.byteLen[s];
+    const cp = p.cp !== null ? p.cp[s] : p.u16[s];
     return cp <= 0x7f ? ASCII_CHARS[cp] : String.fromCodePoint(cp);
   }
 
@@ -508,14 +553,14 @@ export class IncrementalUtf8Decoder {
     let firstVis = out.firstVisibleIdx;
     while (idx < hi) {
       const page = this.pages[idx >>> PAGE_SHIFT];
-      const cpArr = page.cp;
+      const codeArr = page.cp ?? page.u16;
       const sbArr = page.startByte;
-      const ebArr = page.endByte;
+      const blArr = page.byteLen;
       const startSlot = idx & PAGE_MASK;
       const endSlotLimit = Math.min(PAGE_SIZE, startSlot + (hi - idx));
       let s = startSlot;
       while (s < endSlotLimit) {
-        const c = cpArr[s];
+        const c = codeArr[s];
         if (c === 0x7b || c === 0x3c) break;
         if (c === 0x0d || c === 0x0a) {
           hasLb = true;
@@ -523,13 +568,13 @@ export class IncrementalUtf8Decoder {
           firstVis = idx + (s - startSlot);
         }
         if (hasInvalids) {
-          bytes += ebArr[s] - sbArr[s];
+          bytes += blArr[s];
         }
         s += 1;
       }
       if (s > startSlot) {
         if (!hasInvalids) {
-          bytes += ebArr[s - 1] - sbArr[startSlot];
+          bytes += sbArr[s - 1] + blArr[s - 1] - sbArr[startSlot];
         }
         idx += s - startSlot;
       }
@@ -543,7 +588,9 @@ export class IncrementalUtf8Decoder {
 
   codePointAt(idx: number): number {
     if (idx < 0 || idx >= this.scalarCount) return -1;
-    return this.pages[idx >>> PAGE_SHIFT].cp[idx & PAGE_MASK];
+    const p = this.pages[idx >>> PAGE_SHIFT];
+    const s = idx & PAGE_MASK;
+    return p.cp !== null ? p.cp[s] : p.u16[s];
   }
 
   startByteOf(idx: number): number {
@@ -551,7 +598,9 @@ export class IncrementalUtf8Decoder {
     if (idx <= 0) return this.pages[0].startByte[0];
     if (idx >= this.scalarCount) {
       const last = this.scalarCount - 1;
-      return this.pages[last >>> PAGE_SHIFT].endByte[last & PAGE_MASK];
+      const lp = this.pages[last >>> PAGE_SHIFT];
+      const ls = last & PAGE_MASK;
+      return lp.startByte[ls] + lp.byteLen[ls];
     }
     return this.pages[idx >>> PAGE_SHIFT].startByte[idx & PAGE_MASK];
   }
@@ -560,7 +609,9 @@ export class IncrementalUtf8Decoder {
     if (this.scalarCount === 0) return 0;
     if (idx <= 0) return this.pages[0].startByte[0];
     const target = Math.min(this.scalarCount, idx) - 1;
-    return this.pages[target >>> PAGE_SHIFT].endByte[target & PAGE_MASK];
+    const tp = this.pages[target >>> PAGE_SHIFT];
+    const ts = target & PAGE_MASK;
+    return tp.startByte[ts] + tp.byteLen[ts];
   }
 
   matchStr(idx: number, literal: string): boolean {
@@ -571,8 +622,11 @@ export class IncrementalUtf8Decoder {
       const pos = idx + k;
       if (code >= 0xd800 && code <= 0xdfff) {
         if (this.charAt(pos) !== literal[k]) return false;
-      } else if (this.pages[pos >>> PAGE_SHIFT].cp[pos & PAGE_MASK] !== code) {
-        return false;
+      } else {
+        const p = this.pages[pos >>> PAGE_SHIFT];
+        const s = pos & PAGE_MASK;
+        const actual = p.cp !== null ? p.cp[s] : p.u16[s];
+        if (actual !== code) return false;
       }
     }
     return true;
@@ -589,7 +643,9 @@ export class IncrementalUtf8Decoder {
     if (hi <= lo) return '';
 
     const sByte = this.pages[lo >>> PAGE_SHIFT].startByte[lo & PAGE_MASK];
-    const eByte = this.pages[(hi - 1) >>> PAGE_SHIFT].endByte[(hi - 1) & PAGE_MASK];
+    const ep = this.pages[(hi - 1) >>> PAGE_SHIFT];
+    const es = (hi - 1) & PAGE_MASK;
+    const eByte = ep.startByte[es] + ep.byteLen[es];
     const utf8Bytes = Math.max(0, eByte - sByte);
 
     const startPage = lo >>> PAGE_SHIFT;
@@ -639,7 +695,9 @@ export class IncrementalUtf8Decoder {
     const hi = Math.min(this.scalarCount, endIdx);
     let utf16Len = 0;
     for (let i = lo; i < hi; i += 1) {
-      const cp = this.pages[i >>> PAGE_SHIFT].cp[i & PAGE_MASK];
+      const p = this.pages[i >>> PAGE_SHIFT];
+      const s = i & PAGE_MASK;
+      const cp = p.cp !== null ? p.cp[s] : p.u16[s];
       utf16Len += cp > 0xffff ? 2 : 1;
     }
     const map = new Int32Array(utf16Len + 1);
@@ -648,7 +706,8 @@ export class IncrementalUtf8Decoder {
       const page = this.pages[i >>> PAGE_SHIFT];
       const slot = i & PAGE_MASK;
       const sb = page.startByte[slot];
-      const units = page.cp[slot] > 0xffff ? 2 : 1;
+      const cp = page.cp !== null ? page.cp[slot] : page.u16[slot];
+      const units = cp > 0xffff ? 2 : 1;
       for (let u = 0; u < units; u += 1) {
         map[cursor] = sb;
         cursor += 1;
@@ -663,7 +722,9 @@ export class IncrementalUtf8Decoder {
       return { line: 1, col: 1 };
     }
     const lastIdx = this.scalarCount - 1;
-    const lastEndByte = this.pages[lastIdx >>> PAGE_SHIFT].endByte[lastIdx & PAGE_MASK];
+    const lastP = this.pages[lastIdx >>> PAGE_SHIFT];
+    const lastS = lastIdx & PAGE_MASK;
+    const lastEndByte = lastP.startByte[lastS] + lastP.byteLen[lastS];
     if (byteOffset >= lastEndByte) {
       return { line: this.curLine, col: this.curCol };
     }
@@ -674,7 +735,7 @@ export class IncrementalUtf8Decoder {
       const p = this.pages[mid >>> PAGE_SHIFT];
       const s = mid & PAGE_MASK;
       const sb = p.startByte[s];
-      const eb = p.endByte[s];
+      const eb = sb + p.byteLen[s];
       if (byteOffset < sb) {
         hi = mid - 1;
       } else if (byteOffset >= eb) {
@@ -749,7 +810,9 @@ export class IncrementalUtf8Decoder {
       sCol = p.col[s];
     } else {
       const last = this.scalarCount - 1;
-      sByte = this.pages[last >>> PAGE_SHIFT].endByte[last & PAGE_MASK];
+      const lp = this.pages[last >>> PAGE_SHIFT];
+      const ls = last & PAGE_MASK;
+      sByte = lp.startByte[ls] + lp.byteLen[ls];
       sLine = this.curLine;
       sCol = this.curCol;
     }
@@ -766,7 +829,9 @@ export class IncrementalUtf8Decoder {
     }
 
     const lastInSpan = clampedEnd - 1;
-    const eByte = this.pages[lastInSpan >>> PAGE_SHIFT].endByte[lastInSpan & PAGE_MASK];
+    const lip = this.pages[lastInSpan >>> PAGE_SHIFT];
+    const lis = lastInSpan & PAGE_MASK;
+    const eByte = lip.startByte[lis] + lip.byteLen[lis];
     let eLine: number;
     let eCol: number;
     if (clampedEnd < this.scalarCount) {
@@ -798,7 +863,7 @@ export class IncrementalUtf8Decoder {
   dispose(): void {
     this.pages = [];
     this.allInvalidSequences = [];
-    this.pendingBytes = [];
+    this.pendingLen = 0;
     this.scalarCount = 0;
   }
 }

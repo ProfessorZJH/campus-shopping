@@ -47,18 +47,31 @@ const STREAMING_TERM_OBJ: Readonly<{ state: StreamTermination; isFinal: boolean 
 const STREAMING_TERM_JSON = '{"state":"STREAMING","isFinal":false}';
 
 const FNV_REG = new Int32Array(3);
+const HEX_BYTE: readonly string[] = Array.from({ length: 256 }, (_, i) =>
+  i.toString(16).padStart(2, '0'),
+);
+
+function uintDecLen(n: number): number {
+  if (n < 10) return 1;
+  if (n < 100) return 2;
+  if (n < 1000) return 3;
+  if (n < 10000) return 4;
+  if (n < 100000) return 5;
+  if (n < 1000000) return 6;
+  if (n < 10000000) return 7;
+  return String(n).length;
+}
 
 /**
- * Feeds a FLAT V8 SeqString directly into unboxed Int32Array(3) [h1, h2, pos] registers
- * (avoids HeapNumber boxing on 32-bit unsigned FNV-1a states outside V8's 31-bit Smi range).
+ * Monomorphic V8 SeqOneByteString FNV-1a feeder for known ASCII constants & decimal counters.
  */
-function feedFlatStringToFnv(reg: Int32Array, flatStr: string): void {
+function feedAsciiToFnv(reg: Int32Array, asciiStr: string): void {
   let h1 = reg[0];
   let h2 = reg[1];
   const basePos = reg[2];
-  const len = flatStr.length;
+  const len = asciiStr.length;
   for (let i = 0; i < len; i += 1) {
-    const code = flatStr.charCodeAt(i);
+    const code = asciiStr.charCodeAt(i);
     h1 = Math.imul(h1 ^ code, 0x01000193);
     h2 = Math.imul(h2 ^ (code ^ ((basePos + i) & 0xff)), 0x01000193);
   }
@@ -67,8 +80,55 @@ function feedFlatStringToFnv(reg: Int32Array, flatStr: string): void {
   reg[2] = basePos + len;
 }
 
+/**
+ * Single-pass FNV-1a hash + exact UTF-8 byte counter over flat JSON.stringify outputs
+ * (eliminates separate C++ Buffer.byteLength scans over the 3.4 MiB patch stream).
+ */
+function feedJsonToFnvAndCountUtf8(reg: Int32Array, flatStr: string): number {
+  let h1 = reg[0];
+  let h2 = reg[1];
+  const basePos = reg[2];
+  const len = flatStr.length;
+  let extraUtf8 = 0;
+  for (let i = 0; i < len; i += 1) {
+    const code = flatStr.charCodeAt(i);
+    if (code > 0x7f) {
+      if (code <= 0x7ff) {
+        extraUtf8 += 1;
+      } else if (
+        code >= 0xd800 &&
+        code <= 0xdbff &&
+        i + 1 < len &&
+        (flatStr.charCodeAt(i + 1) & 0xfc00) === 0xdc00
+      ) {
+        // Surrogate pair: +0 on high surrogate +2 on low surrogate => +2 extra (4 UTF-8 bytes total)
+      } else {
+        extraUtf8 += 2;
+      }
+    }
+    h1 = Math.imul(h1 ^ code, 0x01000193);
+    h2 = Math.imul(h2 ^ (code ^ ((basePos + i) & 0xff)), 0x01000193);
+  }
+  reg[0] = h1;
+  reg[1] = h2;
+  reg[2] = basePos + len;
+  return len + extraUtf8;
+}
+
 function finalizeFnvHex(reg: Int32Array): string {
-  return `fnv1a64:${(reg[0] >>> 0).toString(16).padStart(8, '0')}${(reg[1] >>> 0).toString(16).padStart(8, '0')}`;
+  const u0 = reg[0] >>> 0;
+  const u1 = reg[1] >>> 0;
+  return (
+    'fnv1a64:' +
+    HEX_BYTE[u0 >>> 24] +
+    HEX_BYTE[(u0 >>> 16) & 0xff] +
+    HEX_BYTE[(u0 >>> 8) & 0xff] +
+    HEX_BYTE[u0 & 0xff] +
+    HEX_BYTE[u1 >>> 24] +
+    HEX_BYTE[(u1 >>> 16) & 0xff] +
+    HEX_BYTE[(u1 >>> 8) & 0xff] +
+    HEX_BYTE[u1 & 0xff]
+  );
 }
 
 export class IncrementalDiagnosticTable {
@@ -80,6 +140,7 @@ export class IncrementalDiagnosticTable {
   private readonly pendingAddedIds = new Set<number>();
   private pendingRetired: number[] = [];
   private pendingNodeBindings = new Map<string, readonly number[]>();
+  private readonly nodesWithEmittedDiagnostics = new Set<string>();
 
   emit(diag: Diagnostic, transient = false): number {
     const id = this.nextId;
@@ -139,7 +200,14 @@ export class IncrementalDiagnosticTable {
   }
 
   bindNodeDiagnostics(nodeId: string, diagIds: readonly number[]): void {
-    this.pendingNodeBindings.set(nodeId, diagIds.length === 0 ? EMPTY_READONLY_ARR : [...diagIds]);
+    if (diagIds.length === 0) {
+      if (!this.nodesWithEmittedDiagnostics.has(nodeId) && !this.pendingNodeBindings.has(nodeId)) {
+        return;
+      }
+      this.pendingNodeBindings.set(nodeId, EMPTY_READONLY_ARR);
+    } else {
+      this.pendingNodeBindings.set(nodeId, [...diagIds]);
+    }
   }
 
   flushDelta(): DiagnosticsDelta {
@@ -159,14 +227,21 @@ export class IncrementalDiagnosticTable {
     if (this.pendingNodeBindings.size > 0) {
       for (const [nodeId, diagnosticIds] of this.pendingNodeBindings.entries()) {
         if (diagnosticIds.length === 0) {
-          nodeBindings.push({ nodeId, diagnosticIds: [] });
+          if (this.nodesWithEmittedDiagnostics.delete(nodeId)) {
+            nodeBindings.push({ nodeId, diagnosticIds: [] });
+          }
         } else {
           const activeIds: number[] = [];
           for (let i = 0; i < diagnosticIds.length; i += 1) {
             const id = diagnosticIds[i];
             if (this.activeById.has(id)) activeIds.push(id);
           }
-          nodeBindings.push({ nodeId, diagnosticIds: activeIds });
+          if (activeIds.length > 0) {
+            this.nodesWithEmittedDiagnostics.add(nodeId);
+            nodeBindings.push({ nodeId, diagnosticIds: activeIds });
+          } else if (this.nodesWithEmittedDiagnostics.delete(nodeId)) {
+            nodeBindings.push({ nodeId, diagnosticIds: [] });
+          }
         }
       }
       this.pendingNodeBindings.clear();
@@ -231,6 +306,7 @@ export class IncrementalDiagnosticTable {
     this.pendingAddedIds.clear();
     this.pendingRetired = [];
     this.pendingNodeBindings.clear();
+    this.nodesWithEmittedDiagnostics.clear();
   }
 }
 
@@ -269,7 +345,8 @@ export class BlockPatchStepCollector {
   private readonly depKeys = new Set<string>();
   runtimeValidations: RuntimePropValidationRequirement[] = [];
   sourceMappings: SourceMapping[] = [];
-  private readonly sourceMappingIndexByKey = new Map<string, number>();
+  private readonly componentSourceMappingIndexById = new Map<string, number>();
+  private readonly nonComponentSourceMappingIndexByKey = new Map<string, number>();
   resourceBindings: ResourceTargetBindingDelta[] = [];
   resourcePrefetchEntries: ResourcePrefetchDeltaEntry[] = [];
 
@@ -323,22 +400,32 @@ export class BlockPatchStepCollector {
     }
     for (let i = 0; i < delta.sourceMappings.length; i += 1) {
       const sm = delta.sourceMappings[i];
-      const sk = `${sm.targetKind}::${sm.targetId}`;
-      const existingIdx = this.sourceMappingIndexByKey.get(sk);
-      if (existingIdx !== undefined) {
-        const prev = this.sourceMappings[existingIdx];
-        this.sourceMappings[existingIdx] =
-          sm.openingTagSpan === undefined && prev.openingTagSpan !== undefined
-            ? {
-                targetId: sm.targetId,
-                targetKind: sm.targetKind,
-                sourceSpan: sm.sourceSpan,
-                openingTagSpan: prev.openingTagSpan,
-              }
-            : sm;
+      if (sm.targetKind === 'component') {
+        const existingIdx = this.componentSourceMappingIndexById.get(sm.targetId);
+        if (existingIdx !== undefined) {
+          const prev = this.sourceMappings[existingIdx];
+          this.sourceMappings[existingIdx] =
+            sm.openingTagSpan === undefined && prev.openingTagSpan !== undefined
+              ? {
+                  targetId: sm.targetId,
+                  targetKind: sm.targetKind,
+                  sourceSpan: sm.sourceSpan,
+                  openingTagSpan: prev.openingTagSpan,
+                }
+              : sm;
+        } else {
+          this.componentSourceMappingIndexById.set(sm.targetId, this.sourceMappings.length);
+          this.sourceMappings.push(sm);
+        }
       } else {
-        this.sourceMappingIndexByKey.set(sk, this.sourceMappings.length);
-        this.sourceMappings.push(sm);
+        const sk = `${sm.targetKind}::${sm.targetId}`;
+        const existingIdx = this.nonComponentSourceMappingIndexByKey.get(sk);
+        if (existingIdx !== undefined) {
+          this.sourceMappings[existingIdx] = sm;
+        } else {
+          this.nonComponentSourceMappingIndexByKey.set(sk, this.sourceMappings.length);
+          this.sourceMappings.push(sm);
+        }
       }
     }
     if (delta.resourceBindings && delta.resourceBindings.length > 0) {
@@ -366,8 +453,20 @@ export class BlockPatchStepCollector {
       this.resourceBindings.length > 0 ||
       this.resourcePrefetchEntries.length > 0 ||
       diagDelta.added.length > 0 ||
-      diagDelta.retiredIds.length > 0
+      diagDelta.retiredIds.length > 0 ||
+      diagDelta.nodeBindings.length > 0
     );
+  }
+
+  clearTrackingIndices(): void {
+    if (this.componentInstIndexByNodeId.size > 0) this.componentInstIndexByNodeId.clear();
+    if (this.depKeys.size > 0) this.depKeys.clear();
+    if (this.componentSourceMappingIndexById.size > 0) {
+      this.componentSourceMappingIndexById.clear();
+    }
+    if (this.nonComponentSourceMappingIndexByKey.size > 0) {
+      this.nonComponentSourceMappingIndexByKey.clear();
+    }
   }
 
   reset(): void {
@@ -377,21 +476,13 @@ export class BlockPatchStepCollector {
     if (this.stateDeclarations.length > 0) this.stateDeclarations = [];
     if (this.derivedDeclarations.length > 0) this.derivedDeclarations = [];
     if (this.eventDescriptors.length > 0) this.eventDescriptors = [];
-    if (this.componentInstructions.length > 0) {
-      this.componentInstructions = [];
-      this.componentInstIndexByNodeId.clear();
-    }
-    if (this.dependencies.length > 0) {
-      this.dependencies = [];
-      this.depKeys.clear();
-    }
+    if (this.componentInstructions.length > 0) this.componentInstructions = [];
+    if (this.dependencies.length > 0) this.dependencies = [];
     if (this.runtimeValidations.length > 0) this.runtimeValidations = [];
-    if (this.sourceMappings.length > 0) {
-      this.sourceMappings = [];
-      this.sourceMappingIndexByKey.clear();
-    }
+    if (this.sourceMappings.length > 0) this.sourceMappings = [];
     if (this.resourceBindings.length > 0) this.resourceBindings = [];
     if (this.resourcePrefetchEntries.length > 0) this.resourcePrefetchEntries = [];
+    this.clearTrackingIndices();
   }
 }
 
@@ -421,9 +512,16 @@ export class PatchEnvelopeEmitter {
     const sidJson = JSON.stringify(this.sessionId);
     const idJson = JSON.stringify(this.stateIdentity);
 
-    const hashPrefix = `{"pv":${pvJson},"lv":${lvJson},"mid":${midJson},"sid":${sidJson},"id":${idJson},"seq":`;
     const initReg = new Int32Array([0x811c9dc5 | 0, 0xcbf29ce4 | 0, 0]);
-    feedFlatStringToFnv(initReg, Buffer.from(hashPrefix, 'utf8').toString('utf8'));
+    feedAsciiToFnv(initReg, '{"pv":');
+    feedJsonToFnvAndCountUtf8(initReg, pvJson);
+    feedAsciiToFnv(initReg, ',"lv":"1.0.0","mid":');
+    feedJsonToFnvAndCountUtf8(initReg, midJson);
+    feedAsciiToFnv(initReg, ',"sid":');
+    feedJsonToFnvAndCountUtf8(initReg, sidJson);
+    feedAsciiToFnv(initReg, ',"id":');
+    feedJsonToFnvAndCountUtf8(initReg, idJson);
+    feedAsciiToFnv(initReg, ',"seq":');
     this.hashPrefixH1 = initReg[0];
     this.hashPrefixH2 = initReg[1];
     this.hashPrefixPos = initReg[2];
@@ -527,50 +625,26 @@ export class PatchEnvelopeEmitter {
           isFinal,
         };
 
-    // Detach arrays transferred into envelope without cloning, then reset collector
+    // Detach arrays transferred into envelope without cloning, then clear populated index maps
     if (collector.operations.length > 0) collector.operations = [];
     if (collector.commitFragments.length > 0) collector.commitFragments = [];
     if (collector.retireFragmentIds.length > 0) collector.retireFragmentIds = [];
     if (collector.stateDeclarations.length > 0) collector.stateDeclarations = [];
     if (collector.derivedDeclarations.length > 0) collector.derivedDeclarations = [];
     if (collector.eventDescriptors.length > 0) collector.eventDescriptors = [];
-    if (collector.componentInstructions.length > 0) {
-      collector.componentInstructions = [];
-    }
-    if (collector.dependencies.length > 0) {
-      collector.dependencies = [];
-    }
+    if (collector.componentInstructions.length > 0) collector.componentInstructions = [];
+    if (collector.dependencies.length > 0) collector.dependencies = [];
     if (collector.runtimeValidations.length > 0) collector.runtimeValidations = [];
-    if (collector.sourceMappings.length > 0) {
-      collector.sourceMappings = [];
-    }
+    if (collector.sourceMappings.length > 0) collector.sourceMappings = [];
     if (hasResourceBindings) collector.resourceBindings = [];
     if (collector.resourcePrefetchEntries.length > 0) collector.resourcePrefetchEntries = [];
-    collector.reset();
-    // Clear index maps if they were populated before detach
-    (collector as unknown as { componentInstIndexByNodeId: Map<string, number> }).componentInstIndexByNodeId.clear();
-    (collector as unknown as { depKeys: Set<string> }).depKeys.clear();
-    (collector as unknown as { sourceMappingIndexByKey: Map<string, number> }).sourceMappingIndexByKey.clear();
+    collector.clearTrackingIndices();
 
     const tSer0 = performance.now();
-    const opsJson = operations.length === 0 ? '[]' : JSON.stringify(operations);
-    const opsUtf8Bytes = operations.length === 0 ? 2 : Buffer.byteLength(opsJson, 'utf8');
-
     const diagIsEmpty =
       diagnosticsDelta.added.length === 0 &&
       diagnosticsDelta.retiredIds.length === 0 &&
       diagnosticsDelta.nodeBindings.length === 0;
-    const diagJson = diagIsEmpty ? EMPTY_DIAG_JSON : JSON.stringify(diagnosticsDelta);
-    const diagUtf8Bytes = diagIsEmpty ? EMPTY_DIAG_JSON.length : Buffer.byteLength(diagJson, 'utf8');
-
-    const resJson =
-      resourcePrefetchDelta.length === 0 ? '[]' : JSON.stringify(resourcePrefetchDelta);
-    const resUtf8Bytes =
-      resourcePrefetchDelta.length === 0 ? 2 : Buffer.byteLength(resJson, 'utf8');
-
-    const termJson = isStreamingNormal ? STREAMING_TERM_JSON : JSON.stringify(termination);
-    const termUtf8Bytes = termJson.length;
-
     const seqStr = String(this.sequence);
     const baseStr = String(baseRevision);
     const revStr = String(this.revision);
@@ -579,14 +653,20 @@ export class PatchEnvelopeEmitter {
     fnvState[0] = this.hashPrefixH1;
     fnvState[1] = this.hashPrefixH2;
     fnvState[2] = this.hashPrefixPos;
-    feedFlatStringToFnv(fnvState, seqStr);
-    feedFlatStringToFnv(fnvState, ',"base":');
-    feedFlatStringToFnv(fnvState, baseStr);
-    feedFlatStringToFnv(fnvState, ',"rev":');
-    feedFlatStringToFnv(fnvState, revStr);
-    feedFlatStringToFnv(fnvState, ',"ops":');
-    feedFlatStringToFnv(fnvState, opsJson);
-    feedFlatStringToFnv(fnvState, ',"prog":');
+    feedAsciiToFnv(fnvState, seqStr);
+    feedAsciiToFnv(fnvState, ',"base":');
+    feedAsciiToFnv(fnvState, baseStr);
+    feedAsciiToFnv(fnvState, ',"rev":');
+    feedAsciiToFnv(fnvState, revStr);
+    feedAsciiToFnv(fnvState, ',"ops":');
+    let opsUtf8Bytes: number;
+    if (operations.length === 0) {
+      feedAsciiToFnv(fnvState, '[]');
+      opsUtf8Bytes = 2;
+    } else {
+      opsUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(operations));
+    }
+    feedAsciiToFnv(fnvState, ',"prog":');
 
     let progUtf8Bytes: number;
     const onlyComponentsAndMappings =
@@ -600,43 +680,51 @@ export class PatchEnvelopeEmitter {
       runtimeValidations.length === 0;
     if (onlyComponentsAndMappings) {
       if (componentInstructions.length === 0 && sourceMappings.length === 0) {
-        feedFlatStringToFnv(fnvState, EMPTY_PROG_JSON);
+        feedAsciiToFnv(fnvState, EMPTY_PROG_JSON);
         progUtf8Bytes = EMPTY_PROG_JSON.length;
       } else {
-        const ciJson =
-          componentInstructions.length === 0 ? '[]' : JSON.stringify(componentInstructions);
-        const smJson = sourceMappings.length === 0 ? '[]' : JSON.stringify(sourceMappings);
-        feedFlatStringToFnv(fnvState, PROG_JSON_HEAD);
-        feedFlatStringToFnv(fnvState, ciJson);
-        feedFlatStringToFnv(fnvState, PROG_JSON_MID);
-        feedFlatStringToFnv(fnvState, smJson);
-        feedFlatStringToFnv(fnvState, '}');
-        const ciBytes = componentInstructions.length === 0 ? 2 : Buffer.byteLength(ciJson, 'utf8');
-        const smBytes = sourceMappings.length === 0 ? 2 : Buffer.byteLength(smJson, 'utf8');
+        feedAsciiToFnv(fnvState, PROG_JSON_HEAD);
+        const ciBytes =
+          componentInstructions.length === 0
+            ? (feedAsciiToFnv(fnvState, '[]'), 2)
+            : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(componentInstructions));
+        feedAsciiToFnv(fnvState, PROG_JSON_MID);
+        const smBytes =
+          sourceMappings.length === 0
+            ? (feedAsciiToFnv(fnvState, '[]'), 2)
+            : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(sourceMappings));
+        feedAsciiToFnv(fnvState, '}');
         progUtf8Bytes = PROG_JSON_HEAD.length + ciBytes + PROG_JSON_MID.length + smBytes + 1;
       }
     } else {
-      const fullProgJson = JSON.stringify(programDelta);
-      feedFlatStringToFnv(fnvState, fullProgJson);
-      progUtf8Bytes = Buffer.byteLength(fullProgJson, 'utf8');
+      progUtf8Bytes = feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(programDelta));
     }
 
-    feedFlatStringToFnv(fnvState, ',"diag":');
-    feedFlatStringToFnv(fnvState, diagJson);
-    feedFlatStringToFnv(fnvState, ',"res":');
-    feedFlatStringToFnv(fnvState, resJson);
-    feedFlatStringToFnv(fnvState, ',"term":');
-    feedFlatStringToFnv(fnvState, termJson);
-    feedFlatStringToFnv(fnvState, '}');
+    feedAsciiToFnv(fnvState, ',"diag":');
+    const diagUtf8Bytes = diagIsEmpty
+      ? (feedAsciiToFnv(fnvState, EMPTY_DIAG_JSON), EMPTY_DIAG_JSON.length)
+      : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(diagnosticsDelta));
+
+    feedAsciiToFnv(fnvState, ',"res":');
+    const resUtf8Bytes =
+      resourcePrefetchDelta.length === 0
+        ? (feedAsciiToFnv(fnvState, '[]'), 2)
+        : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(resourcePrefetchDelta));
+
+    feedAsciiToFnv(fnvState, ',"term":');
+    const termUtf8Bytes = isStreamingNormal
+      ? (feedAsciiToFnv(fnvState, STREAMING_TERM_JSON), STREAMING_TERM_JSON.length)
+      : feedJsonToFnvAndCountUtf8(fnvState, JSON.stringify(termination));
+    feedAsciiToFnv(fnvState, '}');
 
     const envelopeHash = finalizeFnvHex(fnvState);
     const roundedComputeMs = Number(opts.patchComputeMs.toFixed(4));
     const metricsRefLen =
       87 +
       seqStr.length +
-      String(opts.inputBytesTotal).length +
-      String(opts.deltaInputBytes).length +
-      String(operations.length).length +
+      uintDecLen(opts.inputBytesTotal) +
+      uintDecLen(opts.deltaInputBytes) +
+      uintDecLen(operations.length) +
       String(roundedComputeMs).length;
     this.lastBuiltEnvelopeByteLength =
       this.fullPrefixUtf8Bytes +

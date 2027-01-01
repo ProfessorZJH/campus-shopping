@@ -512,6 +512,7 @@ const EMPTY_FRAGMENTS: readonly ProgramFragment[] = Object.freeze([]);
 const EMPTY_STATES: readonly StateDeclarationDescriptor[] = Object.freeze([]);
 const EMPTY_DERIVED: readonly DerivedDeclarationDescriptor[] = Object.freeze([]);
 const EMPTY_EVENT_DESCS: readonly EventFunctionDescriptor[] = Object.freeze([]);
+const EMPTY_INSTS: readonly ComponentInstruction[] = Object.freeze([]);
 const EMPTY_RESOURCES: readonly ResourceDescriptor[] = Object.freeze([]);
 const EMPTY_RES_BINDINGS: readonly ResourceTargetBindingDelta[] = Object.freeze([]);
 const EMPTY_DEPS: readonly ProgramDependency[] = Object.freeze([]);
@@ -615,7 +616,9 @@ export class IncrementalProgramGenerator {
   private readonly dependencies: ProgramDependency[] = [];
   private readonly dependencyKeys = new Set<string>();
   private readonly runtimeValidations: RuntimePropValidationRequirement[] = [];
-  private readonly sourceMappings = new Map<string, SourceMapping>();
+  private readonly runtimeValidationKeys = new Set<string>();
+  private readonly componentSourceMappings = new Map<string, SourceMapping>();
+  private readonly nonComponentSourceMappings = new Map<string, SourceMapping>();
 
   private resourceRevisionCounter = 0;
   totalCodegenBytes = 0;
@@ -646,9 +649,57 @@ export class IncrementalProgramGenerator {
     });
   }
 
+  private upsertComponentSourceMapping(
+    nodeId: string,
+    sourceSpan: SourceSpan,
+    openingTagSpan: SourceSpan | undefined,
+    deltaOut: SourceMapping[],
+  ): void {
+    const existing = this.componentSourceMappings.get(nodeId);
+    const effectiveOpening = openingTagSpan ?? existing?.openingTagSpan;
+    if (
+      existing &&
+      isSameSourceSpan(existing.sourceSpan, sourceSpan) &&
+      isSameOptionalSourceSpan(existing.openingTagSpan, effectiveOpening)
+    ) {
+      return;
+    }
+    const fullRecord: SourceMapping =
+      effectiveOpening !== undefined
+        ? {
+            targetId: nodeId,
+            targetKind: 'component',
+            sourceSpan,
+            openingTagSpan: effectiveOpening,
+          }
+        : {
+            targetId: nodeId,
+            targetKind: 'component',
+            sourceSpan,
+          };
+    this.componentSourceMappings.set(nodeId, fullRecord);
+    if (
+      existing?.openingTagSpan !== undefined &&
+      effectiveOpening !== undefined &&
+      isSameSourceSpan(existing.openingTagSpan, effectiveOpening)
+    ) {
+      deltaOut.push({
+        targetId: nodeId,
+        targetKind: 'component',
+        sourceSpan,
+      });
+    } else {
+      deltaOut.push(fullRecord);
+    }
+  }
+
   private upsertSourceMapping(sm: SourceMapping, deltaOut: SourceMapping[]): void {
+    if (sm.targetKind === 'component') {
+      this.upsertComponentSourceMapping(sm.targetId, sm.sourceSpan, sm.openingTagSpan, deltaOut);
+      return;
+    }
     const key = `${sm.targetKind}::${sm.targetId}`;
-    const existing = this.sourceMappings.get(key);
+    const existing = this.nonComponentSourceMappings.get(key);
     if (
       existing &&
       isSameSourceSpan(existing.sourceSpan, sm.sourceSpan) &&
@@ -656,20 +707,8 @@ export class IncrementalProgramGenerator {
     ) {
       return;
     }
-    this.sourceMappings.set(key, sm);
-    if (
-      existing?.openingTagSpan !== undefined &&
-      sm.openingTagSpan !== undefined &&
-      isSameSourceSpan(existing.openingTagSpan, sm.openingTagSpan)
-    ) {
-      deltaOut.push({
-        targetId: sm.targetId,
-        targetKind: sm.targetKind,
-        sourceSpan: sm.sourceSpan,
-      });
-    } else {
-      deltaOut.push(sm);
-    }
+    this.nonComponentSourceMappings.set(key, sm);
+    deltaOut.push(sm);
   }
 
   registerTextNodeInstruction(opts: {
@@ -788,16 +827,7 @@ export class IncrementalProgramGenerator {
     this.componentInstructions.set(nodeId, updated);
     const sourceMappings: SourceMapping[] = [];
     if (existing.instructionKind === 'element' || existing.instructionKind === 'fragment') {
-      const prevMap = this.sourceMappings.get(`component::${nodeId}`);
-      this.upsertSourceMapping(
-        {
-          targetId: nodeId,
-          targetKind: 'component',
-          sourceSpan,
-          ...(prevMap?.openingTagSpan ? { openingTagSpan: prevMap.openingTagSpan } : {}),
-        },
-        sourceMappings,
-      );
+      this.upsertComponentSourceMapping(nodeId, sourceSpan, undefined, sourceMappings);
     }
     return {
       ...this.emptyDelta(),
@@ -1553,21 +1583,7 @@ export class IncrementalProgramGenerator {
       };
       this.componentInstructions.set(nodeId, inst);
       const fragMappings: SourceMapping[] = [];
-      this.upsertSourceMapping(
-        openingTagSpan
-          ? {
-              targetId: nodeId,
-              targetKind: 'component',
-              sourceSpan: node.sourceSpan,
-              openingTagSpan,
-            }
-          : {
-              targetId: nodeId,
-              targetKind: 'component',
-              sourceSpan: node.sourceSpan,
-            },
-        fragMappings,
-      );
+      this.upsertComponentSourceMapping(nodeId, node.sourceSpan, openingTagSpan, fragMappings);
       this.totalCodegenMs += performance.now() - t0;
       return {
         fragments: EMPTY_FRAGMENTS,
@@ -1715,7 +1731,8 @@ export class IncrementalProgramGenerator {
 
           if (a.staticTypeStatus === 'RUNTIME_VALIDATION_REQUIRED' && propDef) {
             const rvKey = `${nodeId}::${a.name}`;
-            if (!this.runtimeValidations.some((r) => `${r.nodeId}::${r.propName}` === rvKey)) {
+            if (!this.runtimeValidationKeys.has(rvKey)) {
+              this.runtimeValidationKeys.add(rvKey);
               const rv: RuntimePropValidationRequirement = {
                 nodeId,
                 componentType: node.componentName,
@@ -1889,21 +1906,7 @@ export class IncrementalProgramGenerator {
       sourceSpan: node.sourceSpan,
     };
     this.componentInstructions.set(nodeId, inst);
-    this.upsertSourceMapping(
-      openingTagSpan
-        ? {
-            targetId: nodeId,
-            targetKind: 'component',
-            sourceSpan: node.sourceSpan,
-            openingTagSpan,
-          }
-        : {
-            targetId: nodeId,
-            targetKind: 'component',
-            sourceSpan: node.sourceSpan,
-          },
-      newMappings,
-    );
+    this.upsertComponentSourceMapping(nodeId, node.sourceSpan, openingTagSpan, newMappings);
 
     this.totalCodegenMs += performance.now() - t0;
     return {
@@ -1967,9 +1970,9 @@ export class IncrementalProgramGenerator {
           instructionKind: 'expression',
           componentType: null,
           localKey: null,
-          props: [],
-          events: [],
-          childNodeIds: [],
+          props: EMPTY_PROPS,
+          events: EMPTY_EVENTS,
+          childNodeIds: EMPTY_CHILD_IDS,
           syntheticAutoClosed: false,
           completionStatus: 'REJECTED',
           executionEligibility: 'BLOCKED_INVALID',
@@ -2044,9 +2047,9 @@ export class IncrementalProgramGenerator {
       componentType: null,
       localKey: null,
       expressionFragmentId: fragId,
-      props: [],
-      events: [],
-      childNodeIds: [],
+      props: EMPTY_PROPS,
+      events: EMPTY_EVENTS,
+      childNodeIds: EMPTY_CHILD_IDS,
       syntheticAutoClosed: false,
       completionStatus: 'COMMITTED',
       executionEligibility: 'ELIGIBLE',
@@ -2056,17 +2059,17 @@ export class IncrementalProgramGenerator {
 
     return {
       fragments: newFrags,
-      stateDeclarations: [],
-      derivedDeclarations: [],
+      stateDeclarations: EMPTY_STATES,
+      derivedDeclarations: EMPTY_DERIVED,
       eventDescriptors: newEvents,
       componentInstructions: [inst],
-      resources: [],
-      resourceBindings: [],
+      resources: EMPTY_RESOURCES,
+      resourceBindings: EMPTY_RES_BINDINGS,
       dependencies: newDeps,
-      runtimeValidations: [],
+      runtimeValidations: EMPTY_VALIDATIONS,
       sourceMappings: newMappings,
       codegenBytes: bytes,
-      codegenFailures: [],
+      codegenFailures: EMPTY_FAILURES,
     };
   }
 
@@ -2089,9 +2092,9 @@ export class IncrementalProgramGenerator {
       instructionKind: 'expression',
       componentType: null,
       localKey: null,
-      props: [],
-      events: [],
-      childNodeIds: [],
+      props: EMPTY_PROPS,
+      events: EMPTY_EVENTS,
+      childNodeIds: EMPTY_CHILD_IDS,
       syntheticAutoClosed: false,
       completionStatus: opts.completionStatus,
       executionEligibility: opts.executionEligibility,
@@ -2148,20 +2151,15 @@ export class IncrementalProgramGenerator {
       })
       .sort(compareComponentInstructionsCanonical);
 
-    const sortedSourceMappings = Array.from(this.sourceMappings.values())
-      .map((m) => {
-        if (m.targetKind === 'component') {
-          const live = liveStreamingById.get(m.targetId);
-          if (live) {
-            return {
-              ...m,
-              sourceSpan: live.sourceSpan,
-            };
-          }
-        }
-        return m;
-      })
-      .sort(compareSourceMappingsCanonical);
+    const mergedMappings: SourceMapping[] = [];
+    for (const m of this.componentSourceMappings.values()) {
+      const live = liveStreamingById.get(m.targetId);
+      mergedMappings.push(live ? { ...m, sourceSpan: live.sourceSpan } : m);
+    }
+    for (const m of this.nonComponentSourceMappings.values()) {
+      mergedMappings.push(m);
+    }
+    const sortedSourceMappings = mergedMappings.sort(compareSourceMappingsCanonical);
 
     const sortedDependencies = [...this.dependencies].sort(compareProgramDependenciesCanonical);
 
@@ -2235,18 +2233,18 @@ export class IncrementalProgramGenerator {
 
   private emptyDelta(): GeneratedBlockProgramDelta {
     return {
-      fragments: [],
-      stateDeclarations: [],
-      derivedDeclarations: [],
-      eventDescriptors: [],
-      componentInstructions: [],
-      resources: [],
-      resourceBindings: [],
-      dependencies: [],
-      runtimeValidations: [],
-      sourceMappings: [],
+      fragments: EMPTY_FRAGMENTS,
+      stateDeclarations: EMPTY_STATES,
+      derivedDeclarations: EMPTY_DERIVED,
+      eventDescriptors: EMPTY_EVENT_DESCS,
+      componentInstructions: EMPTY_INSTS,
+      resources: EMPTY_RESOURCES,
+      resourceBindings: EMPTY_RES_BINDINGS,
+      dependencies: EMPTY_DEPS,
+      runtimeValidations: EMPTY_VALIDATIONS,
+      sourceMappings: EMPTY_MAPPINGS,
       codegenBytes: 0,
-      codegenFailures: [],
+      codegenFailures: EMPTY_FAILURES,
     };
   }
 
@@ -2260,6 +2258,8 @@ export class IncrementalProgramGenerator {
     this.dependencies.length = 0;
     this.dependencyKeys.clear();
     this.runtimeValidations.length = 0;
-    this.sourceMappings.clear();
+    this.runtimeValidationKeys.clear();
+    this.componentSourceMappings.clear();
+    this.nonComponentSourceMappings.clear();
   }
 }

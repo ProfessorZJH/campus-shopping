@@ -65,10 +65,13 @@ function compileAndReplayJson(
   });
   const envelopes: BlockPatchEnvelope[] = [];
 
+  let exactJsonBytesSum = 0;
   for (const chunk of chunks) {
     const d = session.pushBytes(chunk);
     if (d.envelope) {
-      const received = JSON.parse(JSON.stringify(d.envelope)) as BlockPatchEnvelope;
+      const serialized = JSON.stringify(d.envelope);
+      exactJsonBytesSum += Buffer.byteLength(serialized, 'utf8');
+      const received = JSON.parse(serialized) as BlockPatchEnvelope;
       consumer.applyEnvelope(received);
       envelopes.push(received);
     }
@@ -76,11 +79,18 @@ function compileAndReplayJson(
   if (term !== 'STREAMING') {
     const fin = session.finish(term as TerminationReason);
     if (fin.envelope) {
-      const received = JSON.parse(JSON.stringify(fin.envelope)) as BlockPatchEnvelope;
+      const serialized = JSON.stringify(fin.envelope);
+      exactJsonBytesSum += Buffer.byteLength(serialized, 'utf8');
+      const received = JSON.parse(serialized) as BlockPatchEnvelope;
       consumer.applyEnvelope(received);
       envelopes.push(received);
     }
   }
+  assert.equal(
+    session.getMetrics().serializedBytes,
+    exactJsonBytesSum,
+    'Single-pass UTF-8 byte accounting must exactly match Buffer.byteLength(JSON.stringify(envelope))',
+  );
 
   const serverAst = session.exportAstSnapshot();
   const serverManifest = session.exportProgramSnapshot();

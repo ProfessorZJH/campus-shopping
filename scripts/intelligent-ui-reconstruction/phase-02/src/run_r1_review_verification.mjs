@@ -2133,15 +2133,44 @@ export function evaluatePersistedPerfReportFreshness(existing, currentMeta) {
     };
   }
   const repCpu = existing.machine?.cpuModel ?? existing.environment?.cpuModel;
-  if (repCpu && repCpu !== currentMeta.environment.cpuModel) {
+  if (!repCpu || repCpu !== currentMeta.environment.cpuModel) {
     return {
       fresh: false,
       stale: true,
       usableAsPass: false,
-      reason: `STALE_MACHINE_CPU(report=${repCpu},current=${currentMeta.environment.cpuModel})`,
+      reason: `STALE_MACHINE_CPU(report=${repCpu ?? 'missing'},current=${currentMeta.environment.cpuModel})`,
     };
   }
-  const passed = existing.passed !== false && existing.allPassed === true;
+  const params = existing.parameters ?? {};
+  const gateMs = Number(existing.gateThreshold ?? params.gateThresholdMs);
+  if (
+    params.scaleBytes !== 262144 ||
+    params.chunkBytes !== 1024 ||
+    Number(params.warmup) < 10 ||
+    Number(params.runs) < 35 ||
+    !Number.isFinite(gateMs) ||
+    gateMs > 60
+  ) {
+    return {
+      fresh: false,
+      stale: true,
+      usableAsPass: false,
+      reason: `NON_CANONICAL_PARAMETERS(scale=${params.scaleBytes},chunk=${params.chunkBytes},warmup=${params.warmup},runs=${params.runs},gateMs=${gateMs})`,
+    };
+  }
+  if (currentMeta.expectedInputDigest && existing.inputDigest !== currentMeta.expectedInputDigest) {
+    return {
+      fresh: false,
+      stale: true,
+      usableAsPass: false,
+      reason: `MISMATCHED_INPUT_DIGEST(report=${existing.inputDigest ?? 'missing'},expected=${currentMeta.expectedInputDigest})`,
+    };
+  }
+  const passed =
+    existing.passed === true &&
+    existing.allPassed === true &&
+    typeof existing.actualP50 === 'number' &&
+    existing.actualP50 < 60;
   if (!passed) {
     return {
       fresh: true,
@@ -2153,11 +2182,14 @@ export function evaluatePersistedPerfReportFreshness(existing, currentMeta) {
   return { fresh: true, stale: false, usableAsPass: true, reason: null };
 }
 
-export function generatePerformanceR1Report(registry, perfOptions = {}) {
+export async function generatePerformanceR1Report(registry, perfOptions = {}) {
   assert.equal(DEFAULT_RESOURCE_LIMITS.maxDocumentBytes, 262144);
   const gateThresholdMs = Number(perfOptions.gateThresholdMs ?? 60.0);
+  if (!Number.isFinite(gateThresholdMs) || gateThresholdMs <= 0) {
+    throw new RangeError(`Invalid gateThresholdMs=${gateThresholdMs}`);
+  }
 
-  const measure256KiBWorkload = ({ label, bytes, warmupRuns, measuredRuns }) => {
+  const measure256KiBWorkload = async ({ label, bytes, warmupRuns, measuredRuns }) => {
     const chunks = sliceFixedBytes(bytes, 1024);
 
     if (typeof globalThis.gc === 'function') {
@@ -2234,10 +2266,19 @@ export function generatePerformanceR1Report(registry, perfOptions = {}) {
       sess.dispose();
     }
 
+    // Yield one event-loop turn so Node flushes queued async 'gc' PerformanceEntries before disconnect
+    await new Promise((resolve) => setImmediate(resolve));
+    if (typeof gcObs.takeRecords === 'function') {
+      for (const entry of gcObs.takeRecords()) {
+        gcTotalMs += entry.duration;
+        gcEventCount += 1;
+      }
+    }
     gcObs.disconnect();
 
     const sortedWall = [...chronologicalRawWallMs].sort((a, b) => a - b);
     const sortedCpu = [...cpuMsList].sort((a, b) => a - b);
+    const cpuTotalMs = Number(cpuMsList.reduce((a, b) => a + b, 0).toFixed(4));
     const sortedFin = [...finishMsList].sort((a, b) => a - b);
     const sortedSnap = [...snapshotExportMsList].sort((a, b) => a - b);
     const sortedHeapDeltas = [...heapDeltasBytes].sort((a, b) => a - b);
@@ -2249,8 +2290,6 @@ export function generatePerformanceR1Report(registry, perfOptions = {}) {
     const gcOrSchedulingTailSamples = chronologicalRawWallMs
       .map((ms, runIdx) => ({ runIndex: runIdx, wallMs: ms, heapDeltaBytes: heapDeltasBytes[runIdx] }))
       .filter((x) => x.wallMs > p50 * 1.5);
-
-    assert.equal(docStatus, 'COMMITTED', `${label} must COMMIT`);
 
     return {
       label,
@@ -2275,6 +2314,8 @@ export function generatePerformanceR1Report(registry, perfOptions = {}) {
         p50: quantile(sortedCpu, 0.5),
         p95: quantile(sortedCpu, 0.95),
         p99: quantile(sortedCpu, 0.99),
+        meanPerRunMs: Number((cpuTotalMs / measuredRuns).toFixed(4)),
+        totalAcrossMeasuredRunsMs: cpuTotalMs,
       },
       perPushMs: {
         p50: quantile(pushP50s, 0.5),
@@ -2356,52 +2397,69 @@ export function generatePerformanceR1Report(registry, perfOptions = {}) {
     return { source, bytes };
   })();
 
-  const primaryBenchmark = measure256KiBWorkload({
+  const primaryBenchmark = await measure256KiBWorkload({
     label: 'PrimaryFrozenGate_256KiB_UnclosedStack_350Cards_1KiBChunks',
     bytes: primaryStandardStack.bytes,
     warmupRuns: 10,
     measuredRuns: 35,
   });
 
-  const singleLongTextBenchmark = measure256KiBWorkload({
+  const singleLongTextBenchmark = await measure256KiBWorkload({
     label: 'SingleContinuousLongText_256KiB_1KiBChunks',
     bytes: singleContinuousText.bytes,
     warmupRuns: 5,
     measuredRuns: 30,
   });
 
-  const singleLongMarkdownBenchmark = measure256KiBWorkload({
+  const singleLongMarkdownBenchmark = await measure256KiBWorkload({
     label: 'SingleContinuousLongMarkdown_256KiB_1KiBChunks',
     bytes: singleLongMarkdown.bytes,
     warmupRuns: 5,
     measuredRuns: 30,
   });
 
-  const longAttributeBenchmark = measure256KiBWorkload({
+  const longAttributeBenchmark = await measure256KiBWorkload({
     label: 'UltraLongJsxAttribute_256KiB_1KiBChunks',
     bytes: longAttribute.bytes,
     warmupRuns: 5,
     measuredRuns: 30,
   });
 
-  const manySmallComponentsBenchmark = measure256KiBWorkload({
+  const manySmallComponentsBenchmark = await measure256KiBWorkload({
     label: 'ManySmallComponents_820Badges_256KiB_1KiBChunks',
     bytes: manySmallComponents.bytes,
     warmupRuns: 5,
     measuredRuns: 30,
   });
 
-  const validLongJavaScriptBenchmark = measure256KiBWorkload({
+  const validLongJavaScriptBenchmark = await measure256KiBWorkload({
     label: 'ValidLongJavaScript_10Blocks_AcornAndStaticSemantics_256KiB_1KiBChunks',
     bytes: validLongJs.bytes,
     warmupRuns: 5,
     measuredRuns: 30,
   });
 
-  const primaryGatePassed = primaryBenchmark.wallTimeMs.p50 < gateThresholdMs;
-  const failureReason = primaryGatePassed
-    ? null
-    : `Primary 256KiB frozen gate (< ${gateThresholdMs}ms) failed: actual p50=${primaryBenchmark.wallTimeMs.p50}ms`;
+  const allWorkloads = [
+    primaryBenchmark,
+    singleLongTextBenchmark,
+    singleLongMarkdownBenchmark,
+    longAttributeBenchmark,
+    manySmallComponentsBenchmark,
+    validLongJavaScriptBenchmark,
+  ];
+  const failureReasons = [];
+  for (const bm of allWorkloads) {
+    if (bm.finalDocumentStatus !== 'COMMITTED') {
+      failureReasons.push(`${bm.label} finalDocumentStatus=${String(bm.finalDocumentStatus)} (expected COMMITTED)`);
+    }
+  }
+  if (!(primaryBenchmark.wallTimeMs.p50 < gateThresholdMs)) {
+    failureReasons.push(
+      `Primary 256KiB frozen gate (< ${gateThresholdMs}ms) failed: actual p50=${primaryBenchmark.wallTimeMs.p50}ms`,
+    );
+  }
+  const primaryGatePassed = failureReasons.length === 0;
+  const failureReason = primaryGatePassed ? null : failureReasons.join('; ');
 
   const envMeta = collectEnvironmentMeta(
     'node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs --mode=performance',
@@ -2478,6 +2536,12 @@ export function generatePerformanceR1Report(registry, perfOptions = {}) {
 
 export async function runR1ReviewVerificationSuite(options = {}) {
   const mode = options.mode ?? 'all';
+  const validModes = new Set(['all', 'performance', 'verification_preserve_standalone_perf']);
+  if (!validModes.has(mode)) {
+    throw new RangeError(
+      `Unsupported mode "${String(mode)}"; expected one of: ${Array.from(validModes).join(', ')}`,
+    );
+  }
   const resultsDir = options.resultsDir ?? PHASE02_RESULTS_DIR;
   const historyDir =
     options.historyDir ?? path.join(REPO_ROOT_DIR, 'var', 'verify', 'phase-02-perf-history');
@@ -2514,7 +2578,7 @@ export async function runR1ReviewVerificationSuite(options = {}) {
   };
 
   if (mode === 'performance') {
-    const perfReport = generatePerformanceR1Report(registry, { gateThresholdMs });
+    const perfReport = await generatePerformanceR1Report(registry, { gateThresholdMs });
     // Write report & historical archive FIRST, THEN enforce gate assertion / non-zero exit!
     persistPerfWithHistory(perfReport);
     assert.equal(perfReport.passed, true, perfReport.failureReason ?? 'Performance gate failed');
@@ -2526,9 +2590,12 @@ export async function runR1ReviewVerificationSuite(options = {}) {
     };
   }
 
-  const currentMeta = collectEnvironmentMeta(
-    'node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs',
-  );
+  const currentMeta = {
+    ...collectEnvironmentMeta(
+      'node --expose-gc scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs',
+    ),
+    expectedInputDigest: `sha256:${crypto.createHash('sha256').update(buildValidUnclosedStackPayload(262144).bytes).digest('hex')}`,
+  };
   const perfPath = path.join(resultsDir, 'performance-r1-report.json');
   let perfReport = null;
   if (
@@ -2549,7 +2616,7 @@ export async function runR1ReviewVerificationSuite(options = {}) {
     }
   }
   if (!perfReport) {
-    perfReport = generatePerformanceR1Report(registry, { gateThresholdMs });
+    perfReport = await generatePerformanceR1Report(registry, { gateThresholdMs });
     persistPerfWithHistory(perfReport);
   }
 

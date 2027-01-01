@@ -239,6 +239,9 @@ export function validatePerformanceReportFreshness(report, options = {}) {
   const expectedNodeVersion = options.expectedNodeVersion ?? process.version;
   const expectedCpuModel =
     options.expectedCpuModel ?? (os.cpus()[0]?.model?.trim() ?? 'unknown');
+  const expectedInputDigest =
+    options.expectedInputDigest ??
+    buildPrimary256KiBStackPayload(FROZEN_SCALE_BYTES, 0).inputDigest;
 
   const reasons = [];
   if (!report || typeof report !== 'object') {
@@ -257,11 +260,35 @@ export function validatePerformanceReportFreshness(report, options = {}) {
     reasons.push(`STALE_NODE_VERSION(report=${repNode ?? 'missing'},current=${expectedNodeVersion})`);
   }
   const repCpu = report.machine?.cpuModel ?? report.environment?.cpuModel;
-  if (repCpu && repCpu !== expectedCpuModel) {
-    reasons.push(`STALE_MACHINE_CPU(report=${repCpu},current=${expectedCpuModel})`);
+  if (!repCpu || repCpu !== expectedCpuModel) {
+    reasons.push(`STALE_MACHINE_CPU(report=${repCpu ?? 'missing'},current=${expectedCpuModel})`);
+  }
+  const params = report.parameters ?? {};
+  const gateMs = Number(report.gateThreshold ?? params.gateThresholdMs);
+  if (
+    params.scaleBytes !== FROZEN_SCALE_BYTES ||
+    params.chunkBytes !== 1024 ||
+    (params.seed !== undefined && params.seed !== 0) ||
+    Number(params.warmup) < 10 ||
+    Number(params.runs) < 35 ||
+    !Number.isFinite(gateMs) ||
+    gateMs > FROZEN_GATE_P50_MS
+  ) {
+    reasons.push(
+      `NON_CANONICAL_PARAMETERS(scale=${params.scaleBytes},chunk=${params.chunkBytes},warmup=${params.warmup},runs=${params.runs},seed=${params.seed ?? 0},gateMs=${gateMs})`,
+    );
+  }
+  if (!report.inputDigest || report.inputDigest !== expectedInputDigest) {
+    reasons.push(
+      `MISMATCHED_INPUT_DIGEST(report=${report.inputDigest ?? 'missing'},expected=${expectedInputDigest})`,
+    );
   }
   const stale = reasons.length > 0;
-  const passed = report.passed === true && report.allPassed !== false;
+  const passed =
+    report.passed === true &&
+    report.allPassed === true &&
+    typeof report.actualP50 === 'number' &&
+    report.actualP50 < FROZEN_GATE_P50_MS;
   if (!passed) {
     reasons.push(`REPORT_NOT_PASSED(actualP50=${report.actualP50 ?? 'unknown'})`);
   }
@@ -295,6 +322,9 @@ export async function runPhase02PrimaryGateBenchmark(options = {}) {
   const chunkBytes = Number(options.chunkBytes ?? 1024);
   const seed = Number(options.seed ?? 0);
   const gateThreshold = Number(options.gateThresholdMs ?? FROZEN_GATE_P50_MS);
+  if (typeof options.output === 'string' && options.output.trim().length === 0) {
+    throw new RangeError('Invalid empty --output path');
+  }
   const outputPath =
     options.output === null ? null : path.resolve(options.output ?? DEFAULT_OUTPUT_PATH);
   const historyDir =
@@ -305,6 +335,9 @@ export async function runPhase02PrimaryGateBenchmark(options = {}) {
   if (!Number.isInteger(runs) || runs < 1) throw new RangeError(`Invalid runs=${runs}`);
   if (!Number.isInteger(chunkBytes) || chunkBytes < 1) {
     throw new RangeError(`Invalid chunkBytes=${chunkBytes}`);
+  }
+  if (!Number.isInteger(seed)) {
+    throw new RangeError(`Invalid seed=${seed}`);
   }
   if (!Number.isFinite(gateThreshold) || gateThreshold <= 0) {
     throw new RangeError(`Invalid gateThreshold=${gateThreshold}`);
@@ -431,6 +464,16 @@ export async function runPhase02PrimaryGateBenchmark(options = {}) {
     sess.dispose();
   }
 
+  // Yield one event-loop turn so Node flushes queued async 'gc' PerformanceEntries before disconnect
+  await new Promise((resolve) => setImmediate(resolve));
+  if (typeof gcObserver.takeRecords === 'function') {
+    for (const entry of gcObserver.takeRecords()) {
+      gcTotalMs += entry.duration;
+      gcEventCount += 1;
+      const k = String(entry.detail?.kind ?? entry.flags ?? 'gc');
+      gcEventsByKind[k] = (gcEventsByKind[k] ?? 0) + 1;
+    }
+  }
   gcObserver.disconnect();
 
   // 3. Separate verification & wire byte accounting pass (outside timed benchmark loop)
@@ -598,6 +641,7 @@ export async function runPhase02PrimaryGateBenchmark(options = {}) {
       p95: quantile(sortedCpu, 0.95),
       p99: quantile(sortedCpu, 0.99),
       max: sortedCpu[sortedCpu.length - 1],
+      meanPerRunMs: Number((cpuTotalMs / runs).toFixed(4)),
       totalAcrossMeasuredRunsMs: cpuTotalMs,
     },
     finishMs: {
@@ -704,6 +748,7 @@ function parseCliArgs(argv) {
     else if (key === 'gate-ms') opts.gateThresholdMs = Number(val);
     else if (key === 'skip-loopback') opts.skipLoopbackProbe = val === 'true';
     else if (key === 'check-report') opts.checkReport = val;
+    else if (key === 'mark-stale') opts.markStale = val === 'true';
   }
   return opts;
 }
@@ -722,6 +767,13 @@ export async function runCli(argv = process.argv.slice(2)) {
     const check = validatePerformanceReportFreshness(parsed, {
       compilerRoot: opts.compilerRoot,
     });
+    if (check.stale && opts.markStale && parsed.stale !== true) {
+      fs.writeFileSync(
+        targetPath,
+        JSON.stringify({ ...parsed, stale: true, staleReasons: check.reasons }, null, 2) + '\n',
+        'utf8',
+      );
+    }
     console.log(JSON.stringify({ reportPath: targetPath, ...check }, null, 2));
     process.exit(check.usableAsPass ? 0 : 1);
   }
