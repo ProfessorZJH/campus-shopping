@@ -978,7 +978,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0973,
+              "relMs": 0.0722,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -986,7 +986,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0973,
+              "relMs": 0.0722,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -994,7 +994,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0973,
+              "relMs": 0.0722,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -1052,13 +1052,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:ad0d0b4a1f6a8f72",
+      "envelopeHash": "fnv1a64:61fbcba2f2a9d33a",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 3,
-        "patchComputeMs": 0.0033
+        "patchComputeMs": 0.0035
       }
     },
     {
@@ -1212,7 +1212,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0022
+        "patchComputeMs": 0.002
       }
     },
     {
@@ -1255,7 +1255,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 9.0443,
+              "relMs": 10.4859,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1289,13 +1289,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:f17bb5eea235141c",
+      "envelopeHash": "fnv1a64:5fc072e53fe996b5",
       "metricsReference": {
         "sequence": 33,
         "inputBytesTotal": 2032,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0013
+        "patchComputeMs": 0.0014
       }
     }
   ],

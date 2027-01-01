@@ -1586,7 +1586,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 7,
-        "patchComputeMs": 0.0016
+        "patchComputeMs": 0.0017
       }
     },
     {
@@ -1629,7 +1629,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 3.5099,
+              "relMs": 3.5138,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1663,7 +1663,7 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:95e08a2036c82c27",
+      "envelopeHash": "fnv1a64:b7251592ce07b9b9",
       "metricsReference": {
         "sequence": 8,
         "inputBytesTotal": 414,
