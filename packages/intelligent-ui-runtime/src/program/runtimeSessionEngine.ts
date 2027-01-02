@@ -107,6 +107,7 @@ interface SandboxSnapshotExport {
   readonly committedState: Readonly<Record<string, JsonValue>>;
   readonly derivedState: Readonly<Record<string, JsonValue>>;
   readonly stateInitCounts: Readonly<Record<string, number>>;
+  readonly committedClosureState?: import('../protocol/runtimeProtocol.js').CommittedClosureSnapshot;
   readonly activeFragmentCount: number;
   readonly retiredFragmentCount: number;
   readonly activeEventCount: number;
@@ -168,6 +169,7 @@ export class RuntimeSessionEngine {
 
   // Selective Evaluation Caches (preserve last healthy results & avoid O(N) full recompute!)
   private readonly cachedPropValues = new Map<string, JsonValue>();
+  private readonly evaluatedPropFragmentIds = new Set<string>();
   private readonly cachedRenderChildren = new Map<string, readonly EvaluatedUiNode[]>();
   private readonly lastNodeFingerprints = new Map<string, string>();
   private lastHealthyEvaluatedNodes: readonly EvaluatedUiNode[] = Object.freeze([]);
@@ -412,6 +414,18 @@ export class RuntimeSessionEngine {
           'IUI-RT-ABI-001',
           'ABI_INCOMPATIBLE',
           `ProgramManifest messageId "${manifest.messageId}" mismatches bound session message "${this.messageId}"`,
+        );
+      }
+      if (
+        this.programRevision > 0 &&
+        ((manifest.tenantId ?? null) !== this.tenantId ||
+          (this.appliedEnvelopeHashes.size > 0 &&
+            manifest.conversationId !== this.conversationId))
+      ) {
+        throw this.createProtocolRejectionError(
+          'IUI-RT-ABI-001',
+          'ABI_INCOMPATIBLE',
+          `ProgramManifest identity (${String(manifest.tenantId ?? null)}, ${manifest.conversationId}) mismatches active session (${String(this.tenantId)}, ${this.conversationId})`,
         );
       }
       const hbCheck = verifyHostBridgeContract(manifest.hostBridgeContract);
@@ -1816,7 +1830,7 @@ export class RuntimeSessionEngine {
       usedVmRebuild = true;
       this.rebuildVmFromHealthyCheckpoint();
     } else {
-      this.vm.invokeCoordinator('ABORT_STAGED_TX');
+      this.vm.invokeCoordinator('ABORT_STAGED_TX', { wasCpuTimeout: params.wasTimeout });
       this.cachedPropValues.clear();
       for (const [k, v] of params.preTxPropCache.entries()) this.cachedPropValues.set(k, v);
       this.cachedRenderChildren.clear();
@@ -2072,7 +2086,11 @@ export class RuntimeSessionEngine {
       if (options.transactionalStrictAbortOnInvalid) {
         return affectedConsumers.has(fragId);
       }
-      if (!this.cachedPropValues.has(fragId) && !this.cachedRenderChildren.has(fragId)) {
+      if (
+        !this.evaluatedPropFragmentIds.has(fragId) &&
+        !this.cachedPropValues.has(fragId) &&
+        !this.cachedRenderChildren.has(fragId)
+      ) {
         return true;
       }
       return affectedConsumers.has(fragId);
@@ -2534,8 +2552,12 @@ export class RuntimeSessionEngine {
           }
 
           let propVal: JsonValue;
-          if (!shouldReevalFragment(fragId) && this.cachedPropValues.has(fragId)) {
-            propVal = this.cachedPropValues.get(fragId)!;
+          if (!shouldReevalFragment(fragId)) {
+            if (this.cachedPropValues.has(fragId)) {
+              propVal = this.cachedPropValues.get(fragId)!;
+            } else {
+              continue;
+            }
           } else {
             const pRes = this.vm.invokeCoordinator<{
               readonly ok: true;
@@ -2546,6 +2568,9 @@ export class RuntimeSessionEngine {
               fragmentId: fragId,
               scopeId: inst.scopeId,
             });
+            if (!options.transactionalStrictAbortOnInvalid) {
+              this.evaluatedPropFragmentIds.add(fragId);
+            }
 
             if (!pRes.ok) {
               if (options.transactionalStrictAbortOnInvalid) {
@@ -3045,6 +3070,7 @@ export class RuntimeSessionEngine {
       committedState: this.lastHealthyCheckpoint?.committedStateValues ?? {},
       derivedState: this.lastHealthyCheckpoint?.committedDerivedValues ?? {},
       stateInitCounts: this.lastHealthyCheckpoint?.stateInitializerCallCounts ?? {},
+      committedClosureState: this.lastHealthyCheckpoint?.committedClosureState,
       activeFragmentCount: 0,
       retiredFragmentCount: this.retiredFragmentIds.size,
       activeEventCount: 0,
@@ -3117,6 +3143,9 @@ export class RuntimeSessionEngine {
       committedStateValues: deepCloneAndFreezeJson(snap.committedState),
       stateInitializerCallCounts: deepCloneAndFreezeJson(snap.stateInitCounts),
       committedDerivedValues: deepCloneAndFreezeJson(snap.derivedState),
+      ...(snap.committedClosureState
+        ? { committedClosureState: deepCloneAndFreezeJson(snap.committedClosureState) }
+        : {}),
       manifestSnapshot: this.buildCurrentManifestSnapshot(),
       retiredFragmentIds: Object.freeze(Array.from(this.retiredFragmentIds)),
       isolatedNodeDiagnostics: Object.freeze(isolatedObj),
@@ -3145,6 +3174,7 @@ export class RuntimeSessionEngine {
     this.readyFragmentIds.clear();
     this.boundStaticEventIds.clear();
     this.cachedPropValues.clear();
+    this.evaluatedPropFragmentIds.clear();
     this.cachedRenderChildren.clear();
 
     if (!ckpt) return;
@@ -3157,11 +3187,47 @@ export class RuntimeSessionEngine {
   } {
     const t0 = performance.now();
     this.ensureAlive();
-    if (ckpt.sessionId !== this.sessionId || ckpt.messageId !== this.messageId) {
+    if (
+      !ckpt ||
+      typeof ckpt !== 'object' ||
+      ckpt.checkpointVersion !== 'iui-checkpoint/1.0' ||
+      !ckpt.stateIdentity ||
+      !ckpt.manifestSnapshot
+    ) {
       throw this.createProtocolRejectionError(
         'IUI-RT-ABI-001',
         'ABI_INCOMPATIBLE',
-        'Checkpoint sessionId/messageId mismatch',
+        'Corrupted or unsupported checkpoint envelope version/structure rejected',
+      );
+    }
+    const ignoreTenant = Boolean(this.engine.mutationFlags.r1IgnoreTenantIdOnRestore);
+    const ignoreInstance = Boolean(this.engine.mutationFlags.r1IgnoreInstanceIdOnRestore);
+    const ckId = ckpt.stateIdentity;
+    const tenantOk = ignoreTenant
+      ? true
+      : (ckpt.tenantId ?? null) === this.tenantId &&
+        (ckId.tenantId ?? null) === (this.stateIdentity.tenantId ?? null) &&
+        (ckpt.manifestSnapshot.tenantId ?? null) === this.tenantId;
+    const instanceOk = ignoreInstance
+      ? true
+      : ckId.instanceId === this.stateIdentity.instanceId;
+    if (
+      ckpt.sessionId !== this.sessionId ||
+      ckpt.messageId !== this.messageId ||
+      ckpt.conversationId !== this.conversationId ||
+      ckId.conversationId !== this.stateIdentity.conversationId ||
+      ckId.messageId !== this.stateIdentity.messageId ||
+      ckId.stateNamespace !== this.stateIdentity.stateNamespace ||
+      ckpt.manifestSnapshot.sessionId !== this.sessionId ||
+      ckpt.manifestSnapshot.messageId !== this.messageId ||
+      ckpt.manifestSnapshot.conversationId !== this.conversationId ||
+      !tenantOk ||
+      !instanceOk
+    ) {
+      throw this.createProtocolRejectionError(
+        'IUI-RT-ABI-001',
+        'ABI_INCOMPATIBLE',
+        'Checkpoint 5-tuple StateIdentity or sessionId/messageId mismatch rejected',
       );
     }
 
@@ -3191,6 +3257,7 @@ export class RuntimeSessionEngine {
     this.readyFragmentIds.clear();
     this.boundStaticEventIds.clear();
     this.cachedPropValues.clear();
+    this.evaluatedPropFragmentIds.clear();
     this.cachedRenderChildren.clear();
 
     this.stateDeclsById.clear();
@@ -3266,6 +3333,7 @@ export class RuntimeSessionEngine {
     this.vm.invokeCoordinator('SEED_CHECKPOINT_STATE', {
       committedStateValues: ckpt.committedStateValues,
       stateInitializerCallCounts: ckpt.stateInitializerCallCounts,
+      committedClosureState: ckpt.committedClosureState,
       resourceSlots: ckpt.resourceSlots,
     });
 
@@ -3372,6 +3440,7 @@ export class RuntimeSessionEngine {
     this.readyFragmentIds.clear();
     this.boundStaticEventIds.clear();
     this.cachedPropValues.clear();
+    this.evaluatedPropFragmentIds.clear();
     this.cachedRenderChildren.clear();
     if (!options.keepSharedMutantVmAlive) {
       this.vm.dispose();

@@ -4,6 +4,7 @@
  * Platform-agnostic entry point: ZERO DOM, ZERO Vue, ZERO React, ZERO client-side raw MDX/JSX parser.
  */
 
+export * from './abi/closureCellInstrumenter.js';
 export * from './abi/fragmentAbiGuard.js';
 export * from './diagnostics/runtimeDiagnostics.js';
 export * from './events/causalEventQueue.js';

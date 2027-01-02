@@ -1,7 +1,7 @@
 {
   "suite": "phase-03-playwright-chromium-browser-acceptance",
-  "generatedAt": "2027-01-02T08:05:42.147Z",
-  "completedAt": "2027-01-02T08:05:45.406Z",
+  "generatedAt": "2027-01-02T09:06:05.503Z",
+  "completedAt": "2027-01-02T09:06:09.491Z",
   "browserVersion": "Chromium 148.0.7778.96",
   "engineIdentity": {
     "engineFamily": "quickjs-ng",
@@ -22,7 +22,7 @@
   },
   "wasmNetworkResponses": [
     {
-      "url": "http://127.0.0.1:65081/dist/browser/emscripten-module.wasm",
+      "url": "http://127.0.0.1:62800/dist/browser/emscripten-module.wasm",
       "status": 200,
       "contentType": "application/wasm"
     }
@@ -300,9 +300,9 @@
     },
     "F04": {
       "passed": true,
-      "exceptionRollbackRecoveryMs": 0.3,
-      "cpuTimeoutExecutionElapsedMs": 150.6,
-      "cpuTimeoutRollbackRecoveryMs": 0,
+      "exceptionRollbackRecoveryMs": 0.2,
+      "cpuTimeoutExecutionElapsedMs": 150.5,
+      "cpuTimeoutRollbackRecoveryMs": 0.1,
       "cpuTimeoutUserPerceivedTotalMs": 151.2,
       "postTimeoutHealthyValue": 3,
       "trailingPatchBlockInteractiveValue": 15

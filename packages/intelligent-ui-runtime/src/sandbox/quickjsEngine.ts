@@ -22,6 +22,7 @@ import {
   type QuickJSWASMModule,
 } from 'quickjs-emscripten-core';
 
+import { instrumentFragmentForTransactionalClosures } from '../abi/closureCellInstrumenter.js';
 import { QUICKJS_ABI_BOOTSTRAP_JS } from '../abi/quickjsAbiBootstrap.js';
 import type { RuntimeErrorCategory, RuntimeErrorCode } from '../diagnostics/runtimeDiagnostics.js';
 import {
@@ -56,6 +57,17 @@ export interface SandboxMutationFlags {
   readonly bypassAbiCompatibilityCheck?: boolean;
   readonly executeBeforeDependenciesReady?: boolean;
   readonly rebuildRuntimeOnEof?: boolean;
+  // Phase 03 R1 Independent Review Closure Anti-Cheat Mutants (R1-MUT-01 .. R1-MUT-10)
+  readonly r1RollbackStateOnlyKeepPlainClosure?: boolean;
+  readonly r1RollbackTopLevelPlainObjectOnly?: boolean;
+  readonly r1IgnoreNestedArrayClosureRollback?: boolean;
+  readonly r1ReuseContaminatedLexicalCellAfterThrow?: boolean;
+  readonly r1KeepContaminatedClosureOnCpuTimeout?: boolean;
+  readonly r1WorkerClearDisposedOnRestart?: boolean;
+  readonly r1HostSkipDisposedSessionCheck?: boolean;
+  readonly r1AcceptResourceAfterDispose?: boolean;
+  readonly r1IgnoreTenantIdOnRestore?: boolean;
+  readonly r1IgnoreInstanceIdOnRestore?: boolean;
 }
 
 export interface LoadQuickJsEngineOptions {
@@ -525,6 +537,21 @@ export class QuickJsSessionVm {
           allowRevokedEventForMutationTest: Boolean(
             this.engine.mutationFlags.allowRevokedEventExecution,
           ),
+          r1RollbackStateOnlyKeepPlainClosure: Boolean(
+            this.engine.mutationFlags.r1RollbackStateOnlyKeepPlainClosure,
+          ),
+          r1RollbackTopLevelPlainObjectOnly: Boolean(
+            this.engine.mutationFlags.r1RollbackTopLevelPlainObjectOnly,
+          ),
+          r1IgnoreNestedArrayClosureRollback: Boolean(
+            this.engine.mutationFlags.r1IgnoreNestedArrayClosureRollback,
+          ),
+          r1ReuseContaminatedLexicalCellAfterThrow: Boolean(
+            this.engine.mutationFlags.r1ReuseContaminatedLexicalCellAfterThrow,
+          ),
+          r1KeepContaminatedClosureOnCpuTimeout: Boolean(
+            this.engine.mutationFlags.r1KeepContaminatedClosureOnCpuTimeout,
+          ),
         };
         const cfgStr = scope.manage(ctx.newString(JSON.stringify(bootCfg)));
         const initRes = ctx.callFunction(factoryFn, ctx.undefined, cfgStr);
@@ -605,10 +632,11 @@ export class QuickJsSessionVm {
     const ctx = this.context;
     const coord = this.coordinatorHandle;
     const reg = this.engine.handleRegistry;
+    const instrumentedCode = instrumentFragmentForTransactionalClosures(meta.code, meta);
     this.beginSlice();
     try {
       return withHandleScope(reg, (scope) => {
-        const evalRes = ctx.evalCode(meta.code, meta.fragmentId);
+        const evalRes = ctx.evalCode(instrumentedCode, meta.fragmentId);
         if (evalRes.error) {
           const errH = scope.manage(evalRes.error);
           const msg = this.extractErrorMessage(ctx, errH);
@@ -755,7 +783,7 @@ export class QuickJsSessionVm {
     if (this.disposed || !this.context || !this.runtime || !this.coordinatorHandle) {
       return false;
     }
-    const probe = this.invokeCoordinator<{ ok: boolean }>('ABORT_STAGED_TX', {}, 25);
+    const probe = this.invokeCoordinator<{ ok: boolean }>('PING_HEALTH', {}, 25);
     return probe.ok;
   }
 

@@ -16,11 +16,14 @@ import type {
   BlockPatchEnvelope,
   EventDeliveryMode,
   ProgramManifest,
+  StateIdentity,
 } from '@campus-shopping/intelligent-ui-compiler';
 
 import {
   createRuntimeDiagnostic,
   type RuntimeDiagnostic,
+  type RuntimeErrorCategory,
+  type RuntimeErrorCode,
 } from '../diagnostics/runtimeDiagnostics.js';
 import {
   DEFAULT_BOUNDARY_LIMITS,
@@ -31,6 +34,10 @@ import {
   type RuntimeBoundaryLimits,
   type RuntimeQuotaConfig,
 } from '../limits/quotasAndLimits.js';
+import {
+  createRuntimeStateIdentity,
+  runtimeIsolateKeyOf,
+} from '../protocol/envelopeIntegrity.js';
 import type {
   CommerceDraftIntentRecord,
   CreateSessionRequestPayload,
@@ -147,6 +154,7 @@ export interface BrowserRuntimeHostOptions {
   readonly wasmBinary?: ArrayBuffer;
   readonly quotas?: Partial<RuntimeQuotaConfig>;
   readonly limits?: Partial<RuntimeBoundaryLimits>;
+  readonly mutationFlags?: SandboxMutationFlags;
   readonly transportFactory?: () => RuntimeWorkerTransport;
   readonly hostCallbacks?: ControlledHostCapabilityCallbacks;
 }
@@ -176,10 +184,12 @@ export class BrowserRuntimeHost {
   private readonly workerScriptUrl?: string;
   private readonly wasmUrl?: string;
   private readonly wasmBinary?: ArrayBuffer;
+  private readonly mutationFlags?: SandboxMutationFlags;
   private readonly transportFactory: () => RuntimeWorkerTransport;
   private readonly hostCallbacks?: ControlledHostCapabilityCallbacks;
 
   private transport: RuntimeWorkerTransport | null = null;
+  private currentWorkerEpoch = 0;
   private readyPromise: Promise<QuickJsEngineIdentity> | null = null;
   private engineIdentity: QuickJsEngineIdentity | null = null;
   private nextRpcId = 1;
@@ -189,6 +199,7 @@ export class BrowserRuntimeHost {
 
   private readonly pendingRpcs = new Map<number, PendingRpcEntry>();
   private readonly mirroredCheckpoints = new Map<string, HealthyRuntimeCheckpoint>();
+  private readonly activeSessionIdentities = new Map<string, StateIdentity>();
   private readonly disposedSessionIds = new Set<string>();
   private readonly disasterRecoveryHistory: WorkerDisasterRecoveryRecord[] = [];
 
@@ -201,6 +212,7 @@ export class BrowserRuntimeHost {
     this.workerScriptUrl = options.workerScriptUrl;
     this.wasmUrl = options.wasmUrl;
     this.wasmBinary = options.wasmBinary;
+    this.mutationFlags = options.mutationFlags;
     this.hostCallbacks = options.hostCallbacks;
     this.transportFactory =
       options.transportFactory ??
@@ -235,10 +247,55 @@ export class BrowserRuntimeHost {
     return (ALLOWED_HOST_CAPABILITIES as readonly string[]).includes(capabilityName);
   }
 
-  async ensureReady(): Promise<QuickJsEngineIdentity> {
+  private ensureNotDisposed(): void {
     if (this.disposed) {
-      throw new Error('BrowserRuntimeHost is disposed');
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        'BrowserRuntimeHost is disposed and cannot accept operations',
+      );
     }
+  }
+
+  private createHostRejectionError(
+    errorCode: RuntimeErrorCode,
+    category: RuntimeErrorCategory,
+    rawMessage: string,
+    sessionId?: string,
+    messageId?: string,
+  ): Error & { diagnostic: RuntimeDiagnostic } {
+    const diag = createRuntimeDiagnostic({
+      errorCode,
+      category,
+      recoverability: 'non_recoverable_protocol',
+      recoveryAction: 'reject_manifest_or_patch',
+      rawMessage,
+      sessionId,
+      messageId,
+    });
+    const err = new Error(diag.message) as Error & { diagnostic: RuntimeDiagnostic };
+    err.diagnostic = diag;
+    return err;
+  }
+
+  private matchesStateIdentity(expected: StateIdentity, actual: StateIdentity): boolean {
+    const tenantMatch = this.mutationFlags?.r1IgnoreTenantIdOnRestore
+      ? true
+      : (expected.tenantId ?? null) === (actual.tenantId ?? null);
+    const instanceMatch = this.mutationFlags?.r1IgnoreInstanceIdOnRestore
+      ? true
+      : expected.instanceId === actual.instanceId;
+    return (
+      tenantMatch &&
+      instanceMatch &&
+      expected.conversationId === actual.conversationId &&
+      expected.messageId === actual.messageId &&
+      expected.stateNamespace === actual.stateNamespace
+    );
+  }
+
+  async ensureReady(): Promise<QuickJsEngineIdentity> {
+    this.ensureNotDisposed();
     if (this.readyPromise) {
       return this.readyPromise;
     }
@@ -253,14 +310,25 @@ export class BrowserRuntimeHost {
   }
 
   private async spawnAndInitializeWorker(): Promise<QuickJsEngineIdentity> {
+    const workerEpoch = ++this.currentWorkerEpoch;
     const tp = this.transportFactory();
-    tp.onMessage((resp) => this.handleWorkerResponse(resp));
+    tp.onMessage((resp) => {
+      if (workerEpoch !== this.currentWorkerEpoch || this.disposed) return;
+      this.handleWorkerResponse(resp);
+    });
     tp.onError((err) => {
+      if (workerEpoch !== this.currentWorkerEpoch) return;
       if (!this.disposed && !this.recoveringDisaster) {
         void this.triggerCatastrophicWorkerRecovery(`Worker onerror: ${err.message}`);
       }
     });
     this.transport = tp;
+
+    const syncedDisposedIds =
+      this.mutationFlags?.r1WorkerClearDisposedOnRestart ||
+      this.mutationFlags?.r1HostSkipDisposedSessionCheck
+        ? []
+        : Array.from(this.disposedSessionIds);
 
     const initResp = await this.sendRpcInternal(
       {
@@ -270,6 +338,8 @@ export class BrowserRuntimeHost {
         wasmUrl: this.wasmUrl,
         quotas: this.quotas,
         limits: this.limits,
+        disposedSessionIds: syncedDisposedIds,
+        mutationFlags: this.mutationFlags,
       },
       Math.max(this.quotas.hostWatchdogTimeoutMs, 5000),
       true,
@@ -283,7 +353,77 @@ export class BrowserRuntimeHost {
   }
 
   async createSession(payload: CreateSessionRequestPayload): Promise<SafeRuntimeEvaluationOutput> {
+    this.ensureNotDisposed();
+    if (
+      this.disposedSessionIds.has(payload.sessionId) &&
+      !this.mutationFlags?.r1HostSkipDisposedSessionCheck
+    ) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed sessionId "${payload.sessionId}" cannot be resurrected in BrowserRuntimeHost`,
+        payload.sessionId,
+        payload.messageId,
+      );
+    }
+    if (this.activeSessionIdentities.has(payload.sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-ABI-001',
+        'ABI_INCOMPATIBLE',
+        `Duplicate sessionId "${payload.sessionId}" rejected by BrowserRuntimeHost`,
+        payload.sessionId,
+        payload.messageId,
+      );
+    }
+    let candidateIdentity: StateIdentity;
+    try {
+      candidateIdentity = createRuntimeStateIdentity({
+        tenantId: payload.tenantId ?? null,
+        conversationId: payload.conversationId,
+        messageId: payload.messageId,
+        instanceId: payload.instanceId ?? 'doc',
+        stateNamespace: payload.stateNamespace,
+      });
+    } catch (err) {
+      throw this.createHostRejectionError(
+        'IUI-RT-ABI-001',
+        'ABI_INCOMPATIBLE',
+        err instanceof Error ? err.message : String(err),
+        payload.sessionId,
+        payload.messageId,
+      );
+    }
+    if (!this.mutationFlags?.shareStateAcrossMessages) {
+      const candidateIsoKey = runtimeIsolateKeyOf(candidateIdentity);
+      for (const [existingSid, existingId] of this.activeSessionIdentities.entries()) {
+        if (
+          !this.disposedSessionIds.has(existingSid) &&
+          runtimeIsolateKeyOf(existingId) === candidateIsoKey
+        ) {
+          throw this.createHostRejectionError(
+            'IUI-RT-ABI-001',
+            'ABI_INCOMPATIBLE',
+            `5-tuple StateIdentity collision with active session "${existingSid}"`,
+            payload.sessionId,
+            payload.messageId,
+          );
+        }
+      }
+    }
+
     await this.ensureReady();
+    if (
+      this.disposedSessionIds.has(payload.sessionId) &&
+      !this.mutationFlags?.r1HostSkipDisposedSessionCheck
+    ) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed sessionId "${payload.sessionId}" cannot be resurrected in BrowserRuntimeHost`,
+        payload.sessionId,
+        payload.messageId,
+      );
+    }
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
       kind: 'CREATE_SESSION',
@@ -292,6 +432,19 @@ export class BrowserRuntimeHost {
     if (!resp.ok || resp.kind !== 'EVALUATION_RESULT') {
       throw this.unwrapRpcFailure(resp);
     }
+    if (
+      this.disposedSessionIds.has(payload.sessionId) &&
+      !this.mutationFlags?.r1HostSkipDisposedSessionCheck
+    ) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Session "${payload.sessionId}" was disposed during creation`,
+        payload.sessionId,
+        payload.messageId,
+      );
+    }
+    this.activeSessionIdentities.set(payload.sessionId, resp.output.stateIdentity);
     this.mirroredCheckpoints.set(payload.sessionId, resp.checkpoint);
     return this.processHostSideEffects(resp.output);
   }
@@ -300,7 +453,26 @@ export class BrowserRuntimeHost {
     sessionId: string,
     envelope: BlockPatchEnvelope,
   ): Promise<SafeRuntimeEvaluationOutput> {
+    this.ensureNotDisposed();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" rejected late patch envelope`,
+        sessionId,
+        envelope?.messageId,
+      );
+    }
     await this.ensureReady();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" rejected late patch envelope`,
+        sessionId,
+        envelope?.messageId,
+      );
+    }
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
       kind: 'APPLY_PATCH_ENVELOPE',
@@ -310,6 +482,15 @@ export class BrowserRuntimeHost {
     if (!resp.ok || resp.kind !== 'EVALUATION_RESULT') {
       throw this.unwrapRpcFailure(resp);
     }
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Session "${sessionId}" was disposed while patch envelope was in flight`,
+        sessionId,
+        envelope?.messageId,
+      );
+    }
     this.mirroredCheckpoints.set(sessionId, resp.checkpoint);
     return this.processHostSideEffects(resp.output);
   }
@@ -318,7 +499,26 @@ export class BrowserRuntimeHost {
     sessionId: string,
     manifest: ProgramManifest,
   ): Promise<SafeRuntimeEvaluationOutput> {
+    this.ensureNotDisposed();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" rejected late program manifest`,
+        sessionId,
+        manifest?.messageId,
+      );
+    }
     await this.ensureReady();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" rejected late program manifest`,
+        sessionId,
+        manifest?.messageId,
+      );
+    }
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
       kind: 'LOAD_PROGRAM_MANIFEST',
@@ -327,6 +527,15 @@ export class BrowserRuntimeHost {
     });
     if (!resp.ok || resp.kind !== 'EVALUATION_RESULT') {
       throw this.unwrapRpcFailure(resp);
+    }
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Session "${sessionId}" was disposed while program manifest was in flight`,
+        sessionId,
+        manifest?.messageId,
+      );
     }
     this.mirroredCheckpoints.set(sessionId, resp.checkpoint);
     return this.processHostSideEffects(resp.output);
@@ -338,8 +547,41 @@ export class BrowserRuntimeHost {
     readonly deliveryMode: EventDeliveryMode;
     readonly payload?: JsonValue;
   }): Promise<EventDispatchReceipt> {
-    await this.ensureReady();
+    this.ensureNotDisposed();
     const enqueueTs = performance.now();
+    const makeDisposedEventReceipt = (seq: number): EventDispatchReceipt =>
+      Object.freeze({
+        dispatchSeq: seq,
+        eventId: params.eventId,
+        deliveryMode: params.deliveryMode,
+        status: 'REJECTED_DISPOSED',
+        coalescedCount: 1,
+        programRevision: 0,
+        runtimeRevision: 0,
+        executionElapsedMs: 0,
+        rollbackRecoveryMs: null,
+        userPerceivedTotalMs: Number((performance.now() - enqueueTs).toFixed(4)),
+        diagnostics: Object.freeze([
+          createRuntimeDiagnostic({
+            errorCode: 'IUI-RT-WORKER-012',
+            category: 'WORKER_LIFECYCLE_ERROR',
+            recoverability: 'non_recoverable_protocol',
+            recoveryAction: 'reject_revoked_event',
+            rawMessage: `Disposed session "${params.sessionId}" rejected late event "${params.eventId}"`,
+            sessionId: params.sessionId,
+            eventId: params.eventId,
+          }),
+        ]),
+        output: null,
+      });
+
+    if (this.disposedSessionIds.has(params.sessionId)) {
+      return makeDisposedEventReceipt(this.nextDispatchSeq++);
+    }
+    await this.ensureReady();
+    if (this.disposedSessionIds.has(params.sessionId)) {
+      return makeDisposedEventReceipt(this.nextDispatchSeq++);
+    }
     if (params.payload !== undefined) {
       const check = validateStructuredBoundaryValue(params.payload, this.limits, {
         allowUndefinedRoot: true,
@@ -386,6 +628,10 @@ export class BrowserRuntimeHost {
     if (!resp.ok || resp.kind !== 'EVENT_RECEIPT') {
       throw this.unwrapRpcFailure(resp);
     }
+    // Concurrent disposeSession guard: NEVER re-populate checkpoint or emit side effects after dispose!
+    if (this.disposedSessionIds.has(params.sessionId)) {
+      return makeDisposedEventReceipt(resp.receipt.dispatchSeq);
+    }
     if (resp.checkpoint) {
       this.mirroredCheckpoints.set(params.sessionId, resp.checkpoint);
     }
@@ -412,7 +658,42 @@ export class BrowserRuntimeHost {
     readonly errorCode?: string;
     readonly errorMessage?: string;
   }): Promise<ResourceInjectionReceipt> {
+    this.ensureNotDisposed();
+    const makeDisposedResourceReceipt = (): ResourceInjectionReceipt =>
+      Object.freeze({
+        status: 'REJECTED_DISPOSED_SESSION',
+        messageId: params.messageId,
+        resourceId: params.resourceId,
+        acceptedResourceVersion: 0,
+        affectedNodeIds: Object.freeze([]),
+        diagnostics: Object.freeze([
+          createRuntimeDiagnostic({
+            errorCode: 'IUI-RT-RES-011',
+            category: 'RESOURCE_INVALID',
+            recoverability: 'non_recoverable_protocol',
+            recoveryAction: 'drop_stale_or_invalid_resource',
+            rawMessage: `Disposed session "${params.sessionId}" rejected late resource response for "${params.resourceId}"`,
+            sessionId: params.sessionId,
+            messageId: params.messageId,
+            resourceId: params.resourceId,
+          }),
+        ]),
+        output: null,
+      });
+
+    if (
+      this.disposedSessionIds.has(params.sessionId) &&
+      !this.mutationFlags?.r1AcceptResourceAfterDispose
+    ) {
+      return makeDisposedResourceReceipt();
+    }
     await this.ensureReady();
+    if (
+      this.disposedSessionIds.has(params.sessionId) &&
+      !this.mutationFlags?.r1AcceptResourceAfterDispose
+    ) {
+      return makeDisposedResourceReceipt();
+    }
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
       kind: 'INJECT_RESOURCE_RESPONSE',
@@ -421,7 +702,13 @@ export class BrowserRuntimeHost {
     if (!resp.ok || resp.kind !== 'RESOURCE_RECEIPT') {
       throw this.unwrapRpcFailure(resp);
     }
-    if (resp.checkpoint) {
+    if (
+      this.disposedSessionIds.has(params.sessionId) &&
+      !this.mutationFlags?.r1AcceptResourceAfterDispose
+    ) {
+      return makeDisposedResourceReceipt();
+    }
+    if (resp.checkpoint && !this.disposedSessionIds.has(params.sessionId)) {
       this.mirroredCheckpoints.set(params.sessionId, resp.checkpoint);
     }
     if (resp.receipt.output) {
@@ -434,6 +721,15 @@ export class BrowserRuntimeHost {
     sessionId: string,
     catalogItems: readonly ReadonlyCatalogItem[],
   ): Promise<SafeRuntimeEvaluationOutput> {
+    this.ensureNotDisposed();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" rejected catalog update`,
+        sessionId,
+      );
+    }
     await this.ensureReady();
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
@@ -444,11 +740,14 @@ export class BrowserRuntimeHost {
     if (!resp.ok || resp.kind !== 'EVALUATION_RESULT') {
       throw this.unwrapRpcFailure(resp);
     }
-    this.mirroredCheckpoints.set(sessionId, resp.checkpoint);
+    if (!this.disposedSessionIds.has(sessionId)) {
+      this.mirroredCheckpoints.set(sessionId, resp.checkpoint);
+    }
     return this.processHostSideEffects(resp.output);
   }
 
   async queryObservability(sessionId?: string): Promise<WorkerObservabilitySnapshot> {
+    this.ensureNotDisposed();
     await this.ensureReady();
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
@@ -462,7 +761,24 @@ export class BrowserRuntimeHost {
   }
 
   async exportCheckpoint(sessionId: string): Promise<HealthyRuntimeCheckpoint> {
+    this.ensureNotDisposed();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" cannot export checkpoint`,
+        sessionId,
+      );
+    }
     await this.ensureReady();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" cannot export checkpoint`,
+        sessionId,
+      );
+    }
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
       kind: 'EXPORT_CHECKPOINT',
@@ -471,14 +787,116 @@ export class BrowserRuntimeHost {
     if (!resp.ok || resp.kind !== 'CHECKPOINT_EXPORTED') {
       throw this.unwrapRpcFailure(resp);
     }
-    this.mirroredCheckpoints.set(sessionId, resp.checkpoint);
+    if (!this.disposedSessionIds.has(sessionId)) {
+      this.mirroredCheckpoints.set(sessionId, resp.checkpoint);
+    }
     return resp.checkpoint;
   }
 
-  async disposeSession(sessionId: string): Promise<WorkerObservabilitySnapshot> {
+  async restoreSessionFromCheckpoint(
+    sessionId: string,
+    checkpoint: HealthyRuntimeCheckpoint,
+    expectedIdentity?: StateIdentity,
+  ): Promise<SafeRuntimeEvaluationOutput> {
+    this.ensureNotDisposed();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" cannot restore from checkpoint`,
+        sessionId,
+        checkpoint?.messageId,
+      );
+    }
+    if (
+      !checkpoint ||
+      typeof checkpoint !== 'object' ||
+      checkpoint.checkpointVersion !== 'iui-checkpoint/1.0' ||
+      !checkpoint.stateIdentity ||
+      !checkpoint.manifestSnapshot
+    ) {
+      throw this.createHostRejectionError(
+        'IUI-RT-ABI-001',
+        'ABI_INCOMPATIBLE',
+        'Corrupted or unsupported checkpoint envelope version/structure rejected',
+        sessionId,
+      );
+    }
+    if (checkpoint.sessionId !== sessionId) {
+      throw this.createHostRejectionError(
+        'IUI-RT-ABI-001',
+        'ABI_INCOMPATIBLE',
+        `Checkpoint sessionId "${checkpoint.sessionId}" does not match target session "${sessionId}"`,
+        sessionId,
+        checkpoint.messageId,
+      );
+    }
+    const authoritativeIdentity =
+      expectedIdentity ?? this.activeSessionIdentities.get(sessionId) ?? checkpoint.stateIdentity;
+    if (
+      expectedIdentity &&
+      this.activeSessionIdentities.has(sessionId) &&
+      !this.matchesStateIdentity(expectedIdentity, this.activeSessionIdentities.get(sessionId)!)
+    ) {
+      throw this.createHostRejectionError(
+        'IUI-RT-ABI-001',
+        'ABI_INCOMPATIBLE',
+        `expectedIdentity does not match active session "${sessionId}" StateIdentity`,
+        sessionId,
+        checkpoint.messageId,
+      );
+    }
+    if (!this.matchesStateIdentity(authoritativeIdentity, checkpoint.stateIdentity)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-ABI-001',
+        'ABI_INCOMPATIBLE',
+        `Checkpoint 5-tuple StateIdentity mismatch on session "${sessionId}"`,
+        sessionId,
+        checkpoint.messageId,
+      );
+    }
+
     await this.ensureReady();
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Disposed session "${sessionId}" cannot restore from checkpoint`,
+        sessionId,
+        checkpoint.messageId,
+      );
+    }
+    const resp = await this.sendRpc({
+      rpcId: this.nextRpcId++,
+      kind: 'RESTORE_CHECKPOINT',
+      sessionId,
+      checkpoint,
+      expectedStateIdentity: authoritativeIdentity,
+    });
+    if (!resp.ok || resp.kind !== 'EVALUATION_RESULT') {
+      throw this.unwrapRpcFailure(resp);
+    }
+    if (this.disposedSessionIds.has(sessionId)) {
+      throw this.createHostRejectionError(
+        'IUI-RT-WORKER-012',
+        'WORKER_LIFECYCLE_ERROR',
+        `Session "${sessionId}" was disposed while checkpoint restore was in flight`,
+        sessionId,
+        checkpoint.messageId,
+      );
+    }
+    this.activeSessionIdentities.set(sessionId, resp.output.stateIdentity);
+    this.mirroredCheckpoints.set(sessionId, resp.checkpoint);
+    return this.processHostSideEffects(resp.output);
+  }
+
+  async disposeSession(sessionId: string): Promise<WorkerObservabilitySnapshot> {
+    this.ensureNotDisposed();
+    // Synchronously record tombstone BEFORE awaiting readyPromise so concurrent disaster recovery never restores it!
     this.disposedSessionIds.add(sessionId);
+    this.activeSessionIdentities.delete(sessionId);
     this.mirroredCheckpoints.delete(sessionId);
+    await this.ensureReady();
     const resp = await this.sendRpc({
       rpcId: this.nextRpcId++,
       kind: 'DISPOSE_SESSION',
@@ -623,21 +1041,38 @@ export class BrowserRuntimeHost {
     const restoredSessionIds: string[] = [];
     this.readyPromise = (async () => {
       const identity = await this.spawnAndInitializeWorker();
-      for (const [sid, ckpt] of this.mirroredCheckpoints.entries()) {
+      for (const [sid, ckpt] of Array.from(this.mirroredCheckpoints.entries())) {
         if (this.disposedSessionIds.has(sid)) continue;
+        const expectedId = this.activeSessionIdentities.get(sid) ?? ckpt.stateIdentity;
         const restoreResp = await this.sendRpcInternal(
           {
             rpcId: this.nextRpcId++,
             kind: 'RESTORE_CHECKPOINT',
             sessionId: sid,
             checkpoint: ckpt,
+            expectedStateIdentity: expectedId,
           },
           Math.max(this.quotas.hostWatchdogTimeoutMs, 5000),
           true,
         );
+        if (this.disposedSessionIds.has(sid)) {
+          await this.sendRpcInternal(
+            {
+              rpcId: this.nextRpcId++,
+              kind: 'DISPOSE_SESSION',
+              sessionId: sid,
+            },
+            Math.max(this.quotas.hostWatchdogTimeoutMs, 5000),
+            true,
+          );
+          continue;
+        }
         if (restoreResp.ok && restoreResp.kind === 'EVALUATION_RESULT') {
+          this.activeSessionIdentities.set(sid, restoreResp.output.stateIdentity);
           this.mirroredCheckpoints.set(sid, restoreResp.checkpoint);
           restoredSessionIds.push(sid);
+        } else if (!restoreResp.ok) {
+          throw this.unwrapRpcFailure(restoreResp);
         }
       }
       return identity;
@@ -718,6 +1153,7 @@ export class BrowserRuntimeHost {
     }
     this.pendingRpcs.clear();
     this.mirroredCheckpoints.clear();
+    this.activeSessionIdentities.clear();
     if (this.transport) {
       this.transport.terminate();
       this.transport = null;

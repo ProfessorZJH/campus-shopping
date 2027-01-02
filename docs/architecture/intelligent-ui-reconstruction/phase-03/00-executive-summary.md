@@ -39,9 +39,9 @@ flowchart LR
 | Phase 02 阻塞性嵌套 JSX 事件作用域最小兼容修复 | `packages/intelligent-ui-compiler/src/codegen/programGenerator.ts` 及 [05b-phase-02-codegen-defect-reproduction.md](./05b-phase-02-codegen-defect-reproduction.md) | 修复 `.map()` 嵌套 JSX 事件回调漏解构外层辅助函数缺陷；编译器 `27/27` 单测与 Phase 02 全量门禁复验通过 |
 | 8 份 Phase 02 交接样本与 20 项通用性 + 1,000 步差分测试 | `packages/intelligent-ui-runtime/tests/runtimeCoreAndGenerality.test.ts` | `8/8` 交接样本真实加载 + 19B 流式补丁与清单 100% 等价；`20/20` 状态保护与屏障测试通过；`seed=20270102` 1,000 步演化 0 偏差 |
 | 安全边界与故障注入矩阵 | `scripts/intelligent-ui-reconstruction/phase-03/src/run_security_and_fault_injection.mjs` | `16/16` 越权全局/动态代码生成/原型污染/目录改价/深层只读屏障/跨会话看门狗隔离测试通过，`0` 越权副作用 |
-| 20 项反作弊独立行为判分变异套件 | `scripts/intelligent-ui-reconstruction/phase-03/src/run_mutation_suite.mjs` | 生产运行时基线 `100%` 通过；`20/20` 规定错误变异全部被无名称探针识别击杀（`100%` 击杀率） |
-| 真实 Chromium 浏览器交互验收（`C01`–`C04`, `H03`, `F04` + 流中 314 补丁） | `scripts/intelligent-ui-reconstruction/phase-03/src/run_playwright_browser_acceptance.mjs` | `Chromium 148.0.7778.96` 全部真实通过；同源 `.wasm` HTTP 200；`1440px` 与 `390px` 横向溢出均为 `0px`；留存 `10` 张交互前后截图 |
-| 解耦 Chromium + Worker + QuickJS-NG WASM 性能与 100 周期句柄基准 | `scripts/intelligent-ui-reconstruction/phase-03/src/run_browser_performance_benchmark.mjs` | 异常回滚 `Max = 0.1 ms < 15 ms`；CPU 超时回滚 `Max = 0.5 ms < 15 ms`；Watchdog 灾难恢复 `P50 = 140.0 ms`；100 周期后 `liveHandleCount = 0` |
+| 35 项反作弊独立行为判分变异套件（原有 20 + R1 新增 15） | `scripts/intelligent-ui-reconstruction/phase-03/src/run_mutation_suite.mjs` & `run_r1_mutation_suite.mjs` | 生产运行时与回滚校验器基线 `100%` 通过；`35/35` 规定错误变异全部被无名称探针识别击杀（`100%` 击杀率） |
+| 真实 Chromium 浏览器交互验收（`C01`–`C04`, `H03`, `F04` + 流中 314 补丁 + R1 指针拖拽与 3 连重启） | `scripts/intelligent-ui-reconstruction/phase-03/src/run_playwright_browser_acceptance.mjs` & `run_r1_closure_and_lifecycle_suite.mjs` | `Chromium 148.0.7778.96` 全部真实通过；同源 `.wasm` HTTP 200；R1 40 项闭包/生命周期测试通过；留存 `10` 张交互前后截图 |
+| 解耦 Chromium + Worker + QuickJS-NG WASM 性能与 100 周期句柄基准 | `scripts/intelligent-ui-reconstruction/phase-03/src/run_browser_performance_benchmark.mjs` | 严格零补零校验：异常回滚 `P50 = 0.2 ms, Max = 0.3 ms < 15 ms`；CPU 超时回滚 `P50 = 0.2 ms, Max = 0.4 ms < 15 ms`；Watchdog 灾难恢复 `P50 = 222.4 ms`；100 周期后 `liveHandleCount = 0` |
 | 一键离线复现入口 | `scripts/intelligent-ui-reconstruction/phase-03/verify_all.py` | 串联编译器回归、Runtime 单测、安全注入、20 变异、Chromium 验收、Chromium 性能基准与仓库发布门禁 |
 
 ---
@@ -68,3 +68,4 @@ flowchart LR
 18. [18-phase-04-reconciler-contract.md](./18-phase-04-reconciler-contract.md) — Phase 04 自定义 Reconciler 演进交接契约
 19. [19-known-limitations.md](./19-known-limitations.md) — 已知限制与后续阶段边界
 20. [20-validation-report.md](./20-validation-report.md) — Phase 03 放行硬性标准（A–F）逐项核验总报告
+21. [21-independent-review-r1-closure.md](./21-independent-review-r1-closure.md) — 外部独立审查 R1 闭环技术报告（`P1-01` 事务化闭包 / `P1-02` 会话墓碑生命周期 / `P2-01` 严格回滚采样）

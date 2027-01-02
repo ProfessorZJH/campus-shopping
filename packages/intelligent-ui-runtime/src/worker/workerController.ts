@@ -36,7 +36,7 @@ export class WorkerRpcController {
   private readonly sessionsById = new Map<string, RuntimeSessionEngine>();
   private readonly sessionIdByIsolateKey = new Map<string, string>();
   private readonly disposedSessionIds = new Set<string>();
-  private readonly mutationFlags: SandboxMutationFlags;
+  private mutationFlags: SandboxMutationFlags;
   private sharedMutantVm: QuickJsSessionVm | null = null;
 
   constructor(options: { readonly mutationFlags?: SandboxMutationFlags } = {}) {
@@ -69,6 +69,19 @@ export class WorkerRpcController {
         case 'INIT_WORKER': {
           this.quotas = normalizeRuntimeQuotas(request.quotas);
           this.limits = normalizeBoundaryLimits(request.limits);
+          if (request.mutationFlags) {
+            this.mutationFlags = { ...this.mutationFlags, ...request.mutationFlags };
+          }
+          if (
+            Array.isArray(request.disposedSessionIds) &&
+            !this.mutationFlags.r1WorkerClearDisposedOnRestart
+          ) {
+            for (const deadSid of request.disposedSessionIds) {
+              if (typeof deadSid === 'string' && deadSid.length > 0) {
+                this.disposedSessionIds.add(deadSid);
+              }
+            }
+          }
           if (!this.engine) {
             this.engine = await QuickJsWasmEngine.create({
               wasmBinary: request.wasmBinary,
@@ -297,6 +310,23 @@ export class WorkerRpcController {
 
         case 'INJECT_RESOURCE_RESPONSE': {
           if (this.disposedSessionIds.has(request.sessionId)) {
+            if (this.mutationFlags.r1AcceptResourceAfterDispose) {
+              return {
+                rpcId,
+                ok: true,
+                kind: 'RESOURCE_RECEIPT',
+                receipt: Object.freeze({
+                  status: 'APPLIED',
+                  messageId: request.messageId,
+                  resourceId: request.resourceId,
+                  acceptedResourceVersion: request.resourceVersion,
+                  affectedNodeIds: Object.freeze([]),
+                  diagnostics: Object.freeze([]),
+                  output: null,
+                }),
+                checkpoint: null,
+              };
+            }
             return {
               rpcId,
               ok: true,
@@ -359,9 +389,107 @@ export class WorkerRpcController {
 
         case 'RESTORE_CHECKPOINT': {
           const eng = this.requireEngine();
+          const ck = request.checkpoint;
+          if (
+            this.disposedSessionIds.has(request.sessionId) ||
+            (ck && typeof ck.sessionId === 'string' && this.disposedSessionIds.has(ck.sessionId))
+          ) {
+            return {
+              rpcId,
+              ok: false,
+              kind: 'RPC_ERROR',
+              diagnostic: createRuntimeDiagnostic({
+                errorCode: 'IUI-RT-WORKER-012',
+                category: 'WORKER_LIFECYCLE_ERROR',
+                recoverability: 'non_recoverable_protocol',
+                recoveryAction: 'reject_manifest_or_patch',
+                rawMessage: `Disposed session "${request.sessionId}" cannot be resurrected via RESTORE_CHECKPOINT`,
+                sessionId: request.sessionId,
+              }),
+            };
+          }
+          if (
+            !ck ||
+            typeof ck !== 'object' ||
+            ck.checkpointVersion !== 'iui-checkpoint/1.0' ||
+            !ck.stateIdentity ||
+            !ck.manifestSnapshot ||
+            ck.sessionId !== request.sessionId
+          ) {
+            return {
+              rpcId,
+              ok: false,
+              kind: 'RPC_ERROR',
+              diagnostic: createRuntimeDiagnostic({
+                errorCode: 'IUI-RT-ABI-001',
+                category: 'ABI_INCOMPATIBLE',
+                recoverability: 'non_recoverable_protocol',
+                recoveryAction: 'reject_manifest_or_patch',
+                rawMessage: `Invalid or mismatched checkpoint envelope rejected on session "${request.sessionId}"`,
+                sessionId: request.sessionId,
+              }),
+            };
+          }
+
+          if (request.expectedStateIdentity) {
+            const exp = request.expectedStateIdentity;
+            const act = ck.stateIdentity;
+            const tenantOk = this.mutationFlags.r1IgnoreTenantIdOnRestore
+              ? true
+              : (exp.tenantId ?? null) === (act.tenantId ?? null) &&
+                (exp.tenantId ?? null) === (ck.tenantId ?? null);
+            const instanceOk = this.mutationFlags.r1IgnoreInstanceIdOnRestore
+              ? true
+              : exp.instanceId === act.instanceId;
+            if (
+              !tenantOk ||
+              !instanceOk ||
+              exp.conversationId !== act.conversationId ||
+              exp.messageId !== act.messageId ||
+              exp.stateNamespace !== act.stateNamespace
+            ) {
+              return {
+                rpcId,
+                ok: false,
+                kind: 'RPC_ERROR',
+                diagnostic: createRuntimeDiagnostic({
+                  errorCode: 'IUI-RT-ABI-001',
+                  category: 'ABI_INCOMPATIBLE',
+                  recoverability: 'non_recoverable_protocol',
+                  recoveryAction: 'reject_manifest_or_patch',
+                  rawMessage: `RESTORE_CHECKPOINT expectedStateIdentity mismatch on session "${request.sessionId}"`,
+                  sessionId: request.sessionId,
+                  messageId: ck.messageId,
+                }),
+              };
+            }
+          }
+
           let session = this.sessionsById.get(request.sessionId);
+          let createdTransientSession = false;
           if (!session) {
-            const ck = request.checkpoint;
+            const candidateIsoKey = runtimeIsolateKeyOf(ck.stateIdentity);
+            const collidingSid = this.sessionIdByIsolateKey.get(candidateIsoKey);
+            if (
+              collidingSid &&
+              collidingSid !== ck.sessionId &&
+              !this.mutationFlags.shareStateAcrossMessages
+            ) {
+              return {
+                rpcId,
+                ok: false,
+                kind: 'RPC_ERROR',
+                diagnostic: createRuntimeDiagnostic({
+                  errorCode: 'IUI-RT-ABI-001',
+                  category: 'ABI_INCOMPATIBLE',
+                  recoverability: 'non_recoverable_protocol',
+                  recoveryAction: 'reject_manifest_or_patch',
+                  rawMessage: `RESTORE_CHECKPOINT 5-tuple StateIdentity collides with active session "${collidingSid}"`,
+                  sessionId: request.sessionId,
+                  messageId: ck.messageId,
+                }),
+              };
+            }
             session = new RuntimeSessionEngine({
               engine: eng,
               createPayload: {
@@ -377,20 +505,30 @@ export class WorkerRpcController {
               quotas: this.quotas,
               limits: this.limits,
             });
-            this.sessionsById.set(ck.sessionId, session);
-            this.sessionIdByIsolateKey.set(
-              runtimeIsolateKeyOf(session.stateIdentity),
-              ck.sessionId,
-            );
+            createdTransientSession = true;
           }
-          const res = session.restoreFromCheckpointNow(request.checkpoint);
-          return {
-            rpcId,
-            ok: true,
-            kind: 'EVALUATION_RESULT',
-            output: res.output,
-            checkpoint: res.checkpoint,
-          };
+          try {
+            const res = session.restoreFromCheckpointNow(ck);
+            if (createdTransientSession) {
+              this.sessionsById.set(ck.sessionId, session);
+              this.sessionIdByIsolateKey.set(
+                runtimeIsolateKeyOf(session.stateIdentity),
+                ck.sessionId,
+              );
+            }
+            return {
+              rpcId,
+              ok: true,
+              kind: 'EVALUATION_RESULT',
+              output: res.output,
+              checkpoint: res.checkpoint,
+            };
+          } catch (err) {
+            if (createdTransientSession) {
+              session.dispose();
+            }
+            throw err;
+          }
         }
 
         case 'QUERY_OBSERVABILITY': {

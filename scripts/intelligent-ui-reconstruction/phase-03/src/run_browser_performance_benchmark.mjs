@@ -26,6 +26,11 @@ const runtimeReq = createRequire(
 const { chromium } = runtimeReq('playwright');
 
 import {
+  computeQuantiles,
+  validateSingleRollbackSample,
+  summarizeValidatedRollbackSeries,
+} from './rollbackSampleValidator.mjs';
+import {
   HANDOVER_SAMPLES_DIR,
   PHASE03_SCRIPTS_DIR,
   resolveChromiumLaunchOptions,
@@ -39,27 +44,6 @@ const RESULTS_DIR = path.join(PHASE03_SCRIPTS_DIR, 'results');
 const SAMPLE_02_C01_RAW = JSON.parse(
   fs.readFileSync(path.join(HANDOVER_SAMPLES_DIR, '02-three-slider-linkage.json'), 'utf8'),
 ).rawSource;
-
-function computeQuantiles(rawSamples) {
-  const sorted = [...rawSamples].sort((a, b) => a - b);
-  const n = sorted.length;
-  if (n === 0) {
-    return { min: 0, p50: 0, p95: 0, p99: 0, max: 0, mean: 0 };
-  }
-  const pick = (q) => {
-    const pos = Math.min(n - 1, Math.max(0, Math.ceil(q * n) - 1));
-    return Number(sorted[pos].toFixed(4));
-  };
-  const sum = sorted.reduce((acc, v) => acc + v, 0);
-  return {
-    min: Number(sorted[0].toFixed(4)),
-    p50: pick(0.5),
-    p95: pick(0.95),
-    p99: pick(0.99),
-    max: Number(sorted[n - 1].toFixed(4)),
-    mean: Number((sum / n).toFixed(4)),
-  };
-}
 
 export async function runBrowserPerformanceBenchmark() {
   fs.mkdirSync(RESULTS_DIR, { recursive: true });
@@ -310,20 +294,24 @@ export async function runBrowserPerformanceBenchmark() {
       }
       await host.disposeSession('bench_slider');
 
-      // 12 & 13. Normal Exception Rollback (<15ms) & 150ms CPU Timeout Rollback (<15ms) + User-Perceived Total
-      const exceptionRollbackSamples = [];
-      const exceptionUserTotalSamples = [];
-      const cpuTimeoutRollbackSamples = [];
-      const cpuTimeoutUserTotalSamples = [];
+      // 12 & 13. Normal Exception Rollback (<15ms) & 150ms CPU Timeout Rollback (<15ms)
+      // plus separate Execution / User-Perceived Total series and post-rollback probe reads
+      // checking both reactive state (`x`) and plain closure state (`tmp.n`).
+      const configuredCpuTimeSliceMs = 150;
+      const exceptionRollbackAttempts = [];
+      const cpuTimeoutRollbackAttempts = [];
       const faultCompiled = await compileOnServer(
         [
           ':::js',
           'const x = state(10);',
+          'const probe = state(0);',
+          'const tmp = { n: 0 };',
           'function ok() { x.value += 1; }',
-          'function throwErr() { x.value = 999; throw "recoverable fault"; }',
-          'function hangCpu() { x.value = 888; while (true) {} }',
+          'function readProbe() { probe.value = tmp.n; }',
+          'function throwErr() { tmp.n += 1; x.value = 999; throw "recoverable fault"; }',
+          'function hangCpu() { tmp.n += 1; x.value = 888; while (true) {} }',
           ':::',
-          '<Card><Button key="ok" onClick={ok}>OK</Button><Button key="err" onClick={throwErr}>ERR</Button><Button key="cpu" onClick={hangCpu}>CPU</Button></Card>',
+          '<Card><Text>{x.value}:{probe.value}</Text><Button key="ok" onClick={ok}>OK</Button><Button key="probe" onClick={readProbe}>PROBE</Button><Button key="err" onClick={throwErr}>ERR</Button><Button key="cpu" onClick={hangCpu}>CPU</Button></Card>',
         ].join('\n'),
         'bench_fault',
         128,
@@ -338,30 +326,63 @@ export async function runBrowserPerformanceBenchmark() {
       for (const env of faultCompiled.envelopes) {
         fOut = await host.applyPatchEnvelope('bench_fault', env);
       }
-      const evErr = collectNodes(fOut.evaluatedNodes).find((n) => n.localKey === 'err').events.onClick.eventId;
-      const evCpu = collectNodes(fOut.evaluatedNodes).find((n) => n.localKey === 'cpu').events.onClick.eventId;
+      const preHealthyStateSnapshot = fOut.committedStateSnapshot;
+      const faultNodes = collectNodes(fOut.evaluatedNodes);
+      const evProbe = faultNodes.find((n) => n.localKey === 'probe').events.onClick.eventId;
+      const evErr = faultNodes.find((n) => n.localKey === 'err').events.onClick.eventId;
+      const evCpu = faultNodes.find((n) => n.localKey === 'cpu').events.onClick.eventId;
 
       for (let i = 0; i < 55; i += 1) {
-        const r = await host.dispatchEvent({
+        const receipt = await host.dispatchEvent({
           sessionId: 'bench_fault',
           eventId: evErr,
           deliveryMode: 'discrete_barrier',
         });
+        const probeReceipt = await host.dispatchEvent({
+          sessionId: 'bench_fault',
+          eventId: evProbe,
+          deliveryMode: 'discrete_barrier',
+        });
+        const postObservedStateSnapshot =
+          probeReceipt.status === 'COMMITTED' && probeReceipt.output
+            ? probeReceipt.output.committedStateSnapshot
+            : null;
         if (i >= 5) {
-          exceptionRollbackSamples.push(Number((r.rollbackRecoveryMs ?? 0).toFixed(4)));
-          exceptionUserTotalSamples.push(Number(r.userPerceivedTotalMs.toFixed(4)));
+          exceptionRollbackAttempts.push({
+            sampleIndex: i - 5 + 1,
+            kind: 'normal_exception',
+            receipt,
+            preHealthyStateSnapshot,
+            postObservedStateSnapshot,
+            configuredCpuTimeSliceMs,
+          });
         }
       }
 
       for (let i = 0; i < 18; i += 1) {
-        const r = await host.dispatchEvent({
+        const receipt = await host.dispatchEvent({
           sessionId: 'bench_fault',
           eventId: evCpu,
           deliveryMode: 'discrete_barrier',
         });
+        const probeReceipt = await host.dispatchEvent({
+          sessionId: 'bench_fault',
+          eventId: evProbe,
+          deliveryMode: 'discrete_barrier',
+        });
+        const postObservedStateSnapshot =
+          probeReceipt.status === 'COMMITTED' && probeReceipt.output
+            ? probeReceipt.output.committedStateSnapshot
+            : null;
         if (i >= 3) {
-          cpuTimeoutRollbackSamples.push(Number((r.rollbackRecoveryMs ?? 0).toFixed(4)));
-          cpuTimeoutUserTotalSamples.push(Number(r.userPerceivedTotalMs.toFixed(4)));
+          cpuTimeoutRollbackAttempts.push({
+            sampleIndex: i - 3 + 1,
+            kind: 'cpu_timeout',
+            receipt,
+            preHealthyStateSnapshot,
+            postObservedStateSnapshot,
+            configuredCpuTimeSliceMs,
+          });
         }
       }
 
@@ -484,32 +505,6 @@ export async function runBrowserPerformanceBenchmark() {
             warmupCount: 10,
             samples: checkpointSaveSamples,
           },
-          normal_exception_rollback_recovery_ms: {
-            startTrigger: 'Handler runtime exception detected inside Worker transaction',
-            endTrigger: 'ABORT_STAGED_TX + previous healthy state & output restored (< 15 ms frozen target)',
-            warmupCount: 5,
-            frozenTargetMaxMs: 15,
-            samples: exceptionRollbackSamples,
-          },
-          normal_exception_user_perceived_total_ms: {
-            startTrigger: 'User click enqueued on main thread',
-            endTrigger: 'Rolled-back diagnostic receipt delivered to main thread',
-            warmupCount: 5,
-            samples: exceptionUserTotalSamples,
-          },
-          cpu_timeout_rollback_recovery_ms: {
-            startTrigger: '150ms QuickJS interrupt handler fires & failure detected (excludes pre-timeout 150ms execution wait)',
-            endTrigger: 'Healthy checkpoint state & output restored (< 15 ms frozen target)',
-            warmupCount: 3,
-            frozenTargetMaxMs: 15,
-            samples: cpuTimeoutRollbackSamples,
-          },
-          cpu_timeout_user_perceived_total_ms: {
-            startTrigger: 'User clicks infinite-loop button on main thread',
-            endTrigger: '150ms CPU slice expires + rollback completes + receipt delivered',
-            warmupCount: 3,
-            samples: cpuTimeoutUserTotalSamples,
-          },
           worker_forced_watchdog_disaster_recovery_ms: {
             startTrigger: 'External Host Watchdog detects unresponsive Worker & calls worker.terminate()',
             endTrigger: 'Fresh Dedicated Worker spawned + WASM loaded + all sessions restored from HealthyRuntimeCheckpoint',
@@ -517,15 +512,55 @@ export async function runBrowserPerformanceBenchmark() {
             samples: workerDisasterRecoverySamples,
           },
         },
+        rollbackAttempts: {
+          normal_exception: exceptionRollbackAttempts,
+          cpu_timeout: cpuTimeoutRollbackAttempts,
+        },
         lifecycleTrend100Cycles: lifecycleTrend,
         mainThreadLongTasks,
       };
     }, { c01Raw: SAMPLE_02_C01_RAW });
 
+    const validatedNormalException = benchResult.rollbackAttempts.normal_exception.map((attempt) =>
+      validateSingleRollbackSample(attempt),
+    );
+    const validatedCpuTimeout = benchResult.rollbackAttempts.cpu_timeout.map((attempt) =>
+      validateSingleRollbackSample(attempt),
+    );
+
+    const summarizeOptionalReceiptTiming = (records, fieldName, meta) => {
+      const rawSamplesMs = records.map((rec) => {
+        const value = rec[fieldName];
+        return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+      });
+      const validSamples = rawSamplesMs.filter((value) => value !== null);
+      const missingMetricCount = rawSamplesMs.length - validSamples.length;
+      const stats = computeQuantiles(validSamples);
+      return {
+        startTrigger: meta.startTrigger,
+        endTrigger: meta.endTrigger,
+        sampleCount: rawSamplesMs.length,
+        validSampleCount: validSamples.length,
+        warmupCount: meta.warmupCount,
+        failureCount: missingMetricCount,
+        missingMetricCount,
+        ...stats,
+        rawSamplesMs,
+      };
+    };
+
     const metricsSummary = {};
     const csvRows = ['metric,sample_index,duration_ms'];
+    const appendCsvRows = (metricName, samples) => {
+      samples.forEach((val, idx) => {
+        csvRows.push(`${metricName},${idx + 1},${val === null || val === undefined ? 'null' : val}`);
+      });
+    };
 
     for (const [metricName, meta] of Object.entries(benchResult.rawSeries)) {
+      if (metricName === 'worker_forced_watchdog_disaster_recovery_ms') {
+        continue;
+      }
       const stats = computeQuantiles(meta.samples);
       metricsSummary[metricName] = {
         startTrigger: meta.startTrigger,
@@ -540,32 +575,92 @@ export async function runBrowserPerformanceBenchmark() {
         ...stats,
         rawSamplesMs: meta.samples,
       };
-      meta.samples.forEach((val, idx) => {
-        csvRows.push(`${metricName},${idx + 1},${val}`);
-      });
+      appendCsvRows(metricName, meta.samples);
     }
 
-    // Verify frozen < 15 ms normal rollback recovery target (Section 14 & Section 24)
-    assert.ok(
-      metricsSummary.normal_exception_rollback_recovery_ms.p95 < 15 &&
-        metricsSummary.normal_exception_rollback_recovery_ms.max < 15,
-      `Normal exception rollback exceeded 15ms target: ${JSON.stringify(metricsSummary.normal_exception_rollback_recovery_ms)}`,
+    metricsSummary.normal_exception_execution_ms = summarizeOptionalReceiptTiming(
+      validatedNormalException,
+      'executionElapsedMs',
+      {
+        startTrigger: 'Worker begins normal-exception event handler execution',
+        endTrigger: 'Runtime exception caught before transaction rollback starts',
+        warmupCount: 5,
+      },
     );
-    assert.ok(
-      metricsSummary.cpu_timeout_rollback_recovery_ms.p95 < 15 &&
-        metricsSummary.cpu_timeout_rollback_recovery_ms.max < 15,
-      `CPU timeout rollback exceeded 15ms target: ${JSON.stringify(metricsSummary.cpu_timeout_rollback_recovery_ms)}`,
+    metricsSummary.normal_exception_rollback_recovery_ms = summarizeValidatedRollbackSeries(
+      validatedNormalException,
+      {
+        startTrigger: 'Handler runtime exception detected inside Worker transaction',
+        endTrigger: 'ABORT_STAGED_TX + previous healthy state & closure probe verified restored (< 15 ms frozen target)',
+        warmupCount: 5,
+        frozenTargetMaxMs: 15,
+      },
+    );
+    metricsSummary.normal_exception_user_perceived_total_ms = summarizeOptionalReceiptTiming(
+      validatedNormalException,
+      'userPerceivedTotalMs',
+      {
+        startTrigger: 'User click enqueued on main thread',
+        endTrigger: 'Rolled-back diagnostic receipt delivered to main thread',
+        warmupCount: 5,
+      },
+    );
+    metricsSummary.cpu_timeout_execution_ms = summarizeOptionalReceiptTiming(
+      validatedCpuTimeout,
+      'executionElapsedMs',
+      {
+        startTrigger: 'Worker begins infinite-loop event handler execution',
+        endTrigger: '150ms QuickJS CPU interrupt fires before transaction rollback starts',
+        warmupCount: 3,
+      },
+    );
+    metricsSummary.cpu_timeout_rollback_recovery_ms = summarizeValidatedRollbackSeries(
+      validatedCpuTimeout,
+      {
+        startTrigger: '150ms QuickJS interrupt handler fires & failure detected (excludes pre-timeout 150ms execution wait)',
+        endTrigger: 'Healthy checkpoint state & closure probe verified restored (< 15 ms frozen target)',
+        warmupCount: 3,
+        frozenTargetMaxMs: 15,
+      },
+    );
+    metricsSummary.cpu_timeout_user_perceived_total_ms = summarizeOptionalReceiptTiming(
+      validatedCpuTimeout,
+      'userPerceivedTotalMs',
+      {
+        startTrigger: 'User clicks infinite-loop button on main thread',
+        endTrigger: '150ms CPU slice expires + rollback completes + receipt delivered',
+        warmupCount: 3,
+      },
     );
 
-    // Verify zero handle leak across all 100 lifecycle cycles
-    assert.ok(
-      benchResult.lifecycleTrend100Cycles.every(
-        (pt) =>
-          pt.postDisposeLiveHandleCount === 0 &&
-          pt.postDisposeLiveContextCount === 0 &&
-          pt.postDisposeLiveVmCount === 0,
-      ),
-      'Expected 0 live handles/contexts/VMs after every cycle in 100-cycle lifecycle trend',
+    const watchdogMeta = benchResult.rawSeries.worker_forced_watchdog_disaster_recovery_ms;
+    metricsSummary.worker_forced_watchdog_disaster_recovery_ms = {
+      startTrigger: watchdogMeta.startTrigger,
+      endTrigger: watchdogMeta.endTrigger,
+      sampleCount: watchdogMeta.samples.length,
+      warmupCount: watchdogMeta.warmupCount,
+      failureCount: 0,
+      ...computeQuantiles(watchdogMeta.samples),
+      rawSamplesMs: watchdogMeta.samples,
+    };
+
+    for (const metricName of [
+      'normal_exception_execution_ms',
+      'normal_exception_rollback_recovery_ms',
+      'normal_exception_user_perceived_total_ms',
+      'cpu_timeout_execution_ms',
+      'cpu_timeout_rollback_recovery_ms',
+      'cpu_timeout_user_perceived_total_ms',
+      'worker_forced_watchdog_disaster_recovery_ms',
+    ]) {
+      appendCsvRows(metricName, metricsSummary[metricName].rawSamplesMs);
+    }
+
+    const hundredCycleZeroHandleLeak = benchResult.lifecycleTrend100Cycles.every(
+      (pt) =>
+        pt.postDisposeLiveHandleCount === 0 &&
+        pt.postDisposeLiveContextCount === 0 &&
+        pt.postDisposeLiveVmCount === 0,
     );
 
     const report = {
@@ -587,13 +682,14 @@ export async function runBrowserPerformanceBenchmark() {
         vmMemoryScope:
           '16 MiB quota applies strictly to QuickJS VM internal heap, NOT total Chromium browser process memory',
         outlierPolicy: 'ZERO_OUTLIERS_DROPPED_100_PERCENT_RAW_SAMPLES_RETAINED',
+        rollbackMetricPolicy: 'STRICT_RECEIPT_VALIDATION_NO_NULLISH_ZERO_COERCION',
       },
       frozenTargetChecks: {
         normalExceptionRollbackUnder15Ms:
-          metricsSummary.normal_exception_rollback_recovery_ms.max < 15,
+          metricsSummary.normal_exception_rollback_recovery_ms.gatePassed,
         cpuTimeoutRollbackUnder15Ms:
-          metricsSummary.cpu_timeout_rollback_recovery_ms.max < 15,
-        hundredCycleZeroHandleLeak: true,
+          metricsSummary.cpu_timeout_rollback_recovery_ms.gatePassed,
+        hundredCycleZeroHandleLeak,
       },
       mainThreadLongTaskCount: benchResult.mainThreadLongTasks.length,
       mainThreadLongTasks: benchResult.mainThreadLongTasks,
@@ -601,6 +697,7 @@ export async function runBrowserPerformanceBenchmark() {
       metrics: metricsSummary,
     };
 
+    // Always persist report & raw CSV BEFORE assertions so failed samples are never hidden.
     fs.writeFileSync(
       path.join(RESULTS_DIR, 'performance-report.json'),
       JSON.stringify(report, null, 2),
@@ -611,6 +708,26 @@ export async function runBrowserPerformanceBenchmark() {
       csvRows.join('\n') + '\n',
       'utf8',
     );
+
+    // Verify frozen < 15 ms normal rollback recovery gates (Section 14 & Section 24)
+    assert.equal(
+      metricsSummary.normal_exception_rollback_recovery_ms.gatePassed,
+      true,
+      `Normal exception rollback gate failed: ${JSON.stringify(metricsSummary.normal_exception_rollback_recovery_ms)}`,
+    );
+    assert.equal(
+      metricsSummary.cpu_timeout_rollback_recovery_ms.gatePassed,
+      true,
+      `CPU timeout rollback gate failed: ${JSON.stringify(metricsSummary.cpu_timeout_rollback_recovery_ms)}`,
+    );
+
+    // Verify zero handle leak across all 100 lifecycle cycles
+    assert.equal(
+      hundredCycleZeroHandleLeak,
+      true,
+      'Expected 0 live handles/contexts/VMs after every cycle in 100-cycle lifecycle trend',
+    );
+
     return report;
   } finally {
     if (browser) await browser.close();
@@ -624,8 +741,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
     `[phase-03 browser perf] Completed in ${report.environment.browserVersion}: ` +
       `WASM P50=${report.metrics.wasm_load_ms.p50}ms, ` +
       `Click P50=${report.metrics.single_discrete_click_worker_roundtrip_ms.p50}ms, ` +
-      `ThrowRollback P50=${report.metrics.normal_exception_rollback_recovery_ms.p50}ms (Max=${report.metrics.normal_exception_rollback_recovery_ms.max}ms < 15ms), ` +
-      `CpuRollback P50=${report.metrics.cpu_timeout_rollback_recovery_ms.p50}ms (Max=${report.metrics.cpu_timeout_rollback_recovery_ms.max}ms < 15ms), ` +
+      `ThrowRollback P50=${report.metrics.normal_exception_rollback_recovery_ms.p50}ms (Max=${report.metrics.normal_exception_rollback_recovery_ms.max}ms < 15ms, failures=${report.metrics.normal_exception_rollback_recovery_ms.failureCount}, exactZero=${report.metrics.normal_exception_rollback_recovery_ms.exactZeroMsValidSampleCount}), ` +
+      `CpuRollback P50=${report.metrics.cpu_timeout_rollback_recovery_ms.p50}ms (Max=${report.metrics.cpu_timeout_rollback_recovery_ms.max}ms < 15ms, failures=${report.metrics.cpu_timeout_rollback_recovery_ms.failureCount}, exactZero=${report.metrics.cpu_timeout_rollback_recovery_ms.exactZeroMsValidSampleCount}), ` +
       `WatchdogRecovery P50=${report.metrics.worker_forced_watchdog_disaster_recovery_ms.p50}ms`,
   );
 }

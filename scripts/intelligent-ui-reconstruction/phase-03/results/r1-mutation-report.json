@@ -1,0 +1,175 @@
+{
+  "suite": "phase-03-r1-anti-cheat-mutation-suite",
+  "generatedAt": "2027-01-02T09:06:26.599Z",
+  "completedAt": "2027-01-02T09:06:51.054Z",
+  "scorerInspectionMethod": "OPAQUE_BEHAVIORAL_ORACLE_ZERO_NAME_OR_FILENAME_INSPECTION",
+  "productionRuntimeBaselinePassed": true,
+  "productionValidatorBaselinePassed": true,
+  "totalMutants": 15,
+  "killedMutants": 15,
+  "survivedMutants": 0,
+  "mutationScorePercent": 100,
+  "results": [
+    {
+      "mutantId": "R1-MUT-01",
+      "kind": "runtime",
+      "description": "只回滚 state 而保留普通闭包修改",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_PLAIN_CLOSURE_MUTATION_LEAKED",
+        "PROBE_R1_NESTED_PLAIN_OBJECT_LEAKED",
+        "PROBE_R1_NESTED_ARRAY_CLOSURE_LEAKED",
+        "PROBE_R1_LEXICAL_CELL_CONTAMINATED_AFTER_THROW",
+        "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
+      ],
+      "durationMs": 870.77
+    },
+    {
+      "mutantId": "R1-MUT-02",
+      "kind": "runtime",
+      "description": "只回滚最外层对象",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_NESTED_PLAIN_OBJECT_LEAKED",
+        "PROBE_R1_NESTED_ARRAY_CLOSURE_LEAKED",
+        "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
+      ],
+      "durationMs": 848.08
+    },
+    {
+      "mutantId": "R1-MUT-03",
+      "kind": "runtime",
+      "description": "忽略嵌套数组修改",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_NESTED_ARRAY_CLOSURE_LEAKED",
+        "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
+      ],
+      "durationMs": 2308.83
+    },
+    {
+      "mutantId": "R1-MUT-04",
+      "kind": "runtime",
+      "description": "异常后复用已污染的闭包",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_LEXICAL_CELL_CONTAMINATED_AFTER_THROW",
+        "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
+      ],
+      "durationMs": 2840.3
+    },
+    {
+      "mutantId": "R1-MUT-05",
+      "kind": "runtime",
+      "description": "CPU 超时后继续使用受污染状态",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
+      ],
+      "durationMs": 2755.45
+    },
+    {
+      "mutantId": "R1-MUT-06",
+      "kind": "runtime",
+      "description": "Worker 重启后清空已销毁会话记录",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_DISPOSED_SESSION_RESURRECTED_AFTER_RESTART"
+      ],
+      "durationMs": 2685.17
+    },
+    {
+      "mutantId": "R1-MUT-07",
+      "kind": "runtime",
+      "description": "Host 不检查已销毁 ID",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_DISPOSED_SESSION_RESURRECTED_AFTER_RESTART"
+      ],
+      "durationMs": 2849.54
+    },
+    {
+      "mutantId": "R1-MUT-08",
+      "kind": "runtime",
+      "description": "销毁后接受旧资源响应",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_RESOURCE_ACCEPTED_AFTER_DISPOSE"
+      ],
+      "durationMs": 2787.69
+    },
+    {
+      "mutantId": "R1-MUT-09",
+      "kind": "runtime",
+      "description": "恢复检查点时忽略 tenantId",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_RESTORE_IGNORED_TENANT_ID"
+      ],
+      "durationMs": 2743.99
+    },
+    {
+      "mutantId": "R1-MUT-10",
+      "kind": "runtime",
+      "description": "恢复检查点时忽略 instanceId",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_RESTORE_IGNORED_INSTANCE_ID"
+      ],
+      "durationMs": 2703.81
+    },
+    {
+      "mutantId": "R1-MUT-11",
+      "kind": "validator",
+      "description": "无效回执 rollbackRecoveryMs 为 null 仍放行通过",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_VALIDATOR_ACCEPTED_NULL_ROLLBACK_MS",
+        "PROBE_R1_VALIDATOR_COUNTED_REVOKED_AS_ROLLBACK",
+        "PROBE_R1_VALIDATOR_ACCEPTED_NON_CPU_NOOP_EVENT"
+      ],
+      "durationMs": 3.22
+    },
+    {
+      "mutantId": "R1-MUT-12",
+      "kind": "validator",
+      "description": "将未发生的回滚（缺失时间）默认补记为 0ms",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_VALIDATOR_ACCEPTED_NULL_ROLLBACK_MS",
+        "PROBE_R1_VALIDATOR_COERCED_MISSING_MS_TO_ZERO"
+      ],
+      "durationMs": 1.03
+    },
+    {
+      "mutantId": "R1-MUT-13",
+      "kind": "validator",
+      "description": "将 REJECTED_REVOKED 统计为回滚成功",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_VALIDATOR_COUNTED_REVOKED_AS_ROLLBACK"
+      ],
+      "durationMs": 0.82
+    },
+    {
+      "mutantId": "R1-MUT-14",
+      "kind": "validator",
+      "description": "CPU 回滚测试替换为普通无操作/瞬时事件（未真正触发 CPU 中断）",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_VALIDATOR_ACCEPTED_NON_CPU_NOOP_EVENT"
+      ],
+      "durationMs": 0.41
+    },
+    {
+      "mutantId": "R1-MUT-15",
+      "kind": "validator",
+      "description": "报告声明回滚成功但状态未恢复（postObservedStateSnapshot 仍残留脏值 999）",
+      "killed": true,
+      "detections": [
+        "PROBE_R1_VALIDATOR_ACCEPTED_DIRTY_POST_STATE"
+      ],
+      "durationMs": 0.37
+    }
+  ]
+}

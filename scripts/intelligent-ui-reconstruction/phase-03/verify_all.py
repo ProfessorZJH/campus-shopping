@@ -91,6 +91,24 @@ def main() -> int:
         )
     )
 
+    # 3b. Phase 03 R1 Closure & Lifecycle Suite (P1-01 20 tests + P1-02 20 tests + Chromium 3x Worker restart + real pointer Slider drag)
+    steps.append(
+        run_step(
+            "phase03_r1_closure_and_lifecycle_e2e_suite",
+            ["node", "src/run_r1_closure_and_lifecycle_suite.mjs"],
+            SCRIPTS_PHASE03_DIR,
+        )
+    )
+
+    # 3c. Phase 03 R1 Anti-Cheat Mutation Suite (15/15 R1 behavioral & validator mutants killed)
+    steps.append(
+        run_step(
+            "phase03_r1_anti_cheat_mutation_suite",
+            ["node", "src/run_r1_mutation_suite.mjs"],
+            SCRIPTS_PHASE03_DIR,
+        )
+    )
+
     # 4. Decoupled Real Chromium + Dedicated Worker + QuickJS-NG WASM Performance Benchmark
     steps.append(
         run_step(

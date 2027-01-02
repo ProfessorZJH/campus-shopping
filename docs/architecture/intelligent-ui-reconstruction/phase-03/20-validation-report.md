@@ -8,7 +8,7 @@
 | **Gate B** | 隔离执行（真实浏览器 Worker、真实 QuickJS-NG WASM、0 宿主执行、受限能力阻断） | **PASS** | [browser-behavior-report.json](../../../../scripts/intelligent-ui-reconstruction/phase-03/results/browser-behavior-report.json), [security-and-fault-injection-report.json](../../../../scripts/intelligent-ui-reconstruction/phase-03/results/security-and-fault-injection-report.json) |
 | **Gate C** | 状态与交互（`C01`–`C04`, `H03`, `F04` 全过、单次初始化、零串用、零部分提交、1,000 步差分） | **PASS** | [15-browser-behavior-evidence.md](./15-browser-behavior-evidence.md), `runtimeCoreAndGenerality.test.ts` (Subtests 2 & 3) |
 | **Gate D** | 资源与恢复（`<=16MiB`、`<=512KiB`、`<=150ms`、回滚 `<15ms`、无僵尸 UI、句柄零持续泄漏） | **PASS** | [17-performance-report.md](./17-performance-report.md), `runtimeCoreAndGenerality.test.ts` (Subtest 4) |
-| **Gate E** | 测试可信度（`20/20` 变异击杀、真实程序执行、无按题号写死、性能与功能解耦、完整留证） | **PASS** | [mutation-report.json](../../../../scripts/intelligent-ui-reconstruction/phase-03/results/mutation-report.json), [16-fault-injection-and-mutation.md](./16-fault-injection-and-mutation.md) |
+| **Gate E** | 测试可信度（`35/35` 变异击杀［原有 20 + R1 新增 15］、真实程序执行、严格回滚采样零补零、完整留证） | **PASS** | [mutation-report.json](../../../../scripts/intelligent-ui-reconstruction/phase-03/results/mutation-report.json), [r1-mutation-report.json](../../../../scripts/intelligent-ui-reconstruction/phase-03/results/r1-mutation-report.json), [21-independent-review-r1-closure.md](./21-independent-review-r1-closure.md) |
 | **Gate F** | 历史回归（Phase 01/02 冻结契约兼容、Phase 02 生产微修后全量门禁复验、正式商城引擎零改动） | **PASS** | `scripts/intelligent-ui-reconstruction/phase-02/verify_all.py`, `scripts/intelligent-ui-reconstruction/phase-03/verify_all.py` |
 
 - **当前验证层级声明**：`coded / build / unit / integration / e2e (real Playwright Chromium + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM)` 通过；`live`（真实商用大模型在线生成与正式商城 Java/MySQL 切流）按 13 阶段路线图严格留待 Phase 06–09，本阶段 `not verified (out of Phase 03 scope by charter)`。
@@ -40,12 +40,12 @@
 ### D. 资源与恢复（Gate D）
 
 1. **硬配额真实生效**：QuickJS VM 内存上限 `16 MiB`（`16,777,216` B）、JS 调用栈 `<= 512 KiB`（WASM 影子栈实配 `256 KiB`）、单次 CPU 时间片 `150 ms` 均在 VM C 层实际生效并触发对应 `IUI-RT-MEM-009` / `IUI-RT-STACK-010` / `IUI-RT-CPU-008` 分类诊断。
-2. **健康事务故障回滚 `< 15 ms`**：Chromium 实测普通异常回滚 `P50 < 0.1 ms, Max = 0.1 ms < 15 ms`；`150 ms` CPU 超时中断后回滚 `P50 = 0.2 ms, Max = 0.5 ms < 15 ms`（用户感知总耗时 `P50 = 151.9 ms` 与外部 Watchdog 灾难恢复 `P50 = 140.0 ms` 均独立分栏报告）。
-3. **无永久僵尸 UI & 长期句柄零持续泄漏**：超时后同卡健康按钮与后续流式追加新卡立即继续交互；50 轮 Node 故障循环与 100 轮 Chromium 生命周期循环后 `liveVmCount = 0`、`liveContextCount = 0`、`liveHandleCount = 0`，活跃 VM 堆稳定于 `224,200` B。
+2. **健康事务故障回滚 `< 15 ms`**：Chromium R1 严格回执校验实测普通异常回滚 `P50 = 0.2 ms, Max = 0.3 ms < 15 ms`（`failureCount = 0`）；`150 ms` CPU 超时中断后回滚 `P50 = 0.2 ms, Max = 0.4 ms < 15 ms`（`failureCount = 0`；用户感知总耗时 `P50 = 152.0 ms` 与外部 Watchdog 灾难恢复 `P50 = 222.4 ms` 均独立分栏报告，且普通闭包对象/数组/`let` 单元格同步原子回滚）。
+3. **无永久僵尸 UI、已销毁会话不可跨重启复活 & 长期句柄零持续泄漏**：超时后同卡健康按钮与后续流式追加新卡立即继续交互；已销毁 `sessionId` 在连续 3 次 Worker 强杀重启后仍被双端拒绝复活（`IUI-RT-WORKER-012`）；50 轮 Node 故障循环与 100 轮 Chromium 生命周期循环后 `liveVmCount = 0`、`liveContextCount = 0`、`liveHandleCount = 0`，活跃 VM 堆稳定于 `298,450` B。
 
 ### E. 测试可信度（Gate E）
 
-1. **20 / 20 变异 100% 识别**：全部 20 项规定错误实现被不读取变异名/文件名的独立行为判分器击杀。
+1. **35 / 35 变异 100% 识别**：原有 20 项与 R1 新增 15 项（含闭包回滚、嵌套数组/`let`、Worker 墓碑同步、5 元组检查点恢复及严格回滚采样器）全部被不读取变异名/文件名的独立行为判分器击杀。
 2. **性能与功能测试解耦**：功能验收（`run_playwright_browser_acceptance.mjs`）与性能基准（`run_browser_performance_benchmark.mjs`）完全独立运行，保留全部原始 JSON/CSV 数据与 10 张 PNG 截图。
 
 ### F. 历史回归（Gate F）

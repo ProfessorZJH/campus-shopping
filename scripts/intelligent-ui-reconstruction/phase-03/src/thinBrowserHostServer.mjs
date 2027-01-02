@@ -106,6 +106,12 @@ export async function startThinBrowserHostServer(port = 0) {
     try {
       const url = new URL(req.url || '/', 'http://127.0.0.1');
 
+      if (url.pathname === '/favicon.ico') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+
       if (req.method === 'POST' && url.pathname === '/api/compile-envelopes') {
         const chunks = [];
         req.on('data', (c) => chunks.push(c));

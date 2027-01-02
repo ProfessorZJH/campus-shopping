@@ -826,38 +826,45 @@ export async function runSecurityAndFaultInjectionSuite(options = { writeReport:
       'msg_B',
     );
 
-    await host.createSession({
-      sessionId: 'sess_A',
-      messageId: 'msg_A',
-      conversationId: 'conv_A',
-      tenantId: 'tenant_A',
-    });
-    await host.createSession({
-      sessionId: 'sess_B',
-      messageId: 'msg_B',
-      conversationId: 'conv_B',
-      tenantId: 'tenant_B',
-    });
-    const outA0 = await host.loadProgramManifest('sess_A', healthyManifest);
-    const outB0 = await host.loadProgramManifest('sess_B', faultyManifest);
-    const evA = collectNodes(outA0.evaluatedNodes).find((n) => n.localKey === 'b').events.onClick.eventId;
-    const evB = collectNodes(outB0.evaluatedNodes).find((n) => n.localKey === 'b').events.onClick.eventId;
+    let faultB;
+    let wdRec;
+    let afterA;
+    let valA;
+    try {
+      await host.createSession({
+        sessionId: 'sess_A',
+        messageId: 'msg_A',
+        conversationId: 'conv_A',
+        tenantId: 'tenant_A',
+      });
+      await host.createSession({
+        sessionId: 'sess_B',
+        messageId: 'msg_B',
+        conversationId: 'conv_B',
+        tenantId: 'tenant_B',
+      });
+      const outA0 = await host.loadProgramManifest('sess_A', healthyManifest);
+      const outB0 = await host.loadProgramManifest('sess_B', faultyManifest);
+      const evA = collectNodes(outA0.evaluatedNodes).find((n) => n.localKey === 'b').events.onClick.eventId;
+      const evB = collectNodes(outB0.evaluatedNodes).find((n) => n.localKey === 'b').events.onClick.eventId;
 
-    await host.dispatchEvent({ sessionId: 'sess_A', eventId: evA, deliveryMode: 'discrete_barrier' });
-    const faultB = await host.dispatchEvent({
-      sessionId: 'sess_B',
-      eventId: evB,
-      deliveryMode: 'discrete_barrier',
-    });
-    // Also simulate hard Worker OS-thread hang & watchdog kill/respawn across both sessions
-    const wdRec = await host.simulateWedgedWorkerAndRecover(1500);
-    const afterA = await host.dispatchEvent({
-      sessionId: 'sess_A',
-      eventId: evA,
-      deliveryMode: 'discrete_barrier',
-    });
-    const valA = afterA.output?.committedStateSnapshot['state::block:ui-1::c'];
-    host.dispose();
+      await host.dispatchEvent({ sessionId: 'sess_A', eventId: evA, deliveryMode: 'discrete_barrier' });
+      faultB = await host.dispatchEvent({
+        sessionId: 'sess_B',
+        eventId: evB,
+        deliveryMode: 'discrete_barrier',
+      });
+      // Also simulate hard Worker OS-thread hang & watchdog kill/respawn across both sessions
+      wdRec = await host.simulateWedgedWorkerAndRecover(1500);
+      afterA = await host.dispatchEvent({
+        sessionId: 'sess_A',
+        eventId: evA,
+        deliveryMode: 'discrete_barrier',
+      });
+      valA = afterA.output?.committedStateSnapshot['state::block:ui-1::c'];
+    } finally {
+      host.dispose();
+    }
 
     const passed =
       faultB.status === 'ROLLED_BACK' &&

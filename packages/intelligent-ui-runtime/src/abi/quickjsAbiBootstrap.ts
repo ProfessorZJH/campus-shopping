@@ -55,6 +55,11 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   const FIRST_CLICK_ONLY_MUTANT = Boolean(cfg.respondFirstClickOnlyForMutationTest);
   const COUNTER_ALWAYS_INIT_MUTANT = Boolean(cfg.counterAlwaysInitialForMutationTest);
   const ALLOW_REVOKED_EVENT_MUTANT = Boolean(cfg.allowRevokedEventForMutationTest);
+  const R1_KEEP_PLAIN_CLOSURE_MUTANT = Boolean(cfg.r1RollbackStateOnlyKeepPlainClosure);
+  const R1_TOP_LEVEL_OBJ_ONLY_MUTANT = Boolean(cfg.r1RollbackTopLevelPlainObjectOnly);
+  const R1_IGNORE_NESTED_ARR_MUTANT = Boolean(cfg.r1IgnoreNestedArrayClosureRollback);
+  const R1_KEEP_LEXICAL_CELL_MUTANT = Boolean(cfg.r1ReuseContaminatedLexicalCellAfterThrow);
+  const R1_KEEP_ON_CPU_TIMEOUT_MUTANT = Boolean(cfg.r1KeepContaminatedClosureOnCpuTimeout);
 
   // ---------------------------------------------------------------------------
   // 1. Harden QuickJS Global Realm (disable eval / Function ctor / host globals)
@@ -148,6 +153,15 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   ObjectFreeze(Object.prototype);
   ObjectFreeze(Array.prototype);
   ObjectFreeze(Function.prototype);
+  try { ObjectFreeze(Math); } catch (_) {}
+  try { ObjectFreeze(JSON); } catch (_) {}
+  try { ObjectFreeze(Number); } catch (_) {}
+  try { ObjectFreeze(String); } catch (_) {}
+  try { ObjectFreeze(Boolean); } catch (_) {}
+  try { ObjectFreeze(RegExp.prototype); } catch (_) {}
+  try { ObjectFreeze(Map.prototype); } catch (_) {}
+  try { ObjectFreeze(Set.prototype); } catch (_) {}
+  try { ObjectFreeze(Date.prototype); } catch (_) {}
 
   // ---------------------------------------------------------------------------
   // 2. Internal Sandbox State, Scopes, WeakMap Brands & Barrier/Tx Stacks
@@ -200,17 +214,55 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   const dynamicEventsByOwnerFrag = new Map();  // renderFragmentId -> Map<eventId, { deliveryMode, handlerFn }>
   const revokedEventIds = new Set();
 
+  // Persistent Transactional Closure Graph Heap & Lexical Cell Store (Phase 03 R1 P1-01)
+  let nextClosureObjId = 1;
+  let nextLocalCellSeq = 1;
+  const committedClosureObjects = new Map();   // objId -> { kind: "object" | "array", depth: number, createdToken: number, entries: Object | Array }
+  const closureProxiesById = new Map();        // objId -> canonical Proxy
+  const proxyToClosureObjId = new WeakMap();   // canonical Proxy -> objId
+  const scopeRootBindings = new Map();         // scopeKey -> encoded entry ({ __iuiClosureRef: objId } or primitive)
+  const committedClosureCells = new Map();     // cellKey -> { value: encodedEntry, createdToken: number, isScopeRoot: boolean }
+  const closureCellHandles = new Map();        // cellKey -> CellHandle ({ v })
+  const closureCellBrand = new WeakMap();      // CellHandle -> cellKey
+
   let catalogListFrozen = ObjectFreeze([]);
   const catalogById = new Map();
 
   // Active execution context & transaction state
   let currentExecContext = "IDLE"; // "IDLE" | "INITIALIZATION" | "PURE_DERIVED" | "PURE_RENDER" | "PURE_PROP" | "EVENT_HANDLER"
-  const readOnlyBarrierStack = [];
+  let nextPureEvalToken = 0;
+  const readOnlyBarrierStack = []; // Array<{ context: string, token: number }>
   let activeScopeLogicStaging = null;
   let activeDerivedEvalMeta = null; // { derivedId, allowedDeps: Set }
-  let activeTx = null; // { stagedState: Map, dirtyStateIds: Set, stagedDerived: Map, batchDepth: number, firstDirtyOrder: string[], prevDynamicEventsBackup: Map | null }
+  let activeTx = null;
   let activeRenderCapture = null; // { ownerFragmentId, eventsMap: Map, nodeCount: number }
   let totalCommittedClickCount = 0;
+
+  function pushReadOnlyBarrier(ctxName) {
+    const entry = { context: ctxName, token: ++nextPureEvalToken };
+    readOnlyBarrierStack.push(entry);
+    return entry;
+  }
+
+  function popReadOnlyBarrier() {
+    readOnlyBarrierStack.pop();
+  }
+
+  function getTopReadOnlyBarrier() {
+    return readOnlyBarrierStack.length > 0
+      ? readOnlyBarrierStack[readOnlyBarrierStack.length - 1]
+      : null;
+  }
+
+  function getTopReadOnlyBarrierName() {
+    const top = getTopReadOnlyBarrier();
+    return top ? top.context : "";
+  }
+
+  function getCurrentAllocToken() {
+    const top = getTopReadOnlyBarrier();
+    return top ? top.token : 0;
+  }
 
   function makeTaggedError(code, message) {
     const err = new Error("[" + code + "] " + message);
@@ -360,7 +412,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
 
   function ensureCowContainerInActiveTx(slotId, path) {
     if (readOnlyBarrierStack.length > 0 && !ALLOW_DERIVED_WRITE_MUTANT) {
-      const topBarrier = readOnlyBarrierStack[readOnlyBarrierStack.length - 1];
+      const topBarrier = getTopReadOnlyBarrierName();
       throw makeTaggedError(
         "IUI-RT-BARRIER-006",
         "Read-only write barrier violation in " + topBarrier + ": illegal nested mutation on state '" + slotId + "'",
@@ -486,7 +538,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       },
       set(nextVal) {
         if (readOnlyBarrierStack.length > 0 && !ALLOW_DERIVED_WRITE_MUTANT) {
-          const topBarrier = readOnlyBarrierStack[readOnlyBarrierStack.length - 1];
+          const topBarrier = getTopReadOnlyBarrierName();
           throw makeTaggedError(
             "IUI-RT-BARRIER-006",
             "Read-only write barrier violation in " + topBarrier + ": cannot assign state '" + slotId + ".value'",
@@ -618,6 +670,534 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   }
 
   // ---------------------------------------------------------------------------
+  // 3b. Transactional Closure Object Graph Heap & Lexical Cell Store (P1-01)
+  // ---------------------------------------------------------------------------
+  function isClosureRefMarker(entry) {
+    return (
+      entry !== null &&
+      typeof entry === "object" &&
+      typeof entry.__iuiClosureRef === "number"
+    );
+  }
+
+  function isTrackablePlainClosureContainer(val) {
+    if (val === null || typeof val !== "object") return false;
+    if (
+      proxyToClosureObjId.has(val) ||
+      closureCellBrand.has(val) ||
+      stateHandleBrand.has(val) ||
+      derivedHandleBrand.has(val) ||
+      resourceHandleBrand.has(val) ||
+      eventDispatcherBrand.has(val) ||
+      proxyToRawTarget.has(val)
+    ) {
+      return false;
+    }
+    if (ArrayIsArray(val)) return true;
+    const proto = ObjectGetPrototypeOf(val);
+    return proto === Object.prototype || proto === null;
+  }
+
+  function getLiveClosureRecord(objId) {
+    if (activeTx && activeTx.stagedClosureObjects.has(objId)) {
+      return activeTx.stagedClosureObjects.get(objId);
+    }
+    return committedClosureObjects.get(objId);
+  }
+
+  function ensureMutableClosureRecord(objId) {
+    const curRec = getLiveClosureRecord(objId);
+    if (!curRec) {
+      throw makeTaggedError("IUI-RT-EXEC-004", "Unknown closure object reference #" + String(objId));
+    }
+    if (readOnlyBarrierStack.length > 0) {
+      const top = getTopReadOnlyBarrier();
+      if (top && curRec.createdToken === top.token) {
+        if (activeTx && !activeTx.stagedClosureObjects.has(objId)) {
+          const clonedSameEpoch = curRec.kind === "array"
+            ? curRec.entries.slice()
+            : Object.assign({}, curRec.entries);
+          const stagedSame = {
+            kind: curRec.kind,
+            depth: curRec.depth,
+            createdToken: curRec.createdToken,
+            entries: clonedSameEpoch,
+          };
+          activeTx.stagedClosureObjects.set(objId, stagedSame);
+          return stagedSame;
+        }
+        return curRec;
+      }
+      if (!ALLOW_DERIVED_WRITE_MUTANT) {
+        throw makeTaggedError(
+          "IUI-RT-BARRIER-006",
+          "Read-only write barrier violation in " + getTopReadOnlyBarrierName() + ": cannot mutate persistent plain closure object",
+        );
+      }
+      return curRec;
+    }
+    if (currentExecContext === "INITIALIZATION") {
+      return curRec;
+    }
+    if (!activeTx) {
+      throw makeTaggedError(
+        "IUI-RT-TX-007",
+        "Cannot mutate persistent plain closure object outside an active event transaction",
+      );
+    }
+    if (activeTx.stagedClosureObjects.has(objId)) {
+      return activeTx.stagedClosureObjects.get(objId);
+    }
+    const base = committedClosureObjects.get(objId) || curRec;
+    const clonedEntries = base.kind === "array"
+      ? base.entries.slice()
+      : Object.assign({}, base.entries);
+    const stagedRec = {
+      kind: base.kind,
+      depth: base.depth,
+      createdToken: base.createdToken,
+      entries: clonedEntries,
+    };
+    activeTx.stagedClosureObjects.set(objId, stagedRec);
+    return stagedRec;
+  }
+
+  function decodeClosureEntry(entry) {
+    if (isClosureRefMarker(entry)) {
+      return getOrCreateClosureProxy(entry.__iuiClosureRef);
+    }
+    return entry;
+  }
+
+  function encodeClosureValue(rawVal, depth, allocToken, seenRaw) {
+    if (rawVal === null || rawVal === undefined || typeof rawVal !== "object") {
+      return rawVal;
+    }
+    if (proxyToClosureObjId.has(rawVal)) {
+      return { __iuiClosureRef: proxyToClosureObjId.get(rawVal) };
+    }
+    if (!isTrackablePlainClosureContainer(rawVal)) {
+      return rawVal;
+    }
+    if (depth > MAX_OBJ_DEPTH + 4) {
+      throw makeTaggedError("IUI-RT-BOUNDARY-013", "Closure object nesting depth exceeds sandbox limit");
+    }
+    if (seenRaw.has(rawVal)) {
+      return { __iuiClosureRef: seenRaw.get(rawVal) };
+    }
+
+    const objId = nextClosureObjId++;
+    seenRaw.set(rawVal, objId);
+    const isArr = ArrayIsArray(rawVal);
+    let encodedEntries;
+    if (isArr) {
+      if (rawVal.length > MAX_ARRAY_LEN * 16) {
+        throw makeTaggedError("IUI-RT-BOUNDARY-013", "Closure array length exceeds sandbox limit");
+      }
+      encodedEntries = new Array(rawVal.length);
+      for (let i = 0; i < rawVal.length; i += 1) {
+        encodedEntries[i] = encodeClosureValue(rawVal[i], depth + 1, allocToken, seenRaw);
+      }
+    } else {
+      const keys = ObjectKeys(rawVal);
+      if (keys.length > MAX_OBJECT_KEYS * 8) {
+        throw makeTaggedError("IUI-RT-BOUNDARY-013", "Closure object key count exceeds sandbox limit");
+      }
+      encodedEntries = {};
+      for (let i = 0; i < keys.length; i += 1) {
+        const k = keys[i];
+        if (FORBIDDEN_PROTO_KEYS.has(k)) {
+          throw makeTaggedError("IUI-RT-BOUNDARY-013", "Forbidden prototype key '" + k + "' in closure object");
+        }
+        encodedEntries[k] = encodeClosureValue(rawVal[k], depth + 1, allocToken, seenRaw);
+      }
+    }
+
+    const rec = {
+      kind: isArr ? "array" : "object",
+      depth,
+      createdToken: allocToken,
+      entries: encodedEntries,
+    };
+
+    if (activeTx) {
+      committedClosureObjects.set(objId, rec);
+      activeTx.stagedClosureObjects.set(objId, rec);
+      activeTx.newClosureObjIds.add(objId);
+    } else {
+      committedClosureObjects.set(objId, rec);
+      if (activeScopeLogicStaging) {
+        activeScopeLogicStaging.newClosureObjIds.push(objId);
+      }
+    }
+    getOrCreateClosureProxy(objId);
+    return { __iuiClosureRef: objId };
+  }
+
+  function getOrCreateClosureProxy(objId) {
+    if (closureProxiesById.has(objId)) {
+      return closureProxiesById.get(objId);
+    }
+    const baseRec = getLiveClosureRecord(objId);
+    const rawTarget = baseRec && baseRec.kind === "array" ? [] : {};
+    const proxy = new Proxy(rawTarget, {
+      get(target, prop) {
+        const rec = getLiveClosureRecord(objId);
+        if (!rec) return undefined;
+        const entries = rec.entries;
+        if (rec.kind === "array") {
+          if (prop === "length") {
+            return entries.length;
+          }
+          if (typeof prop === "string" && ARRAY_MUTATOR_METHODS.has(prop)) {
+            return function transactionalClosureArrayMutator() {
+              const mutRec = ensureMutableClosureRecord(objId);
+              const mutEntries = mutRec.entries;
+              const tok = getCurrentAllocToken();
+              if (prop === "sort") {
+                const compareFn = typeof arguments[0] === "function" ? arguments[0] : undefined;
+                const decoded = new Array(mutEntries.length);
+                for (let i = 0; i < mutEntries.length; i += 1) {
+                  decoded[i] = decodeClosureEntry(mutEntries[i]);
+                }
+                if (compareFn) {
+                  Array.prototype.sort.call(decoded, compareFn);
+                } else {
+                  Array.prototype.sort.call(decoded);
+                }
+                mutEntries.length = decoded.length;
+                for (let i = 0; i < decoded.length; i += 1) {
+                  mutEntries[i] = encodeClosureValue(decoded[i], mutRec.depth + 1, tok, new Map());
+                }
+                return proxy;
+              }
+              if (prop === "reverse") {
+                Array.prototype.reverse.call(mutEntries);
+                return proxy;
+              }
+              if (prop === "copyWithin") {
+                Array.prototype.copyWithin.apply(mutEntries, arguments);
+                return proxy;
+              }
+              if (prop === "pop" || prop === "shift") {
+                const removed = Array.prototype[prop].call(mutEntries);
+                return decodeClosureEntry(removed);
+              }
+              if (prop === "push" || prop === "unshift") {
+                const encArgs = new Array(arguments.length);
+                for (let i = 0; i < arguments.length; i += 1) {
+                  encArgs[i] = encodeClosureValue(arguments[i], mutRec.depth + 1, tok, new Map());
+                }
+                return Array.prototype[prop].apply(mutEntries, encArgs);
+              }
+              if (prop === "splice") {
+                const encArgs = new Array(arguments.length);
+                for (let i = 0; i < arguments.length; i += 1) {
+                  if (i < 2) {
+                    encArgs[i] = arguments[i];
+                  } else {
+                    encArgs[i] = encodeClosureValue(arguments[i], mutRec.depth + 1, tok, new Map());
+                  }
+                }
+                const removedArr = Array.prototype.splice.apply(mutEntries, encArgs);
+                const decodedRemoved = new Array(removedArr.length);
+                for (let i = 0; i < removedArr.length; i += 1) {
+                  decodedRemoved[i] = decodeClosureEntry(removedArr[i]);
+                }
+                return decodedRemoved;
+              }
+              if (prop === "fill") {
+                const encVal = encodeClosureValue(arguments[0], mutRec.depth + 1, tok, new Map());
+                Array.prototype.fill.call(mutEntries, encVal, arguments[1], arguments[2]);
+                return proxy;
+              }
+              return Array.prototype[prop].apply(mutEntries, arguments);
+            };
+          }
+        }
+        if (typeof prop === "symbol") {
+          return target[prop];
+        }
+        if (Object.prototype.hasOwnProperty.call(entries, prop)) {
+          return decodeClosureEntry(entries[prop]);
+        }
+        return entries[prop];
+      },
+      set(_target, prop, newVal) {
+        if (typeof prop === "symbol" || FORBIDDEN_PROTO_KEYS.has(String(prop))) {
+          throw makeTaggedError("IUI-RT-BOUNDARY-013", "Forbidden property write '" + String(prop) + "' on closure object");
+        }
+        const mutRec = ensureMutableClosureRecord(objId);
+        if (mutRec.kind === "array" && prop === "length") {
+          mutRec.entries.length = newVal;
+          return true;
+        }
+        mutRec.entries[prop] = encodeClosureValue(newVal, mutRec.depth + 1, getCurrentAllocToken(), new Map());
+        return true;
+      },
+      deleteProperty(_target, prop) {
+        if (typeof prop === "symbol") return false;
+        const mutRec = ensureMutableClosureRecord(objId);
+        delete mutRec.entries[prop];
+        return true;
+      },
+      has(_target, prop) {
+        const rec = getLiveClosureRecord(objId);
+        return rec ? (prop in rec.entries) : false;
+      },
+      ownKeys(_target) {
+        const rec = getLiveClosureRecord(objId);
+        return rec ? Reflect.ownKeys(rec.entries) : [];
+      },
+      getOwnPropertyDescriptor(_target, prop) {
+        const rec = getLiveClosureRecord(objId);
+        if (!rec) return undefined;
+        if (rec.kind === "array" && prop === "length") {
+          return {
+            value: rec.entries.length,
+            writable: true,
+            enumerable: false,
+            configurable: false,
+          };
+        }
+        const desc = Object.getOwnPropertyDescriptor(rec.entries, prop);
+        if (!desc) return undefined;
+        return {
+          value: decodeClosureEntry(desc.value),
+          writable: true,
+          enumerable: desc.enumerable,
+          configurable: true,
+        };
+      },
+      defineProperty() {
+        throw makeTaggedError("IUI-RT-ABI-001", "Object.defineProperty on tracked closure object is forbidden");
+      },
+      setPrototypeOf() {
+        throw makeTaggedError("IUI-RT-ABI-001", "Object.setPrototypeOf on tracked closure object is forbidden");
+      },
+    });
+    closureProxiesById.set(objId, proxy);
+    proxyToClosureObjId.set(proxy, objId);
+    return proxy;
+  }
+
+  function getLiveClosureCellRecord(cellKey) {
+    if (activeTx && activeTx.stagedClosureCells.has(cellKey)) {
+      return activeTx.stagedClosureCells.get(cellKey);
+    }
+    return committedClosureCells.get(cellKey);
+  }
+
+  function createOrGetClosureCellHandle(cellKey) {
+    if (closureCellHandles.has(cellKey)) {
+      return closureCellHandles.get(cellKey);
+    }
+    const cellHandle = ObjectCreate(null);
+    ObjectDefineProperty(cellHandle, "v", {
+      enumerable: true,
+      configurable: false,
+      get() {
+        const rec = getLiveClosureCellRecord(cellKey);
+        return rec ? decodeClosureEntry(rec.value) : undefined;
+      },
+      set(nextVal) {
+        const curRec = getLiveClosureCellRecord(cellKey);
+        if (!curRec) {
+          throw makeTaggedError("IUI-RT-EXEC-004", "Unknown closure lexical cell '" + cellKey + "'");
+        }
+        const tok = getCurrentAllocToken();
+        if (readOnlyBarrierStack.length > 0) {
+          const top = getTopReadOnlyBarrier();
+          if (top && curRec.createdToken === top.token) {
+            const encSame = encodeClosureValue(nextVal, 0, tok, new Map());
+            if (activeTx) {
+              activeTx.stagedClosureCells.set(cellKey, {
+                value: encSame,
+                createdToken: curRec.createdToken,
+                isScopeRoot: curRec.isScopeRoot,
+              });
+            } else {
+              curRec.value = encSame;
+            }
+            return;
+          }
+          if (!ALLOW_DERIVED_WRITE_MUTANT) {
+            throw makeTaggedError(
+              "IUI-RT-BARRIER-006",
+              "Read-only write barrier violation in " + getTopReadOnlyBarrierName() + ": cannot mutate persistent lexical variable",
+            );
+          }
+          curRec.value = encodeClosureValue(nextVal, 0, tok, new Map());
+          return;
+        }
+        if (currentExecContext === "INITIALIZATION") {
+          curRec.value = encodeClosureValue(nextVal, 0, 0, new Map());
+          return;
+        }
+        if (!activeTx) {
+          throw makeTaggedError(
+            "IUI-RT-TX-007",
+            "Cannot mutate persistent lexical variable outside an active event transaction",
+          );
+        }
+        const encStaged = encodeClosureValue(nextVal, 0, 0, new Map());
+        activeTx.stagedClosureCells.set(cellKey, {
+          value: encStaged,
+          createdToken: curRec.createdToken,
+          isScopeRoot: curRec.isScopeRoot,
+        });
+      },
+    });
+    ObjectFreeze(cellHandle);
+    closureCellBrand.set(cellHandle, cellKey);
+    closureCellHandles.set(cellKey, cellHandle);
+    return cellHandle;
+  }
+
+  function rehydrateRestoredClosureFunctions(encodedRef, liveRawVal) {
+    if (!isClosureRefMarker(encodedRef) || liveRawVal === null || typeof liveRawVal !== "object") {
+      return;
+    }
+    const rec = committedClosureObjects.get(encodedRef.__iuiClosureRef);
+    if (!rec) return;
+    if (rec.kind === "object" && !ArrayIsArray(liveRawVal)) {
+      const ks = ObjectKeys(liveRawVal);
+      for (let i = 0; i < ks.length; i += 1) {
+        const k = ks[i];
+        const lv = liveRawVal[k];
+        const cv = rec.entries[k];
+        if (cv && typeof cv === "object" && cv.__iuiOpaqueSkip === true) {
+          rec.entries[k] = lv;
+        } else if (isClosureRefMarker(cv) && lv !== null && typeof lv === "object") {
+          rehydrateRestoredClosureFunctions(cv, lv);
+        }
+      }
+    }
+  }
+
+  const internalTxHook = ObjectCreate(null);
+  ObjectDefineProperty(internalTxHook, "wrapScope", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function wrapScope(scopeKey, rawInit) {
+      if (scopeRootBindings.has(scopeKey)) {
+        const existing = scopeRootBindings.get(scopeKey);
+        rehydrateRestoredClosureFunctions(existing, rawInit);
+        return decodeClosureEntry(existing);
+      }
+      const enc = encodeClosureValue(rawInit, 0, getCurrentAllocToken(), new Map());
+      scopeRootBindings.set(scopeKey, enc);
+      if (activeScopeLogicStaging) {
+        activeScopeLogicStaging.newScopeRootKeys.push(scopeKey);
+      }
+      return decodeClosureEntry(enc);
+    },
+  });
+  ObjectDefineProperty(internalTxHook, "scopeCell", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function scopeCell(cellKey, initFn) {
+      if (committedClosureCells.has(cellKey)) {
+        return createOrGetClosureCellHandle(cellKey);
+      }
+      const rawInit = initFn();
+      const enc = encodeClosureValue(rawInit, 0, getCurrentAllocToken(), new Map());
+      committedClosureCells.set(cellKey, {
+        value: enc,
+        createdToken: 0,
+        isScopeRoot: true,
+      });
+      if (activeScopeLogicStaging) {
+        activeScopeLogicStaging.newClosureCellIds.push(cellKey);
+      }
+      return createOrGetClosureCellHandle(cellKey);
+    },
+  });
+  ObjectDefineProperty(internalTxHook, "wrapLocal", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function wrapLocal(rawInit) {
+      const enc = encodeClosureValue(rawInit, 0, getCurrentAllocToken(), new Map());
+      return decodeClosureEntry(enc);
+    },
+  });
+  ObjectDefineProperty(internalTxHook, "localCell", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function localCell(rawInit) {
+      const cellKey = "__local_cell_" + String(nextLocalCellSeq++);
+      const tok = getCurrentAllocToken();
+      const enc = encodeClosureValue(rawInit, 0, tok, new Map());
+      const cellRec = {
+        value: enc,
+        createdToken: tok,
+        isScopeRoot: false,
+      };
+      committedClosureCells.set(cellKey, cellRec);
+      if (activeTx) {
+        activeTx.stagedClosureCells.set(cellKey, cellRec);
+        activeTx.newClosureCellIds.add(cellKey);
+      }
+      return createOrGetClosureCellHandle(cellKey);
+    },
+  });
+  ObjectFreeze(internalTxHook);
+
+  function serializeClosureEntryForCheckpoint(entry) {
+    if (entry === undefined) return { __iuiPrim: "undefined" };
+    if (typeof entry === "number") {
+      if (entry !== entry) return { __iuiPrim: "NaN" };
+      if (entry === Infinity) return { __iuiPrim: "Infinity" };
+      if (entry === -Infinity) return { __iuiPrim: "-Infinity" };
+      return entry;
+    }
+    if (entry === null || typeof entry === "boolean" || typeof entry === "string") {
+      return entry;
+    }
+    if (isClosureRefMarker(entry)) {
+      return { __iuiClosureRef: entry.__iuiClosureRef };
+    }
+    if (typeof entry === "object") {
+      if (stateHandleBrand.has(entry)) {
+        return { __iuiHandleRef: "state", id: stateHandleBrand.get(entry) };
+      }
+      if (resourceHandleBrand.has(entry)) {
+        return { __iuiHandleRef: "resource", id: resourceHandleBrand.get(entry) };
+      }
+    }
+    return { __iuiOpaqueSkip: true };
+  }
+
+  function deserializeClosureEntryFromCheckpoint(raw) {
+    if (raw === null || typeof raw !== "object") return raw;
+    if (typeof raw.__iuiClosureRef === "number") {
+      return { __iuiClosureRef: raw.__iuiClosureRef };
+    }
+    if (typeof raw.__iuiPrim === "string") {
+      if (raw.__iuiPrim === "undefined") return undefined;
+      if (raw.__iuiPrim === "NaN") return NaN;
+      if (raw.__iuiPrim === "Infinity") return Infinity;
+      if (raw.__iuiPrim === "-Infinity") return -Infinity;
+    }
+    if (typeof raw.__iuiHandleRef === "string" && typeof raw.id === "string") {
+      if (raw.__iuiHandleRef === "state") return createOrGetStateHandle(raw.id);
+      if (raw.__iuiHandleRef === "resource") {
+        return resourceSlots.has(raw.id)
+          ? resourceSlots.get(raw.id).handle
+          : createResourceHandle(raw.id);
+      }
+    }
+    if (raw.__iuiOpaqueSkip === true) {
+      return { __iuiOpaqueSkip: true };
+    }
+    return raw;
+  }
+
+  // ---------------------------------------------------------------------------
   // 4. Scope Containers (doc_scope & block_scope)
   // ---------------------------------------------------------------------------
   function getOrCreateScopeRecord(scopeId, allowExport) {
@@ -629,7 +1209,11 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       };
       const symbolsProxy = new Proxy(rawSymbols, {
         get(target, prop) {
-          return target[prop];
+          const val = target[prop];
+          if (val && typeof val === "object" && closureCellBrand.has(val)) {
+            return val.v;
+          }
+          return val;
         },
         set: rejectSymbolMutation,
         deleteProperty: rejectSymbolMutation,
@@ -683,7 +1267,9 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
               !stateHandleBrand.has(symVal) &&
               !derivedHandleBrand.has(symVal) &&
               !resourceHandleBrand.has(symVal) &&
-              !eventDispatcherBrand.has(symVal)
+              !eventDispatcherBrand.has(symVal) &&
+              !proxyToClosureObjId.has(symVal) &&
+              !closureCellBrand.has(symVal)
             ) {
               activeScopeLogicStaging.exports[k] = wrapDeepReadOnly(
                 cloneAndValidateSerializable(symVal, 0, new Set(), "exportSymbols." + k),
@@ -746,6 +1332,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
     const prevDerivedMeta = activeDerivedEvalMeta;
     currentExecContext = "PURE_DERIVED";
     activeDerivedEvalMeta = { derivedId, allowedDeps: slot.depSet };
+    pushReadOnlyBarrier("PURE_DERIVED");
     try {
       const rawVal = slot.thunk();
       const cleanVal = rawVal === undefined
@@ -759,6 +1346,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       derivedErrors.set(derivedId, { code, message });
       throw makeTaggedError(code, message);
     } finally {
+      popReadOnlyBarrier();
       activeDerivedEvalMeta = prevDerivedMeta;
       currentExecContext = prevContext;
     }
@@ -845,12 +1433,12 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       stateInitCallCounts.set(stateDeclarationId, prevCount + 1);
 
       // Disallow side-effect writes to other states inside initThunk
-      readOnlyBarrierStack.push("INITIALIZATION_THUNK");
+      pushReadOnlyBarrier("INITIALIZATION_THUNK");
       let rawInit;
       try {
         rawInit = initThunk();
       } finally {
-        readOnlyBarrierStack.pop();
+        popReadOnlyBarrier();
       }
       const cleanInit = cloneAndValidateSerializable(rawInit, 0, new Set(), stateDeclarationId);
       if (!committedStateValues.has(stateDeclarationId)) {
@@ -1004,11 +1592,11 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       if (currentExecContext === "EVENT_HANDLER") {
         throw makeTaggedError("IUI-RT-ABI-001", "withReadOnlyBarrier is not permitted directly inside EVENT_HANDLER context");
       }
-      readOnlyBarrierStack.push(context);
+      pushReadOnlyBarrier(context);
       try {
         return computeThunk();
       } finally {
-        readOnlyBarrierStack.pop();
+        popReadOnlyBarrier();
       }
     },
   });
@@ -1047,7 +1635,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
         throw makeTaggedError("IUI-RT-ABI-001", "batch(mutatorFn) requires exactly 1 function argument");
       }
       if (readOnlyBarrierStack.length > 0) {
-        const topBarrier = readOnlyBarrierStack[readOnlyBarrierStack.length - 1];
+        const topBarrier = getTopReadOnlyBarrierName();
         throw makeTaggedError(
           "IUI-RT-BARRIER-006",
           "Read-only write barrier violation: cannot start batch() write transaction from " + topBarrier,
@@ -1290,6 +1878,10 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       const meta = metaJson ? JSONParse(metaJson) : {};
 
       switch (action) {
+        case "PING_HEALTH": {
+          return JSONStringify({ ok: true });
+        }
+
         case "PROBE_IDENTITY": {
           let stackSample = "";
           try {
@@ -1376,6 +1968,61 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
               handle,
             });
           }
+          const closureSnap = meta.committedClosureState;
+          if (closureSnap && typeof closureSnap === "object") {
+            nextClosureObjId = MathMax(1, Number(closureSnap.nextObjId) || 1);
+            const rawObjs = closureSnap.objects && typeof closureSnap.objects === "object"
+              ? closureSnap.objects
+              : {};
+            const objIds = ObjectKeys(rawObjs);
+            for (let i = 0; i < objIds.length; i += 1) {
+              const idNum = Number(objIds[i]);
+              const oRec = rawObjs[objIds[i]];
+              if (!oRec || typeof oRec !== "object") continue;
+              let decEntries;
+              if (oRec.kind === "array" && ArrayIsArray(oRec.entries)) {
+                decEntries = new Array(oRec.entries.length);
+                for (let j = 0; j < oRec.entries.length; j += 1) {
+                  decEntries[j] = deserializeClosureEntryFromCheckpoint(oRec.entries[j]);
+                }
+              } else {
+                decEntries = {};
+                const srcEnt = oRec.entries && typeof oRec.entries === "object" ? oRec.entries : {};
+                const eks = ObjectKeys(srcEnt);
+                for (let j = 0; j < eks.length; j += 1) {
+                  decEntries[eks[j]] = deserializeClosureEntryFromCheckpoint(srcEnt[eks[j]]);
+                }
+              }
+              committedClosureObjects.set(idNum, {
+                kind: oRec.kind === "array" ? "array" : "object",
+                depth: Number(oRec.depth) || 0,
+                createdToken: 0,
+                entries: decEntries,
+              });
+              getOrCreateClosureProxy(idNum);
+            }
+            const rawRoots = closureSnap.scopeRoots && typeof closureSnap.scopeRoots === "object"
+              ? closureSnap.scopeRoots
+              : {};
+            const rootKeys = ObjectKeys(rawRoots);
+            for (let i = 0; i < rootKeys.length; i += 1) {
+              const rk = rootKeys[i];
+              scopeRootBindings.set(rk, deserializeClosureEntryFromCheckpoint(rawRoots[rk]));
+            }
+            const rawCells = closureSnap.scopeCells && typeof closureSnap.scopeCells === "object"
+              ? closureSnap.scopeCells
+              : {};
+            const cellKeys = ObjectKeys(rawCells);
+            for (let i = 0; i < cellKeys.length; i += 1) {
+              const ck = cellKeys[i];
+              committedClosureCells.set(ck, {
+                value: deserializeClosureEntryFromCheckpoint(rawCells[ck]),
+                createdToken: 0,
+                isScopeRoot: true,
+              });
+              createOrGetClosureCellHandle(ck);
+            }
+          }
           return JSONStringify({ ok: true });
         }
 
@@ -1448,14 +2095,17 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             newStateIds: [],
             newDerivedIds: [],
             newResourceIds: [],
+            newClosureObjIds: [],
+            newClosureCellIds: [],
+            newScopeRootKeys: [],
             derivedInitDiagnostics: [],
           };
           const prevCtx = currentExecContext;
           currentExecContext = "INITIALIZATION";
           activeScopeLogicStaging = staging;
           try {
-            // Positional injection (0: runtime_bridge, 1: doc_scope, 2: block_scope)
-            frag.fn(runtimeBridge, docScopeObj, blockScopeObj);
+            // Positional injection (0: runtime_bridge, 1: doc_scope, 2: block_scope) with internalTxHook as receiver
+            frag.fn.call(internalTxHook, runtimeBridge, docScopeObj, blockScopeObj);
           } catch (err) {
             // Atomic rollback of partial scope_logic initialization!
             for (let i = 0; i < staging.newStateIds.length; i += 1) {
@@ -1471,6 +2121,19 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             }
             for (let i = 0; i < staging.newResourceIds.length; i += 1) {
               resourceSlots.delete(staging.newResourceIds[i]);
+            }
+            for (let i = 0; i < staging.newClosureObjIds.length; i += 1) {
+              const oid = staging.newClosureObjIds[i];
+              committedClosureObjects.delete(oid);
+              closureProxiesById.delete(oid);
+            }
+            for (let i = 0; i < staging.newClosureCellIds.length; i += 1) {
+              const cid = staging.newClosureCellIds[i];
+              committedClosureCells.delete(cid);
+              closureCellHandles.delete(cid);
+            }
+            for (let i = 0; i < staging.newScopeRootKeys.length; i += 1) {
+              scopeRootBindings.delete(staging.newScopeRootKeys[i]);
             }
             return JSONStringify(formatThrownError(err));
           } finally {
@@ -1507,7 +2170,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           currentExecContext = "EVENT_HANDLER";
           let disp;
           try {
-            disp = frag.fn(runtimeBridge, docScopeObj, blockScopeObj);
+            disp = frag.fn.call(internalTxHook, runtimeBridge, docScopeObj, blockScopeObj);
           } catch (err) {
             return JSONStringify(formatThrownError(err));
           } finally {
@@ -1544,9 +2207,9 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           const blockScopeObj = getOrCreateScopeRecord(meta.scopeId, false);
           const prevCtx = currentExecContext;
           currentExecContext = "PURE_PROP";
-          readOnlyBarrierStack.push("PURE_PROP");
+          pushReadOnlyBarrier("PURE_PROP");
           try {
-            const rawVal = frag.fn(runtimeBridge, docScopeObj, blockScopeObj);
+            const rawVal = frag.fn.call(internalTxHook, runtimeBridge, docScopeObj, blockScopeObj);
             const unwrapped = unwrapProxy(rawVal);
             if (unwrapped && typeof unwrapped === "object" && resourceHandleBrand.has(unwrapped)) {
               const resId = resourceHandleBrand.get(unwrapped);
@@ -1564,7 +2227,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           } catch (err) {
             return JSONStringify(formatThrownError(err));
           } finally {
-            readOnlyBarrierStack.pop();
+            popReadOnlyBarrier();
             currentExecContext = prevCtx;
           }
         }
@@ -1591,9 +2254,9 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           const prevCapture = activeRenderCapture;
           currentExecContext = "PURE_RENDER";
           activeRenderCapture = capture;
-          readOnlyBarrierStack.push("PURE_RENDER");
+          pushReadOnlyBarrier("PURE_RENDER");
           try {
-            const rawOut = frag.fn(runtimeBridge, docScopeObj, blockScopeObj);
+            const rawOut = frag.fn.call(internalTxHook, runtimeBridge, docScopeObj, blockScopeObj);
             const normalized = [];
             normalizeDynamicChildren(ArrayIsArray(rawOut) ? rawOut : [rawOut], 1, normalized);
             for (let i = 0; i < normalized.length; i += 1) {
@@ -1634,7 +2297,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           } catch (err) {
             return JSONStringify(formatThrownError(err));
           } finally {
-            readOnlyBarrierStack.pop();
+            popReadOnlyBarrier();
             activeRenderCapture = prevCapture;
             currentExecContext = prevCtx;
           }
@@ -1717,6 +2380,10 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             stagedDerived: new Map(),
             batchDepth: 0,
             prevDynamicEventsBackup: new Map(),
+            stagedClosureObjects: new Map(),
+            newClosureObjIds: new Set(),
+            stagedClosureCells: new Map(),
+            newClosureCellIds: new Set(),
           };
 
           const prevCtx = currentExecContext;
@@ -1728,11 +2395,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
               handlerFn();
             }
           } catch (err) {
-            if (PARTIAL_ROLLBACK_MUTANT && activeTx && activeTx.firstDirtyOrder.length > 0) {
-              const leakedId = activeTx.firstDirtyOrder[0];
-              committedStateValues.set(leakedId, activeTx.stagedState.get(leakedId));
-            }
-            activeTx = null;
+            // Keep activeTx staged until ABORT_STAGED_TX executes atomic two-phase rollback
             return JSONStringify(formatThrownError(err));
           } finally {
             currentExecContext = prevCtx;
@@ -1757,17 +2420,80 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             committedDerivedValues.set(did, val);
             derivedErrors.delete(did);
           });
+          activeTx.stagedClosureObjects.forEach((rec, oid) => {
+            committedClosureObjects.set(oid, rec);
+          });
+          activeTx.stagedClosureCells.forEach((rec, cid) => {
+            committedClosureCells.set(cid, rec);
+          });
           totalCommittedClickCount += 1;
           activeTx = null;
           return JSONStringify({ ok: true, committedStateIds: committedIds });
         }
 
         case "ABORT_STAGED_TX": {
+          // Always reset execution context / barrier stacks in case QuickJS uncatchable CPU interrupt unwound mid-frame
+          currentExecContext = "IDLE";
+          readOnlyBarrierStack.length = 0;
+          activeDerivedEvalMeta = null;
+          activeRenderCapture = null;
+
           if (activeTx) {
+            const wasCpuTimeout = Boolean(meta.wasCpuTimeout);
             if (PARTIAL_ROLLBACK_MUTANT && activeTx.firstDirtyOrder.length > 0) {
               const leakedId = activeTx.firstDirtyOrder[0];
               committedStateValues.set(leakedId, activeTx.stagedState.get(leakedId));
             }
+
+            const keepAllClosureMutations =
+              R1_KEEP_PLAIN_CLOSURE_MUTANT ||
+              (wasCpuTimeout && R1_KEEP_ON_CPU_TIMEOUT_MUTANT);
+
+            if (keepAllClosureMutations) {
+              activeTx.stagedClosureObjects.forEach((rec, oid) => {
+                committedClosureObjects.set(oid, rec);
+              });
+              activeTx.stagedClosureCells.forEach((rec, cid) => {
+                committedClosureCells.set(cid, rec);
+              });
+            } else {
+              if (R1_TOP_LEVEL_OBJ_ONLY_MUTANT) {
+                activeTx.stagedClosureObjects.forEach((rec, oid) => {
+                  if (rec.depth > 0) {
+                    committedClosureObjects.set(oid, rec);
+                  } else if (activeTx.newClosureObjIds.has(oid)) {
+                    committedClosureObjects.delete(oid);
+                    closureProxiesById.delete(oid);
+                  }
+                });
+              } else if (R1_IGNORE_NESTED_ARR_MUTANT) {
+                activeTx.stagedClosureObjects.forEach((rec, oid) => {
+                  if (rec.kind === "array") {
+                    committedClosureObjects.set(oid, rec);
+                  } else if (activeTx.newClosureObjIds.has(oid)) {
+                    committedClosureObjects.delete(oid);
+                    closureProxiesById.delete(oid);
+                  }
+                });
+              } else {
+                activeTx.newClosureObjIds.forEach((oid) => {
+                  committedClosureObjects.delete(oid);
+                  closureProxiesById.delete(oid);
+                });
+              }
+
+              if (R1_KEEP_LEXICAL_CELL_MUTANT) {
+                activeTx.stagedClosureCells.forEach((rec, cid) => {
+                  committedClosureCells.set(cid, rec);
+                });
+              } else {
+                activeTx.newClosureCellIds.forEach((cid) => {
+                  committedClosureCells.delete(cid);
+                  closureCellHandles.delete(cid);
+                });
+              }
+            }
+
             activeTx.prevDynamicEventsBackup.forEach((backupMap, ownerFragId) => {
               const curMap = dynamicEventsByOwnerFrag.get(ownerFragId);
               if (curMap) {
@@ -1829,11 +2555,52 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           dynamicEventsByOwnerFrag.forEach((m) => {
             dynEventsCount += m.size;
           });
+          const closureObjectsOut = {};
+          committedClosureObjects.forEach((rec, oid) => {
+            if (rec.kind === "array") {
+              const serArr = new Array(rec.entries.length);
+              for (let i = 0; i < rec.entries.length; i += 1) {
+                serArr[i] = serializeClosureEntryForCheckpoint(rec.entries[i]);
+              }
+              closureObjectsOut[String(oid)] = {
+                kind: "array",
+                depth: rec.depth,
+                entries: serArr,
+              };
+            } else {
+              const serObj = {};
+              const ks = ObjectKeys(rec.entries);
+              for (let i = 0; i < ks.length; i += 1) {
+                serObj[ks[i]] = serializeClosureEntryForCheckpoint(rec.entries[ks[i]]);
+              }
+              closureObjectsOut[String(oid)] = {
+                kind: "object",
+                depth: rec.depth,
+                entries: serObj,
+              };
+            }
+          });
+          const scopeRootsOut = {};
+          scopeRootBindings.forEach((val, rk) => {
+            scopeRootsOut[rk] = serializeClosureEntryForCheckpoint(val);
+          });
+          const scopeCellsOut = {};
+          committedClosureCells.forEach((rec, ck) => {
+            if (rec.isScopeRoot) {
+              scopeCellsOut[ck] = serializeClosureEntryForCheckpoint(rec.value);
+            }
+          });
           return JSONStringify({
             ok: true,
             committedState: statesOut,
             derivedState: derivedOut,
             stateInitCounts: initCountsOut,
+            committedClosureState: {
+              nextObjId: nextClosureObjId,
+              objects: closureObjectsOut,
+              scopeRoots: scopeRootsOut,
+              scopeCells: scopeCellsOut,
+            },
             activeFragmentCount: compiledFragments.size,
             retiredFragmentCount: retiredFragments.size,
             activeEventCount: staticEventDispatchers.size + dynEventsCount,
@@ -1870,6 +2637,11 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           staticEventDispatchers.clear();
           dynamicEventsByOwnerFrag.clear();
           revokedEventIds.clear();
+          committedClosureObjects.clear();
+          closureProxiesById.clear();
+          scopeRootBindings.clear();
+          committedClosureCells.clear();
+          closureCellHandles.clear();
           catalogById.clear();
           return JSONStringify({ ok: true });
         }

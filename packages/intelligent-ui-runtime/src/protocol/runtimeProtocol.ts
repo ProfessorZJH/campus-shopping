@@ -21,6 +21,7 @@ import type {
 
 import type { RuntimeDiagnostic } from '../diagnostics/runtimeDiagnostics.js';
 import type { RuntimeBoundaryLimits, RuntimeQuotaConfig } from '../limits/quotasAndLimits.js';
+import type { SandboxMutationFlags } from '../sandbox/quickjsEngine.js';
 
 export const AUTHORITATIVE_MANIFEST_VERSION = 'iui-program/1.0' as const;
 export const AUTHORITATIVE_ABI_VERSION = 'iui-runtime-abi/1.0' as const;
@@ -261,6 +262,19 @@ export interface HealthyCheckpointResourceRecord {
   readonly prefetchDispatched: boolean;
 }
 
+export interface CommittedClosureObjectSnapshot {
+  readonly kind: 'object' | 'array';
+  readonly depth: number;
+  readonly entries: JsonValue;
+}
+
+export interface CommittedClosureSnapshot {
+  readonly nextObjId: number;
+  readonly objects: Readonly<Record<string, CommittedClosureObjectSnapshot>>;
+  readonly scopeRoots: Readonly<Record<string, JsonValue>>;
+  readonly scopeCells: Readonly<Record<string, JsonValue>>;
+}
+
 /**
  * Pure JSON-serializable Healthy Checkpoint (ZERO QuickJS function/object handles!).
  * Updated ONLY after successful commits; safely survives both VM rebuilds and Worker restarts.
@@ -281,6 +295,7 @@ export interface HealthyRuntimeCheckpoint {
   readonly committedStateValues: Readonly<Record<string, JsonValue>>;
   readonly stateInitializerCallCounts: Readonly<Record<string, number>>;
   readonly committedDerivedValues: Readonly<Record<string, JsonValue>>;
+  readonly committedClosureState?: CommittedClosureSnapshot;
   readonly manifestSnapshot: ProgramManifest;
   readonly retiredFragmentIds: readonly string[];
   readonly isolatedNodeDiagnostics: Readonly<Record<string, RuntimeDiagnostic>>;
@@ -308,6 +323,8 @@ export type WorkerRpcRequest =
       readonly wasmUrl?: string;
       readonly quotas?: Partial<RuntimeQuotaConfig>;
       readonly limits?: Partial<RuntimeBoundaryLimits>;
+      readonly disposedSessionIds?: readonly string[];
+      readonly mutationFlags?: SandboxMutationFlags;
     }
   | {
       readonly rpcId: number;
@@ -368,6 +385,7 @@ export type WorkerRpcRequest =
       readonly kind: 'RESTORE_CHECKPOINT';
       readonly sessionId: string;
       readonly checkpoint: HealthyRuntimeCheckpoint;
+      readonly expectedStateIdentity?: StateIdentity;
     }
   | {
       readonly rpcId: number;
