@@ -2116,14 +2116,27 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       const parentScopePath = typeof descriptor.parentScopePath === "string" ? descriptor.parentScopePath : "dyn";
       const rawKey = descriptor.key;
       let localKey = null;
+      let localKeyType = null;
       if (rawKey !== null && rawKey !== undefined) {
         if (typeof rawKey !== "string" && typeof rawKey !== "number") {
           throw makeTaggedError("IUI-RT-VAL-005", "JSX key must be string, number, or null");
         }
-        if (typeof rawKey === "number" && !NumberIsFinite(rawKey)) {
-          throw makeTaggedError("IUI-RT-VAL-005", "JSX numeric key must be finite");
+        if (typeof rawKey === "number") {
+          if (!NumberIsFinite(rawKey)) {
+            throw makeTaggedError("IUI-RT-VAL-005", "JSX numeric key must be finite");
+          }
+          localKeyType = "number";
+          localKey = rawKey === 0 ? "0" : String(rawKey);
+        } else {
+          if (rawKey.length > 512) {
+            throw makeTaggedError("IUI-RT-VAL-005", "JSX key length (" + rawKey.length + ") exceeds maxKeyLength (512)");
+          }
+          if (rawKey.indexOf("\\0") !== -1 || hasUnpairedSurrogate(rawKey)) {
+            throw makeTaggedError("IUI-RT-VAL-005", "JSX key contains illegal NUL or unpaired UTF-16 surrogate");
+          }
+          localKeyType = "string";
+          localKey = rawKey;
         }
-        localKey = String(rawKey);
       }
 
       const provisionalSeq = activeRenderCapture ? activeRenderCapture.nodeCount : 0;
@@ -2214,6 +2227,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
         parentScopePath,
         componentType,
         localKey,
+        localKeyType,
         props: cleanProps,
         events: cleanEvents,
         children: normalizedChildren,
@@ -2259,13 +2273,59 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   // ---------------------------------------------------------------------------
   // 6. Coordinator Dispatch Closure Returned to Worker TypeScript Host
   // ---------------------------------------------------------------------------
-  function rerootDynamicSubtree(vnode, actualParentScopePath, ordinalInParent, capture) {
+  function hasUnpairedSurrogate(str) {
+    for (let i = 0; i < str.length; i += 1) {
+      const code = str.charCodeAt(i);
+      if (code >= 0xd800 && code <= 0xdbff) {
+        if (i + 1 >= str.length) return true;
+        const next = str.charCodeAt(i + 1);
+        if (next < 0xdc00 || next > 0xdfff) return true;
+        i += 1;
+      } else if (code >= 0xdc00 && code <= 0xdfff) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function encodeDynamicIdSegment(raw) {
+    const s = String(raw);
+    let out = "";
+    for (let i = 0; i < s.length; i += 1) {
+      const ch = s.charAt(i);
+      if (ch === "%") out += "%25";
+      else if (ch === "/") out += "%2F";
+      else if (ch === ":") out += "%3A";
+      else if (ch === "|") out += "%7C";
+      else if (ch === "#") out += "%23";
+      else if (ch === "$") out += "%24";
+      else if (ch === "\\n") out += "%0A";
+      else if (ch === "\\r") out += "%0D";
+      else if (ch === "\\0") out += "%00";
+      else out += ch;
+    }
+    return out;
+  }
+
+  function rerootDynamicSubtree(vnode, actualParentScopePath, unkeyedIdPrefix, ordinalInParent, capture) {
     if (!vnode || typeof vnode !== "object") return;
     if (vnode.__iuiVNode === "element") {
-      const keySeg = vnode.localKey !== null && vnode.localKey !== undefined
-        ? String(vnode.localKey)
-        : String(ordinalInParent);
-      const nextNodeId = actualParentScopePath + "/" + vnode.componentType + ":" + keySeg;
+      let nextNodeId;
+      if (vnode.localKey !== null && vnode.localKey !== undefined) {
+        const keySeg = vnode.localKeyType === "number"
+          ? ("n$" + String(vnode.localKey))
+          : ("s$" + encodeDynamicIdSegment(vnode.localKey));
+        nextNodeId = actualParentScopePath + "/" + vnode.componentType + ":" + keySeg;
+        if (capture && capture.usedElementIds) {
+          const seenCnt = capture.usedElementIds.get(nextNodeId) || 0;
+          capture.usedElementIds.set(nextNodeId, seenCnt + 1);
+          if (seenCnt > 0) {
+            nextNodeId = nextNodeId + "#dup$" + String(seenCnt);
+          }
+        }
+      } else {
+        nextNodeId = unkeyedIdPrefix + "/" + vnode.componentType + ":u$" + String(ordinalInParent);
+      }
       if (nextNodeId !== vnode.nodeId) {
         const evObj = vnode.events || {};
         const evNames = ObjectKeys(evObj);
@@ -2283,19 +2343,24 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           }
           evRef.eventId = nextEvId;
         }
-        vnode.parentScopePath = actualParentScopePath;
-        vnode.nodeId = nextNodeId;
       }
+      vnode.parentScopePath = actualParentScopePath;
+      vnode.nodeId = nextNodeId;
       const chs = vnode.children || [];
       for (let i = 0; i < chs.length; i += 1) {
-        rerootDynamicSubtree(chs[i], vnode.nodeId, i, capture);
+        rerootDynamicSubtree(chs[i], vnode.nodeId, vnode.nodeId, i, capture);
       }
     } else if (vnode.__iuiVNode === "fragment") {
-      const fragScope = actualParentScopePath + "/Fragment:" + String(ordinalInParent);
+      const fragNodeId = unkeyedIdPrefix + "/dynFrag:" + String(ordinalInParent);
+      vnode.nodeId = fragNodeId;
+      vnode.parentScopePath = actualParentScopePath;
       const chs = vnode.children || [];
       for (let i = 0; i < chs.length; i += 1) {
-        rerootDynamicSubtree(chs[i], fragScope, i, capture);
+        rerootDynamicSubtree(chs[i], fragNodeId, fragNodeId, i, capture);
       }
+    } else if (vnode.__iuiVNode === "text") {
+      vnode.nodeId = unkeyedIdPrefix + "/dynText:" + String(ordinalInParent);
+      vnode.parentScopePath = actualParentScopePath;
     }
   }
 
@@ -2818,6 +2883,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           const capture = {
             ownerFragmentId: meta.fragmentId,
             eventsMap: new Map(),
+            usedElementIds: new Map(),
             ordinalByPrefix: new Map(),
             referencedResourceIds: [],
             nodeCount: 0,
@@ -2833,10 +2899,17 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             normalizeDynamicChildren(ArrayIsArray(rawOut) ? rawOut : [rawOut], 1, normalized);
             for (let i = 0; i < normalized.length; i += 1) {
               const rootVn = normalized[i];
-              const rootScope = (rootVn && typeof rootVn.parentScopePath === "string")
-                ? rootVn.parentScopePath
-                : meta.scopeId;
-              rerootDynamicSubtree(rootVn, rootScope, i, capture);
+              const rootParentScope =
+                typeof meta.parentNodeId === "string" && meta.parentNodeId.length > 0
+                  ? meta.parentNodeId
+                  : (rootVn && typeof rootVn.parentScopePath === "string")
+                    ? rootVn.parentScopePath
+                    : meta.scopeId;
+              const rootUnkeyedPrefix =
+                typeof meta.exprNodeId === "string" && meta.exprNodeId.length > 0
+                  ? meta.exprNodeId
+                  : rootParentScope;
+              rerootDynamicSubtree(rootVn, rootParentScope, rootUnkeyedPrefix, i, capture);
             }
 
             // Track revoked old dynamic event IDs from previous render of this fragment

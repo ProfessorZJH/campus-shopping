@@ -74,6 +74,7 @@ export interface EvaluatedUiNode {
   readonly nodeKind: 'markdown' | 'element' | 'fragment' | 'text' | 'error' | 'pending';
   readonly componentType: string | null;
   readonly localKey: string | null;
+  readonly localKeyType?: 'string' | 'number' | null;
   readonly textContent?: string;
   readonly props: Readonly<Record<string, JsonValue>>;
   readonly events: Readonly<Record<string, EvaluatedEventBindingRef>>;

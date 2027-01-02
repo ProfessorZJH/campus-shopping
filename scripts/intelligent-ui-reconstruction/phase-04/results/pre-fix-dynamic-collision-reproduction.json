@@ -1,0 +1,100 @@
+{
+  "generatedAt": "2027-01-02T10:43:25.417Z",
+  "baselineCommit": "8776c8a3bec64c4ed232c452892ac7507ae22fa9",
+  "case1SameDepthDynamicText": {
+    "totalNodes": 7,
+    "uniqueNodeIds": 6,
+    "collisionCount": 1,
+    "collisions": [
+      {
+        "collidedNodeId": "block:ui-1/dynText:4:0",
+        "nodeKind": "text",
+        "firstParentScopePath": "block:ui-1",
+        "secondParentScopePath": "block:ui-1",
+        "firstText": "LEFT-100",
+        "secondText": "RIGHT-200"
+      }
+    ]
+  },
+  "case2SameDepthDynamicFragment": {
+    "totalNodes": 9,
+    "uniqueNodeIds": 6,
+    "collisionCount": 3,
+    "collisions": [
+      {
+        "collidedNodeId": "block:ui-1/dynFrag:3:0",
+        "nodeKind": "fragment",
+        "firstParentScopePath": "block:ui-1",
+        "secondParentScopePath": "block:ui-1",
+        "firstText": null,
+        "secondText": null
+      },
+      {
+        "collidedNodeId": "block:ui-1/Fragment:0/Text:0",
+        "nodeKind": "element",
+        "firstParentScopePath": "block:ui-1/Fragment:0",
+        "secondParentScopePath": "block:ui-1/Fragment:0",
+        "firstText": null,
+        "secondText": null
+      },
+      {
+        "collidedNodeId": "block:ui-1/dynText:4:0",
+        "nodeKind": "text",
+        "firstParentScopePath": "block:ui-1",
+        "secondParentScopePath": "block:ui-1",
+        "firstText": "FRAG-A",
+        "secondText": "FRAG-B"
+      }
+    ]
+  },
+  "case3MultiLevelMapNestedText": {
+    "initial": {
+      "totalNodes": 14,
+      "uniqueNodeIds": 12,
+      "collisionCount": 2,
+      "collisions": [
+        {
+          "collidedNodeId": "block:ui-1/dynText:5:0",
+          "nodeKind": "text",
+          "firstParentScopePath": "block:ui-1",
+          "secondParentScopePath": "block:ui-1",
+          "firstText": "Apple:1",
+          "secondText": "Banana:2"
+        },
+        {
+          "collidedNodeId": "block:ui-1/dynText:5:0",
+          "nodeKind": "text",
+          "firstParentScopePath": "block:ui-1",
+          "secondParentScopePath": "block:ui-1",
+          "firstText": "Apple:1",
+          "secondText": "Cherry:3"
+        }
+      ]
+    },
+    "afterBump": {
+      "totalNodes": 14,
+      "uniqueNodeIds": 12,
+      "collisionCount": 2,
+      "collisions": [
+        {
+          "collidedNodeId": "block:ui-1/dynText:5:0",
+          "nodeKind": "text",
+          "firstParentScopePath": "block:ui-1",
+          "secondParentScopePath": "block:ui-1",
+          "firstText": "Apple:99",
+          "secondText": "Banana:2"
+        },
+        {
+          "collidedNodeId": "block:ui-1/dynText:5:0",
+          "nodeKind": "text",
+          "firstParentScopePath": "block:ui-1",
+          "secondParentScopePath": "block:ui-1",
+          "firstText": "Apple:99",
+          "secondText": "Cherry:3"
+        }
+      ]
+    },
+    "afterBumpChangedNodeIds": []
+  },
+  "anyCollisionDetected": true
+}

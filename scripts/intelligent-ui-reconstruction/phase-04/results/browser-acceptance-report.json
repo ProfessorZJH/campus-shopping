@@ -1,0 +1,1480 @@
+{
+  "generatedAt": "2027-01-02T12:32:10.813Z",
+  "environment": {
+    "phase": "Phase 04 — Custom Reconciler, Platform-Neutral UI Patch Protocol & Streaming Interaction State Preservation",
+    "baselinePhase03Sha": "8776c8a3bec64c4ed232c452892ac7507ae22fa9",
+    "headSha": "8776c8a3bec64c4ed232c452892ac7507ae22fa9",
+    "branch": "feat/intelligent-ui-reconstruction-phase-04",
+    "phase03AncestorVerified": true,
+    "os": {
+      "platform": "win32",
+      "release": "10.0.22631",
+      "arch": "x64"
+    },
+    "cpu": {
+      "model": "13th Gen Intel(R) Core(TM) i5-13500HX",
+      "logicalCores": 20
+    },
+    "memoryTotalGiB": 31.7,
+    "runtimeVersions": {
+      "node": "v22.16.0",
+      "v8": "12.4.254.21-node.26",
+      "compilerPackage": "1.0.0",
+      "runtimePackage": "1.0.0",
+      "reconcilerPackage": "1.0.0",
+      "typescript": "5.8.3",
+      "playwright": "1.66.1",
+      "quickjsNgWasm": "0.32.0",
+      "vue": "3.5.45"
+    },
+    "browserName": "Chromium",
+    "browserVersion": "148.0.7778.96"
+  },
+  "browserVersion": "Chromium 148.0.7778.96",
+  "totalScenarios": 30,
+  "passedCount": 30,
+  "failedCount": 0,
+  "totalPageErrors": 0,
+  "totalConsoleErrors": 0,
+  "traceArchive": "traces/phase04-browser-acceptance-trace.zip",
+  "allPassed": true,
+  "scenarios": [
+    {
+      "id": "B01",
+      "title": "Slider 从 100 调至 165，流式 done 后零重挂载保持",
+      "passed": true,
+      "durationMs": 368.61,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "sliderValue": "100"
+      },
+      "userAction": "Real pointer drag on <input type=\"range\"> from 100 to 165 mid-stream + SSE done migration",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b01",
+          "eventId": "block:ui-1/Card:c-b01/Slider:sl-b01:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b01",
+          "eventId": "block:ui-1/Card:c-b01/Slider:sl-b01:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        },
+        {
+          "sessionId": "b01",
+          "eventId": "block:ui-1/Card:c-b01/Slider:sl-b01:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 3
+        },
+        {
+          "sessionId": "b01",
+          "eventId": "block:ui-1/Card:c-b01/Slider:sl-b01:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 4
+        },
+        {
+          "sessionId": "b01",
+          "eventId": "block:ui-1/Card:c-b01/Slider:sl-b01:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 5
+        },
+        {
+          "sessionId": "b01",
+          "eventId": "block:ui-1/Card:c-b01/Slider:sl-b01:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 6
+        }
+      ],
+      "committedState": {
+        "budget": 165
+      },
+      "finalDomResult": {
+        "sliderValue": "165"
+      },
+      "instanceReferenceContinuity": {
+        "preservedWrapperDom": true,
+        "preservedInputDom": true,
+        "rendererInstanceId": "ri::b01::g2::n2"
+      },
+      "mountUnmountCounts": {
+        "turnMounts": 1,
+        "turnUnmounts": 0,
+        "blockMounts": 1,
+        "blockUnmounts": 0,
+        "blockInstanceUidByComponentId": {
+          "uiblk::turn::conv-b::1::intelligent_ui::0": 2
+        },
+        "turnInstanceUidByLogicalId": {
+          "turn::conv-b::1": 1
+        }
+      },
+      "evidenceArtifact": "screenshots/B01-slider-165-post-done.png"
+    },
+    {
+      "id": "B02",
+      "title": "Input 输入过程中流式持续追加内容，保持焦点与输入值",
+      "passed": true,
+      "durationMs": 274.93,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "value": "",
+        "focused": false
+      },
+      "userAction": "Click input, type \"放北门\", apply streaming sibling chunks, continue typing \"架子\"",
+      "eventExecutionResult": {
+        "committedEvents": 5
+      },
+      "committedState": {
+        "note": "放北门架子"
+      },
+      "finalDomResult": {
+        "value": "放北门架子",
+        "activeElementMatched": true
+      },
+      "instanceReferenceContinuity": {
+        "preservedInputDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 6,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 5,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B03",
+      "title": "Input 光标位于文本中间时收到更新，保持精确 selectionStart/selectionEnd",
+      "passed": true,
+      "durationMs": 189.91,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "value": "北门架子"
+      },
+      "userAction": "Move caret to index 2 via ArrowLeft, insert \"3号\", update Input label prop concurrently",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b03",
+          "eventId": "block:ui-1/Stack:st-b03/Input:inp-b03:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b03",
+          "eventId": "block:ui-1/Stack:st-b03/Input:inp-b03:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        },
+        {
+          "sessionId": "b03",
+          "eventId": "block:ui-1/Stack:st-b03/Button:btn-b03:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 3
+        }
+      ],
+      "committedState": {
+        "text": "北门3号架子",
+        "label": "备注-2"
+      },
+      "finalDomResult": {
+        "value": "北门3号架子",
+        "activeElementMatched": true,
+        "selectionStart": 4,
+        "selectionEnd": 4
+      },
+      "instanceReferenceContinuity": {
+        "rendererInstanceId": "ri::b03::g2::n2"
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 4,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 2,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B04",
+      "title": "中文 composition 期间收到模型更新不覆盖未上屏拼音缓冲",
+      "passed": true,
+      "durationMs": 159.28,
+      "evidenceLimitationNote": "Automated via browser CompositionEvent + InputEvent sequence in headless Chromium; OS-level native IME candidate window remains an explicit manual-only boundary (not conflated with OS IME).",
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "value": "饮品"
+      },
+      "userAction": "compositionstart -> compositionupdate('bei\\'men') -> concurrent label update -> compositionend('北门')",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b04",
+          "eventId": "block:ui-1/Stack:st-b04/Button:tick-b04:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b04",
+          "eventId": "block:ui-1/Stack:st-b04/Input:inp-b04:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        }
+      ],
+      "committedState": {
+        "query": "饮品北门",
+        "midCompositionPreserved": "饮品bei'men"
+      },
+      "finalDomResult": {
+        "value": "饮品北门",
+        "focused": true
+      },
+      "instanceReferenceContinuity": {
+        "preservedInputDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 4,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 2,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B05",
+      "title": "Checkbox 已选项目在列表重排后保持勾选状态与原 DOM 引用",
+      "passed": true,
+      "durationMs": 198.61,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "milkChecked": false,
+        "order": [
+          "c-milk",
+          "c-bread",
+          "c-fruit"
+        ]
+      },
+      "userAction": "Check \"牛奶\", then click \"逆序\" to reverse list order",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b05",
+          "eventId": "block:ui-1/Stack:st-b05/Checkbox:s$c-milk:dynEvent:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b05",
+          "eventId": "block:ui-1/Stack:st-b05/Button:rev-b05:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        }
+      ],
+      "committedState": {
+        "milkChecked": true,
+        "fruitChecked": false
+      },
+      "finalDomResult": {
+        "milkChecked": true,
+        "fruitChecked": false
+      },
+      "instanceReferenceContinuity": {
+        "preservedCheckboxDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 6,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 2,
+        "domReplaceCount": 0,
+        "propPatchCount": 1,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B06",
+      "title": "Select 用户选择后前后插入兄弟节点保持选项与实例",
+      "passed": true,
+      "durationMs": 166.12,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "selected": "north"
+      },
+      "userAction": "Select \"west\", then insert sibling nodes before & after <Select>",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b06",
+          "eventId": "block:ui-1/Stack:st-b06/Select:sel-b06:bind:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b06",
+          "eventId": "block:ui-1/Stack:st-b06/Button:add-b06:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        }
+      ],
+      "committedState": {
+        "gate": "west"
+      },
+      "finalDomResult": {
+        "selectedValue": "west"
+      },
+      "instanceReferenceContinuity": {
+        "preservedSelectDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 8,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 1,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B07",
+      "title": "用户拖动 Slider 过程中连续收到流式 Patch 不跳回旧值",
+      "passed": true,
+      "durationMs": 243.32,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "sliderValue": 20
+      },
+      "userAction": "Hold pointerdown on slider -> drag to 75 -> apply 3 concurrent card patches -> drag to 85 -> pointerup",
+      "eventExecutionResult": {
+        "eventCount": 10
+      },
+      "committedState": {
+        "qty": 85
+      },
+      "finalDomResult": {
+        "sliderValue": 85
+      },
+      "instanceReferenceContinuity": {
+        "preservedSliderDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 4,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 10,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B08",
+      "title": "拖动期间保持原生 pointer capture 与连续拖拽轨迹",
+      "passed": true,
+      "durationMs": 170.08,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "sliderValue": 10
+      },
+      "userAction": "Real Chromium pointerdown (setPointerCapture) -> pointermove -> pointerup",
+      "eventExecutionResult": [
+        {
+          "phase": "start",
+          "pointerId": 1,
+          "hasNativePointerCapture": true,
+          "value": 50
+        },
+        {
+          "phase": "move",
+          "pointerId": 1,
+          "hasNativePointerCapture": false,
+          "value": 60
+        },
+        {
+          "phase": "move",
+          "pointerId": 1,
+          "hasNativePointerCapture": false,
+          "value": 70
+        },
+        {
+          "phase": "move",
+          "pointerId": 1,
+          "hasNativePointerCapture": false,
+          "value": 80
+        },
+        {
+          "phase": "end",
+          "pointerId": 1
+        }
+      ],
+      "committedState": {
+        "v": 80,
+        "hasNativePointerCapture": true
+      },
+      "finalDomResult": {
+        "sliderValue": 80
+      },
+      "instanceReferenceContinuity": {
+        "rendererInstanceId": "ri::b08::g1::n1"
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 1,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 4,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B09",
+      "title": "同一父节点 Key 稳定重排（LIS 最少移动 + 焦点保持）",
+      "passed": true,
+      "durationMs": 189.65,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "order": [
+          "a",
+          "b",
+          "c",
+          "d"
+        ],
+        "focusedKey": "d"
+      },
+      "userAction": "Focus Input \"d\", trigger cyclic right shift [d, a, b, c] moving focused node itself",
+      "eventExecutionResult": {
+        "domMoveCount": 1
+      },
+      "committedState": {
+        "order": [
+          "d",
+          "a",
+          "b",
+          "c"
+        ]
+      },
+      "finalDomResult": {
+        "focusedKeyStillD": true
+      },
+      "instanceReferenceContinuity": {
+        "preservedMovedFocusedInput": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 8,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 1,
+        "domReplaceCount": 0,
+        "propPatchCount": 0,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B10",
+      "title": "不同父节点拥有同一个 Key（D04 严格作用域隔离）",
+      "passed": true,
+      "durationMs": 176.96,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "east": 1,
+        "west": 1
+      },
+      "userAction": "Click +东区 on parent Card \"east\" while Card \"west\" shares child key=\"sku_water_550\"",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b10",
+          "eventId": "block:ui-1/Row:r-b10/Card:east/Button:inc-east:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        }
+      ],
+      "committedState": {
+        "eastQty": 2,
+        "westQty": 1
+      },
+      "finalDomResult": {
+        "eastValue": 2,
+        "westValue": 1
+      },
+      "instanceReferenceContinuity": {
+        "distinctScopedIds": true,
+        "westUntouched": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 7,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 1,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B11",
+      "title": "同 Key 不同组件类型原位替换且不干扰聚焦兄弟组件",
+      "passed": true,
+      "durationMs": 200.28,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "morphType": "Text"
+      },
+      "userAction": "Focus sibling Input, replace key=\"morph\" from <Text> to <Badge>",
+      "eventExecutionResult": {
+        "domReplaceCount": 1
+      },
+      "committedState": {
+        "morphType": "Badge"
+      },
+      "finalDomResult": {
+        "tagName": "Badge",
+        "siblingStillFocused": true
+      },
+      "instanceReferenceContinuity": {
+        "morphRotatedInstance": true,
+        "siblingPreserved": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 8,
+        "domNodeUnmountCount": 2,
+        "domMoveCount": 0,
+        "domReplaceCount": 1,
+        "propPatchCount": 0,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B12",
+      "title": "同一消息内多个 UI 块与 Markdown 混排且同名状态隔离",
+      "passed": true,
+      "durationMs": 477.63,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "block1": 10,
+        "block2": 200
+      },
+      "userAction": "Click +1 in UI Block 1 and +50 in UI Block 2 within same message",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b12",
+          "eventId": "block:ui-1/Card:blk1/Button:btn1:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b12",
+          "eventId": "block:ui-2/Card:blk2/Button:btn2:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        }
+      ],
+      "committedState": {
+        "block1": 11,
+        "block2": 250
+      },
+      "finalDomResult": {
+        "m1": 11,
+        "m2": 250
+      },
+      "instanceReferenceContinuity": {
+        "distinctScopes": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 10,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 2,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B13",
+      "title": "流式未闭合节点逐步闭合（PREVIEWABLE -> COMMITTED 零重挂载）",
+      "passed": true,
+      "durationMs": 377.57,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "syntheticAutoClosed": true
+      },
+      "userAction": "Stream unclosed <Card><Text> prefix, then deliver closing tags & EOF",
+      "eventExecutionResult": {
+        "transitionCompletionApplied": true
+      },
+      "committedState": {
+        "syntheticAutoClosed": false,
+        "text": "前半句后半句"
+      },
+      "finalDomResult": {
+        "textContent": "渐进卡片前半句后半句"
+      },
+      "instanceReferenceContinuity": {
+        "preservedCardDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 3,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 0,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B14",
+      "title": "动态 text 与 fragment 同深异父身份碰撞回归（真实浏览器 DOM）",
+      "passed": true,
+      "durationMs": 437.78,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "left": "左卡文本",
+        "right": "右卡文本"
+      },
+      "userAction": "Mount twin same-depth dynamic text + fragment subtrees, update left dynamic text",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b14",
+          "eventId": "block:ui-1/Row:r-b14/Button:upd-b14:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        }
+      ],
+      "committedState": {
+        "left": "左卡已更新",
+        "right": "右卡文本"
+      },
+      "finalDomResult": {
+        "leftText": "左卡已更新左片段",
+        "rightText": "右卡文本右片段"
+      },
+      "instanceReferenceContinuity": {
+        "zeroIdCollision": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 15,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 0,
+        "textPatchCount": 1,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B15",
+      "title": "用户事件提交早于迟到旧模型快照，旧快照被因果拒绝",
+      "passed": true,
+      "durationMs": 408.35,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "price": 100
+      },
+      "userAction": "Commit click (100 -> 180), then deliver delayed pre-click runtime snapshot (100)",
+      "eventExecutionResult": {
+        "staleRejectedCode": "IUI-RC-STALE-006"
+      },
+      "committedState": {
+        "price": 180
+      },
+      "finalDomResult": {
+        "metricValue": 180
+      },
+      "instanceReferenceContinuity": {
+        "rendererInstanceId": "ri::b15::g2::n2"
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 4,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 1,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B16",
+      "title": "用户输入触发运行时异常并原子回滚 DOM 输入值",
+      "passed": true,
+      "durationMs": 443.43,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "value": "SAFE"
+      },
+      "userAction": "Type \"!\" triggering runtime throw & rollback to \"SAFE\", then type valid \"88\"",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b16",
+          "eventId": "block:ui-1/Card:c-b16/Input:inp-b16:event:onChange",
+          "status": "ROLLED_BACK",
+          "runtimeRevision": 0
+        },
+        {
+          "sessionId": "b16",
+          "eventId": "block:ui-1/Card:c-b16/Input:inp-b16:event:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b16",
+          "eventId": "block:ui-1/Card:c-b16/Input:inp-b16:event:onChange",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        }
+      ],
+      "committedState": {
+        "afterRollback": "SAFE",
+        "afterRecoveryInput": "SAFE88"
+      },
+      "finalDomResult": {
+        "value": "SAFE88"
+      },
+      "instanceReferenceContinuity": {
+        "preservedInputDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 2,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 2,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B17",
+      "title": "Dedicated Worker 崩溃重启后保持已挂载 DOM 并继续原有闭包交互",
+      "passed": true,
+      "durationMs": 1307.77,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "shown": 10
+      },
+      "userAction": "Click +5 (15), force Watchdog Worker kill & respawn, click +5 again (20)",
+      "eventExecutionResult": {
+        "workerGenerationAfter": 2
+      },
+      "committedState": {
+        "shown": 20
+      },
+      "finalDomResult": {
+        "metricValue": 20
+      },
+      "instanceReferenceContinuity": {
+        "preservedMetricDom": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 4,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 2,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B18",
+      "title": "删除已有事件目标后迟到事件到达被安全拒绝",
+      "passed": true,
+      "durationMs": 347.75,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "count": 0,
+        "buttonPresent": true
+      },
+      "userAction": "Delete temp button, then deliver delayed UI click targeting the deleted button",
+      "eventExecutionResult": {
+        "valid": false,
+        "rejectionCode": "REJECTED_DELETED_NODE"
+      },
+      "committedState": {
+        "count": 0
+      },
+      "finalDomResult": {
+        "count": 0
+      },
+      "instanceReferenceContinuity": {
+        "deletedCleanedUp": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 6,
+        "domNodeUnmountCount": 2,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 0,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B19",
+      "title": "删除旧组件后重新使用相同 Key，旧 generation 迟到事件被拦截",
+      "passed": true,
+      "durationMs": 442.93,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "generation1": 3
+      },
+      "userAction": "Delete key=\"reused-k\", re-insert key=\"reused-k\", send delayed G1 event (rejected), click G2 button (accepted)",
+      "eventExecutionResult": {
+        "staleRejection": "REJECTED_INSTANCE_OR_GENERATION_MISMATCH"
+      },
+      "committedState": {
+        "count": 10,
+        "generation2": 7
+      },
+      "finalDomResult": {
+        "score": 10
+      },
+      "instanceReferenceContinuity": {
+        "rotatedInstanceOnReinsert": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 8,
+        "domNodeUnmountCount": 2,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 1,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B20",
+      "title": "重复 UI Patch 批次幂等忽略且零额外 DOM 操作",
+      "passed": true,
+      "durationMs": 350.54,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "patchRevision": 2
+      },
+      "userAction": "Re-deliver already-applied UiPatchBatch to browser Patch Applier",
+      "eventExecutionResult": {
+        "initialReceipt": {
+          "status": "IGNORED_DUPLICATE_BATCH",
+          "currentRevision": 2
+        },
+        "healedWithSnapshot": false
+      },
+      "committedState": {
+        "duplicateBatchesIgnored": 1
+      },
+      "finalDomResult": {
+        "domNodeMountCount": 3
+      },
+      "instanceReferenceContinuity": {
+        "zeroExtraMounts": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 3,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 0,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 1,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B21",
+      "title": "乱序 / 过期 UI Patch 批次被拒绝且不污染当前 DOM",
+      "passed": true,
+      "durationMs": 396.44,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "title": "V2"
+      },
+      "userAction": "Deliver out-of-order older revision UiPatchBatch after V2 applied",
+      "eventExecutionResult": {
+        "initialReceipt": {
+          "status": "REJECTED_STALE_BATCH",
+          "currentRevision": 3
+        },
+        "healedWithSnapshot": false
+      },
+      "committedState": {
+        "title": "V2"
+      },
+      "finalDomResult": {
+        "cardTitle": "V2"
+      },
+      "instanceReferenceContinuity": {
+        "preservedCard": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 3,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 1,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 1,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B22",
+      "title": "UI Patch 版本缺口检测与完整快照恢复同步",
+      "passed": true,
+      "durationMs": 451.53,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "applierRevision": 1,
+        "incomingBaseRevision": 2
+      },
+      "userAction": "Drop revision 1->2 batch, deliver 2->3 batch directly, trigger automatic FULL_SNAPSHOT_RECOVERY",
+      "eventExecutionResult": {
+        "gapStatus": "REJECTED_REVISION_GAP_NEEDS_SNAPSHOT",
+        "healStatus": "APPLIED_SNAPSHOT_RECOVERY",
+        "gapHealOutcome": {
+          "envCount": 3,
+          "r0Rev": 1
+        },
+        "latestBatchRev": 2
+      },
+      "committedState": {
+        "snapshotRecoveriesApplied": 1
+      },
+      "finalDomResult": {
+        "healedRevision": 2
+      },
+      "instanceReferenceContinuity": {
+        "recoveredCleanly": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 2,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 0,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 1,
+        "snapshotRecoveriesApplied": 1,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B23",
+      "title": "两个会话同时渲染与并发交互，跨会话 Patch 严格拒绝",
+      "passed": true,
+      "durationMs": 502.44,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "sessionA": 1,
+        "sessionB": 100
+      },
+      "userAction": "Reject cross-session patch injection, click +A and +B, then dispatch concurrent in-flight RPC events across both sessions",
+      "eventExecutionResult": {
+        "crossSessionStatus": "REJECTED_IDENTITY_MISMATCH"
+      },
+      "committedState": {
+        "sessionA": 3,
+        "sessionB": 300
+      },
+      "finalDomResult": {
+        "a": 3,
+        "b": 300
+      },
+      "instanceReferenceContinuity": {
+        "isolatedSessions": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 4,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 2,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 1
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B24",
+      "title": "已销毁会话安全丢弃迟到 Worker 消息与事件且不复活",
+      "passed": true,
+      "durationMs": 381.49,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "activeSessions": 1
+      },
+      "userAction": "Dispose session b24, then deliver late Worker output & late UI click",
+      "eventExecutionResult": {
+        "lateOutputAccepted": false,
+        "lateEventRejected": "SESSION_DISPOSED"
+      },
+      "committedState": {
+        "activeSessions": 0,
+        "disposedSessionTombstones": 1,
+        "nodeIndexSize": 0,
+        "eventBindings": 0,
+        "revokedEventTombstones": 0,
+        "interactionRecords": 0,
+        "pendingOperations": 0,
+        "subscriptions": 0,
+        "retainedHandles": 0,
+        "runtimeCheckpoints": 0,
+        "activeTurnBindings": 0
+      },
+      "finalDomResult": {
+        "remainingDomTurns": 0
+      },
+      "instanceReferenceContinuity": {
+        "disposedZeroResidue": true
+      },
+      "mountUnmountCounts": {
+        "activeSessionsAfterDispose": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B25",
+      "title": "局部错误边界隔离，健康兄弟子树持续交互",
+      "passed": true,
+      "durationMs": 483.26,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "isolatedErrorCount": 1,
+        "okCount": 5
+      },
+      "userAction": "Render failing expression in sibling Card, click +5 on healthy sibling Card",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b25",
+          "eventId": "block:ui-1/Row:r-b25/Card:good-card/Button:btn-good:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        }
+      ],
+      "committedState": {
+        "okCount": 10
+      },
+      "finalDomResult": {
+        "isolatedBannerRendered": true,
+        "healthyMetric": 10
+      },
+      "instanceReferenceContinuity": {
+        "healthySubtreePreserved": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 7,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 1,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "screenshots/B25-local-error-isolation.png"
+    },
+    {
+      "id": "B26",
+      "title": "局部滚动区域在连续流式更新期间保持 scrollTop",
+      "passed": true,
+      "durationMs": 471.21,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "scrollTop": 96
+      },
+      "userAction": "Scroll Card to scrollTop=96px, then append new item via state update",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b26",
+          "eventId": "block:ui-1/Stack:st-b26/Button:app-b26:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        }
+      ],
+      "committedState": {
+        "itemCount": 19
+      },
+      "finalDomResult": {
+        "scrollTopAfter": 96
+      },
+      "instanceReferenceContinuity": {
+        "preservedScrollContainer": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 61,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 0,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B27",
+      "title": "连续多次流式更新期间快速点击（D02 零丢事件零回退）",
+      "passed": true,
+      "durationMs": 505.65,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "qty": 1
+      },
+      "userAction": "5 rapid clicks interleaved with 2 trailing streaming patch chunks & EOF",
+      "eventExecutionResult": {
+        "committedClicks": 5
+      },
+      "committedState": {
+        "qty": 6
+      },
+      "finalDomResult": {
+        "metricValue": 6
+      },
+      "instanceReferenceContinuity": {
+        "zeroUnmounts": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 8,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 5,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B28",
+      "title": "用户操作与事件事务回滚交叉执行，失败草稿零泄漏",
+      "passed": true,
+      "durationMs": 479.06,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "qty": 1
+      },
+      "userAction": "Click valid +1 (2), click throwing badInc (ROLLED_BACK), click valid +1 (3)",
+      "eventExecutionResult": [
+        {
+          "sessionId": "b28",
+          "eventId": "block:ui-1/Card:c-b28/Button:ok-b28:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b28",
+          "eventId": "block:ui-1/Card:c-b28/Button:bad-b28:event:onClick",
+          "status": "ROLLED_BACK",
+          "runtimeRevision": 1
+        },
+        {
+          "sessionId": "b28",
+          "eventId": "block:ui-1/Card:c-b28/Button:ok-b28:event:onClick",
+          "status": "COMMITTED",
+          "runtimeRevision": 2
+        }
+      ],
+      "committedState": {
+        "qty": 3,
+        "leakedQty50Draft": false
+      },
+      "finalDomResult": {
+        "metricValue": 3
+      },
+      "instanceReferenceContinuity": {
+        "preservedNodes": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 7,
+        "domNodeUnmountCount": 0,
+        "domMoveCount": 0,
+        "domReplaceCount": 0,
+        "propPatchCount": 4,
+        "textPatchCount": 0,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "trace"
+    },
+    {
+      "id": "B29",
+      "title": "动态列表同时新增、删除、筛选与价格升序重排（H04 完整回归）",
+      "passed": true,
+      "durationMs": 744.61,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "units": 6,
+        "total": 207
+      },
+      "userAction": "Step ITEM-1 with clamp [0,5] to 3, ITEM-3 to 0, sort ascending, toggle hideZero ON then OFF",
+      "eventExecutionResult": {
+        "totalEvents": 12
+      },
+      "committedState": {
+        "totalUnits": 7,
+        "totalPrice": 261,
+        "item6Qty": 1,
+        "item1Qty": 3
+      },
+      "finalDomResult": {
+        "row1Text": "电池:¥9:x1+-",
+        "item1Text": "插排:¥39:x3+-"
+      },
+      "instanceReferenceContinuity": {
+        "item6PreservedAcrossSortAndFilter": true
+      },
+      "mountUnmountCounts": {
+        "domNodeMountCount": 58,
+        "domNodeUnmountCount": 7,
+        "domMoveCount": 4,
+        "domReplaceCount": 0,
+        "propPatchCount": 14,
+        "textPatchCount": 7,
+        "duplicateBatchesIgnored": 0,
+        "staleBatchesRejected": 0,
+        "gapBatchesDetected": 0,
+        "snapshotRecoveriesApplied": 0,
+        "crossSessionBatchesRejected": 0
+      },
+      "evidenceArtifact": "screenshots/B29-H04-dorm-checklist-reorder-filter.png"
+    },
+    {
+      "id": "B30",
+      "title": "真实 Vue 3 流式临时消息（stream-xxx / blk-iui-drf_xxx）原子迁移至持久化消息（msg-xxx / art-1）",
+      "passed": true,
+      "durationMs": 557.93,
+      "evidenceLimitationNote": null,
+      "pageErrors": [],
+      "consoleErrors": [],
+      "initialState": {
+        "ephemeralStreamId": "stream-turn-30",
+        "ephemeralBlockId": "blk-iui-drf_formal_30",
+        "slider": "100",
+        "input": ""
+      },
+      "userAction": "Drag slider to 165, type \"北门自提\" with caret at 2, receive final chunk & promote to msg-persisted-9030 / art-1",
+      "eventExecutionResult": {
+        "eventsBeforeDone": 10,
+        "eventsAfterDone": 10,
+        "zeroDuplicateEventOnDone": true
+      },
+      "committedState": {
+        "budget": 165,
+        "remark": "北门自提",
+        "turnPhase": "PERSISTED",
+        "persistedMessageId": "msg-persisted-9030",
+        "persistedBlockId": "art-1"
+      },
+      "finalDomResult": {
+        "sliderValue": "165",
+        "inputValue": "北门自提",
+        "focused": true,
+        "selectionRange": [
+          2,
+          2
+        ]
+      },
+      "instanceReferenceContinuity": {
+        "vueTurnUidInvariant": true,
+        "vueBlockUidInvariant": true,
+        "sliderDomSameObject": true,
+        "inputDomSameObject": true
+      },
+      "mountUnmountCounts": {
+        "turnMounts": 1,
+        "turnUnmounts": 0,
+        "blockMounts": 1,
+        "blockUnmounts": 0,
+        "blockInstanceUidByComponentId": {
+          "uiblk::turn::conv-formal-guide::1::intelligent_ui::0": 66
+        },
+        "turnInstanceUidByLogicalId": {
+          "turn::conv-formal-guide::1": 65
+        }
+      },
+      "evidenceArtifact": "screenshots/B30-vue3-streaming-to-persisted-zero-remount.png",
+      "b08PointerCrossRef": true
+    }
+  ]
+}

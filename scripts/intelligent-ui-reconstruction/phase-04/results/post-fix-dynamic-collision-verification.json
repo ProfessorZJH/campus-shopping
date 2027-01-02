@@ -1,0 +1,34 @@
+{
+  "generatedAt": "2027-01-02T12:31:56.068Z",
+  "baselineCommit": "8776c8a3bec64c4ed232c452892ac7507ae22fa9",
+  "case1SameDepthDynamicText": {
+    "totalNodes": 7,
+    "uniqueNodeIds": 7,
+    "collisionCount": 0,
+    "collisions": []
+  },
+  "case2SameDepthDynamicFragment": {
+    "totalNodes": 9,
+    "uniqueNodeIds": 9,
+    "collisionCount": 0,
+    "collisions": []
+  },
+  "case3MultiLevelMapNestedText": {
+    "initial": {
+      "totalNodes": 14,
+      "uniqueNodeIds": 14,
+      "collisionCount": 0,
+      "collisions": []
+    },
+    "afterBump": {
+      "totalNodes": 14,
+      "uniqueNodeIds": 14,
+      "collisionCount": 0,
+      "collisions": []
+    },
+    "afterBumpChangedNodeIds": [
+      "block:ui-1/Stack:1/Card:s$g1/Row:s$i1/Text:u$0/dynText:0"
+    ]
+  },
+  "anyCollisionDetected": false
+}
