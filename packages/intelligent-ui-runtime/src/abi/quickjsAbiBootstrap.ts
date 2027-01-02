@@ -60,6 +60,16 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   const R1_IGNORE_NESTED_ARR_MUTANT = Boolean(cfg.r1IgnoreNestedArrayClosureRollback);
   const R1_KEEP_LEXICAL_CELL_MUTANT = Boolean(cfg.r1ReuseContaminatedLexicalCellAfterThrow);
   const R1_KEEP_ON_CPU_TIMEOUT_MUTANT = Boolean(cfg.r1KeepContaminatedClosureOnCpuTimeout);
+  const R2_IGNORE_NUMERIC_PARAM_MUTANT = Boolean(cfg.r2IgnoreCapturedNumericParam);
+  const R2_IGNORE_OBJECT_PARAM_MUTANT = Boolean(cfg.r2IgnoreCapturedObjectParam);
+  const R2_SKIP_PARAM_MUTANT = Boolean(cfg.r2HandleLetOnlySkipParam);
+  const R2_KEEP_FACTORY_INC_MUTANT = Boolean(cfg.r2KeepFactoryClosureIncrementOnRollback);
+  const R2_RESTORE_FN_UNDEFINED_MUTANT = Boolean(cfg.r2RestoreClosureFnAsUndefined);
+  const R2_RESTORE_FN_NOOP_MUTANT = Boolean(cfg.r2RestoreClosureFnAsNoop);
+  const R2_RESTORE_RESET_DATA_MUTANT = Boolean(cfg.r2RestoreClosureFnResetCapturedData);
+  const R2_MERGE_FACTORY_INSTANCES_MUTANT = Boolean(cfg.r2MergeDistinctFactoryInstancesOnRestore);
+  const R2_SPLIT_SHARED_OBJ_MUTANT = Boolean(cfg.r2SplitSharedClosureObjectOnRestore);
+  const R2_REEXEC_INIT_MUTANT = Boolean(cfg.r2ReexecInitClearsClosureState);
 
   // ---------------------------------------------------------------------------
   // 1. Harden QuickJS Global Realm (disable eval / Function ctor / host globals)
@@ -214,16 +224,44 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   const dynamicEventsByOwnerFrag = new Map();  // renderFragmentId -> Map<eventId, { deliveryMode, handlerFn }>
   const revokedEventIds = new Set();
 
-  // Persistent Transactional Closure Graph Heap & Lexical Cell Store (Phase 03 R1 P1-01)
+  // Persistent Transactional Closure Graph Heap, Lexical Cell Store & Recoverable Closure Registry (Phase 03 R1/R2)
   let nextClosureObjId = 1;
   let nextLocalCellSeq = 1;
+  let nextClosureFnInstId = 1;
   const committedClosureObjects = new Map();   // objId -> { kind: "object" | "array", depth: number, createdToken: number, entries: Object | Array }
   const closureProxiesById = new Map();        // objId -> canonical Proxy
   const proxyToClosureObjId = new WeakMap();   // canonical Proxy -> objId
-  const scopeRootBindings = new Map();         // scopeKey -> encoded entry ({ __iuiClosureRef: objId } or primitive)
-  const committedClosureCells = new Map();     // cellKey -> { value: encodedEntry, createdToken: number, isScopeRoot: boolean }
+  const rawObjectToClosureObjId = new WeakMap(); // raw JS object/array -> objId (preserves shared identity across non-capturing helpers)
+  const scopeRootBindings = new Map();         // scopeKey -> encoded entry
+  const committedClosureCells = new Map();     // cellKey -> { value, createdToken, isScopeRoot, isConst, isParam, bypassTxForMutant }
   const closureCellHandles = new Map();        // cellKey -> CellHandle ({ v })
   const closureCellBrand = new WeakMap();      // CellHandle -> cellKey
+  const closureBuilders = new Map();           // fnDefId -> builderFn
+  const closureFnMetaBrand = new WeakMap();    // Function -> { fnInstId: number, fnDefId: string, cellIds: string[] }
+  const restoredClosureFnsByInstId = new Map(); // fnInstId -> Function
+  const mergedCellIdsByFnDefForMutant = new Map();
+  const seenObjRefOnRestoreForMutant = new Set();
+
+  function registerSafeBuiltinFn(tag, fnRef) {
+    if (typeof fnRef !== "function") return;
+    const fnDefId = "__builtin::" + tag;
+    const instId = nextClosureFnInstId++;
+    closureBuilders.set(fnDefId, function returnBuiltin() { return fnRef; });
+    closureFnMetaBrand.set(fnRef, { fnInstId: instId, fnDefId, cellIds: [] });
+    restoredClosureFnsByInstId.set(instId, fnRef);
+  }
+  registerSafeBuiltinFn("Math.abs", Math.abs);
+  registerSafeBuiltinFn("Math.min", Math.min);
+  registerSafeBuiltinFn("Math.max", Math.max);
+  registerSafeBuiltinFn("Math.round", Math.round);
+  registerSafeBuiltinFn("Math.floor", Math.floor);
+  registerSafeBuiltinFn("Math.ceil", Math.ceil);
+  registerSafeBuiltinFn("Math.trunc", Math.trunc);
+  registerSafeBuiltinFn("parseInt", parseInt);
+  registerSafeBuiltinFn("parseFloat", parseFloat);
+  registerSafeBuiltinFn("Number", Number);
+  registerSafeBuiltinFn("String", String);
+  registerSafeBuiltinFn("Boolean", Boolean);
 
   let catalogListFrozen = ObjectFreeze([]);
   const catalogById = new Map();
@@ -680,6 +718,81 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
     );
   }
 
+  function isClosureFnMarker(entry) {
+    return (
+      entry !== null &&
+      typeof entry === "object" &&
+      typeof entry.__iuiClosureFn === "string" &&
+      ArrayIsArray(entry.cellIds)
+    );
+  }
+
+  function materializeClosureFnMarker(marker) {
+    if (R2_RESTORE_FN_UNDEFINED_MUTANT && marker.fromCheckpoint === true) {
+      return undefined;
+    }
+    if (R2_RESTORE_FN_NOOP_MUTANT && marker.fromCheckpoint === true) {
+      return function r2NoopRestoredClosure() {
+        return 0;
+      };
+    }
+    if (
+      typeof marker.fnInstId === "number" &&
+      !R2_MERGE_FACTORY_INSTANCES_MUTANT &&
+      restoredClosureFnsByInstId.has(marker.fnInstId)
+    ) {
+      return restoredClosureFnsByInstId.get(marker.fnInstId);
+    }
+    const fnDefId = marker.__iuiClosureFn;
+    const builder = closureBuilders.get(fnDefId);
+    if (!builder) {
+      throw makeTaggedError(
+        "IUI-RT-EXEC-004",
+        "Unregistered closure definition '" + String(fnDefId) + "' during checkpoint behavioral restore",
+      );
+    }
+    let effectiveCellIds = marker.cellIds;
+    if (
+      R2_MERGE_FACTORY_INSTANCES_MUTANT &&
+      marker.fromCheckpoint === true &&
+      effectiveCellIds.length > 0
+    ) {
+      if (mergedCellIdsByFnDefForMutant.has(fnDefId)) {
+        effectiveCellIds = mergedCellIdsByFnDefForMutant.get(fnDefId);
+      } else {
+        mergedCellIdsByFnDefForMutant.set(fnDefId, effectiveCellIds);
+      }
+    }
+    const handles = new Array(effectiveCellIds.length);
+    for (let i = 0; i < effectiveCellIds.length; i += 1) {
+      const cid = effectiveCellIds[i];
+      if (!committedClosureCells.has(cid) && !(activeTx && activeTx.stagedClosureCells.has(cid))) {
+        throw makeTaggedError(
+          "IUI-RT-EXEC-004",
+          "Missing captured closure lexical cell '" + String(cid) + "' for '" + String(fnDefId) + "'",
+        );
+      }
+      handles[i] = createOrGetClosureCellHandle(cid);
+    }
+    const fn = builder.apply(null, handles);
+    if (typeof fn !== "function") {
+      throw makeTaggedError(
+        "IUI-RT-EXEC-004",
+        "Closure builder '" + String(fnDefId) + "' did not reconstruct a callable function",
+      );
+    }
+    const instId = typeof marker.fnInstId === "number" ? marker.fnInstId : (nextClosureFnInstId++);
+    closureFnMetaBrand.set(fn, {
+      fnInstId: instId,
+      fnDefId,
+      cellIds: effectiveCellIds.slice(),
+    });
+    if (!R2_MERGE_FACTORY_INSTANCES_MUTANT) {
+      restoredClosureFnsByInstId.set(instId, fn);
+    }
+    return fn;
+  }
+
   function isTrackablePlainClosureContainer(val) {
     if (val === null || typeof val !== "object") return false;
     if (
@@ -766,15 +879,38 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
     if (isClosureRefMarker(entry)) {
       return getOrCreateClosureProxy(entry.__iuiClosureRef);
     }
+    if (isClosureFnMarker(entry)) {
+      return materializeClosureFnMarker(entry);
+    }
     return entry;
   }
 
   function encodeClosureValue(rawVal, depth, allocToken, seenRaw) {
+    if (typeof rawVal === "function") {
+      if (closureFnMetaBrand.has(rawVal)) {
+        const fm = closureFnMetaBrand.get(rawVal);
+        return {
+          __iuiClosureFn: fm.fnDefId,
+          fnInstId: fm.fnInstId,
+          cellIds: fm.cellIds.slice(),
+        };
+      }
+      return rawVal;
+    }
     if (rawVal === null || rawVal === undefined || typeof rawVal !== "object") {
+      return rawVal;
+    }
+    if (isClosureRefMarker(rawVal) || isClosureFnMarker(rawVal)) {
       return rawVal;
     }
     if (proxyToClosureObjId.has(rawVal)) {
       return { __iuiClosureRef: proxyToClosureObjId.get(rawVal) };
+    }
+    if (rawObjectToClosureObjId.has(rawVal)) {
+      const existingId = rawObjectToClosureObjId.get(rawVal);
+      if (getLiveClosureRecord(existingId)) {
+        return { __iuiClosureRef: existingId };
+      }
     }
     if (!isTrackablePlainClosureContainer(rawVal)) {
       return rawVal;
@@ -788,6 +924,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
 
     const objId = nextClosureObjId++;
     seenRaw.set(rawVal, objId);
+    rawObjectToClosureObjId.set(rawVal, objId);
     const isArr = ArrayIsArray(rawVal);
     let encodedEntries;
     if (isArr) {
@@ -1005,6 +1142,15 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
         if (!curRec) {
           throw makeTaggedError("IUI-RT-EXEC-004", "Unknown closure lexical cell '" + cellKey + "'");
         }
+        if (curRec.isConst) {
+          throw new TypeError("Assignment to constant variable");
+        }
+        if (curRec.bypassTxForMutant) {
+          const baseDirect = committedClosureCells.get(cellKey) || curRec;
+          baseDirect.value = nextVal;
+          committedClosureCells.set(cellKey, baseDirect);
+          return;
+        }
         const tok = getCurrentAllocToken();
         if (readOnlyBarrierStack.length > 0) {
           const top = getTopReadOnlyBarrier();
@@ -1015,6 +1161,9 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
                 value: encSame,
                 createdToken: curRec.createdToken,
                 isScopeRoot: curRec.isScopeRoot,
+                isConst: curRec.isConst,
+                isParam: curRec.isParam,
+                bypassTxForMutant: false,
               });
             } else {
               curRec.value = encSame;
@@ -1045,6 +1194,9 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           value: encStaged,
           createdToken: curRec.createdToken,
           isScopeRoot: curRec.isScopeRoot,
+          isConst: curRec.isConst,
+          isParam: curRec.isParam,
+          bypassTxForMutant: false,
         });
       },
     });
@@ -1076,16 +1228,75 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
   }
 
   const internalTxHook = ObjectCreate(null);
+  ObjectDefineProperty(internalTxHook, "regTopFn", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function regTopFn(fnDefId, fnRef) {
+      closureBuilders.set(fnDefId, function returnTopFn() {
+        return fnRef;
+      });
+      if (typeof fnRef === "function") {
+        const existingMeta = closureFnMetaBrand.get(fnRef);
+        const instId = existingMeta ? existingMeta.fnInstId : (nextClosureFnInstId++);
+        closureFnMetaBrand.set(fnRef, { fnInstId: instId, fnDefId, cellIds: [] });
+        restoredClosureFnsByInstId.set(instId, fnRef);
+      }
+      return fnRef;
+    },
+  });
+  ObjectDefineProperty(internalTxHook, "regClosure", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function regClosure(fnDefId, builderFn) {
+      closureBuilders.set(fnDefId, builderFn);
+    },
+  });
+  ObjectDefineProperty(internalTxHook, "bindClosure", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function bindClosure(fnDefId, cellHandlesArr) {
+      const builder = closureBuilders.get(fnDefId);
+      if (!builder) {
+        throw makeTaggedError(
+          "IUI-RT-EXEC-004",
+          "Missing registered closure builder '" + String(fnDefId) + "'",
+        );
+      }
+      const handles = ArrayIsArray(cellHandlesArr) ? cellHandlesArr : [];
+      const cellIds = new Array(handles.length);
+      for (let i = 0; i < handles.length; i += 1) {
+        const h = handles[i];
+        const cid = h && typeof h === "object" && closureCellBrand.has(h)
+          ? closureCellBrand.get(h)
+          : null;
+        if (!cid) {
+          throw makeTaggedError(
+            "IUI-RT-EXEC-004",
+            "Invalid cell handle passed to bindClosure '" + String(fnDefId) + "'",
+          );
+        }
+        cellIds[i] = cid;
+      }
+      const fn = builder.apply(null, handles);
+      const instId = nextClosureFnInstId++;
+      closureFnMetaBrand.set(fn, { fnInstId: instId, fnDefId, cellIds });
+      restoredClosureFnsByInstId.set(instId, fn);
+      return fn;
+    },
+  });
   ObjectDefineProperty(internalTxHook, "wrapScope", {
     enumerable: false,
     configurable: false,
     writable: false,
-    value: function wrapScope(scopeKey, rawInit) {
-      if (scopeRootBindings.has(scopeKey)) {
+    value: function wrapScope(scopeKey, initThunkOrVal) {
+      if (scopeRootBindings.has(scopeKey) && !R2_REEXEC_INIT_MUTANT) {
         const existing = scopeRootBindings.get(scopeKey);
-        rehydrateRestoredClosureFunctions(existing, rawInit);
         return decodeClosureEntry(existing);
       }
+      const rawInit = typeof initThunkOrVal === "function" ? initThunkOrVal() : initThunkOrVal;
       const enc = encodeClosureValue(rawInit, 0, getCurrentAllocToken(), new Map());
       scopeRootBindings.set(scopeKey, enc);
       if (activeScopeLogicStaging) {
@@ -1099,7 +1310,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
     configurable: false,
     writable: false,
     value: function scopeCell(cellKey, initFn) {
-      if (committedClosureCells.has(cellKey)) {
+      if (committedClosureCells.has(cellKey) && !R2_REEXEC_INIT_MUTANT) {
         return createOrGetClosureCellHandle(cellKey);
       }
       const rawInit = initFn();
@@ -1108,6 +1319,9 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
         value: enc,
         createdToken: 0,
         isScopeRoot: true,
+        isConst: false,
+        isParam: false,
+        bypassTxForMutant: false,
       });
       if (activeScopeLogicStaging) {
         activeScopeLogicStaging.newClosureCellIds.push(cellKey);
@@ -1124,11 +1338,44 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
       return decodeClosureEntry(enc);
     },
   });
+  ObjectDefineProperty(internalTxHook, "paramCell", {
+    enumerable: false,
+    configurable: false,
+    writable: false,
+    value: function paramCell(rawInit) {
+      const cellKey = "__local_cell_" + String(nextLocalCellSeq++);
+      const tok = getCurrentAllocToken();
+      const skipNumeric = R2_IGNORE_NUMERIC_PARAM_MUTANT && typeof rawInit === "number";
+      const skipAllParam = R2_SKIP_PARAM_MUTANT;
+      const skipObject =
+        (R2_IGNORE_OBJECT_PARAM_MUTANT || skipAllParam) &&
+        rawInit !== null &&
+        typeof rawInit === "object";
+      const enc = skipObject ? rawInit : encodeClosureValue(rawInit, 0, tok, new Map());
+      const bypassTx = Boolean(skipNumeric || skipAllParam);
+      const cellRec = {
+        value: enc,
+        createdToken: tok,
+        isScopeRoot: false,
+        isConst: false,
+        isParam: true,
+        bypassTxForMutant: bypassTx,
+      };
+      committedClosureCells.set(cellKey, cellRec);
+      if (activeTx && !bypassTx) {
+        activeTx.stagedClosureCells.set(cellKey, cellRec);
+        activeTx.newClosureCellIds.add(cellKey);
+      } else if (activeScopeLogicStaging) {
+        activeScopeLogicStaging.newClosureCellIds.push(cellKey);
+      }
+      return createOrGetClosureCellHandle(cellKey);
+    },
+  });
   ObjectDefineProperty(internalTxHook, "localCell", {
     enumerable: false,
     configurable: false,
     writable: false,
-    value: function localCell(rawInit) {
+    value: function localCell(rawInit, isConst) {
       const cellKey = "__local_cell_" + String(nextLocalCellSeq++);
       const tok = getCurrentAllocToken();
       const enc = encodeClosureValue(rawInit, 0, tok, new Map());
@@ -1136,16 +1383,147 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
         value: enc,
         createdToken: tok,
         isScopeRoot: false,
+        isConst: Boolean(isConst),
+        isParam: false,
+        bypassTxForMutant: false,
       };
       committedClosureCells.set(cellKey, cellRec);
       if (activeTx) {
         activeTx.stagedClosureCells.set(cellKey, cellRec);
         activeTx.newClosureCellIds.add(cellKey);
+      } else if (activeScopeLogicStaging) {
+        activeScopeLogicStaging.newClosureCellIds.push(cellKey);
       }
       return createOrGetClosureCellHandle(cellKey);
     },
   });
   ObjectFreeze(internalTxHook);
+
+  function gcUnreachableClosureHeap() {
+    if (activeTx || activeScopeLogicStaging || currentExecContext !== "IDLE") {
+      return;
+    }
+    const reachableObjs = new Set();
+    const reachableCells = new Set();
+    const objQueue = [];
+    const cellQueue = [];
+
+    function markEntry(val) {
+      if (val === null || val === undefined) return;
+      if (isClosureRefMarker(val)) {
+        const oid = val.__iuiClosureRef;
+        if (!reachableObjs.has(oid) && committedClosureObjects.has(oid)) {
+          reachableObjs.add(oid);
+          objQueue.push(oid);
+        }
+        return;
+      }
+      if (isClosureFnMarker(val)) {
+        for (let i = 0; i < val.cellIds.length; i += 1) {
+          const cid = val.cellIds[i];
+          if (!reachableCells.has(cid) && committedClosureCells.has(cid)) {
+            reachableCells.add(cid);
+            cellQueue.push(cid);
+          }
+        }
+        return;
+      }
+      if (typeof val === "function") {
+        if (closureFnMetaBrand.has(val)) {
+          const fm = closureFnMetaBrand.get(val);
+          for (let i = 0; i < fm.cellIds.length; i += 1) {
+            const cid = fm.cellIds[i];
+            if (!reachableCells.has(cid) && committedClosureCells.has(cid)) {
+              reachableCells.add(cid);
+              cellQueue.push(cid);
+            }
+          }
+        }
+        return;
+      }
+      if (typeof val === "object") {
+        if (proxyToClosureObjId.has(val)) {
+          const oid = proxyToClosureObjId.get(val);
+          if (!reachableObjs.has(oid) && committedClosureObjects.has(oid)) {
+            reachableObjs.add(oid);
+            objQueue.push(oid);
+          }
+          return;
+        }
+        if (closureCellBrand.has(val)) {
+          const cid = closureCellBrand.get(val);
+          if (!reachableCells.has(cid) && committedClosureCells.has(cid)) {
+            reachableCells.add(cid);
+            cellQueue.push(cid);
+          }
+        }
+      }
+    }
+
+    scopeRootBindings.forEach((v) => markEntry(v));
+    committedClosureCells.forEach((rec, cid) => {
+      if (rec.isScopeRoot && !reachableCells.has(cid)) {
+        reachableCells.add(cid);
+        cellQueue.push(cid);
+      }
+    });
+    scopes.forEach((s) => {
+      const ks = ObjectKeys(s.rawSymbols);
+      for (let i = 0; i < ks.length; i += 1) {
+        markEntry(s.rawSymbols[ks[i]]);
+      }
+    });
+    staticEventDispatchers.forEach((rec) => markEntry(rec.handlerFn));
+    dynamicEventsByOwnerFrag.forEach((evMap) => {
+      evMap.forEach((evRec) => markEntry(evRec.handlerFn));
+    });
+    derivedSlots.forEach((slot) => markEntry(slot.thunk));
+
+    while (objQueue.length > 0 || cellQueue.length > 0) {
+      while (cellQueue.length > 0) {
+        const cid = cellQueue.pop();
+        const cRec = committedClosureCells.get(cid);
+        if (cRec) markEntry(cRec.value);
+      }
+      while (objQueue.length > 0) {
+        const oid = objQueue.pop();
+        const oRec = committedClosureObjects.get(oid);
+        if (!oRec) continue;
+        if (oRec.kind === "array") {
+          for (let i = 0; i < oRec.entries.length; i += 1) {
+            markEntry(oRec.entries[i]);
+          }
+        } else {
+          const ks = ObjectKeys(oRec.entries);
+          for (let i = 0; i < ks.length; i += 1) {
+            markEntry(oRec.entries[ks[i]]);
+          }
+        }
+      }
+    }
+
+    const deadCellKeys = [];
+    committedClosureCells.forEach((rec, cid) => {
+      if (!rec.isScopeRoot && !reachableCells.has(cid)) {
+        deadCellKeys.push(cid);
+      }
+    });
+    for (let i = 0; i < deadCellKeys.length; i += 1) {
+      committedClosureCells.delete(deadCellKeys[i]);
+      closureCellHandles.delete(deadCellKeys[i]);
+    }
+
+    const deadObjIds = [];
+    committedClosureObjects.forEach((_rec, oid) => {
+      if (!reachableObjs.has(oid)) {
+        deadObjIds.push(oid);
+      }
+    });
+    for (let i = 0; i < deadObjIds.length; i += 1) {
+      committedClosureObjects.delete(deadObjIds[i]);
+      closureProxiesById.delete(deadObjIds[i]);
+    }
+  }
 
   function serializeClosureEntryForCheckpoint(entry) {
     if (entry === undefined) return { __iuiPrim: "undefined" };
@@ -1161,7 +1539,28 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
     if (isClosureRefMarker(entry)) {
       return { __iuiClosureRef: entry.__iuiClosureRef };
     }
+    if (isClosureFnMarker(entry)) {
+      return {
+        __iuiClosureFn: entry.__iuiClosureFn,
+        fnInstId: entry.fnInstId,
+        cellIds: entry.cellIds.slice(),
+      };
+    }
+    if (typeof entry === "function") {
+      if (closureFnMetaBrand.has(entry)) {
+        const fm = closureFnMetaBrand.get(entry);
+        return {
+          __iuiClosureFn: fm.fnDefId,
+          fnInstId: fm.fnInstId,
+          cellIds: fm.cellIds.slice(),
+        };
+      }
+      return { __iuiOpaqueSkip: true };
+    }
     if (typeof entry === "object") {
+      if (proxyToClosureObjId.has(entry)) {
+        return { __iuiClosureRef: proxyToClosureObjId.get(entry) };
+      }
       if (stateHandleBrand.has(entry)) {
         return { __iuiHandleRef: "state", id: stateHandleBrand.get(entry) };
       }
@@ -1172,10 +1571,50 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
     return { __iuiOpaqueSkip: true };
   }
 
-  function deserializeClosureEntryFromCheckpoint(raw) {
-    if (raw === null || typeof raw !== "object") return raw;
+  function cloneClosureObjectOnRestoreForSplitMutant(origId) {
+    const orig = committedClosureObjects.get(origId);
+    if (!orig) return origId;
+    const dupId = nextClosureObjId++;
+    const clonedEntries = orig.kind === "array"
+      ? orig.entries.slice()
+      : Object.assign({}, orig.entries);
+    committedClosureObjects.set(dupId, {
+      kind: orig.kind,
+      depth: orig.depth,
+      createdToken: 0,
+      entries: clonedEntries,
+    });
+    getOrCreateClosureProxy(dupId);
+    return dupId;
+  }
+
+  function deserializeClosureEntryFromCheckpoint(raw, resetDataForMutant) {
+    if (raw === null || typeof raw !== "object") {
+      if (resetDataForMutant) {
+        if (typeof raw === "number") return 0;
+        if (typeof raw === "string") return "";
+        if (typeof raw === "boolean") return false;
+      }
+      return raw;
+    }
     if (typeof raw.__iuiClosureRef === "number") {
-      return { __iuiClosureRef: raw.__iuiClosureRef };
+      let targetId = raw.__iuiClosureRef;
+      if (R2_SPLIT_SHARED_OBJ_MUTANT) {
+        if (seenObjRefOnRestoreForMutant.has(targetId)) {
+          targetId = cloneClosureObjectOnRestoreForSplitMutant(targetId);
+        } else {
+          seenObjRefOnRestoreForMutant.add(targetId);
+        }
+      }
+      return { __iuiClosureRef: targetId };
+    }
+    if (typeof raw.__iuiClosureFn === "string") {
+      return {
+        __iuiClosureFn: raw.__iuiClosureFn,
+        fnInstId: typeof raw.fnInstId === "number" ? raw.fnInstId : undefined,
+        cellIds: ArrayIsArray(raw.cellIds) ? raw.cellIds.slice() : [],
+        fromCheckpoint: true,
+      };
     }
     if (typeof raw.__iuiPrim === "string") {
       if (raw.__iuiPrim === "undefined") return undefined;
@@ -1970,36 +2409,56 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           }
           const closureSnap = meta.committedClosureState;
           if (closureSnap && typeof closureSnap === "object") {
+            seenObjRefOnRestoreForMutant.clear();
+            mergedCellIdsByFnDefForMutant.clear();
             nextClosureObjId = MathMax(1, Number(closureSnap.nextObjId) || 1);
+            nextLocalCellSeq = MathMax(nextLocalCellSeq, Number(closureSnap.nextCellSeq) || 1);
+            nextClosureFnInstId = MathMax(nextClosureFnInstId, Number(closureSnap.nextFnInstId) || 1);
             const rawObjs = closureSnap.objects && typeof closureSnap.objects === "object"
               ? closureSnap.objects
               : {};
             const objIds = ObjectKeys(rawObjs);
+            // Pass 1: register object shells first so forward/cyclic __iuiClosureRef pointers resolve cleanly
             for (let i = 0; i < objIds.length; i += 1) {
               const idNum = Number(objIds[i]);
               const oRec = rawObjs[objIds[i]];
               if (!oRec || typeof oRec !== "object") continue;
-              let decEntries;
-              if (oRec.kind === "array" && ArrayIsArray(oRec.entries)) {
-                decEntries = new Array(oRec.entries.length);
-                for (let j = 0; j < oRec.entries.length; j += 1) {
-                  decEntries[j] = deserializeClosureEntryFromCheckpoint(oRec.entries[j]);
-                }
-              } else {
-                decEntries = {};
-                const srcEnt = oRec.entries && typeof oRec.entries === "object" ? oRec.entries : {};
-                const eks = ObjectKeys(srcEnt);
-                for (let j = 0; j < eks.length; j += 1) {
-                  decEntries[eks[j]] = deserializeClosureEntryFromCheckpoint(srcEnt[eks[j]]);
-                }
-              }
               committedClosureObjects.set(idNum, {
                 kind: oRec.kind === "array" ? "array" : "object",
                 depth: Number(oRec.depth) || 0,
                 createdToken: 0,
-                entries: decEntries,
+                entries: oRec.kind === "array" ? [] : {},
               });
               getOrCreateClosureProxy(idNum);
+            }
+            // Pass 2: populate deserialized entries
+            for (let i = 0; i < objIds.length; i += 1) {
+              const idNum = Number(objIds[i]);
+              const oRec = rawObjs[objIds[i]];
+              const targetRec = committedClosureObjects.get(idNum);
+              if (!oRec || typeof oRec !== "object" || !targetRec) continue;
+              if (targetRec.kind === "array" && ArrayIsArray(oRec.entries)) {
+                if (R2_RESTORE_RESET_DATA_MUTANT) {
+                  targetRec.entries = [];
+                } else {
+                  const decArr = new Array(oRec.entries.length);
+                  for (let j = 0; j < oRec.entries.length; j += 1) {
+                    decArr[j] = deserializeClosureEntryFromCheckpoint(oRec.entries[j], false);
+                  }
+                  targetRec.entries = decArr;
+                }
+              } else {
+                const decObj = {};
+                const srcEnt = oRec.entries && typeof oRec.entries === "object" ? oRec.entries : {};
+                const eks = ObjectKeys(srcEnt);
+                for (let j = 0; j < eks.length; j += 1) {
+                  decObj[eks[j]] = deserializeClosureEntryFromCheckpoint(
+                    srcEnt[eks[j]],
+                    R2_RESTORE_RESET_DATA_MUTANT,
+                  );
+                }
+                targetRec.entries = decObj;
+              }
             }
             const rawRoots = closureSnap.scopeRoots && typeof closureSnap.scopeRoots === "object"
               ? closureSnap.scopeRoots
@@ -2007,23 +2466,136 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             const rootKeys = ObjectKeys(rawRoots);
             for (let i = 0; i < rootKeys.length; i += 1) {
               const rk = rootKeys[i];
-              scopeRootBindings.set(rk, deserializeClosureEntryFromCheckpoint(rawRoots[rk]));
+              scopeRootBindings.set(rk, deserializeClosureEntryFromCheckpoint(rawRoots[rk], false));
             }
-            const rawCells = closureSnap.scopeCells && typeof closureSnap.scopeCells === "object"
-              ? closureSnap.scopeCells
-              : {};
-            const cellKeys = ObjectKeys(rawCells);
-            for (let i = 0; i < cellKeys.length; i += 1) {
-              const ck = cellKeys[i];
-              committedClosureCells.set(ck, {
-                value: deserializeClosureEntryFromCheckpoint(rawCells[ck]),
-                createdToken: 0,
-                isScopeRoot: true,
-              });
-              createOrGetClosureCellHandle(ck);
+            if (closureSnap.cells && typeof closureSnap.cells === "object") {
+              const allCellKeys = ObjectKeys(closureSnap.cells);
+              for (let i = 0; i < allCellKeys.length; i += 1) {
+                const ck = allCellKeys[i];
+                const cMeta = closureSnap.cells[ck];
+                if (!cMeta || typeof cMeta !== "object") continue;
+                const isRoot = Boolean(cMeta.isScopeRoot);
+                committedClosureCells.set(ck, {
+                  value: deserializeClosureEntryFromCheckpoint(
+                    cMeta.value,
+                    !isRoot && R2_RESTORE_RESET_DATA_MUTANT,
+                  ),
+                  createdToken: 0,
+                  isScopeRoot: isRoot,
+                  isConst: Boolean(cMeta.isConst),
+                  isParam: Boolean(cMeta.isParam),
+                  bypassTxForMutant: false,
+                });
+                createOrGetClosureCellHandle(ck);
+              }
+            } else {
+              const rawCells = closureSnap.scopeCells && typeof closureSnap.scopeCells === "object"
+                ? closureSnap.scopeCells
+                : {};
+              const cellKeys = ObjectKeys(rawCells);
+              for (let i = 0; i < cellKeys.length; i += 1) {
+                const ck = cellKeys[i];
+                committedClosureCells.set(ck, {
+                  value: deserializeClosureEntryFromCheckpoint(rawCells[ck], false),
+                  createdToken: 0,
+                  isScopeRoot: true,
+                  isConst: false,
+                  isParam: false,
+                  bypassTxForMutant: false,
+                });
+                createOrGetClosureCellHandle(ck);
+              }
             }
           }
           return JSONStringify({ ok: true });
+        }
+
+        case "VERIFY_RESTORED_BEHAVIOR": {
+          let callableFnCount = 0;
+          const seenFns = new Set();
+          function verifyRestoredEntry(val, label) {
+            if (val === null || val === undefined) return;
+            if (val && typeof val === "object" && val.__iuiOpaqueSkip === true) {
+              throw makeTaggedError(
+                "IUI-RT-EXEC-004",
+                "Unrecoverable opaque function residue found at '" + label + "' during checkpoint restore",
+              );
+            }
+            if (isClosureRefMarker(val)) {
+              if (!committedClosureObjects.has(val.__iuiClosureRef)) {
+                throw makeTaggedError(
+                  "IUI-RT-EXEC-004",
+                  "Dangling closure object reference #" + String(val.__iuiClosureRef) + " at '" + label + "'",
+                );
+              }
+              return;
+            }
+            if (isClosureFnMarker(val)) {
+              const fn = materializeClosureFnMarker(val);
+              if (!R2_RESTORE_FN_UNDEFINED_MUTANT && typeof fn !== "function") {
+                throw makeTaggedError(
+                  "IUI-RT-EXEC-004",
+                  "Restored closure at '" + label + "' is not callable",
+                );
+              }
+              if (typeof fn === "function" && !seenFns.has(fn)) {
+                seenFns.add(fn);
+                callableFnCount += 1;
+              }
+              return;
+            }
+            if (typeof val === "function") {
+              if (!seenFns.has(val)) {
+                seenFns.add(val);
+                callableFnCount += 1;
+              }
+            }
+          }
+
+          scopeRootBindings.forEach((v, rk) => verifyRestoredEntry(v, "scopeRoot:" + rk));
+          committedClosureCells.forEach((rec, ck) => verifyRestoredEntry(rec.value, "cell:" + ck));
+          committedClosureObjects.forEach((rec, oid) => {
+            if (rec.kind === "array") {
+              for (let i = 0; i < rec.entries.length; i += 1) {
+                verifyRestoredEntry(rec.entries[i], "obj#" + String(oid) + "[" + String(i) + "]");
+              }
+            } else {
+              const ks = ObjectKeys(rec.entries);
+              for (let i = 0; i < ks.length; i += 1) {
+                verifyRestoredEntry(rec.entries[ks[i]], "obj#" + String(oid) + "." + ks[i]);
+              }
+            }
+          });
+          scopes.forEach((s, sid) => {
+            const ks = ObjectKeys(s.rawSymbols);
+            for (let i = 0; i < ks.length; i += 1) {
+              verifyRestoredEntry(s.rawSymbols[ks[i]], "scope:" + sid + "." + ks[i]);
+            }
+          });
+
+          let dynEvCount = 0;
+          dynamicEventsByOwnerFrag.forEach((m) => {
+            m.forEach((evRec, evId) => {
+              if (typeof evRec.handlerFn !== "function") {
+                throw makeTaggedError("IUI-RT-TX-007", "Dynamic event '" + evId + "' missing callable handler");
+              }
+              dynEvCount += 1;
+            });
+          });
+          staticEventDispatchers.forEach((evRec, evId) => {
+            if (typeof evRec.handlerFn !== "function") {
+              throw makeTaggedError("IUI-RT-TX-007", "Static event '" + evId + "' missing callable handler");
+            }
+          });
+
+          return JSONStringify({
+            ok: true,
+            stateSlotCount: committedStateValues.size,
+            closureCellCount: committedClosureCells.size,
+            closureObjectCount: committedClosureObjects.size,
+            callableFunctionBindingCount: callableFnCount,
+            eventBindingCount: staticEventDispatchers.size + dynEvCount,
+          });
         }
 
         case "REGISTER_FRAGMENT": {
@@ -2486,6 +3058,15 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
                 activeTx.stagedClosureCells.forEach((rec, cid) => {
                   committedClosureCells.set(cid, rec);
                 });
+              } else if (R2_KEEP_FACTORY_INC_MUTANT) {
+                activeTx.stagedClosureCells.forEach((rec, cid) => {
+                  if (!rec.isScopeRoot) {
+                    committedClosureCells.set(cid, rec);
+                  } else if (activeTx.newClosureCellIds.has(cid)) {
+                    committedClosureCells.delete(cid);
+                    closureCellHandles.delete(cid);
+                  }
+                });
               } else {
                 activeTx.newClosureCellIds.forEach((cid) => {
                   committedClosureCells.delete(cid);
@@ -2539,6 +3120,7 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
         }
 
         case "EXPORT_SNAPSHOT": {
+          gcUnreachableClosureHeap();
           const statesOut = {};
           committedStateValues.forEach((val, sid) => {
             statesOut[sid] = val;
@@ -2585,10 +3167,18 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             scopeRootsOut[rk] = serializeClosureEntryForCheckpoint(val);
           });
           const scopeCellsOut = {};
+          const allCellsOut = {};
           committedClosureCells.forEach((rec, ck) => {
+            const serVal = serializeClosureEntryForCheckpoint(rec.value);
             if (rec.isScopeRoot) {
-              scopeCellsOut[ck] = serializeClosureEntryForCheckpoint(rec.value);
+              scopeCellsOut[ck] = serVal;
             }
+            allCellsOut[ck] = {
+              value: serVal,
+              isScopeRoot: Boolean(rec.isScopeRoot),
+              isConst: Boolean(rec.isConst),
+              isParam: Boolean(rec.isParam),
+            };
           });
           return JSONStringify({
             ok: true,
@@ -2597,9 +3187,12 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
             stateInitCounts: initCountsOut,
             committedClosureState: {
               nextObjId: nextClosureObjId,
+              nextCellSeq: nextLocalCellSeq,
+              nextFnInstId: nextClosureFnInstId,
               objects: closureObjectsOut,
               scopeRoots: scopeRootsOut,
               scopeCells: scopeCellsOut,
+              cells: allCellsOut,
             },
             activeFragmentCount: compiledFragments.size,
             retiredFragmentCount: retiredFragments.size,
@@ -2642,6 +3235,10 @@ export const QUICKJS_ABI_BOOTSTRAP_JS = `
           scopeRootBindings.clear();
           committedClosureCells.clear();
           closureCellHandles.clear();
+          closureBuilders.clear();
+          restoredClosureFnsByInstId.clear();
+          mergedCellIdsByFnDefForMutant.clear();
+          seenObjRefOnRestoreForMutant.clear();
           catalogById.clear();
           return JSONStringify({ ok: true });
         }

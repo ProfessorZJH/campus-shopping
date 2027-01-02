@@ -522,6 +522,7 @@ export class WorkerRpcController {
               kind: 'EVALUATION_RESULT',
               output: res.output,
               checkpoint: res.checkpoint,
+              restoreMetrics: res.restoreMetrics,
             };
           } catch (err) {
             if (createdTransientSession) {

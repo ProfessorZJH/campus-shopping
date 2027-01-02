@@ -109,6 +109,24 @@ def main() -> int:
         )
     )
 
+    # 3d. Phase 03 R2 Captured-Binding, Chromium Worker Behavioral Recovery & 1,000-Step Fault-Interleaved Suite
+    steps.append(
+        run_step(
+            "phase03_r2_capture_and_behavioral_recovery_suite",
+            ["node", "src/run_r2_capture_and_recovery_suite.mjs"],
+            SCRIPTS_PHASE03_DIR,
+        )
+    )
+
+    # 3e. Phase 03 R2 Anti-Cheat Mutation Suite (15/15 R2 captured-param & behavioral recovery mutants killed; 50/50 total)
+    steps.append(
+        run_step(
+            "phase03_r2_anti_cheat_mutation_suite",
+            ["node", "src/run_r2_mutation_suite.mjs"],
+            SCRIPTS_PHASE03_DIR,
+        )
+    )
+
     # 4. Decoupled Real Chromium + Dedicated Worker + QuickJS-NG WASM Performance Benchmark
     steps.append(
         run_step(

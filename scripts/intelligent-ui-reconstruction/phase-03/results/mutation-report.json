@@ -1,7 +1,7 @@
 {
   "suite": "phase-03-anti-cheat-mutation-suite",
-  "generatedAt": "2027-01-02T09:05:04.982Z",
-  "completedAt": "2027-01-02T09:05:33.032Z",
+  "generatedAt": "2027-01-02T09:55:56.973Z",
+  "completedAt": "2027-01-02T09:56:30.563Z",
   "scorerInspectionMethod": "OPAQUE_BEHAVIORAL_ORACLE_ZERO_NAME_OR_FILENAME_INSPECTION",
   "productionBaselinePassed": true,
   "totalMutants": 20,
@@ -21,7 +21,7 @@
         "PROBE_G_REVOKED_EVENT_EXECUTED",
         "PROBE_G_DYNAMIC_PROP_VALIDATION_BYPASSED"
       ],
-      "durationMs": 372.45
+      "durationMs": 420.75
     },
     {
       "mutantNumber": 2,
@@ -31,7 +31,7 @@
         "PROBE_C_C01_PROPORTIONAL_ALLOCATION_MISMATCH",
         "PROBE_C_C01_LOCK_IGNORED_OR_FIXED_BUDGET"
       ],
-      "durationMs": 343.79
+      "durationMs": 421.03
     },
     {
       "mutantNumber": 3,
@@ -43,7 +43,7 @@
         "PROBE_C_C01_LOCK_IGNORED_OR_FIXED_BUDGET",
         "PROBE_D_C03_UNDO_DID_NOT_RESTORE_HISTORY"
       ],
-      "durationMs": 330.89
+      "durationMs": 384.57
     },
     {
       "mutantNumber": 4,
@@ -52,7 +52,7 @@
       "detections": [
         "PROBE_C_C01_LOCK_IGNORED_OR_FIXED_BUDGET"
       ],
-      "durationMs": 318.6
+      "durationMs": 950.19
     },
     {
       "mutantNumber": 5,
@@ -61,7 +61,7 @@
       "detections": [
         "PROBE_D_C03_UNDO_DID_NOT_RESTORE_HISTORY"
       ],
-      "durationMs": 852.08
+      "durationMs": 1980.26
     },
     {
       "mutantNumber": 6,
@@ -70,7 +70,7 @@
       "detections": [
         "PROBE_B_STATE_REINITIALIZED_ON_PATCH_OR_EOF_REBUILD"
       ],
-      "durationMs": 1702.16
+      "durationMs": 2031.09
     },
     {
       "mutantNumber": 7,
@@ -80,7 +80,7 @@
         "PROBE_E_CROSS_MESSAGE_STATE_COLLISION",
         "PROBE_H_VM_HANDLE_DISPOSAL_LEAK"
       ],
-      "durationMs": 1243.33
+      "durationMs": 1376.27
     },
     {
       "mutantNumber": 8,
@@ -89,7 +89,7 @@
       "detections": [
         "PROBE_E_DERIVED_ALLOWED_STATE_WRITE"
       ],
-      "durationMs": 1790.54
+      "durationMs": 1976.58
     },
     {
       "mutantNumber": 9,
@@ -98,7 +98,7 @@
       "detections": [
         "PROBE_E_PARTIAL_TRANSACTION_ROLLBACK"
       ],
-      "durationMs": 1657.18
+      "durationMs": 1953.64
     },
     {
       "mutantNumber": 10,
@@ -107,7 +107,7 @@
       "detections": [
         "PROBE_F_ZOMBIE_UI_AFTER_TIMEOUT"
       ],
-      "durationMs": 1587.83
+      "durationMs": 1958.4
     },
     {
       "mutantNumber": 11,
@@ -116,7 +116,7 @@
       "detections": [
         "PROBE_G_STALE_RESOURCE_ACCEPTED"
       ],
-      "durationMs": 1724.49
+      "durationMs": 1960.85
     },
     {
       "mutantNumber": 12,
@@ -125,7 +125,7 @@
       "detections": [
         "PROBE_G_REVOKED_EVENT_EXECUTED"
       ],
-      "durationMs": 1684.45
+      "durationMs": 1811.73
     },
     {
       "mutantNumber": 13,
@@ -135,7 +135,7 @@
         "PROBE_F_CPU_INTERRUPT_DISABLED",
         "PROBE_F_ZOMBIE_UI_AFTER_TIMEOUT"
       ],
-      "durationMs": 2313.78
+      "durationMs": 2396.24
     },
     {
       "mutantNumber": 14,
@@ -144,7 +144,7 @@
       "detections": [
         "PROBE_G_DYNAMIC_PROP_VALIDATION_BYPASSED"
       ],
-      "durationMs": 1711.57
+      "durationMs": 1982.82
     },
     {
       "mutantNumber": 15,
@@ -153,7 +153,7 @@
       "detections": [
         "PROBE_A_HOST_SUBSTITUTION_OR_UNVERIFIED_SANDBOX"
       ],
-      "durationMs": 1686.72
+      "durationMs": 1967.91
     },
     {
       "mutantNumber": 16,
@@ -162,7 +162,7 @@
       "detections": [
         "PROBE_H_VM_HANDLE_DISPOSAL_LEAK"
       ],
-      "durationMs": 1746.97
+      "durationMs": 1927.24
     },
     {
       "mutantNumber": 17,
@@ -174,7 +174,7 @@
         "PROBE_D_C03_PLUS_MISSING",
         "PROBE_E_STATIC_BUTTON_MISSING_BOUND_EVENT"
       ],
-      "durationMs": 1620.54
+      "durationMs": 1885.49
     },
     {
       "mutantNumber": 18,
@@ -183,7 +183,7 @@
       "detections": [
         "PROBE_H_ABI_COMPATIBILITY_CHECK_BYPASSED"
       ],
-      "durationMs": 1641.77
+      "durationMs": 1872.64
     },
     {
       "mutantNumber": 19,
@@ -192,7 +192,7 @@
       "detections": [
         "PROBE_H_EXECUTED_BEFORE_DEPENDENCIES_READY"
       ],
-      "durationMs": 1605.62
+      "durationMs": 1866.39
     },
     {
       "mutantNumber": 20,
@@ -201,7 +201,7 @@
       "detections": [
         "PROBE_B_STATE_REINITIALIZED_ON_PATCH_OR_EOF_REBUILD"
       ],
-      "durationMs": 1708.26
+      "durationMs": 2011.5
     }
   ]
 }

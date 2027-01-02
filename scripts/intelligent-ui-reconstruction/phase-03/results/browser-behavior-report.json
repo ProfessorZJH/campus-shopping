@@ -1,7 +1,7 @@
 {
   "suite": "phase-03-playwright-chromium-browser-acceptance",
-  "generatedAt": "2027-01-02T09:06:05.503Z",
-  "completedAt": "2027-01-02T09:06:09.491Z",
+  "generatedAt": "2027-01-02T09:57:58.551Z",
+  "completedAt": "2027-01-02T09:58:02.642Z",
   "browserVersion": "Chromium 148.0.7778.96",
   "engineIdentity": {
     "engineFamily": "quickjs-ng",
@@ -22,7 +22,7 @@
   },
   "wasmNetworkResponses": [
     {
-      "url": "http://127.0.0.1:62800/dist/browser/emscripten-module.wasm",
+      "url": "http://127.0.0.1:56479/dist/browser/emscripten-module.wasm",
       "status": 200,
       "contentType": "application/wasm"
     }

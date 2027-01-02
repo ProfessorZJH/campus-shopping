@@ -179,6 +179,14 @@ export class RuntimeSessionEngine {
   private vmRebuildCount = 0;
   private transactionCommitCount = 0;
   private transactionRollbackCount = 0;
+  private isRestoringFromCheckpoint = false;
+  private lastCommittedEventForMutant:
+    | {
+        readonly eventId: string;
+        readonly deliveryMode: EventDeliveryMode;
+        readonly payload: JsonValue | undefined;
+      }
+    | undefined;
 
   constructor(params: {
     readonly engine: QuickJsWasmEngine;
@@ -1187,7 +1195,10 @@ export class RuntimeSessionEngine {
   }
 
   private areFragmentDependenciesReady(frag: ProgramFragment): boolean {
-    if (this.engine.mutationFlags.executeBeforeDependenciesReady) {
+    if (
+      this.engine.mutationFlags.executeBeforeDependenciesReady ||
+      this.engine.mutationFlags.r2PrematureReadyBeforeDependenciesOnRestore
+    ) {
       return true;
     }
     for (const reqScope of frag.requiredScopeIds) {
@@ -1303,6 +1314,12 @@ export class RuntimeSessionEngine {
     }
 
     // Bind any static `event_handler` descriptors whose `readyWhenFragmentIds` are now ALL ready
+    if (
+      this.isRestoringFromCheckpoint &&
+      this.engine.mutationFlags.r2SkipEventRebindOnRestore
+    ) {
+      return newlyReadyUnits;
+    }
     for (const [evId, evDesc] of this.eventDescsById.entries()) {
       if (this.boundStaticEventIds.has(evId) || this.revokedEventIds.has(evId)) {
         continue;
@@ -1312,10 +1329,12 @@ export class RuntimeSessionEngine {
         // Dynamic `.map()` event descriptors point to a `render_expression` fragment; bound during `createElement`
         continue;
       }
-      const ready = this.engine.mutationFlags.executeBeforeDependenciesReady
-        ? this.compiledInVmFragmentIds.has(evDesc.fragmentId)
-        : evDesc.readyWhenFragmentIds.every((reqId) => this.readyFragmentIds.has(reqId)) &&
-          this.readyFragmentIds.has(evDesc.fragmentId);
+      const ready =
+        this.engine.mutationFlags.executeBeforeDependenciesReady ||
+        this.engine.mutationFlags.r2PrematureReadyBeforeDependenciesOnRestore
+          ? this.compiledInVmFragmentIds.has(evDesc.fragmentId)
+          : evDesc.readyWhenFragmentIds.every((reqId) => this.readyFragmentIds.has(reqId)) &&
+            this.readyFragmentIds.has(evDesc.fragmentId);
       if (!ready) {
         continue;
       }
@@ -1746,6 +1765,13 @@ export class RuntimeSessionEngine {
     this.runtimeRevision += 1;
     this.transactionCommitCount += 1;
     this.lastHealthyEvaluatedNodes = evalAttempt.nodes;
+    if (this.engine.mutationFlags.r2ReplayLastCommittedEventOnRestore) {
+      this.lastCommittedEventForMutant = {
+        eventId: task.eventId,
+        deliveryMode: task.deliveryMode,
+        payload: task.payload,
+      };
+    }
 
     const tCkpt0 = performance.now();
     this.saveHealthyCheckpoint();
@@ -1876,10 +1902,37 @@ export class RuntimeSessionEngine {
     });
 
     // Notice: draftIntents is strictly EMPTY `[]` on rolled-back transactions (zero uncommitted draft emission!)
+    const leakedDraftsForMutant = this.engine.mutationFlags.r2LeakDraftIntentsOnRollback
+      ? [
+          ...extractCommittedCommerceDraftIntents(
+            this.lastHealthyEvaluatedNodes,
+            this.messageId,
+            this.runtimeRevision + 1,
+          ),
+          ...(extractCommittedCommerceDraftIntents(
+            this.lastHealthyEvaluatedNodes,
+            this.messageId,
+            this.runtimeRevision + 1,
+          ).length === 0
+            ? [
+                Object.freeze({
+                  intentId: `leaked_mutant_intent_${this.runtimeRevision + 1}`,
+                  nodeId: params.ownerNodeId ?? 'leaked_node',
+                  messageId: this.messageId,
+                  runtimeRevision: this.runtimeRevision + 1,
+                  authoritativeWriteAllowed: false as const,
+                  requiresUserConfirmation: true as const,
+                  proposalResourceId: null,
+                  items: Object.freeze([{ skuId: 'sku_leaked_on_rollback', quantity: 1 }]),
+                }),
+              ]
+            : []),
+        ]
+      : [];
     const preservedOutput = this.buildSafeEvaluationOutput({
       evaluatedNodes: this.lastHealthyEvaluatedNodes,
       changedNodeIds: [],
-      draftIntents: [],
+      draftIntents: leakedDraftsForMutant,
       prefetchRequests: [],
       diagnostics: [diag],
       evaluationWallMs: params.executionElapsedMs,
@@ -3152,6 +3205,10 @@ export class RuntimeSessionEngine {
       textBuffersByNodeId: Object.freeze(textObj),
       resourceSlots: Object.freeze(this.resourceManager.exportCheckpointRecords()),
       lastHealthyEvaluatedNodes: this.lastHealthyEvaluatedNodes,
+      ...(this.engine.mutationFlags.r2ReplayLastCommittedEventOnRestore &&
+      this.lastCommittedEventForMutant
+        ? { lastCommittedEventForMutant: this.lastCommittedEventForMutant }
+        : {}),
     });
     this.lastHealthyCheckpoint = ckpt;
     return ckpt;
@@ -3184,6 +3241,7 @@ export class RuntimeSessionEngine {
   restoreFromCheckpointNow(ckpt: HealthyRuntimeCheckpoint): {
     readonly output: SafeRuntimeEvaluationOutput;
     readonly checkpoint: HealthyRuntimeCheckpoint;
+    readonly restoreMetrics: import('../protocol/runtimeProtocol.js').CheckpointSessionRestoreMetrics;
   } {
     const t0 = performance.now();
     this.ensureAlive();
@@ -3297,7 +3355,9 @@ export class RuntimeSessionEngine {
     }
 
     this.sourceMappings.loadAll(ckpt.manifestSnapshot.sourceMappings);
+    const tResHost0 = performance.now();
     this.resourceManager.restoreFromCheckpoint(ckpt.resourceSlots);
+    const hostResMs = performance.now() - tResHost0;
 
     this.isolatedNodeDiagnostics.clear();
     for (const [nid, diag] of Object.entries(ckpt.isolatedNodeDiagnostics)) {
@@ -3312,9 +3372,30 @@ export class RuntimeSessionEngine {
     for (const frag of ckpt.manifestSnapshot.fragments) {
       this.fragmentsById.set(frag.fragmentId, frag);
     }
-    this.restoreIntoCleanVm(ckpt);
+    const innerMetrics = this.restoreIntoCleanVm(ckpt, hostResMs);
 
-    return this.finalizeEvaluationPass({
+    // Anti-cheat mutant R2-MUT-11 (`r2ReplayLastCommittedEventOnRestore`): erroneously replays last committed event!
+    if (
+      this.engine.mutationFlags.r2ReplayLastCommittedEventOnRestore &&
+      ckpt.lastCommittedEventForMutant
+    ) {
+      this.lastCommittedEventForMutant = ckpt.lastCommittedEventForMutant;
+      this.executeUserEventNow({
+        kind: 'USER_EVENT',
+        dispatchSeq: 999999,
+        eventId: ckpt.lastCommittedEventForMutant.eventId,
+        deliveryMode: ckpt.lastCommittedEventForMutant.deliveryMode,
+        payload: ckpt.lastCommittedEventForMutant.payload,
+        coalescedCount: 1,
+        clientEnqueueTimestampMs: performance.now(),
+        sealed: true,
+        resolve: () => {},
+        supersededResolvers: [],
+      });
+    }
+
+    const tFinalEval0 = performance.now();
+    const finalized = this.finalizeEvaluationPass({
       t0,
       diagnostics: [],
       prefetchRequests: [],
@@ -3325,50 +3406,190 @@ export class RuntimeSessionEngine {
       derivedRecomputedCount: this.depGraph.totalDerivedCount,
       derivedSkippedCount: 0,
     });
+    const finalTreeMs = performance.now() - tFinalEval0;
+
+    return {
+      ...finalized,
+      restoreMetrics: Object.freeze({
+        programFragmentRecompileMs: Number(innerMetrics.programFragmentRecompileMs.toFixed(4)),
+        stateSlotRestoreMs: Number(innerMetrics.stateSlotRestoreMs.toFixed(4)),
+        closureEnvironmentRestoreMs: Number(innerMetrics.closureEnvironmentRestoreMs.toFixed(4)),
+        resourceBindingRestoreMs: Number(innerMetrics.resourceBindingRestoreMs.toFixed(4)),
+        eventRebindAndTreeEvalMs: Number(
+          (innerMetrics.eventRebindAndTreeEvalMs + finalTreeMs).toFixed(4),
+        ),
+        restoredCounts: innerMetrics.restoredCounts,
+      }),
+    };
   }
 
-  private restoreIntoCleanVm(ckpt: HealthyRuntimeCheckpoint): void {
-    this.syncCatalogToVm();
-    // 1. Pre-seed committed user state & initializer counts BEFORE executing scope_logic so `ensureStateSlot` skips `initThunk`!
-    this.vm.invokeCoordinator('SEED_CHECKPOINT_STATE', {
-      committedStateValues: ckpt.committedStateValues,
-      stateInitializerCallCounts: ckpt.stateInitializerCallCounts,
-      committedClosureState: ckpt.committedClosureState,
-      resourceSlots: ckpt.resourceSlots,
-    });
-
-    // 2. Re-compile active verified fragments into the fresh QuickJS VM
-    for (const [fid, frag] of this.fragmentsById.entries()) {
-      if (this.retiredFragmentIds.has(fid) || this.failedFragmentIds.has(fid)) {
-        continue;
-      }
-      const reg = this.vm.compileAndRegisterFragment({
-        fragmentId: frag.fragmentId,
-        kind: frag.kind,
-        scopeId: frag.scopeId,
-        code: frag.code,
+  private restoreIntoCleanVm(
+    ckpt: HealthyRuntimeCheckpoint,
+    hostResourceRestoreMs = 0,
+  ): import('../protocol/runtimeProtocol.js').CheckpointSessionRestoreMetrics {
+    this.isRestoringFromCheckpoint = true;
+    try {
+      const tState0 = performance.now();
+      this.syncCatalogToVm();
+      // 1a. Pre-seed committed user state & initializer counts BEFORE executing scope_logic so `ensureStateSlot` skips `initThunk`!
+      const seedStateRes = this.vm.invokeCoordinator('SEED_CHECKPOINT_STATE', {
+        committedStateValues: ckpt.committedStateValues,
+        stateInitializerCallCounts: ckpt.stateInitializerCallCounts,
       });
-      if (reg.ok) {
+      if (!seedStateRes.ok) {
+        throw this.createProtocolRejectionError(
+          seedStateRes.failure.errorCode,
+          seedStateRes.failure.category,
+          seedStateRes.failure.message,
+        );
+      }
+      const stateSlotRestoreMs = performance.now() - tState0;
+
+      // 1b. Pre-seed resource slots
+      const tRes0 = performance.now();
+      if (ckpt.resourceSlots.length > 0) {
+        const seedRes = this.vm.invokeCoordinator('SEED_CHECKPOINT_STATE', {
+          resourceSlots: ckpt.resourceSlots,
+        });
+        if (!seedRes.ok) {
+          throw this.createProtocolRejectionError(
+            seedRes.failure.errorCode,
+            seedRes.failure.category,
+            seedRes.failure.message,
+          );
+        }
+      }
+      const resourceBindingRestoreMs = hostResourceRestoreMs + (performance.now() - tRes0);
+
+      // 1c. Pre-seed committed closure object heap, lexical cells & scope roots
+      const tClosureSeed0 = performance.now();
+      if (ckpt.committedClosureState) {
+        const seedClosureRes = this.vm.invokeCoordinator('SEED_CHECKPOINT_STATE', {
+          committedClosureState: ckpt.committedClosureState,
+        });
+        if (!seedClosureRes.ok) {
+          throw this.createProtocolRejectionError(
+            seedClosureRes.failure.errorCode,
+            seedClosureRes.failure.category,
+            seedClosureRes.failure.message,
+          );
+        }
+      }
+      const closureSeedMs = performance.now() - tClosureSeed0;
+
+      // 2. Re-compile active verified fragments into the fresh QuickJS VM
+      const tCompile0 = performance.now();
+      for (const [fid, frag] of this.fragmentsById.entries()) {
+        if (this.retiredFragmentIds.has(fid) || this.failedFragmentIds.has(fid)) {
+          continue;
+        }
+        const reg = this.vm.compileAndRegisterFragment({
+          fragmentId: frag.fragmentId,
+          kind: frag.kind,
+          scopeId: frag.scopeId,
+          code: frag.code,
+        });
+        if (!reg.ok) {
+          throw this.createProtocolRejectionError(
+            reg.failure.errorCode,
+            reg.failure.category,
+            `Failed to recompile fragment "${fid}" during checkpoint restore: ${reg.failure.message}`,
+          );
+        }
         this.compiledInVmFragmentIds.add(fid);
         this.waitingFragments.set(fid, frag);
       }
-    }
+      const programFragmentRecompileMs = performance.now() - tCompile0;
 
-    // 3. Promote ready fragments & re-bind event dispatchers (zero historical event replay!)
-    const ignoredDiags: RuntimeDiagnostic[] = [];
-    this.promoteReadyFragments(ignoredDiags);
-    if (!this.engine.mutationFlags.allowRevokedEventExecution && this.revokedEventIds.size > 0) {
-      this.vm.invokeCoordinator('REVOKE_EVENTS', {
-        eventIds: Array.from(this.revokedEventIds),
-      });
-    }
+      // 3. Promote ready fragments (`scope_logic` registers closure builders & binds restored closures; zero event replay!)
+      const tPromote0 = performance.now();
+      const restoreDiags: RuntimeDiagnostic[] = [];
+      this.promoteReadyFragments(restoreDiags);
+      if (!this.engine.mutationFlags.allowRevokedEventExecution && this.revokedEventIds.size > 0) {
+        this.vm.invokeCoordinator('REVOKE_EVENTS', {
+          eventIds: Array.from(this.revokedEventIds),
+        });
+      }
+      const promoteMs = performance.now() - tPromote0;
 
-    // 4. Re-evaluate dynamic render expressions so dynamic list event handlers are immediately live!
-    this.evaluateCandidateTree({
-      dirtyReactiveIds: null,
-      forceReevaluateAllExpressions: true,
-      transactionalStrictAbortOnInvalid: false,
-    });
+      // 4. Re-evaluate dynamic render expressions so dynamic list event handlers are immediately live!
+      const tTree0 = performance.now();
+      if (!this.engine.mutationFlags.r2SkipEventRebindOnRestore) {
+        this.evaluateCandidateTree({
+          dirtyReactiveIds: null,
+          forceReevaluateAllExpressions: true,
+          transactionalStrictAbortOnInvalid: false,
+        });
+      }
+      const treeEvalMs = performance.now() - tTree0;
+
+      // 5. Mandatory Section 6 Post-Restore Behavioral Verification BEFORE reporting recovery success!
+      const tVerify0 = performance.now();
+      const verifyRes = this.vm.invokeCoordinator<{
+        readonly ok: true;
+        readonly stateSlotCount: number;
+        readonly closureCellCount: number;
+        readonly closureObjectCount: number;
+        readonly callableFunctionBindingCount: number;
+        readonly eventBindingCount: number;
+      }>('VERIFY_RESTORED_BEHAVIOR');
+      if (!verifyRes.ok) {
+        throw this.createProtocolRejectionError(
+          verifyRes.failure.errorCode,
+          verifyRes.failure.category,
+          `Post-restore behavioral verification failed: ${verifyRes.failure.message}`,
+        );
+      }
+
+      if (!this.engine.mutationFlags.r2SkipEventRebindOnRestore) {
+        for (const [evId, evDesc] of this.eventDescsById.entries()) {
+          if (this.revokedEventIds.has(evId)) continue;
+          const evFrag = this.fragmentsById.get(evDesc.fragmentId);
+          if (!evFrag || evFrag.kind !== 'event_handler') continue;
+          const shouldBeBound =
+            evDesc.readyWhenFragmentIds.every((reqId) => this.readyFragmentIds.has(reqId)) &&
+            this.readyFragmentIds.has(evDesc.fragmentId);
+          if (shouldBeBound && !this.boundStaticEventIds.has(evId)) {
+            throw this.createProtocolRejectionError(
+              'IUI-RT-TX-007',
+              'EVENT_TRANSACTION_FAILURE',
+              `Post-restore verification failed: static event "${evId}" was not rebound`,
+            );
+          }
+        }
+      }
+
+      if (!this.engine.mutationFlags.r2PrematureReadyBeforeDependenciesOnRestore) {
+        for (const readyFid of this.readyFragmentIds) {
+          const frag = this.fragmentsById.get(readyFid);
+          if (frag && !this.areFragmentDependenciesReady(frag)) {
+            throw this.createProtocolRejectionError(
+              'IUI-RT-DEP-003',
+              'DEPENDENCY_NOT_READY',
+              `Post-restore verification failed: fragment "${readyFid}" marked ready with unmet dependencies`,
+            );
+          }
+        }
+      }
+      const verifyMs = performance.now() - tVerify0;
+
+      return {
+        programFragmentRecompileMs,
+        stateSlotRestoreMs,
+        closureEnvironmentRestoreMs: closureSeedMs + promoteMs + verifyMs,
+        resourceBindingRestoreMs,
+        eventRebindAndTreeEvalMs: treeEvalMs,
+        restoredCounts: Object.freeze({
+          stateSlotCount: verifyRes.data.stateSlotCount,
+          closureCellCount: verifyRes.data.closureCellCount,
+          closureObjectCount: verifyRes.data.closureObjectCount,
+          callableFunctionBindingCount: verifyRes.data.callableFunctionBindingCount,
+          eventBindingCount: verifyRes.data.eventBindingCount,
+        }),
+      };
+    } finally {
+      this.isRestoringFromCheckpoint = false;
+    }
   }
 
   getObservability(): {

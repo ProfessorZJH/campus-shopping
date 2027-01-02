@@ -72,3 +72,25 @@ test('Anti-Cheat R1 15-Mutant Behavioral & Rollback Validator Scorer Gate (R1 Se
   assert.equal(report.survivedMutants, 0);
   assert.equal(report.mutationScorePercent, 100);
 });
+
+test('Anti-Cheat R2 15-Mutant Captured-Param & Behavioral Recovery Scorer Gate (R2 Section 8 #01-#15)', async () => {
+  const r2MutMod = (await import(
+    pathToFileURL(path.join(PHASE03_SRC, 'run_r2_mutation_suite.mjs')).href
+  )) as {
+    runR2MutationAntiCheatSuite: (opts?: { writeReport?: boolean }) => Promise<{
+      productionRuntimeBaselinePassed: boolean;
+      productionVerifierBaselinePassed: boolean;
+      totalMutants: number;
+      killedMutants: number;
+      survivedMutants: number;
+      mutationScorePercent: number;
+    }>;
+  };
+  const report = await r2MutMod.runR2MutationAntiCheatSuite({ writeReport: true });
+  assert.equal(report.productionRuntimeBaselinePassed, true);
+  assert.equal(report.productionVerifierBaselinePassed, true);
+  assert.equal(report.totalMutants, 15);
+  assert.equal(report.killedMutants, 15);
+  assert.equal(report.survivedMutants, 0);
+  assert.equal(report.mutationScorePercent, 100);
+});

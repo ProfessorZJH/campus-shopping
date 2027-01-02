@@ -387,13 +387,106 @@ export async function runBrowserPerformanceBenchmark() {
       }
 
       // 14. External Host Watchdog Forced Worker Termination & Disaster Recovery (2 warmup + 15 measured)
+      // Includes a live factory-closure session (`const fn = make(0)`) verifying post-recovery closure
+      // callability, captured state continuity across all 17 watchdog restarts, and 8-stage Section 9 breakdown.
+      const recoveryClosureCompiled = await compileOnServer(
+        [
+          ':::js',
+          'const count = state(0);',
+          'function make(n) {',
+          '  return (incr) => {',
+          '    n += incr;',
+          '    return n;',
+          '  };',
+          '}',
+          'const fn = make(0);',
+          'function increase() {',
+          '  count.value = fn(1);',
+          '}',
+          ':::',
+          '<Card key="rec"><Text>{count.value}</Text><Button key="inc" onClick={() => increase()}>inc</Button></Card>',
+        ].join('\n'),
+        'bench_recovery_closure',
+        128,
+      );
+      await host.createSession({
+        sessionId: 'bench_recovery_closure',
+        messageId: 'msg_bench_recovery_closure',
+        conversationId: 'conv_bench_recovery_closure',
+        tenantId: null,
+      });
+      let recClosureOut = null;
+      for (const env of recoveryClosureCompiled.envelopes) {
+        recClosureOut = await host.applyPatchEnvelope('bench_recovery_closure', env);
+      }
+      const evRecoveryInc = collectNodes(recClosureOut.evaluatedNodes).find(
+        (n) => n.localKey === 'inc',
+      ).events.onClick.eventId;
+
+      const roundStageMs = (val) =>
+        typeof val === 'number' && Number.isFinite(val) && val >= 0
+          ? Number(val.toFixed(4))
+          : null;
+
       const workerDisasterRecoverySamples = [];
+      const firstPostRecoveryInteractionSamples = [];
+      const workerRecoveryStageSamples = {
+        worker_spawn_and_rpc_connect_ms: [],
+        recovery_wasm_load_ms: [],
+        recovery_program_fragment_recompile_ms: [],
+        recovery_state_slot_restore_ms: [],
+        recovery_closure_environment_restore_ms: [],
+        recovery_resource_binding_restore_ms: [],
+        recovery_event_rebind_and_tree_eval_ms: [],
+        recovery_first_healthy_interaction_ms: [],
+      };
       for (let i = 0; i < 17; i += 1) {
         const rec = await host.simulateWedgedWorkerAndRecover(1500);
+        const tPost0 = performance.now();
+        const postRecClick = await host.dispatchEvent({
+          sessionId: 'bench_recovery_closure',
+          eventId: evRecoveryInc,
+          deliveryMode: 'discrete_barrier',
+        });
+        const firstPostInteractionMs = Number((performance.now() - tPost0).toFixed(4));
+        const expectedPostCount = i + 1;
+        const actualPostCount =
+          postRecClick.output?.committedStateSnapshot?.['state::block:ui-1::count'] ?? null;
+        if (postRecClick.status !== 'COMMITTED' || actualPostCount !== expectedPostCount) {
+          throw new Error(
+            `Post-recovery factory closure interaction failed at cycle ${i}: status=${postRecClick.status}, count=${String(actualPostCount)}, expected=${expectedPostCount}`,
+          );
+        }
         if (i >= 2) {
           workerDisasterRecoverySamples.push(Number(rec.workerDisasterRecoveryMs.toFixed(4)));
+          firstPostRecoveryInteractionSamples.push(firstPostInteractionMs);
+          workerRecoveryStageSamples.worker_spawn_and_rpc_connect_ms.push(
+            roundStageMs(rec.stageBreakdownMs?.workerSpawnAndRpcConnectMs),
+          );
+          workerRecoveryStageSamples.recovery_wasm_load_ms.push(
+            roundStageMs(rec.stageBreakdownMs?.wasmLoadMs),
+          );
+          workerRecoveryStageSamples.recovery_program_fragment_recompile_ms.push(
+            roundStageMs(rec.stageBreakdownMs?.programFragmentRecompileMs),
+          );
+          workerRecoveryStageSamples.recovery_state_slot_restore_ms.push(
+            roundStageMs(rec.stageBreakdownMs?.stateSlotRestoreMs),
+          );
+          workerRecoveryStageSamples.recovery_closure_environment_restore_ms.push(
+            roundStageMs(rec.stageBreakdownMs?.closureEnvironmentRestoreMs),
+          );
+          workerRecoveryStageSamples.recovery_resource_binding_restore_ms.push(
+            roundStageMs(rec.stageBreakdownMs?.resourceBindingRestoreMs),
+          );
+          workerRecoveryStageSamples.recovery_event_rebind_and_tree_eval_ms.push(
+            roundStageMs(rec.stageBreakdownMs?.eventRebindAndTreeEvalMs),
+          );
+          workerRecoveryStageSamples.recovery_first_healthy_interaction_ms.push(
+            firstPostInteractionMs,
+          );
         }
       }
+      await host.disposeSession('bench_recovery_closure');
       await host.disposeSession('bench_fault');
 
       // 15. 100-Cycle Session Create / Load / Interact / Fault / Dispose Memory & Handle Lifecycle Trend
@@ -511,7 +604,14 @@ export async function runBrowserPerformanceBenchmark() {
             warmupCount: 2,
             samples: workerDisasterRecoverySamples,
           },
+          first_post_recovery_interaction_ms: {
+            startTrigger: 'First host.dispatchEvent(discrete_barrier) immediately after simulateWedgedWorkerAndRecover() resolves',
+            endTrigger: 'COMMITTED EventDispatchReceipt received confirming restored factory closure (const fn = make(0)) executed and advanced state',
+            warmupCount: 2,
+            samples: firstPostRecoveryInteractionSamples,
+          },
         },
+        workerRecoveryStageSamples,
         rollbackAttempts: {
           normal_exception: exceptionRollbackAttempts,
           cpu_timeout: cpuTimeoutRollbackAttempts,
@@ -558,7 +658,10 @@ export async function runBrowserPerformanceBenchmark() {
     };
 
     for (const [metricName, meta] of Object.entries(benchResult.rawSeries)) {
-      if (metricName === 'worker_forced_watchdog_disaster_recovery_ms') {
+      if (
+        metricName === 'worker_forced_watchdog_disaster_recovery_ms' ||
+        metricName === 'first_post_recovery_interaction_ms'
+      ) {
         continue;
       }
       const stats = computeQuantiles(meta.samples);
@@ -644,6 +747,72 @@ export async function runBrowserPerformanceBenchmark() {
       rawSamplesMs: watchdogMeta.samples,
     };
 
+    const postRecoveryClickMeta = benchResult.rawSeries.first_post_recovery_interaction_ms;
+    metricsSummary.first_post_recovery_interaction_ms = {
+      startTrigger: postRecoveryClickMeta.startTrigger,
+      endTrigger: postRecoveryClickMeta.endTrigger,
+      sampleCount: postRecoveryClickMeta.samples.length,
+      warmupCount: postRecoveryClickMeta.warmupCount,
+      failureCount: 0,
+      ...computeQuantiles(postRecoveryClickMeta.samples),
+      rawSamplesMs: postRecoveryClickMeta.samples,
+    };
+
+    const RECOVERY_STAGE_METADATA = {
+      worker_spawn_and_rpc_connect_ms: {
+        startTrigger: 'Old unresponsive Worker terminated by external watchdog',
+        endTrigger: 'Fresh Dedicated Web Worker spawned & INIT_WORKER RPC channel connected',
+      },
+      recovery_wasm_load_ms: {
+        startTrigger: 'Respawned Worker starts QuickJS-NG WASM instantiation',
+        endTrigger: 'QuickJS-NG 0.12.1 WASM instantiated, Worker globals locked & WORKER_READY sent',
+      },
+      recovery_program_fragment_recompile_ms: {
+        startTrigger: 'RESTORE_CHECKPOINT begins recompiling committed ProgramFragments in clean QuickJS VM',
+        endTrigger: 'All active fragments instrumented & compiled into clean QuickJSContext',
+      },
+      recovery_state_slot_restore_ms: {
+        startTrigger: 'Clean QuickJS VM begins restoring committed reactive state & derived slots',
+        endTrigger: 'All state() & derived() slots restored without re-running initializers',
+      },
+      recovery_closure_environment_restore_ms: {
+        startTrigger: 'Clean QuickJS VM begins reconstructing closure heap objects, lexical cells & factory closure instances',
+        endTrigger: 'All captured plain objects, parameters, cells & shared references restored to last committed checkpoint',
+      },
+      recovery_resource_binding_restore_ms: {
+        startTrigger: 'Session begins restoring catalog snapshot & resource() slot bindings',
+        endTrigger: 'All resource slot versions, statuses & read-only payloads rebound',
+      },
+      recovery_event_rebind_and_tree_eval_ms: {
+        startTrigger: 'Session begins rebinding ready static/dynamic event handlers & projecting UI tree',
+        endTrigger: 'All ready events rebound & SafeRuntimeEvaluationOutput produced',
+      },
+      recovery_first_healthy_interaction_ms: {
+        startTrigger: 'First host.dispatchEvent(discrete_barrier) immediately after simulateWedgedWorkerAndRecover',
+        endTrigger: 'COMMITTED receipt returned verifying restored factory closure (const fn = make(0)) callability',
+      },
+    };
+
+    const workerRecoveryStageBreakdown = {};
+    for (const [stageName, stageMeta] of Object.entries(RECOVERY_STAGE_METADATA)) {
+      const rawSamplesMs = benchResult.workerRecoveryStageSamples[stageName] ?? [];
+      const validSamples = rawSamplesMs.filter(
+        (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0,
+      );
+      const missingMetricCount = rawSamplesMs.length - validSamples.length;
+      workerRecoveryStageBreakdown[stageName] = {
+        startTrigger: stageMeta.startTrigger,
+        endTrigger: stageMeta.endTrigger,
+        sampleCount: rawSamplesMs.length,
+        validSampleCount: validSamples.length,
+        warmupCount: 2,
+        failureCount: missingMetricCount,
+        missingMetricCount,
+        ...computeQuantiles(validSamples),
+        rawSamplesMs,
+      };
+    }
+
     for (const metricName of [
       'normal_exception_execution_ms',
       'normal_exception_rollback_recovery_ms',
@@ -652,8 +821,13 @@ export async function runBrowserPerformanceBenchmark() {
       'cpu_timeout_rollback_recovery_ms',
       'cpu_timeout_user_perceived_total_ms',
       'worker_forced_watchdog_disaster_recovery_ms',
+      'first_post_recovery_interaction_ms',
     ]) {
       appendCsvRows(metricName, metricsSummary[metricName].rawSamplesMs);
+    }
+
+    for (const [stageName, stageSummary] of Object.entries(workerRecoveryStageBreakdown)) {
+      appendCsvRows(stageName, stageSummary.rawSamplesMs);
     }
 
     const hundredCycleZeroHandleLeak = benchResult.lifecycleTrend100Cycles.every(
@@ -694,6 +868,7 @@ export async function runBrowserPerformanceBenchmark() {
       mainThreadLongTaskCount: benchResult.mainThreadLongTasks.length,
       mainThreadLongTasks: benchResult.mainThreadLongTasks,
       lifecycleTrend100Cycles: benchResult.lifecycleTrend100Cycles,
+      workerRecoveryStageBreakdown,
       metrics: metricsSummary,
     };
 
@@ -743,6 +918,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
       `Click P50=${report.metrics.single_discrete_click_worker_roundtrip_ms.p50}ms, ` +
       `ThrowRollback P50=${report.metrics.normal_exception_rollback_recovery_ms.p50}ms (Max=${report.metrics.normal_exception_rollback_recovery_ms.max}ms < 15ms, failures=${report.metrics.normal_exception_rollback_recovery_ms.failureCount}, exactZero=${report.metrics.normal_exception_rollback_recovery_ms.exactZeroMsValidSampleCount}), ` +
       `CpuRollback P50=${report.metrics.cpu_timeout_rollback_recovery_ms.p50}ms (Max=${report.metrics.cpu_timeout_rollback_recovery_ms.max}ms < 15ms, failures=${report.metrics.cpu_timeout_rollback_recovery_ms.failureCount}, exactZero=${report.metrics.cpu_timeout_rollback_recovery_ms.exactZeroMsValidSampleCount}), ` +
-      `WatchdogRecovery P50=${report.metrics.worker_forced_watchdog_disaster_recovery_ms.p50}ms`,
+      `WatchdogRecovery P50=${report.metrics.worker_forced_watchdog_disaster_recovery_ms.p50}ms, ` +
+      `FirstPostRecoveryClick P50=${report.metrics.first_post_recovery_interaction_ms.p50}ms`,
   );
 }

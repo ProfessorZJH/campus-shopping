@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2027-01-02T09:07:25.138462+00:00",
+  "generatedAt": "2027-01-02T10:01:21.192665+00:00",
   "phase": "Phase 03 — Isolated JavaScript Runtime (QuickJS-NG WASM)",
   "capabilityIds": [
     "IUI-ARCH-005 (IMPLEMENTED)",
@@ -8,8 +8,8 @@
   ],
   "verificationTier": "coded / build / unit / integration / e2e (Playwright Chromium + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM)",
   "allPassed": true,
-  "totalSteps": 10,
-  "passedSteps": 10,
+  "totalSteps": 12,
+  "passedSteps": 12,
   "failedSteps": 0,
   "failedStepNames": [],
   "steps": [
@@ -19,7 +19,7 @@
       "cwd": "packages/intelligent-ui-compiler",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 1.914,
+      "durationSeconds": 1.957,
       "stdoutTail": "\n> @campus-shopping/intelligent-ui-compiler@1.0.0 typecheck\n> tsc -p tsconfig.json --noEmit\n\n",
       "stderrTail": ""
     },
@@ -29,8 +29,8 @@
       "cwd": "packages/intelligent-ui-compiler",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 19.042,
-      "stdoutTail": "100 interleaved sessions sharing symbol names and localKeys\n      ---\n      duration_ms: 186.2906\n      type: 'test'\n      ...\n    # Subtest: enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n    ok 3 - enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n      ---\n      duration_ms: 112.457\n      type: 'test'\n      ...\n    1..3\nok 8 - CompilerSession Lifecycle, 100-Session Isolation & Resource Limits\n  ---\n  duration_ms: 316.0806\n  type: 'suite'\n  ...\n# Subtest: Incremental UTF-8 Decoder & Persistent Lexical State Machine\n    # Subtest: decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n    ok 1 - decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n      ---\n      duration_ms: 40.8553\n      type: 'test'\n      ...\n    # Subtest: rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n    ok 2 - rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n      ---\n      duration_ms: 1.445\n      type: 'test'\n      ...\n    # Subtest: prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n    ok 3 - prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n      ---\n      duration_ms: 7.8037\n      type: 'test'\n      ...\n    # Subtest: handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n    ok 4 - handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n      ---\n      duration_ms: 23.9022\n      type: 'test'\n      ...\n    1..4\nok 9 - Incremental UTF-8 Decoder & Persistent Lexical State Machine\n  ---\n  duration_ms: 75.056\n  type: 'suite'\n  ...\n1..9\n# tests 27\n# suites 8\n# pass 27\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 16378.2699\n",
+      "durationSeconds": 19.275,
+      "stdoutTail": "0 interleaved sessions sharing symbol names and localKeys\n      ---\n      duration_ms: 202.2233\n      type: 'test'\n      ...\n    # Subtest: enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n    ok 3 - enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n      ---\n      duration_ms: 89.5699\n      type: 'test'\n      ...\n    1..3\nok 8 - CompilerSession Lifecycle, 100-Session Isolation & Resource Limits\n  ---\n  duration_ms: 308.3761\n  type: 'suite'\n  ...\n# Subtest: Incremental UTF-8 Decoder & Persistent Lexical State Machine\n    # Subtest: decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n    ok 1 - decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n      ---\n      duration_ms: 47.6223\n      type: 'test'\n      ...\n    # Subtest: rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n    ok 2 - rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n      ---\n      duration_ms: 1.3311\n      type: 'test'\n      ...\n    # Subtest: prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n    ok 3 - prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n      ---\n      duration_ms: 7.0205\n      type: 'test'\n      ...\n    # Subtest: handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n    ok 4 - handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n      ---\n      duration_ms: 35.1904\n      type: 'test'\n      ...\n    1..4\nok 9 - Incremental UTF-8 Decoder & Persistent Lexical State Machine\n  ---\n  duration_ms: 92.3423\n  type: 'suite'\n  ...\n1..9\n# tests 27\n# suites 8\n# pass 27\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 16588.9654\n",
       "stderrTail": ""
     },
     {
@@ -39,7 +39,7 @@
       "cwd": "packages/intelligent-ui-runtime",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 1.533,
+      "durationSeconds": 1.563,
       "stdoutTail": "\n> @campus-shopping/intelligent-ui-runtime@1.0.0 typecheck\n> tsc -p tsconfig.json --noEmit\n\n",
       "stderrTail": ""
     },
@@ -49,8 +49,8 @@
       "cwd": "packages/intelligent-ui-runtime",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 63.489,
-      "stdoutTail": "SM bundles & local QuickJS-NG WASM (528551 bytes) -> dist/browser/\nTAP version 13\n# Subtest: Handover Gate A: loads and executes all 8 Phase 02 handover samples in QuickJS-NG WASM & proves incremental patch == manifest parity\nok 1 - Handover Gate A: loads and executes all 8 Phase 02 handover samples in QuickJS-NG WASM & proves incremental patch == manifest parity\n  ---\n  duration_ms: 510.7164\n  type: 'test'\n  ...\n# Subtest: 20 Mandatory Generality, State-Protection, Barrier, Transaction & Resource Tests (Section 21 \\#1-\\#20)\nok 2 - 20 Mandatory Generality, State-Protection, Barrier, Transaction & Resource Tests (Section 21 \\#1-\\#20)\n  ---\n  duration_ms: 279.9768\n  type: 'test'\n  ...\n# Subtest: 1,000-Step Deterministic Seeded PRNG State Evolution Differential Test (seed=20270102)\nok 3 - 1,000-Step Deterministic Seeded PRNG State Evolution Differential Test (seed=20270102)\n  ---\n  duration_ms: 404.3958\n  type: 'test'\n  ...\n# Subtest: Quotas, 50-Cycle Handle Zero-Leak Baseline & Real OS Worker-Thread External Watchdog Disaster Recovery\nok 4 - Quotas, 50-Cycle Handle Zero-Leak Baseline & Real OS Worker-Thread External Watchdog Disaster Recovery\n  ---\n  duration_ms: 1037.6578\n  type: 'test'\n  ...\n# Subtest: Security Boundary & Fault-Injection Behavioral Gate (Sections 10, 12, 18, 22)\nok 5 - Security Boundary & Fault-Injection Behavioral Gate (Sections 10, 12, 18, 22)\n  ---\n  duration_ms: 976.5507\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat 20-Mutant Behavioral Scorer Gate (Section 23 \\#1-\\#20)\nok 6 - Anti-Cheat 20-Mutant Behavioral Scorer Gate (Section 23 \\#1-\\#20)\n  ---\n  duration_ms: 28061.2914\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat R1 15-Mutant Behavioral & Rollback Validator Scorer Gate (R1 Section 8 \\#01-\\#15)\nok 7 - Anti-Cheat R1 15-Mutant Behavioral & Rollback Validator Scorer Gate (R1 Section 8 \\#01-\\#15)\n  ---\n  duration_ms: 32046.1351\n  type: 'test'\n  ...\n1..7\n# tests 7\n# suites 0\n# pass 7\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 61195.7817\n",
+      "durationSeconds": 124.669,
+      "stdoutTail": " all 8 Phase 02 handover samples in QuickJS-NG WASM & proves incremental patch == manifest parity\n  ---\n  duration_ms: 612.8026\n  type: 'test'\n  ...\n# Subtest: 20 Mandatory Generality, State-Protection, Barrier, Transaction & Resource Tests (Section 21 \\#1-\\#20)\nok 2 - 20 Mandatory Generality, State-Protection, Barrier, Transaction & Resource Tests (Section 21 \\#1-\\#20)\n  ---\n  duration_ms: 301.5273\n  type: 'test'\n  ...\n# Subtest: 1,000-Step Deterministic Seeded PRNG State Evolution Differential Test (seed=20270102)\nok 3 - 1,000-Step Deterministic Seeded PRNG State Evolution Differential Test (seed=20270102)\n  ---\n  duration_ms: 579.5797\n  type: 'test'\n  ...\n# Subtest: Quotas, 50-Cycle Handle Zero-Leak Baseline & Real OS Worker-Thread External Watchdog Disaster Recovery\nok 4 - Quotas, 50-Cycle Handle Zero-Leak Baseline & Real OS Worker-Thread External Watchdog Disaster Recovery\n  ---\n  duration_ms: 1155.431\n  type: 'test'\n  ...\n# Subtest: Security Boundary & Fault-Injection Behavioral Gate (Sections 10, 12, 18, 22)\nok 5 - Security Boundary & Fault-Injection Behavioral Gate (Sections 10, 12, 18, 22)\n  ---\n  duration_ms: 1044.2964\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat 20-Mutant Behavioral Scorer Gate (Section 23 \\#1-\\#20)\nok 6 - Anti-Cheat 20-Mutant Behavioral Scorer Gate (Section 23 \\#1-\\#20)\n  ---\n  duration_ms: 33601.7498\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat R1 15-Mutant Behavioral & Rollback Validator Scorer Gate (R1 Section 8 \\#01-\\#15)\nok 7 - Anti-Cheat R1 15-Mutant Behavioral & Rollback Validator Scorer Gate (R1 Section 8 \\#01-\\#15)\n  ---\n  duration_ms: 34856.0905\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat R2 15-Mutant Captured-Param & Behavioral Recovery Scorer Gate (R2 Section 8 \\#01-\\#15)\nok 8 - Anti-Cheat R2 15-Mutant Captured-Param & Behavioral Recovery Scorer Gate (R2 Section 8 \\#01-\\#15)\n  ---\n  duration_ms: 52709.5924\n  type: 'test'\n  ...\n1..8\n# tests 8\n# suites 0\n# pass 8\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 122324.8059\n",
       "stderrTail": ""
     },
     {
@@ -59,7 +59,7 @@
       "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 4.619,
+      "durationSeconds": 4.749,
       "stdoutTail": "[phase-03 browser acceptance] ALL CORE CASES PASSED in Chromium 148.0.7778.96 (WASM=528551B, screenshots=10)\n",
       "stderrTail": ""
     },
@@ -69,7 +69,7 @@
       "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 16.655,
+      "durationSeconds": 18.337,
       "stdoutTail": "[phase-03 R1 closure & lifecycle] PASSED | PartA=2/2 | P101=20/20 | P102=20/20 | PartD=true | errors=(page:0, console:0)\n",
       "stderrTail": ""
     },
@@ -79,8 +79,28 @@
       "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 24.63,
+      "durationSeconds": 26.724,
       "stdoutTail": "[phase-03 r1 mutation anti-cheat] runtimeBaseline=true, validatorBaseline=true, killed=15/15 (100%)\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase03_r2_capture_and_behavioral_recovery_suite",
+      "command": "node src/run_r2_capture_and_recovery_suite.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 78.005,
+      "stdoutTail": "[phase-03 R2 capture & recovery] PASSED | PartA=6/6 | P103=30/30 | P104=15/15 | PartD=1000/1000 (faults:132, restarts:8) | errors=(page:0, console:0)\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase03_r2_anti_cheat_mutation_suite",
+      "command": "node src/run_r2_mutation_suite.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 42.342,
+      "stdoutTail": "[phase-03 r2 mutation anti-cheat] runtimeBaseline=true, verifierBaseline=true, killed=15/15 (100%)\n",
       "stderrTail": ""
     },
     {
@@ -89,8 +109,8 @@
       "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 29.876,
-      "stdoutTail": "[phase-03 browser perf] Completed in Chromium 148.0.7778.96: WASM P50=8.9ms, Click P50=0.8ms, ThrowRollback P50=0.2ms (Max=0.3ms < 15ms, failures=0, exactZero=0), CpuRollback P50=0.2ms (Max=0.4ms < 15ms, failures=0, exactZero=0), WatchdogRecovery P50=222.4ms\n",
+      "durationSeconds": 29.432,
+      "stdoutTail": "[phase-03 browser perf] Completed in Chromium 148.0.7778.96: WASM P50=9ms, Click P50=3.2ms, ThrowRollback P50=0.1ms (Max=0.3ms < 15ms, failures=0, exactZero=16), CpuRollback P50=0.2ms (Max=0.3ms < 15ms, failures=0, exactZero=0), WatchdogRecovery P50=334.4ms, FirstPostRecoveryClick P50=6.4ms\n",
       "stderrTail": ""
     },
     {
@@ -99,7 +119,7 @@
       "cwd": ".",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 0.1,
+      "durationSeconds": 0.093,
       "stdoutTail": "[MATRIX_OK] Verified 16 capabilities (IUI-ARCH-001..IUI-ARCH-016) and exact 13-phase governance roadmap (Phase 00..Phase 12)\n",
       "stderrTail": ""
     },
@@ -109,8 +129,8 @@
       "cwd": ".",
       "exitCode": 0,
       "passed": true,
-      "durationSeconds": 4.06,
-      "stdoutTail": "{\n  \"status\": \"PASS\",\n  \"kind\": \"STATIC_BOUNDARIES_WITH_REJECTION_FIXTURES\",\n  \"timestamp\": \"2027-01-02T09:07:25.102462+00:00\",\n  \"javaSources\": 519,\n  \"sqlStatements\": 242,\n  \"rejectedFixtures\": [\n    \"cross-domain type\",\n    \"wrong dependency direction\",\n    \"HTTP SDK in domain\",\n    \"raw aggregate state\",\n    \"broad service returns\",\n    \"catalog controller read composition\",\n    \"cart controller read composition\",\n    \"conversation writes proposals\",\n    \"cross-domain write\",\n    \"unapproved read\",\n    \"query write\",\n    \"query lock\",\n    \"new projection table\"\n  ],\n  \"errors\": []\n}\n{\n  \"timestamp\": \"2027-01-02T09:07:24.925315+00:00\",\n  \"type\": \"STATIC_SOURCE_AND_CONTRACT_ONLY\",\n  \"status\": \"PASS\",\n  \"counts\": {\n    \"javaSyntaxFiles\": 638,\n    \"internalInterfaceImplementations\": 80,\n    \"schemaTables\": 47,\n    \"mybatisMapperFiles\": 13,\n    \"mavenPomFiles\": 8\n  },\n  \"errors\": [],\n  \"warnings\": [],\n  \"mavenCompiled\": false,\n  \"springMySqlTested\": false\n}\n",
+      "durationSeconds": 3.272,
+      "stdoutTail": "{\n  \"status\": \"PASS\",\n  \"kind\": \"STATIC_BOUNDARIES_WITH_REJECTION_FIXTURES\",\n  \"timestamp\": \"2027-01-02T10:01:21.166405+00:00\",\n  \"javaSources\": 519,\n  \"sqlStatements\": 242,\n  \"rejectedFixtures\": [\n    \"cross-domain type\",\n    \"wrong dependency direction\",\n    \"HTTP SDK in domain\",\n    \"raw aggregate state\",\n    \"broad service returns\",\n    \"catalog controller read composition\",\n    \"cart controller read composition\",\n    \"conversation writes proposals\",\n    \"cross-domain write\",\n    \"unapproved read\",\n    \"query write\",\n    \"query lock\",\n    \"new projection table\"\n  ],\n  \"errors\": []\n}\n{\n  \"timestamp\": \"2027-01-02T10:01:20.987450+00:00\",\n  \"type\": \"STATIC_SOURCE_AND_CONTRACT_ONLY\",\n  \"status\": \"PASS\",\n  \"counts\": {\n    \"javaSyntaxFiles\": 638,\n    \"internalInterfaceImplementations\": 80,\n    \"schemaTables\": 47,\n    \"mybatisMapperFiles\": 13,\n    \"mavenPomFiles\": 8\n  },\n  \"errors\": [],\n  \"warnings\": [],\n  \"mavenCompiled\": false,\n  \"springMySqlTested\": false\n}\n",
       "stderrTail": ""
     }
   ]

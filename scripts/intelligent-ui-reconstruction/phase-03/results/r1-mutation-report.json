@@ -1,7 +1,7 @@
 {
   "suite": "phase-03-r1-anti-cheat-mutation-suite",
-  "generatedAt": "2027-01-02T09:06:26.599Z",
-  "completedAt": "2027-01-02T09:06:51.054Z",
+  "generatedAt": "2027-01-02T09:58:21.445Z",
+  "completedAt": "2027-01-02T09:58:47.989Z",
   "scorerInspectionMethod": "OPAQUE_BEHAVIORAL_ORACLE_ZERO_NAME_OR_FILENAME_INSPECTION",
   "productionRuntimeBaselinePassed": true,
   "productionValidatorBaselinePassed": true,
@@ -22,7 +22,7 @@
         "PROBE_R1_LEXICAL_CELL_CONTAMINATED_AFTER_THROW",
         "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
       ],
-      "durationMs": 870.77
+      "durationMs": 893.1
     },
     {
       "mutantId": "R1-MUT-02",
@@ -34,7 +34,7 @@
         "PROBE_R1_NESTED_ARRAY_CLOSURE_LEAKED",
         "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
       ],
-      "durationMs": 848.08
+      "durationMs": 874.08
     },
     {
       "mutantId": "R1-MUT-03",
@@ -45,7 +45,7 @@
         "PROBE_R1_NESTED_ARRAY_CLOSURE_LEAKED",
         "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
       ],
-      "durationMs": 2308.83
+      "durationMs": 2841.77
     },
     {
       "mutantId": "R1-MUT-04",
@@ -56,7 +56,7 @@
         "PROBE_R1_LEXICAL_CELL_CONTAMINATED_AFTER_THROW",
         "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
       ],
-      "durationMs": 2840.3
+      "durationMs": 2974.84
     },
     {
       "mutantId": "R1-MUT-05",
@@ -66,7 +66,7 @@
       "detections": [
         "PROBE_R1_CLOSURE_CONTAMINATED_AFTER_CPU_TIMEOUT"
       ],
-      "durationMs": 2755.45
+      "durationMs": 2958.41
     },
     {
       "mutantId": "R1-MUT-06",
@@ -76,7 +76,7 @@
       "detections": [
         "PROBE_R1_DISPOSED_SESSION_RESURRECTED_AFTER_RESTART"
       ],
-      "durationMs": 2685.17
+      "durationMs": 3055.01
     },
     {
       "mutantId": "R1-MUT-07",
@@ -86,7 +86,7 @@
       "detections": [
         "PROBE_R1_DISPOSED_SESSION_RESURRECTED_AFTER_RESTART"
       ],
-      "durationMs": 2849.54
+      "durationMs": 3030.4
     },
     {
       "mutantId": "R1-MUT-08",
@@ -96,7 +96,7 @@
       "detections": [
         "PROBE_R1_RESOURCE_ACCEPTED_AFTER_DISPOSE"
       ],
-      "durationMs": 2787.69
+      "durationMs": 2984.98
     },
     {
       "mutantId": "R1-MUT-09",
@@ -106,7 +106,7 @@
       "detections": [
         "PROBE_R1_RESTORE_IGNORED_TENANT_ID"
       ],
-      "durationMs": 2743.99
+      "durationMs": 2872.83
     },
     {
       "mutantId": "R1-MUT-10",
@@ -116,7 +116,7 @@
       "detections": [
         "PROBE_R1_RESTORE_IGNORED_INSTANCE_ID"
       ],
-      "durationMs": 2703.81
+      "durationMs": 2957.13
     },
     {
       "mutantId": "R1-MUT-11",
@@ -128,7 +128,7 @@
         "PROBE_R1_VALIDATOR_COUNTED_REVOKED_AS_ROLLBACK",
         "PROBE_R1_VALIDATOR_ACCEPTED_NON_CPU_NOOP_EVENT"
       ],
-      "durationMs": 3.22
+      "durationMs": 2.83
     },
     {
       "mutantId": "R1-MUT-12",
@@ -139,7 +139,7 @@
         "PROBE_R1_VALIDATOR_ACCEPTED_NULL_ROLLBACK_MS",
         "PROBE_R1_VALIDATOR_COERCED_MISSING_MS_TO_ZERO"
       ],
-      "durationMs": 1.03
+      "durationMs": 1.2
     },
     {
       "mutantId": "R1-MUT-13",
@@ -149,7 +149,7 @@
       "detections": [
         "PROBE_R1_VALIDATOR_COUNTED_REVOKED_AS_ROLLBACK"
       ],
-      "durationMs": 0.82
+      "durationMs": 1.17
     },
     {
       "mutantId": "R1-MUT-14",
@@ -159,7 +159,7 @@
       "detections": [
         "PROBE_R1_VALIDATOR_ACCEPTED_NON_CPU_NOOP_EVENT"
       ],
-      "durationMs": 0.41
+      "durationMs": 0.74
     },
     {
       "mutantId": "R1-MUT-15",
@@ -169,7 +169,7 @@
       "detections": [
         "PROBE_R1_VALIDATOR_ACCEPTED_DIRTY_POST_STATE"
       ],
-      "durationMs": 0.37
+      "durationMs": 0.6
     }
   ]
 }

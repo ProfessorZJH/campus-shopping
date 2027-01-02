@@ -1,0 +1,201 @@
+{
+  "suite": "phase-03-r2-anti-cheat-mutation-suite",
+  "generatedAt": "2027-01-02T10:00:06.176Z",
+  "completedAt": "2027-01-02T10:00:48.343Z",
+  "scorerInspectionMethod": "OPAQUE_BEHAVIORAL_ORACLE_ZERO_NAME_OR_FILENAME_INSPECTION",
+  "productionBaselinePassed": true,
+  "productionRuntimeBaselinePassed": true,
+  "productionVerifierBaselinePassed": true,
+  "productionValidatorBaselinePassed": true,
+  "totalMutants": 15,
+  "killedMutants": 15,
+  "survivedMutants": 0,
+  "mutationScorePercent": 100,
+  "results": [
+    {
+      "mutantId": "R2-MUT-01",
+      "kind": "runtime",
+      "description": "忽略捕获数字参数",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_CAPTURED_NUMERIC_PARAM_LEAKED_ON_ROLLBACK",
+        "PROBE_R2_PARAM_SKIPPED_WHEN_LET_HANDLED",
+        "PROBE_R2_FACTORY_CLOSURE_INCREMENT_LEAKED_ON_ROLLBACK"
+      ],
+      "durationMs": 827.81
+    },
+    {
+      "mutantId": "R2-MUT-02",
+      "kind": "runtime",
+      "description": "忽略捕获对象参数",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_CAPTURED_OBJECT_PARAM_LEAKED_ON_ROLLBACK"
+      ],
+      "durationMs": 839.68
+    },
+    {
+      "mutantId": "R2-MUT-03",
+      "kind": "runtime",
+      "description": "只处理 let，遗漏 param",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_CAPTURED_NUMERIC_PARAM_LEAKED_ON_ROLLBACK",
+        "PROBE_R2_CAPTURED_OBJECT_PARAM_LEAKED_ON_ROLLBACK",
+        "PROBE_R2_PARAM_SKIPPED_WHEN_LET_HANDLED",
+        "PROBE_R2_FACTORY_CLOSURE_INCREMENT_LEAKED_ON_ROLLBACK"
+      ],
+      "durationMs": 2726.97
+    },
+    {
+      "mutantId": "R2-MUT-04",
+      "kind": "runtime",
+      "description": "回滚时保留函数工厂内部递增值",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_CAPTURED_NUMERIC_PARAM_LEAKED_ON_ROLLBACK",
+        "PROBE_R2_PARAM_SKIPPED_WHEN_LET_HANDLED",
+        "PROBE_R2_FACTORY_CLOSURE_INCREMENT_LEAKED_ON_ROLLBACK"
+      ],
+      "durationMs": 3372.5
+    },
+    {
+      "mutantId": "R2-MUT-05",
+      "kind": "runtime",
+      "description": "恢复时将闭包函数替换为 undefined",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_POST_RECOVERY_CLOSURE_OR_EVENT_DISPATCH_FAILED",
+        "PROBE_R2_POST_RECOVERY_CLOSURE_ADVANCE_FAILED",
+        "PROBE_R2_DISTINCT_FACTORY_INSTANCES_MERGED_ON_RESTORE",
+        "PROBE_R2_SHARED_CLOSURE_OBJECT_SPLIT_ON_RESTORE",
+        "PROBE_R2_LAST_COMMITTED_EVENT_REPLAYED_ON_RESTORE",
+        "PROBE_R2_REEXEC_INIT_CLEARED_CLOSURE_STATE"
+      ],
+      "durationMs": 3462.61
+    },
+    {
+      "mutantId": "R2-MUT-06",
+      "kind": "runtime",
+      "description": "恢复时将闭包函数替换为无操作函数",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_POST_RECOVERY_CAPTURED_DATA_MISMATCH",
+        "PROBE_R2_POST_RECOVERY_CLOSURE_ADVANCE_FAILED",
+        "PROBE_R2_DISTINCT_FACTORY_INSTANCES_MERGED_ON_RESTORE",
+        "PROBE_R2_SHARED_CLOSURE_OBJECT_SPLIT_ON_RESTORE",
+        "PROBE_R2_LAST_COMMITTED_EVENT_REPLAYED_ON_RESTORE",
+        "PROBE_R2_REEXEC_INIT_CLEARED_CLOSURE_STATE"
+      ],
+      "durationMs": 3406.42
+    },
+    {
+      "mutantId": "R2-MUT-07",
+      "kind": "runtime",
+      "description": "恢复函数但清空捕获数据",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_POST_RECOVERY_CAPTURED_DATA_MISMATCH",
+        "PROBE_R2_POST_RECOVERY_CLOSURE_ADVANCE_FAILED",
+        "PROBE_R2_DISTINCT_FACTORY_INSTANCES_MERGED_ON_RESTORE",
+        "PROBE_R2_SHARED_CLOSURE_OBJECT_SPLIT_ON_RESTORE",
+        "PROBE_R2_LAST_COMMITTED_EVENT_REPLAYED_ON_RESTORE",
+        "PROBE_R2_REEXEC_INIT_CLEARED_CLOSURE_STATE"
+      ],
+      "durationMs": 3208.79
+    },
+    {
+      "mutantId": "R2-MUT-08",
+      "kind": "runtime",
+      "description": "恢复数据但不恢复事件绑定",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_POST_RECOVERY_CLOSURE_OR_EVENT_DISPATCH_FAILED",
+        "PROBE_R2_POST_RECOVERY_CLOSURE_ADVANCE_FAILED",
+        "PROBE_R2_DISTINCT_FACTORY_INSTANCES_MERGED_ON_RESTORE",
+        "PROBE_R2_SHARED_CLOSURE_OBJECT_SPLIT_ON_RESTORE",
+        "PROBE_R2_LAST_COMMITTED_EVENT_REPLAYED_ON_RESTORE",
+        "PROBE_R2_REEXEC_INIT_CLEARED_CLOSURE_STATE"
+      ],
+      "durationMs": 3287.68
+    },
+    {
+      "mutantId": "R2-MUT-09",
+      "kind": "runtime",
+      "description": "将两个不同工厂实例合并",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_DISTINCT_FACTORY_INSTANCES_MERGED_ON_RESTORE"
+      ],
+      "durationMs": 3371.66
+    },
+    {
+      "mutantId": "R2-MUT-10",
+      "kind": "runtime",
+      "description": "将共享引用错误拆成两个对象",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_SHARED_CLOSURE_OBJECT_SPLIT_ON_RESTORE"
+      ],
+      "durationMs": 3331.12
+    },
+    {
+      "mutantId": "R2-MUT-11",
+      "kind": "runtime",
+      "description": "Worker 恢复时重复执行最后一次成功事件",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_DISTINCT_FACTORY_INSTANCES_MERGED_ON_RESTORE",
+        "PROBE_R2_SHARED_CLOSURE_OBJECT_SPLIT_ON_RESTORE",
+        "PROBE_R2_LAST_COMMITTED_EVENT_REPLAYED_ON_RESTORE",
+        "PROBE_R2_REEXEC_INIT_CLEARED_CLOSURE_STATE"
+      ],
+      "durationMs": 3385.43
+    },
+    {
+      "mutantId": "R2-MUT-12",
+      "kind": "runtime",
+      "description": "回滚后遗留失败操作的草稿意图",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_DRAFT_INTENTS_LEAKED_ON_ROLLBACK"
+      ],
+      "durationMs": 3298.58
+    },
+    {
+      "mutantId": "R2-MUT-13",
+      "kind": "runtime",
+      "description": "恢复前错误宣称所有依赖已就绪",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_PREMATURE_READY_BEFORE_DEPENDENCIES_ON_RESTORE"
+      ],
+      "durationMs": 3326.57
+    },
+    {
+      "mutantId": "R2-MUT-14",
+      "kind": "verifier",
+      "description": "只验证 count 快照，不执行恢复后的真实交互",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_VERIFIER_SKIPPED_POST_RECOVERY_INTERACTION"
+      ],
+      "durationMs": 0.58
+    },
+    {
+      "mutantId": "R2-MUT-15",
+      "kind": "runtime",
+      "description": "重新执行初始化导致闭包状态清零",
+      "killed": true,
+      "detections": [
+        "PROBE_R2_POST_RECOVERY_CAPTURED_DATA_MISMATCH",
+        "PROBE_R2_POST_RECOVERY_CLOSURE_ADVANCE_FAILED",
+        "PROBE_R2_DISTINCT_FACTORY_INSTANCES_MERGED_ON_RESTORE",
+        "PROBE_R2_SHARED_CLOSURE_OBJECT_SPLIT_ON_RESTORE",
+        "PROBE_R2_LAST_COMMITTED_EVENT_REPLAYED_ON_RESTORE",
+        "PROBE_R2_REEXEC_INIT_CLEARED_CLOSURE_STATE"
+      ],
+      "durationMs": 3299.94
+    }
+  ]
+}

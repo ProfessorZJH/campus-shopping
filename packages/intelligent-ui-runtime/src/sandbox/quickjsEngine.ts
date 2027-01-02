@@ -68,6 +68,21 @@ export interface SandboxMutationFlags {
   readonly r1AcceptResourceAfterDispose?: boolean;
   readonly r1IgnoreTenantIdOnRestore?: boolean;
   readonly r1IgnoreInstanceIdOnRestore?: boolean;
+  // Phase 03 R2 Independent Review Closure Anti-Cheat Mutants (R2-MUT-01 .. R2-MUT-15)
+  readonly r2IgnoreCapturedNumericParam?: boolean;
+  readonly r2IgnoreCapturedObjectParam?: boolean;
+  readonly r2HandleLetOnlySkipParam?: boolean;
+  readonly r2KeepFactoryClosureIncrementOnRollback?: boolean;
+  readonly r2RestoreClosureFnAsUndefined?: boolean;
+  readonly r2RestoreClosureFnAsNoop?: boolean;
+  readonly r2RestoreClosureFnResetCapturedData?: boolean;
+  readonly r2SkipEventRebindOnRestore?: boolean;
+  readonly r2MergeDistinctFactoryInstancesOnRestore?: boolean;
+  readonly r2SplitSharedClosureObjectOnRestore?: boolean;
+  readonly r2ReplayLastCommittedEventOnRestore?: boolean;
+  readonly r2LeakDraftIntentsOnRollback?: boolean;
+  readonly r2PrematureReadyBeforeDependenciesOnRestore?: boolean;
+  readonly r2ReexecInitClearsClosureState?: boolean;
 }
 
 export interface LoadQuickJsEngineOptions {
@@ -551,6 +566,36 @@ export class QuickJsSessionVm {
           ),
           r1KeepContaminatedClosureOnCpuTimeout: Boolean(
             this.engine.mutationFlags.r1KeepContaminatedClosureOnCpuTimeout,
+          ),
+          r2IgnoreCapturedNumericParam: Boolean(
+            this.engine.mutationFlags.r2IgnoreCapturedNumericParam,
+          ),
+          r2IgnoreCapturedObjectParam: Boolean(
+            this.engine.mutationFlags.r2IgnoreCapturedObjectParam,
+          ),
+          r2HandleLetOnlySkipParam: Boolean(
+            this.engine.mutationFlags.r2HandleLetOnlySkipParam,
+          ),
+          r2KeepFactoryClosureIncrementOnRollback: Boolean(
+            this.engine.mutationFlags.r2KeepFactoryClosureIncrementOnRollback,
+          ),
+          r2RestoreClosureFnAsUndefined: Boolean(
+            this.engine.mutationFlags.r2RestoreClosureFnAsUndefined,
+          ),
+          r2RestoreClosureFnAsNoop: Boolean(
+            this.engine.mutationFlags.r2RestoreClosureFnAsNoop,
+          ),
+          r2RestoreClosureFnResetCapturedData: Boolean(
+            this.engine.mutationFlags.r2RestoreClosureFnResetCapturedData,
+          ),
+          r2MergeDistinctFactoryInstancesOnRestore: Boolean(
+            this.engine.mutationFlags.r2MergeDistinctFactoryInstancesOnRestore,
+          ),
+          r2SplitSharedClosureObjectOnRestore: Boolean(
+            this.engine.mutationFlags.r2SplitSharedClosureObjectOnRestore,
+          ),
+          r2ReexecInitClearsClosureState: Boolean(
+            this.engine.mutationFlags.r2ReexecInitClearsClosureState,
           ),
         };
         const cfgStr = scope.manage(ctx.newString(JSON.stringify(bootCfg)));

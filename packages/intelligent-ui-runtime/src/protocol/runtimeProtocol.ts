@@ -268,11 +268,48 @@ export interface CommittedClosureObjectSnapshot {
   readonly entries: JsonValue;
 }
 
+export interface CommittedClosureCellSnapshot {
+  readonly value: JsonValue;
+  readonly isScopeRoot: boolean;
+  readonly isConst?: boolean;
+  readonly isParam?: boolean;
+}
+
 export interface CommittedClosureSnapshot {
   readonly nextObjId: number;
+  readonly nextCellSeq?: number;
+  readonly nextFnInstId?: number;
   readonly objects: Readonly<Record<string, CommittedClosureObjectSnapshot>>;
   readonly scopeRoots: Readonly<Record<string, JsonValue>>;
   readonly scopeCells: Readonly<Record<string, JsonValue>>;
+  readonly cells?: Readonly<Record<string, CommittedClosureCellSnapshot>>;
+}
+
+export interface WorkerRecoveryStageBreakdownMs {
+  readonly workerSpawnAndRpcConnectMs: number;
+  readonly wasmLoadMs: number;
+  readonly programFragmentRecompileMs: number;
+  readonly stateSlotRestoreMs: number;
+  readonly closureEnvironmentRestoreMs: number;
+  readonly resourceBindingRestoreMs: number;
+  readonly eventRebindAndTreeEvalMs: number;
+}
+
+export interface WorkerRecoveryRestoredCounts {
+  readonly stateSlotCount: number;
+  readonly closureCellCount: number;
+  readonly closureObjectCount: number;
+  readonly callableFunctionBindingCount: number;
+  readonly eventBindingCount: number;
+}
+
+export interface CheckpointSessionRestoreMetrics {
+  readonly programFragmentRecompileMs: number;
+  readonly stateSlotRestoreMs: number;
+  readonly closureEnvironmentRestoreMs: number;
+  readonly resourceBindingRestoreMs: number;
+  readonly eventRebindAndTreeEvalMs: number;
+  readonly restoredCounts: WorkerRecoveryRestoredCounts;
 }
 
 /**
@@ -302,6 +339,12 @@ export interface HealthyRuntimeCheckpoint {
   readonly textBuffersByNodeId: Readonly<Record<string, string>>;
   readonly resourceSlots: readonly HealthyCheckpointResourceRecord[];
   readonly lastHealthyEvaluatedNodes: readonly EvaluatedUiNode[];
+  /** Populated ONLY under anti-cheat mutant R2-MUT-11 (`r2ReplayLastCommittedEventOnRestore`). */
+  readonly lastCommittedEventForMutant?: {
+    readonly eventId: string;
+    readonly deliveryMode: EventDeliveryMode;
+    readonly payload: JsonValue | undefined;
+  };
 }
 
 export interface CreateSessionRequestPayload {
@@ -436,6 +479,7 @@ export type WorkerRpcResponse =
       readonly kind: 'EVALUATION_RESULT';
       readonly output: SafeRuntimeEvaluationOutput;
       readonly checkpoint: HealthyRuntimeCheckpoint;
+      readonly restoreMetrics?: CheckpointSessionRestoreMetrics;
     }
   | {
       readonly rpcId: number;

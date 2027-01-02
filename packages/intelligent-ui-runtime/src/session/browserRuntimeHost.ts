@@ -50,6 +50,8 @@ import type {
   ResourcePrefetchRequest,
   SafeRuntimeEvaluationOutput,
   WorkerObservabilitySnapshot,
+  WorkerRecoveryRestoredCounts,
+  WorkerRecoveryStageBreakdownMs,
   WorkerRpcRequest,
   WorkerRpcResponse,
 } from '../protocol/runtimeProtocol.js';
@@ -174,6 +176,9 @@ export interface WorkerDisasterRecoveryRecord {
   /** Complete duration from external watchdog fault detection to Worker respawn + checkpoint interactive restore. */
   readonly workerDisasterRecoveryMs: number;
   readonly restoredSessionIds: readonly string[];
+  readonly stageBreakdownMs: WorkerRecoveryStageBreakdownMs;
+  readonly restoredCounts: WorkerRecoveryRestoredCounts;
+  readonly failureReason: string | null;
   readonly diagnostic: RuntimeDiagnostic;
 }
 
@@ -205,6 +210,7 @@ export class BrowserRuntimeHost {
 
   private coldStartMs: number | null = null;
   private lastWasmLoadMs: number | null = null;
+  private lastSpawnAndRpcConnectMs: number | null = null;
 
   constructor(options: BrowserRuntimeHostOptions = {}) {
     this.quotas = normalizeRuntimeQuotas(options.quotas);
@@ -310,6 +316,7 @@ export class BrowserRuntimeHost {
   }
 
   private async spawnAndInitializeWorker(): Promise<QuickJsEngineIdentity> {
+    const tSpawn0 = performance.now();
     const workerEpoch = ++this.currentWorkerEpoch;
     const tp = this.transportFactory();
     tp.onMessage((resp) => {
@@ -349,6 +356,10 @@ export class BrowserRuntimeHost {
     }
     this.engineIdentity = initResp.engineIdentity;
     this.lastWasmLoadMs = initResp.wasmLoadMs;
+    const totalInitWallMs = performance.now() - tSpawn0;
+    this.lastSpawnAndRpcConnectMs = Number(
+      Math.max(0, totalInitWallMs - initResp.wasmLoadMs).toFixed(4),
+    );
     return initResp.engineIdentity;
   }
 
@@ -637,7 +648,10 @@ export class BrowserRuntimeHost {
     }
     if (resp.receipt.output) {
       this.validateOutgoingOutputSafety(resp.receipt.output);
-      if (resp.receipt.status === 'COMMITTED') {
+      if (
+        resp.receipt.status === 'COMMITTED' ||
+        this.mutationFlags?.r2LeakDraftIntentsOnRollback
+      ) {
         void this.processHostSideEffects(resp.receipt.output);
       }
     }
@@ -1039,6 +1053,18 @@ export class BrowserRuntimeHost {
 
     // 3. Respawn clean Dedicated Web Worker + reload QuickJS-NG WASM + restore all active checkpoints!
     const restoredSessionIds: string[] = [];
+    let accFragmentRecompileMs = 0;
+    let accStateRestoreMs = 0;
+    let accClosureRestoreMs = 0;
+    let accResourceRestoreMs = 0;
+    let accEventRebindAndTreeMs = 0;
+    let accStateSlots = 0;
+    let accClosureCells = 0;
+    let accClosureObjs = 0;
+    let accCallableFns = 0;
+    let accEventBindings = 0;
+    let recoveryFailureReason: string | null = null;
+
     this.readyPromise = (async () => {
       const identity = await this.spawnAndInitializeWorker();
       for (const [sid, ckpt] of Array.from(this.mirroredCheckpoints.entries())) {
@@ -1071,8 +1097,23 @@ export class BrowserRuntimeHost {
           this.activeSessionIdentities.set(sid, restoreResp.output.stateIdentity);
           this.mirroredCheckpoints.set(sid, restoreResp.checkpoint);
           restoredSessionIds.push(sid);
+          if (restoreResp.restoreMetrics) {
+            const rm = restoreResp.restoreMetrics;
+            accFragmentRecompileMs += rm.programFragmentRecompileMs;
+            accStateRestoreMs += rm.stateSlotRestoreMs;
+            accClosureRestoreMs += rm.closureEnvironmentRestoreMs;
+            accResourceRestoreMs += rm.resourceBindingRestoreMs;
+            accEventRebindAndTreeMs += rm.eventRebindAndTreeEvalMs;
+            accStateSlots += rm.restoredCounts.stateSlotCount;
+            accClosureCells += rm.restoredCounts.closureCellCount;
+            accClosureObjs += rm.restoredCounts.closureObjectCount;
+            accCallableFns += rm.restoredCounts.callableFunctionBindingCount;
+            accEventBindings += rm.restoredCounts.eventBindingCount;
+          }
         } else if (!restoreResp.ok) {
-          throw this.unwrapRpcFailure(restoreResp);
+          const err = this.unwrapRpcFailure(restoreResp);
+          recoveryFailureReason = err.message;
+          throw err;
         }
       }
       return identity;
@@ -1080,6 +1121,11 @@ export class BrowserRuntimeHost {
 
     try {
       await this.readyPromise;
+    } catch (recErr) {
+      if (!recoveryFailureReason) {
+        recoveryFailureReason = recErr instanceof Error ? recErr.message : String(recErr);
+      }
+      throw recErr;
     } finally {
       const recoveryMs = Number((performance.now() - tFaultDetected).toFixed(4));
       const diag = createRuntimeDiagnostic({
@@ -1097,6 +1143,23 @@ export class BrowserRuntimeHost {
           reason,
           workerDisasterRecoveryMs: recoveryMs,
           restoredSessionIds: Object.freeze(restoredSessionIds),
+          stageBreakdownMs: Object.freeze({
+            workerSpawnAndRpcConnectMs: Number((this.lastSpawnAndRpcConnectMs ?? 0).toFixed(4)),
+            wasmLoadMs: Number((this.lastWasmLoadMs ?? 0).toFixed(4)),
+            programFragmentRecompileMs: Number(accFragmentRecompileMs.toFixed(4)),
+            stateSlotRestoreMs: Number(accStateRestoreMs.toFixed(4)),
+            closureEnvironmentRestoreMs: Number(accClosureRestoreMs.toFixed(4)),
+            resourceBindingRestoreMs: Number(accResourceRestoreMs.toFixed(4)),
+            eventRebindAndTreeEvalMs: Number(accEventRebindAndTreeMs.toFixed(4)),
+          }),
+          restoredCounts: Object.freeze({
+            stateSlotCount: accStateSlots,
+            closureCellCount: accClosureCells,
+            closureObjectCount: accClosureObjs,
+            callableFunctionBindingCount: accCallableFns,
+            eventBindingCount: accEventBindings,
+          }),
+          failureReason: recoveryFailureReason,
           diagnostic: diag,
         }),
       );

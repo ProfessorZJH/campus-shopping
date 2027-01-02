@@ -1,7 +1,7 @@
 {
   "suite": "phase-03-r1-closure-and-lifecycle-suite",
-  "startedAt": "2027-01-02T09:06:10.141Z",
-  "completedAt": "2027-01-02T09:06:26.455Z",
+  "startedAt": "2027-01-02T09:58:03.317Z",
+  "completedAt": "2027-01-02T09:58:21.305Z",
   "browserVersion": "Chromium 148.0.7778.96",
   "allPassed": true,
   "summary": {
@@ -25,7 +25,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.2522
+          "rollbackRecoveryMs": 0.2607
         }
       ],
       "controlFinalState": {
@@ -48,7 +48,7 @@
       "browserVersion": "Chromium 148.0.7778.96",
       "controlGoodCount": 1,
       "experimentBadStatus": "ROLLED_BACK",
-      "experimentBadRollbackMs": 0.2,
+      "experimentBadRollbackMs": 0.3,
       "experimentCountAfterBad": 0,
       "experimentGoodCount": 1,
       "deepEqualControlVsExperiment": true
@@ -66,7 +66,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0811
+          "rollbackRecoveryMs": 0.0769
         }
       ],
       "controlFinalState": {
@@ -93,7 +93,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.1116
+          "rollbackRecoveryMs": 0.0639
         }
       ],
       "controlFinalState": {
@@ -120,7 +120,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0517
+          "rollbackRecoveryMs": 0.0452
         }
       ],
       "controlFinalState": {
@@ -147,7 +147,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0538
+          "rollbackRecoveryMs": 0.0821
         }
       ],
       "controlFinalState": {
@@ -174,7 +174,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0481
+          "rollbackRecoveryMs": 0.0744
         }
       ],
       "controlFinalState": {
@@ -201,7 +201,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.043
+          "rollbackRecoveryMs": 0.0701
         }
       ],
       "controlFinalState": {
@@ -228,7 +228,7 @@
           "errorCodes": [
             "IUI-RT-CPU-008"
           ],
-          "rollbackRecoveryMs": 0.1964
+          "rollbackRecoveryMs": 0.1277
         }
       ],
       "controlFinalState": {
@@ -255,7 +255,7 @@
           "errorCodes": [
             "IUI-RT-VAL-005"
           ],
-          "rollbackRecoveryMs": 0.127
+          "rollbackRecoveryMs": 0.133
         }
       ],
       "controlFinalState": {
@@ -284,7 +284,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0505
+          "rollbackRecoveryMs": 0.0806
         }
       ],
       "controlFinalState": {
@@ -313,7 +313,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0427
+          "rollbackRecoveryMs": 0.0576
         }
       ],
       "controlFinalState": {
@@ -342,7 +342,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0331
+          "rollbackRecoveryMs": 0.0392
         }
       ],
       "controlFinalState": {
@@ -443,7 +443,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.2504
+          "rollbackRecoveryMs": 0.2864
         }
       ],
       "controlFinalState": {
@@ -470,14 +470,14 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0328
+          "rollbackRecoveryMs": 0.0515
         },
         {
           "status": "ROLLED_BACK",
           "errorCodes": [
             "IUI-RT-CPU-008"
           ],
-          "rollbackRecoveryMs": 0.0786
+          "rollbackRecoveryMs": 0.0945
         }
       ],
       "controlFinalState": {
@@ -506,7 +506,7 @@
           "errorCodes": [
             "IUI-RT-EXEC-004"
           ],
-          "rollbackRecoveryMs": 0.0329
+          "rollbackRecoveryMs": 0.0354
         }
       ],
       "controlFinalState": {
@@ -747,7 +747,7 @@
     "restarts": [
       {
         "restart": 1,
-        "workerDisasterRecoveryMs": 56.3,
+        "workerDisasterRecoveryMs": 58.4,
         "restoredSessionIds": [
           "healthy_peer"
         ],
@@ -760,7 +760,7 @@
       },
       {
         "restart": 2,
-        "workerDisasterRecoveryMs": 51.8,
+        "workerDisasterRecoveryMs": 58,
         "restoredSessionIds": [
           "healthy_peer"
         ],
@@ -773,7 +773,7 @@
       },
       {
         "restart": 3,
-        "workerDisasterRecoveryMs": 52.1,
+        "workerDisasterRecoveryMs": 86.1,
         "restoredSessionIds": [
           "healthy_peer"
         ],
