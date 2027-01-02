@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T17:19:55.003Z",
+  "generatedAt": "2027-01-02T07:57:35.332Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_streaming_demos.mjs",
-  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "gitHeadSha": "68afa008b9c7bbf9ad79dde192e16e5e5e0ca6e3",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "compilerSourceSha256": "61b6c5ce5eb65b64d5c50ea98dcb0d64e692dbf2d5d7c27b7a32eef135dadf08",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -38,7 +38,7 @@
     "firstFrameMilestones": {
       "FIRST_PARSEABLE_NODE": {
         "reached": true,
-        "relMs": 3.2932,
+        "relMs": 3.3073,
         "pushIndex": 1,
         "byteOffset": 14,
         "triggerNodeId": "doc/md:0",
@@ -46,7 +46,7 @@
       },
       "FIRST_PREVIEWABLE_STRUCTURE": {
         "reached": true,
-        "relMs": 3.2932,
+        "relMs": 3.3073,
         "pushIndex": 1,
         "byteOffset": 14,
         "triggerNodeId": "doc/md:0",
@@ -54,7 +54,7 @@
       },
       "FIRST_VISIBLE_CONTENT_CANDIDATE": {
         "reached": true,
-        "relMs": 3.2932,
+        "relMs": 3.3073,
         "pushIndex": 1,
         "byteOffset": 14,
         "triggerNodeId": "doc/md:0",
@@ -62,7 +62,7 @@
       },
       "FIRST_INTERACTIVE_PROGRAM_READY": {
         "reached": true,
-        "relMs": 36.6245,
+        "relMs": 37.4933,
         "pushIndex": 14,
         "byteOffset": 196,
         "triggerNodeId": "block:ui-1/Button:btn-water",
@@ -86,7 +86,7 @@
       },
       "STREAM_FINISHED": {
         "reached": true,
-        "relMs": 56.5087,
+        "relMs": 56.7018,
         "reason": "EOF_NORMAL"
       }
     },
@@ -418,9 +418,9 @@
         "lexicalBytesVisited": 1024,
         "historicalBytesRevisited": 0,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 95003,
-        "patchToInputRatio": 92.776,
-        "totalWallMs": 3.6147,
+        "patchPayloadBytes": 95005,
+        "patchToInputRatio": 92.778,
+        "totalWallMs": 3.4444,
         "passed": true
       },
       {
@@ -439,9 +439,9 @@
         "lexicalBytesVisited": 4096,
         "historicalBytesRevisited": 0,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 276959,
+        "patchPayloadBytes": 276960,
         "patchToInputRatio": 67.617,
-        "totalWallMs": 5.2269,
+        "totalWallMs": 4.9215,
         "passed": true
       },
       {
@@ -460,9 +460,9 @@
         "lexicalBytesVisited": 16384,
         "historicalBytesRevisited": 0,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 1037161,
+        "patchPayloadBytes": 1037164,
         "patchToInputRatio": 63.303,
-        "totalWallMs": 14.3426,
+        "totalWallMs": 18.4658,
         "passed": true
       },
       {
@@ -481,9 +481,9 @@
         "lexicalBytesVisited": 65540,
         "historicalBytesRevisited": 4,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 2321185,
-        "patchToInputRatio": 35.418,
-        "totalWallMs": 27.4614,
+        "patchPayloadBytes": 2321189,
+        "patchToInputRatio": 35.419,
+        "totalWallMs": 24.1606,
         "passed": true
       },
       {
@@ -502,9 +502,9 @@
         "lexicalBytesVisited": 262146,
         "historicalBytesRevisited": 2,
         "fullDocumentReparseCount": 0,
-        "patchPayloadBytes": 3389718,
+        "patchPayloadBytes": 3389720,
         "patchToInputRatio": 12.931,
-        "totalWallMs": 37.7223,
+        "totalWallMs": 36.1483,
         "passed": true
       }
     ]
@@ -523,7 +523,7 @@
         "eventHandlerCount": 2,
         "fragmentCount": 3,
         "componentInstructionCount": 9,
-        "dependencyEdgeCount": 5,
+        "dependencyEdgeCount": 7,
         "allFragmentsPureEs2022Verified": true,
         "runtimeExecutionClaimedInPhase02": false,
         "passed": true
@@ -539,7 +539,7 @@
         "eventHandlerCount": 4,
         "fragmentCount": 8,
         "componentInstructionCount": 18,
-        "dependencyEdgeCount": 12,
+        "dependencyEdgeCount": 14,
         "allFragmentsPureEs2022Verified": true,
         "runtimeExecutionClaimedInPhase02": false,
         "passed": true

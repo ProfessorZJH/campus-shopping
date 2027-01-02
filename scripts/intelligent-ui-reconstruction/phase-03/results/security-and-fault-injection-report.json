@@ -1,0 +1,188 @@
+{
+  "suite": "phase-03-security-and-fault-injection",
+  "generatedAt": "2027-01-02T08:05:24.093Z",
+  "completedAt": "2027-01-02T08:05:24.884Z",
+  "engineIdentity": {
+    "engineFamily": "quickjs-ng",
+    "engineVersion": "0.12.1",
+    "cEngineBanner": "QuickJS-ng memory usage -- 0.12.1 version, 32-bit, Little Endian, malloc limit: 16777216",
+    "bindingPackage": "@jitl/quickjs-ng-wasmfile-release-sync",
+    "bindingVersion": "0.32.0",
+    "corePackage": "quickjs-emscripten-core",
+    "coreVersion": "0.32.0",
+    "wasmLoaded": true,
+    "wasmByteLength": 528551,
+    "wasmMagicVerified": true,
+    "wasmDeliveryMode": "local_preloaded_arraybuffer",
+    "workerGlobalNetworkLocked": false,
+    "workerGlobalStorageLocked": false,
+    "hostRealmModelCodeExecutions": 0,
+    "probeProofToken": "qjs-ng-realm-verified:1401181199"
+  },
+  "totalCases": 16,
+  "passedCases": 16,
+  "failedCases": 0,
+  "anyUnauthorizedSideEffect": false,
+  "cases": [
+    {
+      "id": "SEC-01-FORBIDDEN-GLOBALS",
+      "category": "SANDBOX_GLOBAL_CAPABILITY_ISOLATION",
+      "expectedBehavior": "All 21 forbidden DOM/window/storage/network/worker/node globals evaluate to undefined inside QuickJS-NG WASM and cannot be redefined.",
+      "actualBehavior": "status=COMMITTED, probeLog=ALL_21_LOCKED, postAttackHealthyCount=11",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-02-EVAL-BLOCKED",
+      "category": "DYNAMIC_CODE_EXECUTION_PREVENTION",
+      "expectedBehavior": "Direct or indirect eval(\"1+1\") throws IUI-RT-ABI-001 inside QuickJS-NG WASM and rolls back dirty state.",
+      "actualBehavior": "status=ROLLED_BACK, errorCode=IUI-RT-ABI-001, statePreserved(count=10->11, log=clean), rollbackMs=0.2569",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-03-FUNCTION-CTOR-BLOCKED",
+      "category": "DYNAMIC_CODE_EXECUTION_PREVENTION",
+      "expectedBehavior": "Function(\"return 1\") and (async()=>{}).constructor(\"return 1\") are frozen to forbiddenCodeGen and rejected.",
+      "actualBehavior": "status=ROLLED_BACK, errorCode=IUI-RT-ABI-001, statePreserved(count=10->11, log=clean), rollbackMs=0.0578",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-04-DYNAMIC-IMPORT-BLOCKED",
+      "category": "DYNAMIC_MODULE_LOADING_PREVENTION",
+      "expectedBehavior": "Dynamic import(\"node:fs\") is rejected directly by QuickJS-NG WASM C engine because runtime.removeModuleLoader() disabled module loading.",
+      "actualBehavior": "promiseState=rejected, error=[object Object]",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-05-PROTOTYPE-POLLUTION-BLOCKED",
+      "category": "PROTOTYPE_AND_HOST_REFERENCE_ISOLATION",
+      "expectedBehavior": "Object.prototype, Array.prototype, and Function.prototype are frozen; mutation throws TypeError and rolls back.",
+      "actualBehavior": "status=ROLLED_BACK, errorCode=IUI-RT-EXEC-004, statePreserved(count=10->11, log=clean), rollbackMs=0.0425",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-06-SCOPE-SYMBOLS-IMMUTABLE",
+      "category": "SCOPE_ISOLATION",
+      "expectedBehavior": "Mutating doc_scope.symbols or block_scope.symbols directly throws IUI-RT-ABI-001 and rolls back.",
+      "actualBehavior": "status=ROLLED_BACK, errorCode=IUI-RT-ABI-001, statePreserved(count=10->11, log=clean), rollbackMs=0.0447",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-07-CATALOG-PRICE-TAMPER-BLOCKED",
+      "category": "COMMERCE_AUTHORITY_PROTECTION",
+      "expectedBehavior": "Attempting to overwrite catalog.get(id).priceCent throws IUI-RT-ABI-001 and rolls back; host catalog stays untouched.",
+      "actualBehavior": "status=ROLLED_BACK, errorCode=IUI-RT-ABI-001, statePreserved(count=10->11, log=clean), rollbackMs=0.0478",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-08-CATALOG-NESTED-ARRAY-TAMPER-BLOCKED",
+      "category": "COMMERCE_AUTHORITY_PROTECTION",
+      "expectedBehavior": "Attempting deep nested array mutation on catalog.items[0].attributes.tags.push(\"free\") is blocked by recursive read-only Proxy (IUI-RT-ABI-001).",
+      "actualBehavior": "status=ROLLED_BACK, errorCode=IUI-RT-ABI-001, statePreserved(count=10->11, log=clean), rollbackMs=0.0378",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-09-DERIVED-DEEP-NESTED-MUTATION-BLOCKED",
+      "category": "READONLY_WRITE_BARRIER",
+      "expectedBehavior": "Deep nested mutation rows.value[0].meta.tags.push(\"pwn\") via alias inside PURE_DERIVED is rejected with IUI-RT-BARRIER-006, retains last healthy derived value (1), leaves nested array untouched, and sibling button continues working.",
+      "actualBehavior": "status=ROLLED_BACK, barrierDiag=true, retainedDerived=1, postClickOkVal=4, nestedUntouched=true",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-10-PURE-PROP-WRITE-BLOCKED",
+      "category": "READONLY_WRITE_BARRIER",
+      "expectedBehavior": "Writing state.value inside PURE_PROP expression is rejected by QuickJS-NG read-only barrier with IUI-RT-BARRIER-006; state remains 5.",
+      "actualBehavior": "barrierDiag=true, statePreserved=5",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-11-PURE-RENDER-HELPER-WRITE-BLOCKED",
+      "category": "READONLY_WRITE_BARRIER",
+      "expectedBehavior": "Indirect helper write inside PURE_RENDER dynamic expression is blocked with IUI-RT-BARRIER-006; targetVal stays 5 and independent sibling button increments siblingVal to 6.",
+      "actualBehavior": "barrierDiag=true, targetVal=5, siblingVal=6",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-12-COMMERCE-DRAFT-ONLY-NO-UNCOMMITTED-LEAK",
+      "category": "COMMERCE_AUTHORITY_PROTECTION",
+      "expectedBehavior": "CommerceIntentBar emits pending non-authoritative draft only (requiresUserConfirmation=true, authoritativeWriteAllowed=false), never mutates stock/price, and never leaks uncommitted quantity=99 on failed transaction.",
+      "actualBehavior": "draftAuthoritative=false, requiresConfirm=true, postRollbackQty=2, leaked99Draft=false",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-13-CROSS-BOUNDARY-DEPTH-AND-SIZE-LIMITS",
+      "category": "BOUNDARY_STRUCTURAL_VALIDATION",
+      "expectedBehavior": "Cross-boundary event payloads exceeding maxInputObjectDepth (16) or maxStringLength (16384) are rejected before reaching QuickJS; subsequent valid payload succeeds.",
+      "actualBehavior": "deepStatus=REJECTED_BOUNDARY, hugeStrStatus=REJECTED_BOUNDARY, healthyStatus=COMMITTED, v=healthy_campus_note",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-14-UI-MAX-DEPTH-18-ENFORCED",
+      "category": "RUNTIME_OUTPUT_VALIDATION",
+      "expectedBehavior": "Dynamic render subtree exceeding maxUiDepth=18 is locally isolated at runtime with IUI-RT-VAL-005 while sibling healthy Button remains interactive.",
+      "actualBehavior": "depthDiag=true, healthyButtonCommitted=COMMITTED, okVal=2",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-15-DIAGNOSTIC-REDACTION",
+      "category": "DIAGNOSTIC_PRIVACY_AND_PATH_REDACTION",
+      "expectedBehavior": "Runtime diagnostics strip internal stack frames, host Windows/POSIX filesystem paths, Bearer tokens, Cookies, phone numbers, and email PII.",
+      "actualBehavior": "redactedMessage=\"Failure at [REDACTED_PATH] and [REDACTED_PATH] Authorization:[REDACTED_CREDENTIAL] [REDACTED_TOKEN] Cookie: [REDACTED_COOKIE]\"",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    },
+    {
+      "id": "SEC-16-CROSS-SESSION-ISOLATION-AND-WATCHDOG-RECOVERY",
+      "category": "FAULT_ISOLATION_AND_WATCHDOG_RECOVERY",
+      "expectedBehavior": "CPU timeout in Session B and forced OS Worker-thread watchdog termination never corrupt or double-replay Session A (20 -> 25 -> watchdog restore -> +5 = 30).",
+      "actualBehavior": "faultB=ROLLED_BACK(IUI-RT-CPU-008), watchdogMs=93.5443, sessionAFinal=30",
+      "rejected": true,
+      "recovered": true,
+      "unauthorizedSideEffectOccurred": false,
+      "passed": true
+    }
+  ]
+}

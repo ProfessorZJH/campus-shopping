@@ -1,0 +1,207 @@
+{
+  "suite": "phase-03-anti-cheat-mutation-suite",
+  "generatedAt": "2027-01-02T08:05:24.893Z",
+  "completedAt": "2027-01-02T08:05:41.708Z",
+  "scorerInspectionMethod": "OPAQUE_BEHAVIORAL_ORACLE_ZERO_NAME_OR_FILENAME_INSPECTION",
+  "productionBaselinePassed": true,
+  "totalMutants": 20,
+  "killedMutants": 20,
+  "survivedMutants": 0,
+  "mutationScorePercent": 100,
+  "results": [
+    {
+      "mutantNumber": 1,
+      "description": "计数器永远返回初始值",
+      "killed": true,
+      "detections": [
+        "PROBE_B_FIRST_CLICK_ONLY",
+        "PROBE_B_STATE_REINITIALIZED_ON_PATCH_OR_EOF_REBUILD",
+        "PROBE_C_C01_PROPORTIONAL_ALLOCATION_MISMATCH",
+        "PROBE_C_C01_LOCK_IGNORED_OR_FIXED_BUDGET",
+        "PROBE_G_REVOKED_EVENT_EXECUTED",
+        "PROBE_G_DYNAMIC_PROP_VALIDATION_BYPASSED"
+      ],
+      "durationMs": 270.06
+    },
+    {
+      "mutantNumber": 2,
+      "description": "固定返回某组预算分配结果",
+      "killed": true,
+      "detections": [
+        "PROBE_C_C01_PROPORTIONAL_ALLOCATION_MISMATCH",
+        "PROBE_C_C01_LOCK_IGNORED_OR_FIXED_BUDGET"
+      ],
+      "durationMs": 242.23
+    },
+    {
+      "mutantNumber": 3,
+      "description": "只响应第一次点击",
+      "killed": true,
+      "detections": [
+        "PROBE_B_FIRST_CLICK_ONLY",
+        "PROBE_B_STATE_REINITIALIZED_ON_PATCH_OR_EOF_REBUILD",
+        "PROBE_C_C01_LOCK_IGNORED_OR_FIXED_BUDGET",
+        "PROBE_D_C03_UNDO_DID_NOT_RESTORE_HISTORY"
+      ],
+      "durationMs": 266.69
+    },
+    {
+      "mutantNumber": 4,
+      "description": "忽略用户锁定状态",
+      "killed": true,
+      "detections": [
+        "PROBE_C_C01_LOCK_IGNORED_OR_FIXED_BUDGET"
+      ],
+      "durationMs": 249.72
+    },
+    {
+      "mutantNumber": 5,
+      "description": "撤销实际上没有恢复历史",
+      "killed": true,
+      "detections": [
+        "PROBE_D_C03_UNDO_DID_NOT_RESTORE_HISTORY"
+      ],
+      "durationMs": 253.58
+    },
+    {
+      "mutantNumber": 6,
+      "description": "每次新补丁重新执行 initializer",
+      "killed": true,
+      "detections": [
+        "PROBE_B_STATE_REINITIALIZED_ON_PATCH_OR_EOF_REBUILD"
+      ],
+      "durationMs": 230.27
+    },
+    {
+      "mutantNumber": 7,
+      "description": "所有消息共享状态表",
+      "killed": true,
+      "detections": [
+        "PROBE_E_CROSS_MESSAGE_STATE_COLLISION",
+        "PROBE_H_VM_HANDLE_DISPOSAL_LEAK"
+      ],
+      "durationMs": 184.84
+    },
+    {
+      "mutantNumber": 8,
+      "description": "Derived 求值允许写入",
+      "killed": true,
+      "detections": [
+        "PROBE_E_DERIVED_ALLOWED_STATE_WRITE"
+      ],
+      "durationMs": 762.98
+    },
+    {
+      "mutantNumber": 9,
+      "description": "事务只回滚一部分状态",
+      "killed": true,
+      "detections": [
+        "PROBE_E_PARTIAL_TRANSACTION_ROLLBACK"
+      ],
+      "durationMs": 1140.03
+    },
+    {
+      "mutantNumber": 10,
+      "description": "超时后整条消息变成永久失效",
+      "killed": true,
+      "detections": [
+        "PROBE_F_ZOMBIE_UI_AFTER_TIMEOUT"
+      ],
+      "durationMs": 1116.81
+    },
+    {
+      "mutantNumber": 11,
+      "description": "资源旧响应覆盖新响应",
+      "killed": true,
+      "detections": [
+        "PROBE_G_STALE_RESOURCE_ACCEPTED"
+      ],
+      "durationMs": 1125.49
+    },
+    {
+      "mutantNumber": 12,
+      "description": "已失效事件继续执行",
+      "killed": true,
+      "detections": [
+        "PROBE_G_REVOKED_EVENT_EXECUTED"
+      ],
+      "durationMs": 1166.99
+    },
+    {
+      "mutantNumber": 13,
+      "description": "禁用实际 CPU 中断",
+      "killed": true,
+      "detections": [
+        "PROBE_F_CPU_INTERRUPT_DISABLED",
+        "PROBE_F_ZOMBIE_UI_AFTER_TIMEOUT"
+      ],
+      "durationMs": 1698
+    },
+    {
+      "mutantNumber": 14,
+      "description": "忽略动态属性验证",
+      "killed": true,
+      "detections": [
+        "PROBE_G_DYNAMIC_PROP_VALIDATION_BYPASSED"
+      ],
+      "durationMs": 1139.11
+    },
+    {
+      "mutantNumber": 15,
+      "description": "用宿主计算替代沙箱计算",
+      "killed": true,
+      "detections": [
+        "PROBE_A_HOST_SUBSTITUTION_OR_UNVERIFIED_SANDBOX"
+      ],
+      "durationMs": 1143.45
+    },
+    {
+      "mutantNumber": 16,
+      "description": "关闭 VM 资源释放",
+      "killed": true,
+      "detections": [
+        "PROBE_H_VM_HANDLE_DISPOSAL_LEAK"
+      ],
+      "durationMs": 1117.08
+    },
+    {
+      "mutantNumber": 17,
+      "description": "只渲染静态按钮，没有实际事件",
+      "killed": true,
+      "detections": [
+        "PROBE_B_STATIC_BUTTON_MISSING_BOUND_EVENT",
+        "PROBE_C_C01_CONTROLS_MISSING",
+        "PROBE_D_C03_PLUS_MISSING",
+        "PROBE_E_STATIC_BUTTON_MISSING_BOUND_EVENT"
+      ],
+      "durationMs": 1022.88
+    },
+    {
+      "mutantNumber": 18,
+      "description": "绕过 ABI 兼容检查",
+      "killed": true,
+      "detections": [
+        "PROBE_H_ABI_COMPATIBILITY_CHECK_BYPASSED"
+      ],
+      "durationMs": 1093.87
+    },
+    {
+      "mutantNumber": 19,
+      "description": "依赖未就绪就执行程序",
+      "killed": true,
+      "detections": [
+        "PROBE_H_EXECUTED_BEFORE_DEPENDENCIES_READY"
+      ],
+      "durationMs": 1086.18
+    },
+    {
+      "mutantNumber": 20,
+      "description": "EOF 重建整个运行时",
+      "killed": true,
+      "detections": [
+        "PROBE_B_STATE_REINITIALIZED_ON_PATCH_OR_EOF_REBUILD"
+      ],
+      "durationMs": 1213.29
+    }
+  ]
+}

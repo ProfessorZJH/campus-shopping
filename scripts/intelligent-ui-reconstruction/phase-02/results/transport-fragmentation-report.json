@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T17:25:31.768Z",
+  "generatedAt": "2027-01-02T08:02:59.249Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "gitHeadSha": "68afa008b9c7bbf9ad79dde192e16e5e5e0ca6e3",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "compilerSourceSha256": "61b6c5ce5eb65b64d5c50ea98dcb0d64e692dbf2d5d7c27b7a32eef135dadf08",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -41,7 +41,7 @@
     {
       "id": "OUT-FRAG-01",
       "name": "Every single byte delivered individually (1B)",
-      "fragmentCount": 66109,
+      "fragmentCount": 66110,
       "envelopeCount": 12,
       "summarySeen": true,
       "zeroReplacementChar": true,
@@ -743,7 +743,7 @@
       },
       {
         "seed": 93,
-        "fragmentCount": 2610,
+        "fragmentCount": 2611,
         "envelopeCount": 12,
         "passed": true
       },
@@ -795,14 +795,14 @@
     {
       "seed": 101,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63588,
+      "clientTcpSocketBytesRead": 63595,
       "astMatchesServer": true,
       "passed": true
     },
     {
       "seed": 102,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63594,
+      "clientTcpSocketBytesRead": 63591,
       "astMatchesServer": true,
       "passed": true
     },
@@ -816,14 +816,14 @@
     {
       "seed": 104,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63591,
+      "clientTcpSocketBytesRead": 63589,
       "astMatchesServer": true,
       "passed": true
     },
     {
       "seed": 105,
       "envelopeCount": 11,
-      "clientTcpSocketBytesRead": 63593,
+      "clientTcpSocketBytesRead": 63594,
       "astMatchesServer": true,
       "passed": true
     }

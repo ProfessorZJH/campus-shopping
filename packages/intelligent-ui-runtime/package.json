@@ -1,0 +1,32 @@
+{
+  "name": "@campus-shopping/intelligent-ui-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isolated QuickJS-NG WASM Dedicated Worker Client Runtime, iui-runtime-abi/1.0 Bridge, Transactional Reactive State, Topological Derived Graph, and <15ms Checkpoint Recovery (Phase 03).",
+  "type": "module",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
+  "scripts": {
+    "clean": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\"",
+    "build": "tsc -p tsconfig.json && node scripts/bundle-browser-worker.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/tests/*.test.js"
+  },
+  "dependencies": {
+    "@campus-shopping/intelligent-ui-compiler": "file:../intelligent-ui-compiler",
+    "@jitl/quickjs-ng-wasmfile-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.3",
+    "esbuild": "0.25.12",
+    "playwright": "1.66.1",
+    "typescript": "5.8.3"
+  }
+}

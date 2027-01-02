@@ -210,6 +210,196 @@ function collectReferencedSymbolCandidates(root: EstreeLikeNode, out: Set<string
   visit(root);
 }
 
+function collectBindingPatternNames(pattern: unknown, out: Set<string>): void {
+  if (!pattern || typeof pattern !== 'object') return;
+  const p = pattern as Record<string, unknown>;
+  switch (p.type) {
+    case 'Identifier':
+      if (typeof p.name === 'string') out.add(p.name);
+      break;
+    case 'AssignmentPattern':
+      collectBindingPatternNames(p.left, out);
+      break;
+    case 'RestElement':
+      collectBindingPatternNames(p.argument, out);
+      break;
+    case 'ArrayPattern':
+      if (Array.isArray(p.elements)) {
+        for (const el of p.elements) collectBindingPatternNames(el, out);
+      }
+      break;
+    case 'ObjectPattern':
+      if (Array.isArray(p.properties)) {
+        for (const prop of p.properties) {
+          if (prop && typeof prop === 'object') {
+            const pr = prop as Record<string, unknown>;
+            collectBindingPatternNames(pr.type === 'RestElement' ? pr.argument : pr.value, out);
+          }
+        }
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+/**
+ * Collects free (lexically unbound) identifiers referenced inside nested JSX `on*` event attributes
+ * of an expression ESTree so lowered `createEventTransaction(...)` closures inside `.map()` or JSX
+ * props receive complete `__blockScope.symbols` / `__docScope.symbols` destructuring bindings.
+ */
+function collectFreeNestedJsxEventIdentifiers(root: EstreeLikeNode, out: Set<string>): void {
+  const scopeStack: Set<string>[] = [];
+  const isBound = (name: string): boolean => {
+    for (let i = scopeStack.length - 1; i >= 0; i -= 1) {
+      if (scopeStack[i].has(name)) return true;
+    }
+    return false;
+  };
+
+  const walk = (cur: unknown, insideEventExpr: boolean): void => {
+    if (!cur || typeof cur !== 'object') return;
+    if (Array.isArray(cur)) {
+      for (let i = 0; i < cur.length; i += 1) walk(cur[i], insideEventExpr);
+      return;
+    }
+    const en = cur as Record<string, unknown>;
+    const t = en.type;
+    if (typeof t !== 'string') return;
+
+    if (t === 'JSXOpeningElement' || t === 'JSXClosingElement') {
+      if (t === 'JSXOpeningElement' && Array.isArray(en.attributes)) {
+        for (const attr of en.attributes) {
+          if (attr && typeof attr === 'object' && (attr as Record<string, unknown>).type === 'JSXAttribute') {
+            const ar = attr as Record<string, unknown>;
+            const nameNode = ar.name as Record<string, unknown> | undefined;
+            const attrName = typeof nameNode?.name === 'string' ? nameNode.name : '';
+            const isEventAttr = /^on[A-Z]/.test(attrName);
+            walk(ar.value, insideEventExpr || isEventAttr);
+          } else {
+            walk(attr, insideEventExpr);
+          }
+        }
+      }
+      return;
+    }
+
+    if (t === 'JSXAttribute') {
+      const nameNode = en.name as Record<string, unknown> | undefined;
+      const attrName = typeof nameNode?.name === 'string' ? nameNode.name : '';
+      walk(en.value, insideEventExpr || /^on[A-Z]/.test(attrName));
+      return;
+    }
+
+    if (
+      t === 'ArrowFunctionExpression' ||
+      t === 'FunctionExpression' ||
+      t === 'FunctionDeclaration'
+    ) {
+      const fnBindings = new Set<string>();
+      if (en.id && typeof (en.id as Record<string, unknown>).name === 'string') {
+        fnBindings.add(String((en.id as Record<string, unknown>).name));
+      }
+      if (Array.isArray(en.params)) {
+        for (const p of en.params) collectBindingPatternNames(p, fnBindings);
+      }
+      scopeStack.push(fnBindings);
+      if (Array.isArray(en.params)) {
+        for (const p of en.params) {
+          if (p && typeof p === 'object' && (p as Record<string, unknown>).type === 'AssignmentPattern') {
+            walk((p as Record<string, unknown>).right, insideEventExpr);
+          }
+        }
+      }
+      walk(en.body, insideEventExpr);
+      scopeStack.pop();
+      return;
+    }
+
+    if (t === 'BlockStatement') {
+      const blkBindings = new Set<string>();
+      if (Array.isArray(en.body)) {
+        for (const st of en.body) {
+          if (!st || typeof st !== 'object') continue;
+          const sr = st as Record<string, unknown>;
+          if (sr.type === 'FunctionDeclaration' && sr.id) {
+            collectBindingPatternNames(sr.id, blkBindings);
+          } else if (sr.type === 'VariableDeclaration' && Array.isArray(sr.declarations)) {
+            for (const d of sr.declarations) {
+              if (d && typeof d === 'object') {
+                collectBindingPatternNames((d as Record<string, unknown>).id, blkBindings);
+              }
+            }
+          }
+        }
+      }
+      scopeStack.push(blkBindings);
+      walk(en.body, insideEventExpr);
+      scopeStack.pop();
+      return;
+    }
+
+    if (t === 'CatchClause') {
+      const catchBindings = new Set<string>();
+      collectBindingPatternNames(en.param, catchBindings);
+      scopeStack.push(catchBindings);
+      walk(en.body, insideEventExpr);
+      scopeStack.pop();
+      return;
+    }
+
+    if (t === 'ForStatement' || t === 'ForInStatement' || t === 'ForOfStatement') {
+      const loopBindings = new Set<string>();
+      const initNode = (en.init ?? en.left) as Record<string, unknown> | undefined;
+      if (initNode?.type === 'VariableDeclaration' && Array.isArray(initNode.declarations)) {
+        for (const d of initNode.declarations) {
+          if (d && typeof d === 'object') {
+            collectBindingPatternNames((d as Record<string, unknown>).id, loopBindings);
+          }
+        }
+      }
+      scopeStack.push(loopBindings);
+      for (const [k, v] of Object.entries(en)) {
+        if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+        walk(v, insideEventExpr);
+      }
+      scopeStack.pop();
+      return;
+    }
+
+    if (t === 'VariableDeclarator') {
+      walk(en.init, insideEventExpr);
+      return;
+    }
+
+    if (t === 'Identifier') {
+      if (insideEventExpr && typeof en.name === 'string' && !isBound(en.name)) {
+        out.add(en.name);
+      }
+      return;
+    }
+
+    if (t === 'MemberExpression') {
+      walk(en.object, insideEventExpr);
+      if (Boolean(en.computed)) walk(en.property, insideEventExpr);
+      return;
+    }
+
+    if (t === 'Property') {
+      if (Boolean(en.computed)) walk(en.key, insideEventExpr);
+      walk(en.value, insideEventExpr);
+      return;
+    }
+
+    for (const [k, v] of Object.entries(en)) {
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+      if (v && typeof v === 'object') walk(v, insideEventExpr);
+    }
+  };
+
+  walk(root, false);
+}
+
 interface EmbeddedEventCapture {
   readonly elementScopePath: string;
   readonly componentType: string;
@@ -1288,7 +1478,10 @@ export class IncrementalProgramGenerator {
     const docSyms: string[] = [];
     const deps: ProgramDependency[] = [];
 
-    for (const ref of opts.referencedIdentifiers) {
+    const effectiveRefs = new Set<string>(opts.referencedIdentifiers);
+    collectFreeNestedJsxEventIdentifiers(opts.estree, effectiveRefs);
+
+    for (const ref of effectiveRefs) {
       if (SAFE_BUILTINS.has(ref)) continue;
       if (opts.blockScope.symbols.has(ref)) {
         blockSyms.push(ref);
@@ -1308,7 +1501,7 @@ export class IncrementalProgramGenerator {
     const usedIds = collectUsedIdentifiersFromEstree(opts.estree);
     for (const s of blockSyms) usedIds.add(s);
     for (const s of docSyms) usedIds.add(s);
-    for (const s of opts.referencedIdentifiers) usedIds.add(s);
+    for (const s of effectiveRefs) usedIds.add(s);
     const syms = allocateHygienicCompilerSymbols(usedIds);
 
     const isEvent = opts.context === 'EVENT_HANDLER';

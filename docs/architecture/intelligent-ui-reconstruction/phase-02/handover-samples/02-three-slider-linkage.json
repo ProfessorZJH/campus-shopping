@@ -109,8 +109,8 @@
         "requiredFragmentIds": [
           "frag::block:ui-1/js:1"
         ],
-        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { labels, values, locks } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (labels.map((name, i) => (\n        __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1\", key: (name), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"Slider\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name\", key: null, props: { \"label\": (name), \"min\": (0), \"max\": (200), \"step\": (1), \"value\": (values.value[i]), \"disabled\": (locks.value[i]), \"unit\": \"元\" }, events: { \"onChange\": __rt.createEventTransaction(\"continuous_coalesceable\", ((v) => rebalance(i, v))) } }, []), __rt.createElement(\"Checkbox\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name\", key: null, props: { \"label\": \"锁定\", \"checked\": (locks.value[i]) }, events: { \"onChange\": __rt.createEventTransaction(\"discrete_barrier\", (() => toggleLock(i))) } }, [])])\n      ))));\n})",
-        "codeHash": "fnv1a64:867f87c39e09bd5a",
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { labels, values, locks, rebalance, toggleLock } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (labels.map((name, i) => (\n        __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1\", key: (name), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"Slider\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name\", key: null, props: { \"label\": (name), \"min\": (0), \"max\": (200), \"step\": (1), \"value\": (values.value[i]), \"disabled\": (locks.value[i]), \"unit\": \"元\" }, events: { \"onChange\": __rt.createEventTransaction(\"continuous_coalesceable\", ((v) => rebalance(i, v))) } }, []), __rt.createElement(\"Checkbox\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Stack:1/Row:expr:name\", key: null, props: { \"label\": \"锁定\", \"checked\": (locks.value[i]) }, events: { \"onChange\": __rt.createEventTransaction(\"discrete_barrier\", (() => toggleLock(i))) } }, [])])\n      ))));\n})",
+        "codeHash": "fnv1a64:f893db237f23210b",
         "syntaxVerifiedEs2022": true,
         "sourceSpan": {
           "startByte": 1846,
@@ -563,6 +563,16 @@
       },
       {
         "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "toId": "fn::block:ui-1::rebalance",
+        "kind": "calls_helper"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
+        "toId": "fn::block:ui-1::toggleLock",
+        "kind": "calls_helper"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Stack:1/Expr:0",
         "toId": "state::block:ui-1::locks",
         "kind": "reads_state"
       },
@@ -927,7 +937,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0959,
+              "relMs": 0.0721,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -935,7 +945,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0959,
+              "relMs": 0.0721,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -943,7 +953,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0959,
+              "relMs": 0.0721,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -1001,13 +1011,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:1a18169ce5d47771",
+      "envelopeHash": "fnv1a64:d6659c7596aee4ac",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 3,
-        "patchComputeMs": 0.0038
+        "patchComputeMs": 0.0026
       }
     },
     {
@@ -1161,7 +1171,7 @@
         "inputBytesTotal": 128,
         "deltaInputBytes": 64,
         "operationCount": 4,
-        "patchComputeMs": 0.0027
+        "patchComputeMs": 0.0017
       }
     },
     {
@@ -1204,7 +1214,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 9.5776,
+              "relMs": 8.6885,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1238,13 +1248,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:f3797592e5a10dd8",
+      "envelopeHash": "fnv1a64:efbb46f12d92b967",
       "metricsReference": {
         "sequence": 36,
         "inputBytesTotal": 2237,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0014
+        "patchComputeMs": 0.0015
       }
     }
   ],
