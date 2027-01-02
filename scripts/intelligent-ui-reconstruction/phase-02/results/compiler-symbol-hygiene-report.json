@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T17:25:34.752Z",
+  "generatedAt": "2027-01-02T08:03:01.980Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "gitHeadSha": "68afa008b9c7bbf9ad79dde192e16e5e5e0ca6e3",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "compilerSourceSha256": "61b6c5ce5eb65b64d5c50ea98dcb0d64e692dbf2d5d7c27b7a32eef135dadf08",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -205,7 +205,7 @@
       "targetNodeId": "block:ui-2/js:2",
       "compilationStage": "ES2022_CODEGEN_VERIFY",
       "recoveryAction": "isolate_block",
-      "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
+      "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-03/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-03/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
     },
     "priorHealthyBlockPreserved": true,
     "subsequentHealthyBlockCompiled": true,
@@ -252,8 +252,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 62030,
-        "patchPayloadBytes": 62030
+        "serializedEnvelopeBytes": 62029,
+        "patchPayloadBytes": 62029
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(16 x 1024B) + external IncrementalUtf8Decoder.prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -299,8 +299,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 229294,
-        "patchPayloadBytes": 229294
+        "serializedEnvelopeBytes": 229292,
+        "patchPayloadBytes": 229292
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) + external prototype.sliceText probe",
       "sourceSpansAndDiagnostics": {
@@ -390,8 +390,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 762125,
-        "patchPayloadBytes": 762125
+        "serializedEnvelopeBytes": 762132,
+        "patchPayloadBytes": 762132
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on E_deep_unclosed_nested_containers",
       "sourceSpansAndDiagnostics": {
@@ -435,8 +435,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 215607,
-        "patchPayloadBytes": 215607
+        "serializedEnvelopeBytes": 215604,
+        "patchPayloadBytes": 215604
       },
       "productionEntrypointEvidence": "createCompilerSession.pushBytes(64 x 1024B) on C_single_long_markdown_paragraph",
       "sourceSpansAndDiagnostics": {
@@ -1344,7 +1344,7 @@
           "targetNodeId": "block:ui-2/js:2",
           "compilationStage": "ES2022_CODEGEN_VERIFY",
           "recoveryAction": "isolate_block",
-          "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
+          "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-03/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-03/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
         },
         "emittedFragmentIds": [
           "frag::block:ui-1/js:0",
@@ -1398,7 +1398,7 @@
             "targetNodeId": "block:ui-2/js:2",
             "compilationStage": "ES2022_CODEGEN_VERIFY",
             "recoveryAction": "isolate_block",
-            "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-02/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
+            "observableInternalReason": "SyntaxError: Unexpected character '@' (7:3) (at pp$4.raise (file:///G:/develop/campus-shopping/var/worktrees/phase-03/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:3650:13) <- at pp.getTokenFromCode (file:///G:/develop/campus-shopping/var/worktrees/phase-03/packages/intelligent-ui-compiler/node_modules/acorn/dist/acorn.mjs:5679:8))"
           }
         }
       }

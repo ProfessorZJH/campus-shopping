@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Phase 03 — Isolated QuickJS-NG WASM Runtime Thin Acceptance Host</title>
+    <style>
+      :root {
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --border: #dce2ec;
+        --text: #162033;
+        --muted: #5b677d;
+        --brand: #1d5eff;
+        --danger: #d92d20;
+        --success: #079455;
+        --warn: #dc6803;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        overflow-x: hidden;
+      }
+      .host-header {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        margin-bottom: 14px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        font-size: 13px;
+      }
+      .engine-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 10px;
+        border-radius: 999px;
+        background: #eef4ff;
+        color: var(--brand);
+        font-weight: 600;
+      }
+      #iui-stage {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-width: 980px;
+        margin: 0 auto;
+      }
+      .iui-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 16px;
+        min-width: 0;
+      }
+      .iui-card-title {
+        margin: 0 0 10px 0;
+        font-size: 16px;
+        font-weight: 650;
+      }
+      .iui-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        min-width: 0;
+      }
+      .iui-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        min-width: 0;
+      }
+      .iui-row-between {
+        justify-content: space-between;
+      }
+      .iui-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 10px;
+        min-width: 0;
+      }
+      .iui-metric {
+        padding: 8px 12px;
+        border-radius: 8px;
+        background: #f8fafd;
+        border: 1px solid var(--border);
+        min-width: 110px;
+      }
+      .iui-metric-label {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .iui-metric-value {
+        font-size: 18px;
+        font-weight: 700;
+        margin-top: 2px;
+      }
+      .iui-badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: #eef2f8;
+      }
+      .iui-badge[data-tone="success"] {
+        background: #ecfdf3;
+        color: var(--success);
+      }
+      .iui-badge[data-tone="danger"] {
+        background: #fef3f2;
+        color: var(--danger);
+      }
+      .iui-badge[data-tone="brand"] {
+        background: #eef4ff;
+        color: var(--brand);
+      }
+      .iui-btn {
+        padding: 6px 12px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 550;
+        cursor: pointer;
+      }
+      .iui-btn[data-variant="primary"] {
+        background: var(--brand);
+        border-color: var(--brand);
+        color: #fff;
+      }
+      .iui-btn[data-variant="danger"] {
+        background: #fef3f2;
+        border-color: #fecdca;
+        color: var(--danger);
+      }
+      .iui-btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .iui-slider-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        flex: 1 1 200px;
+        min-width: 0;
+      }
+      .iui-slider-head {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13px;
+      }
+      .iui-input-wrap {
+        display: inline-flex;
+        flex-direction: column;
+        gap: 4px;
+        min-width: 120px;
+      }
+      .iui-input-wrap input,
+      .iui-input-wrap select {
+        padding: 6px 8px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        font-size: 13px;
+      }
+      .iui-table-wrap {
+        width: 100%;
+        overflow-x: auto;
+      }
+      table.iui-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+      }
+      table.iui-table th,
+      table.iui-table td {
+        text-align: left;
+        padding: 7px 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      .iui-diag-box {
+        max-width: 980px;
+        margin: 12px auto 0 auto;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: #fff8f6;
+        border: 1px solid #fedad2;
+        font-size: 12px;
+        color: #7a271a;
+      }
+      .iui-diag-box:empty {
+        display: none;
+      }
+      .iui-isolated-node {
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: #fef3f2;
+        border: 1px dashed #f97066;
+        color: var(--danger);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="host-header">
+      <div><strong>Phase 03 Runtime Thin Host</strong> · 零业务算法 · 真实 Worker + QuickJS-NG WASM</div>
+      <div id="iui-engine-badge" class="engine-pill" data-ready="false">Initializing Worker...</div>
+    </header>
+    <main id="iui-stage" aria-live="polite"></main>
+    <section id="iui-diagnostics" class="iui-diag-box"></section>
+    <script type="module" src="/harness/hostApp.mjs"></script>
+  </body>
+</html>

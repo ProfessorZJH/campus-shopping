@@ -111,8 +111,8 @@
         "requiredFragmentIds": [
           "frag::block:ui-1/js:1"
         ],
-        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { plan, resolveRef } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (plan.value.map((row, idx) => (\n      __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0\", key: (row.skuId), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"AuthoritativeItem\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId\", key: null, props: { \"skuRef\": (resolveRef(row.skuId)), \"quantity\": (row.qty) }, events: { \"onQuantityChange\": __rt.createEventTransaction(\"discrete_barrier\", ((q) => setQty(row.skuId, q))) } }, []), __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId\", key: null, props: { \"gap\": \"xs\" }, events: {  } }, [__rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, -1))) } }, [\"上移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, 1))) } }, [\"下移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\", \"variant\": \"danger\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => setQty(row.skuId, 0))) } }, [\"移除\"])])])\n    ))));\n})",
-        "codeHash": "fnv1a64:5917f0c361dcd4e6",
+        "code": "(function __iui_unit(__rt, __docScope, __blockScope) {\n  \"use strict\";\n  const { batch, catalog } = __rt;\n  const { plan, resolveRef, setQty, moveRow } = __blockScope.symbols;\n  return __rt.withReadOnlyBarrier(\"PURE_RENDER\", () => (plan.value.map((row, idx) => (\n      __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0\", key: (row.skuId), props: { \"justify\": \"between\", \"align\": \"center\" }, events: {  } }, [__rt.createElement(\"AuthoritativeItem\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId\", key: null, props: { \"skuRef\": (resolveRef(row.skuId)), \"quantity\": (row.qty) }, events: { \"onQuantityChange\": __rt.createEventTransaction(\"discrete_barrier\", ((q) => setQty(row.skuId, q))) } }, []), __rt.createElement(\"Row\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId\", key: null, props: { \"gap\": \"xs\" }, events: {  } }, [__rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, -1))) } }, [\"上移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => moveRow(idx, 1))) } }, [\"下移\"]), __rt.createElement(\"Button\", { parentScopePath: \"block:ui-1/Card:2/Stack:0/Row:expr:row.skuId/Row:1\", key: null, props: { \"size\": \"sm\", \"variant\": \"danger\" }, events: { \"onClick\": __rt.createEventTransaction(\"discrete_barrier\", (() => setQty(row.skuId, 0))) } }, [\"移除\"])])])\n    ))));\n})",
+        "codeHash": "fnv1a64:5361ba6adb98c9ed",
         "syntaxVerifiedEs2022": true,
         "sourceSpan": {
           "startByte": 1420,
@@ -591,7 +591,17 @@
       },
       {
         "fromId": "frag::block:ui-1/Card:2/Stack:0/Expr:1",
+        "toId": "fn::block:ui-1::moveRow",
+        "kind": "calls_helper"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Expr:1",
         "toId": "fn::block:ui-1::resolveRef",
+        "kind": "calls_helper"
+      },
+      {
+        "fromId": "frag::block:ui-1/Card:2/Stack:0/Expr:1",
+        "toId": "fn::block:ui-1::setQty",
         "kind": "calls_helper"
       },
       {
@@ -978,7 +988,7 @@
           "firstFrameMilestones": {
             "FIRST_PARSEABLE_NODE": {
               "reached": true,
-              "relMs": 0.0684,
+              "relMs": 0.0801,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -986,7 +996,7 @@
             },
             "FIRST_PREVIEWABLE_STRUCTURE": {
               "reached": true,
-              "relMs": 0.0684,
+              "relMs": 0.0801,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -994,7 +1004,7 @@
             },
             "FIRST_VISIBLE_CONTENT_CANDIDATE": {
               "reached": true,
-              "relMs": 0.0684,
+              "relMs": 0.0801,
               "pushIndex": 1,
               "byteOffset": 64,
               "triggerNodeId": "doc/md:0",
@@ -1052,13 +1062,13 @@
         "state": "STREAMING",
         "isFinal": false
       },
-      "envelopeHash": "fnv1a64:8232498d6b23e541",
+      "envelopeHash": "fnv1a64:14cc4868ee6283f0",
       "metricsReference": {
         "sequence": 1,
         "inputBytesTotal": 64,
         "deltaInputBytes": 64,
         "operationCount": 3,
-        "patchComputeMs": 0.0028
+        "patchComputeMs": 0.0041
       }
     },
     {
@@ -1255,7 +1265,7 @@
           "firstFrameMilestones": {
             "STREAM_FINISHED": {
               "reached": true,
-              "relMs": 8.6302,
+              "relMs": 8.5845,
               "reason": "EOF_NORMAL"
             }
           }
@@ -1289,13 +1299,13 @@
         "state": "EOF_NORMAL",
         "isFinal": true
       },
-      "envelopeHash": "fnv1a64:e1ccd16dc88d548b",
+      "envelopeHash": "fnv1a64:197d7ef4de06fb52",
       "metricsReference": {
         "sequence": 33,
         "inputBytesTotal": 2032,
         "deltaInputBytes": 0,
         "operationCount": 2,
-        "patchComputeMs": 0.0012
+        "patchComputeMs": 0.0018
       }
     }
   ],

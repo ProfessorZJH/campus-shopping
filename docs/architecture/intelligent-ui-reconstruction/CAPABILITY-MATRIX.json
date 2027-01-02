@@ -1,6 +1,6 @@
 {
   "schemaVersion": "iui-capability-matrix/2.0",
-  "frozenAtPhase": "Phase 02 (Server-side Incremental Compiler Implemented; Production Mall Engine Unchanged)",
+  "frozenAtPhase": "Phase 03 (Isolated QuickJS-NG WASM Client Runtime Implemented; Production Mall Engine Unchanged)",
   "baselineCommitEvaluated": "780e390ad857f0c40560a7056b92544972003021",
   "comparisonCommits": {
     "baselineA": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
@@ -64,19 +64,20 @@
       "requirementDefinition": "模型必须在受限运行时内自主编写局部变量、条件、循环、数组/对象变换、派生状态、多控件比例联动（含锁定与零权重回退）、撤销/重做栈与自定义评分算法，无需为每个新交互新增 CampusXXX 专用组件。",
       "currentStatus": "PARTIAL",
       "legacyImplementation": "Baseline A 在 QuickJS-NG WASM 中支持完整受控 ES2020 函数、useState 与算法（R1 v2 升级后的真实 3 滑块 C01 含 S2=53/S1->200 夹紧反例、C02、C03、C04、H03 全部 L1 PASS），已在 PR #163 被删除。",
-      "currentImplementation": "【Phase 01 受控 JS 语言表达与静态安全规范已冻结；QuickJS-NG 隔离运行时尚未实现】Phase 01 已冻结 ES2022 安全有界子集、state()/derived()/batch() 响应式语义、静态 AST 作用域/纯度/环路/安全白名单及 EX03-EX06/EX12（C01-C04/H03/物理斜抛）离线语法语义验证；JavaScript Runtime 执行（Phase 03）与真实模型实测（Phase 07）尚未实现，线上主线仍为 Baseline B OpenUI 4 固定微工具。",
-      "targetImplementation": "Phase 01 受控 JS 语言与静态安全规范（已完成） + Phase 03 QuickJS-NG WASM 独立 Worker 执行 + Phase 07 真实模型生成验证。",
-      "verificationMethod": "Phase 01 离线 ESTree 安全/作用域/算法表达校验（verify_all.py）+ Phase 03/07 真实沙箱与 C01-C04/H03 统一严格行为 Oracle v3.0.0。",
-      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-01/verify_all.py",
-      "targetPhase": "Phase 01 (Language Spec Frozen) / Phase 03 / Phase 07",
+      "currentImplementation": "【Phase 01 语言规范、Phase 02 服务端增量编译器与 Phase 03 QuickJS-NG WASM 隔离运行时执行已实现并通过真实 Chromium 浏览器验收；Phase 07 真实商用模型生成评测与线上主线切换尚未执行】Phase 01 已冻结 ES2022 安全有界子集与 state()/derived()/batch() 语义；Phase 02 已实现 iui-program/1.0 增量代码生成；Phase 03 已实现 packages/intelligent-ui-runtime（Dedicated Web Worker + QuickJS-NG 0.12.1 WASM + iui-runtime-abi/1.0 位置三参桥），在真实 Chromium 148 浏览器内端到端跑通 C01（三滑块比例联动+锁定+越界夹紧+零权重等分）、C02（7 人分类分摊）、C03（不可变撤销/重做栈与重做分支清理）、C04（只读 catalog 4-SKU 多维加权动态排序）、H03（非线性满减 vs 85 折封顶 45 + 折后运费阈值）与 F04（超时回滚）及 1,000 步随机差分（0 偏差）；真实商用模型在线生成率待 Phase 07 实测，线上默认仍保持 Baseline B OpenUI 未改动。",
+      "targetImplementation": "Phase 01 受控 JS 语言与静态安全规范（已完成） + Phase 02 增量代码生成（已完成） + Phase 03 QuickJS-NG WASM 独立 Worker 执行（已实现） + Phase 07 真实模型生成验证。",
+      "verificationMethod": "Phase 01 离线 ESTree 校验 + Phase 03 真实 Chromium + Dedicated Worker + QuickJS-NG WASM 端到端 C01-C04/H03/F04 独立 Oracle 验收、1,000 步随机差分与 20/20 变异击杀 + Phase 07 真实模型评测。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-03/verify_all.py",
+      "targetPhase": "Phase 01 (Language Spec Frozen) / Phase 03 (Runtime Implemented) / Phase 07",
       "sourceLocations": [
+        "packages/intelligent-ui-runtime/src/program/runtimeSessionEngine.ts",
+        "packages/intelligent-ui-runtime/src/abi/quickjsAbiBootstrap.ts",
+        "scripts/intelligent-ui-reconstruction/phase-03/src/run_playwright_browser_acceptance.mjs",
+        "scripts/intelligent-ui-reconstruction/phase-03/src/independentOracles.mjs",
         "docs/architecture/intelligent-ui-reconstruction/phase-01/06-javascript-subset.md",
-        "docs/architecture/intelligent-ui-reconstruction/phase-01/07-state-scope-and-events.md",
-        "docs/architecture/intelligent-ui-reconstruction/phase-01/13-security-model.md",
-        "docs/architecture/intelligent-ui-reconstruction/phase-01/examples/complex-examples.json",
         "frontend/src/genui/openui/reactIsland.ts"
       ],
-      "evidence": "Phase 01: scripts/intelligent-ui-reconstruction/phase-01/results/phase01_validation_report.json (EX03-EX06/EX12 & IUI-C059-C063 & IUI-C086-C092 static safety PASS, zero JS execution); Phase 00 baseline preserved: results/v3/deterministic_benchmarks_v3.json; results/v3/runs/v3-sensitivity-3000tok/summary.json",
+      "evidence": "Phase 03: scripts/intelligent-ui-reconstruction/phase-03/results/browser-behavior-report.json (Chromium 148 + Worker + QuickJS-NG 0.12.1 WASM C01-C04/H03/F04 + 314 trailing patches PASS); results/mutation-report.json (20/20 behavioral mutants killed); Phase 01: scripts/intelligent-ui-reconstruction/phase-01/results/phase01_validation_report.json",
       "knownRisks": "语法合法不等于执行安全，静态 AST 白名单无法替代 Phase 03 隔离沙箱；state()/derived() vs useState() 在真实商用模型上的一次通过率差异为待验假设 HYP-01（Phase 07 实测）。"
     },
     {
@@ -136,18 +137,24 @@
       "basisCategory": "Cat-A + Cat-B",
       "basisDetail": "OpenAI 官方披露模型生成程序运行于隔离客户端运行时，禁止直接 fetch，仅通过受控 Host bridge 交互，并通过 10,000 次红队蜜罐测试验证。",
       "requirementDefinition": "模型 JS 必须在独立 Web Worker 内的沙箱 VM（首选 QuickJS-NG WASM）执行，具备硬性内存（<=16MB）、调用栈（<=512KB）与单次时间片（<=150ms）配额，零 DOM/Cookie/网络/交易直写权限。",
-      "currentStatus": "NOT_STARTED",
+      "currentStatus": "IMPLEMENTED",
       "legacyImplementation": "Baseline A 具备真实 QuickJS-NG WASM Web Worker 沙箱，但存在超时永久墓碑化 (F04)、OOM 句柄泄漏风险及 streaming lane 永久锁死缺陷，已在 PR #163 删除。",
-      "currentImplementation": "当前 main (Baseline B) 与 PR #171 (Baseline C) 无任何 JS 沙箱 VM；实测 Sample #67（250 层 Box 嵌套）在 Baseline C 主线程 React 渲染层触发 20s 外部看门狗 BROWSER_TIMEOUT。",
-      "targetImplementation": "Phase 03 重构加固 QuickJS-NG WASM + 双通道独立 Web Worker（全路径 try/finally 句柄释放 + 超时检查点自动回滚）+ Phase 11 蜜罐红队压测。",
-      "verificationMethod": "恶意死循环/16MB 内存炸弹/原型污染/DOM 与 fetch 探测攻击隔离测试 + F04 局部异常后其余控件继续可交互验证。",
-      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "currentImplementation": "【Phase 03 独立客户端隔离运行时 packages/intelligent-ui-runtime 已完整实现并通过真实 Chromium + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM 验收；正式商城默认 OpenUI 主线保持未改动】已交付 BrowserRuntimeHost + Dedicated Web Worker（启动加载本地同源 528,551B WASM 后立即执行 lockDownWorkerGlobals() 物理封锁网络与持久化存储 API）+ QuickJS-NG 0.12.1 WASM 沙箱（VM Heap <= 16MiB + 有界 WebAssembly.Memory 切片顶帽、JS 调用栈 <= 512KiB［WASM 影子栈实配 256KiB］、单次 CPU 时间片 <= 150ms + 外部独立 Host Watchdog、零宿主/Worker V8 模型代码执行）+ 完整 iui-runtime-abi/1.0 15 项接口 + 递归只读代理屏障 + CoW 两阶段原子事件事务 + HealthyRuntimeCheckpoint（Chromium 实测异常回滚 Max=0.1ms < 15ms、CPU 超时回滚 Max=0.5ms < 15ms、Watchdog 强杀恢复 P50=140.0ms、100 周期销毁后 liveHandleCount=0、16/16 安全与故障注入 0 越权副作用、20/20 行为变异 100% 击杀）；待 Phase 06/09/11/12 完成正式商城全链路接线与大规模红队压测后升级 VERIFIED。",
+      "targetImplementation": "Phase 03 重构加固 QuickJS-NG WASM + 双通道独立 Web Worker（全路径 try/finally 句柄释放 + 超时检查点自动回滚，已实现）+ Phase 11 蜜罐红队压测。",
+      "verificationMethod": "真实 Chromium + Dedicated Web Worker + QuickJS-NG WASM 端到端测试 + 16 项越权全局/eval/原型污染/目录改价/深层写屏障/跨会话看门狗故障注入测试 + 100 周期句柄零泄漏基线 + 20 项反作弊变异测试。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-03/verify_all.py",
       "targetPhase": "Phase 03 / Phase 11",
       "sourceLocations": [
-        "frontend/src/genui/openui/reactIsland.ts",
-        "frontend/src/genui/iui/IntelligentUiBlock.vue"
+        "packages/intelligent-ui-runtime/src/sandbox/quickjsEngine.ts",
+        "packages/intelligent-ui-runtime/src/sandbox/workerSelfLock.ts",
+        "packages/intelligent-ui-runtime/src/sandbox/handleTracker.ts",
+        "packages/intelligent-ui-runtime/src/abi/quickjsAbiBootstrap.ts",
+        "packages/intelligent-ui-runtime/src/program/runtimeSessionEngine.ts",
+        "packages/intelligent-ui-runtime/src/session/browserRuntimeHost.ts",
+        "scripts/intelligent-ui-reconstruction/phase-03/verify_all.py",
+        "frontend/src/genui/openui/reactIsland.ts"
       ],
-      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/04-legacy-engine-asset-audit.md; results/v2/deterministic_benchmarks_v2.json (F04); results/v2/sample67_reproduction.json",
+      "evidence": "Phase 03: scripts/intelligent-ui-reconstruction/phase-03/results/browser-behavior-report.json (Chromium 148 + QuickJS-NG 0.12.1 WASM 528,551B netLock=true, hostRealmModelCodeExecutions=0, C01-C04/H03/F04 PASS); results/security-and-fault-injection-report.json (16/16 passed, 0 unauthorized side effects); results/performance-report.json (exception rollback Max=0.1ms < 15ms, CPU timeout rollback Max=0.5ms < 15ms, 100-cycle liveHandleCount=0); results/mutation-report.json (20/20 mutants killed)",
       "knownRisks": "墙钟 Date.now() 中断句柄可能受宿主 GC 抖动误触发，需在 Phase 03 对比指令计数中断稳定性。"
     },
     {
@@ -322,17 +329,19 @@
       "requirementDefinition": "支持流中途断流保留已绘合法内容、真实 HTTP SSE 断线重连 Last-Event-ID 幂等回放、长负载/非空重复/乱序/慢消费者有界队列背压恢复、单组件/单处理器异常局部隔离与检查点回滚，以及 Python -> Java -> 前端全链路保留真实 upstream response.model 与 failover 诊断。",
       "currentStatus": "PARTIAL",
       "legacyImplementation": "Baseline A 在 R1 v2 中通过真实 SSE 重连 F02 与有界背压队列 F03，但 F04 超时后将消息永久墓碑化为僵尸 UI。",
-      "currentImplementation": "Baseline B/C 通过 F01-F04，但 Baseline C 在 Sample #67（250 层嵌套）触及 20s 外部看门狗 BROWSER_TIMEOUT，且 Java AiEnginePort.java:1086 硬编码 diagnostics = null 抹除全部模型溯源（P00-07）。",
-      "targetImplementation": "Phase 03 沙箱检查点回滚 + Phase 09 修复 Java AiEnginePort 真实模型诊断透传 + Phase 11 弱网/断线/背压/深度熔断全面加固。",
-      "verificationMethod": "F01（中途断流）、F02（真实 HTTP SSE 断线重连 Last-Event-ID）、F03（长负载/重复/乱序/慢消费者有界背压）、F04（局部异常隔离）与 P00-07 诊断链路测试。",
-      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "currentImplementation": "【Phase 03 已在客户端隔离运行时内通过 HealthyRuntimeCheckpoint 彻底解决 F04 超时僵尸 UI 并实现脱敏 SourceMapping 结构化诊断；正式商城 Java AiEnginePort 诊断透传与弱网压测待 Phase 09/11 实施】packages/intelligent-ui-runtime 已实现提交后推进的纯 JSON HealthyRuntimeCheckpoint、普通异常/150ms 超时 <15ms 回滚（Chromium 实测 Max <= 0.5ms）、16MiB OOM 原地干净重建 VM、外部 Host Watchdog 强杀重启 Worker 灾难恢复（P50=140.0ms，不重放已提交事件）以及剥离宿主路径/堆栈/凭证/PII 的 SourceMapping 诊断；正式商城 Java AiEnginePort.java:1086 diagnostics=null 问题按边界留待 Phase 09 修复。",
+      "targetImplementation": "Phase 03 沙箱检查点回滚（已实现） + Phase 09 修复 Java AiEnginePort 真实模型诊断透传 + Phase 11 弱网/断线/背压/深度熔断全面加固。",
+      "verificationMethod": "Phase 03 Chromium F04 异常/150ms 死循环恢复与后续流式补丁追加测试 + OS Worker 看门狗强杀恢复测试 + F01-F03 与 Phase 09 P00-07 诊断链路测试。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-03/verify_all.py",
       "targetPhase": "Phase 03 / Phase 09 / Phase 11",
       "sourceLocations": [
+        "packages/intelligent-ui-runtime/src/program/runtimeSessionEngine.ts",
+        "packages/intelligent-ui-runtime/src/diagnostics/runtimeDiagnostics.ts",
+        "packages/intelligent-ui-runtime/src/session/browserRuntimeHost.ts",
         "campus-shopping-infrastructure/src/main/java/cn/bugstack/ai/infrastructure/adapter/port/AiEnginePort.java",
-        "ai-service/app/main.py",
-        "frontend/src/genui/openui/campusMicroTools.ts"
+        "ai-service/app/main.py"
       ],
-      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/deterministic_benchmarks_v2.json (F01-F04); results/v2/sample67_reproduction.json; results/v2/p00_reproductions_v2.json (p00_07)",
+      "evidence": "Phase 03: scripts/intelligent-ui-reconstruction/phase-03/results/browser-behavior-report.json (F04 exception 0.2ms + 150ms CPU timeout 0.1ms rollback + post-timeout healthy click + trailing Block 2 stream PASS); results/security-and-fault-injection-report.json (SEC-14 maxUiDepth<=18 isolation, SEC-15 diagnostic redaction, SEC-16 cross-session watchdog recovery); Phase 00: scripts/intelligent-ui-reconstruction/phase-00/results/v2/p00_reproductions_v2.json (p00_07)",
       "knownRisks": "修改 Java AiEnginePort 属于正式业务代码变更，必须在 Phase 09 连同 OpenAPI/契约门禁一并实施，Phase 00 不触碰正式代码。"
     },
     {

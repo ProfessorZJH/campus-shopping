@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T17:23:42.922Z",
+  "generatedAt": "2027-01-02T08:01:15.111Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_mutation_tests.mjs",
-  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "gitHeadSha": "68afa008b9c7bbf9ad79dde192e16e5e5e0ca6e3",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "compilerSourceSha256": "61b6c5ce5eb65b64d5c50ea98dcb0d64e692dbf2d5d7c27b7a32eef135dadf08",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -61,7 +61,7 @@
       "title": "Re-serialize entire growing DocumentNode AST snapshot on every push",
       "killed": true,
       "detector": "SerializationAmplificationGate::incrementalLinearVsQuadraticSnapshotReserialize",
-      "evidence": "real4K->16K=309368->1225978 (3.96x) vs degraded4K->16K=1198320->17947466 (14.98x)"
+      "evidence": "real4K->16K=309370->1225979 (3.96x) vs degraded4K->16K=1198320->17947466 (14.98x)"
     },
     {
       "id": "P02-MUT-04",

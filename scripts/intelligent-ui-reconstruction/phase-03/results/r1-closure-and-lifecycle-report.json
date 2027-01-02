@@ -1,0 +1,824 @@
+{
+  "suite": "phase-03-r1-closure-and-lifecycle-suite",
+  "startedAt": "2027-01-02T09:58:03.317Z",
+  "completedAt": "2027-01-02T09:58:21.305Z",
+  "browserVersion": "Chromium 148.0.7778.96",
+  "allPassed": true,
+  "summary": {
+    "partAPassed": true,
+    "partBP101Passed": "20/20",
+    "partCP102Passed": "20/20",
+    "partCP102Chromium3xRestartPassed": true,
+    "partDPointerDragPassed": true,
+    "chromiumPageErrors": 0,
+    "chromiumConsoleErrors": 0
+  },
+  "partA": {
+    "nodeQuickJsWasm": {
+      "id": "PART-A-NODE-P101",
+      "title": "Exact external review P1-01 sample (Node + QuickJS-NG WASM)",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.2607
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::count": 1
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::count": 1
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    "chromiumDedicatedWorker": {
+      "id": "PART-A-CHROMIUM-P101",
+      "title": "Exact external review P1-01 sample (Chromium + Dedicated Web Worker + QuickJS-NG WASM)",
+      "passed": true,
+      "browserVersion": "Chromium 148.0.7778.96",
+      "controlGoodCount": 1,
+      "experimentBadStatus": "ROLLED_BACK",
+      "experimentBadRollbackMs": 0.3,
+      "experimentCountAfterBad": 0,
+      "experimentGoodCount": 1,
+      "deepEqualControlVsExperiment": true
+    }
+  },
+  "partB_P101_BehavioralTests": [
+    {
+      "id": "P101-01",
+      "title": "Plain object field mutation rolled back on thrown exception",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0769
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::count": 1
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::count": 1
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-02",
+      "title": "Plain array .push() mutation rolled back on thrown exception",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0639
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::out": "1,2|len=2"
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::out": "1,2|len=2"
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-03",
+      "title": "Nested object field mutation rolled back on thrown exception",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0452
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::out": "init:10"
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::out": "init:10"
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-04",
+      "title": "Multiple aliases referencing same object preserve intra-tx visibility and roll back together",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0821
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::out": "a=0,b=0,s=0"
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::out": "a=0,b=0,s=0"
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-05",
+      "title": "Helper function mutating captured closure data rolled back when caller throws",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0744
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::out": 4
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::out": 4
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-06",
+      "title": "Plain mutable let closure variable rolled back on thrown exception",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0701
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::out": 2
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::out": 2
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-07",
+      "title": "Plain object mutation followed by 150ms CPU timeout (IUI-RT-CPU-008) rolled back",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-CPU-008"
+          ],
+          "rollbackRecoveryMs": 0.1277
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::count": 1
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::count": 1
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-08",
+      "title": "Plain object mutation followed by dynamic prop validation failure (IUI-RT-VAL-005) rolls back both",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-VAL-005"
+          ],
+          "rollbackRecoveryMs": 0.133
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::badMax": 100,
+        "state::block:ui-1::read": 100
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::badMax": 100,
+        "state::block:ui-1::read": 100
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-09",
+      "title": "Plain object and state() mutated together roll back atomically on failure",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0806
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::s": 10,
+        "state::block:ui-1::view": "ok:1:10"
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::s": 10,
+        "state::block:ui-1::view": "ok:1:10"
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-10",
+      "title": "Previously committed state and closure updates remain intact after subsequent failed event",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0576
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::total": 10,
+        "state::block:ui-1::snap": "1|E1|10"
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::total": 10,
+        "state::block:ui-1::snap": "1|E1|10"
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-11",
+      "title": "Multiple consecutive healthy events after failure match control including CommerceIntentBar draftIntents",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0392
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::qty": 4,
+        "state::block:ui-1::summary": "3:4"
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::qty": 4,
+        "state::block:ui-1::summary": "3:4"
+      },
+      "controlDraftIntents": [
+        {
+          "nodeId": "block:ui-1/Card:ci/CommerceIntentBar:bar",
+          "authoritativeWriteAllowed": false,
+          "requiresUserConfirmation": true,
+          "proposalResourceId": "resource::block:ui-1::docSnap",
+          "items": [
+            {
+              "skuId": "sku_milk_250x6",
+              "quantity": 4
+            }
+          ]
+        }
+      ],
+      "experimentDraftIntents": [
+        {
+          "nodeId": "block:ui-1/Card:ci/CommerceIntentBar:bar",
+          "authoritativeWriteAllowed": false,
+          "requiresUserConfirmation": true,
+          "proposalResourceId": "resource::block:ui-1::docSnap",
+          "items": [
+            {
+              "skuId": "sku_milk_250x6",
+              "quantity": 4
+            }
+          ]
+        }
+      ],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-12",
+      "title": "PURE_DERIVED attempting illegal write to persistent plain object rejected with IUI-RT-BARRIER-006",
+      "passed": true,
+      "barrierErrorCode": "IUI-RT-BARRIER-006",
+      "countAfterShow": 100
+    },
+    {
+      "id": "P101-13",
+      "title": "PURE_RENDER attempting illegal write to persistent plain object rejected with IUI-RT-BARRIER-006",
+      "passed": true,
+      "barrierErrorCode": "IUI-RT-BARRIER-006",
+      "countAfterShow": 100
+    },
+    {
+      "id": "P101-14",
+      "title": "PURE_PROP attempting illegal write to persistent plain object rejected with IUI-RT-BARRIER-006",
+      "passed": true,
+      "barrierErrorCode": "IUI-RT-BARRIER-006",
+      "countAfterShow": 100
+    },
+    {
+      "id": "P101-15",
+      "title": "Event-local temporary array sorting and calculation commits normally",
+      "passed": true,
+      "result": "1,2,3,4"
+    },
+    {
+      "id": "P101-16",
+      "title": "Event-local temporary object creation and calculation commits normally",
+      "passed": true,
+      "result": 15
+    },
+    {
+      "id": "P101-17",
+      "title": "Cross-event mutation of controlled reactive state({ ... }) / state([...]) commits normally",
+      "passed": true,
+      "finalBag": {
+        "count": 3
+      },
+      "finalItems": [
+        "i1",
+        "i2",
+        "i3"
+      ]
+    },
+    {
+      "id": "P101-18",
+      "title": "Worker disaster recovery (real OS Worker thread) preserves exact state & closure semantics",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.2864
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::count": 15
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::count": 15
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-19",
+      "title": "Event bindings (onClick, onChange) remain valid and accurate before and after exceptions/timeouts",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0515
+        },
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-CPU-008"
+          ],
+          "rollbackRecoveryMs": 0.0945
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::count": 2,
+        "state::block:ui-1::sliderVal": 12
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::count": 2,
+        "state::block:ui-1::sliderVal": 12
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P101-20",
+      "title": "Dynamic .map() list event closure recovers cleanly after throw without leaking meta.c or hits",
+      "passed": true,
+      "deepEqualControlVsExperiment": true,
+      "failedStatuses": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0354
+        }
+      ],
+      "controlFinalState": {
+        "state::block:ui-1::rows": [
+          {
+            "id": "r1"
+          },
+          {
+            "id": "r2"
+          }
+        ],
+        "state::block:ui-1::report": "r2:1:1:1"
+      },
+      "experimentFinalState": {
+        "state::block:ui-1::rows": [
+          {
+            "id": "r1"
+          },
+          {
+            "id": "r2"
+          }
+        ],
+        "state::block:ui-1::report": "r2:1:1:1"
+      },
+      "controlDraftIntents": [],
+      "experimentDraftIntents": [],
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    }
+  ],
+  "partC_P102_LifecycleTests": [
+    {
+      "id": "P102-01",
+      "title": "Repeat createSession after disposeSession rejected (IUI-RT-WORKER-012)",
+      "passed": true,
+      "rejected": true,
+      "errorCode": "IUI-RT-WORKER-012",
+      "message": "Disposed sessionId \"p102_01\" cannot be resurrected in BrowserRuntimeHost"
+    },
+    {
+      "id": "P102-02",
+      "title": "Dispose then Worker forced restart still rejects createSession",
+      "passed": true,
+      "restoredSessionIds": [],
+      "rejected": true,
+      "errorCode": "IUI-RT-WORKER-012",
+      "message": "Disposed sessionId \"p102_02\" cannot be resurrected in BrowserRuntimeHost"
+    },
+    {
+      "id": "P102-03",
+      "title": "Dispose then 3 consecutive Worker forced restarts keeps dead rejected and healthy_peer intact (Node + Chromium verified)",
+      "passed": true,
+      "nodeRestartRecords": [
+        {
+          "restart": 1,
+          "restored": [
+            "healthy_peer"
+          ]
+        },
+        {
+          "restart": 2,
+          "restored": [
+            "healthy_peer"
+          ]
+        },
+        {
+          "restart": 3,
+          "restored": [
+            "healthy_peer"
+          ]
+        }
+      ],
+      "healthyPeerFinalCount": 2
+    },
+    {
+      "id": "P102-04",
+      "title": "Late dispatchEvent after disposeSession returns REJECTED_DISPOSED",
+      "passed": true,
+      "status": "REJECTED_DISPOSED",
+      "errorCode": "IUI-RT-WORKER-012"
+    },
+    {
+      "id": "P102-05",
+      "title": "Late injectResourceResponse after disposeSession returns REJECTED_DISPOSED_SESSION",
+      "passed": true,
+      "status": "REJECTED_DISPOSED_SESSION",
+      "errorCode": "IUI-RT-RES-011"
+    },
+    {
+      "id": "P102-06",
+      "title": "Late applyPatchEnvelope (and loadProgramManifest) after disposeSession rejected (IUI-RT-WORKER-012)",
+      "passed": true,
+      "rejected": true,
+      "errorCode": "IUI-RT-WORKER-012",
+      "message": "Disposed session \"p102_late\" rejected late patch envelope"
+    },
+    {
+      "id": "P102-07",
+      "title": "Late restoreSessionFromCheckpoint (and exportCheckpoint) for disposed session rejected (IUI-RT-WORKER-012)",
+      "passed": true,
+      "rejected": true,
+      "errorCode": "IUI-RT-WORKER-012",
+      "message": "Disposed session \"p102_late\" cannot restore from checkpoint"
+    },
+    {
+      "id": "P102-08",
+      "title": "disposeSession called concurrently during Worker disaster recovery never resurrects session",
+      "passed": true,
+      "restoredSessionIds": [
+        "s_keep"
+      ],
+      "activeSessionIds": [
+        "s_keep"
+      ],
+      "sKeepFinalCount": 3
+    },
+    {
+      "id": "P102-09",
+      "title": "disposeSession concurrent with in-flight dispatchEvent prevents checkpoint re-population and resurrection",
+      "passed": true,
+      "inFlightOutcome": "REJECTED_DISPOSED",
+      "restoredSessionIds": [
+        "s_peer"
+      ],
+      "sPeerFinalCount": 2
+    },
+    {
+      "id": "P102-10",
+      "title": "Disposing s2 among s1/s2/s3 and restarting restores exact s1=1 and s3=3 while s2 stays dead",
+      "passed": true,
+      "restoredSessionIds": [
+        "s1",
+        "s3"
+      ],
+      "s1Count": 1,
+      "s3Count": 3
+    },
+    {
+      "id": "P102-11",
+      "title": "Same messageId, different conversationId: isolated states and cross-conversation restore rejected",
+      "passed": true,
+      "countA": 2,
+      "countB": 0,
+      "crossRestoreRejectedCode": "IUI-RT-ABI-001"
+    },
+    {
+      "id": "P102-12",
+      "title": "Same messageId, different tenantId: isolated states and cross-tenant restore rejected",
+      "passed": true,
+      "countA": 2,
+      "countB": 0,
+      "crossRestoreRejectedCode": "IUI-RT-ABI-001"
+    },
+    {
+      "id": "P102-13",
+      "title": "Same messageId, different instanceId: isolated states and cross-instance restore rejected",
+      "passed": true,
+      "countA": 2,
+      "countB": 0,
+      "crossRestoreRejectedCode": "IUI-RT-ABI-001"
+    },
+    {
+      "id": "P102-14",
+      "title": "Same sessionId with mismatched StateIdentity rejected on patch, manifest, and restore",
+      "passed": true,
+      "patchRej": "IUI-RT-ABI-001",
+      "manifestRej": "IUI-RT-ABI-001",
+      "restoreRej": "IUI-RT-ABI-001"
+    },
+    {
+      "id": "P102-15",
+      "title": "Committed events are never re-executed during Worker disaster recovery (2 -> recover -> +1 = 3)",
+      "passed": true,
+      "finalCount": 3
+    },
+    {
+      "id": "P102-16",
+      "title": "Corrupted / mismatched checkpoint restore returns explicit structured diagnostic error",
+      "passed": true,
+      "corruptVersionCode": "IUI-RT-ABI-001",
+      "corruptIdentityCode": "IUI-RT-ABI-001",
+      "corruptSessionCode": "IUI-RT-ABI-001"
+    },
+    {
+      "id": "P102-17",
+      "title": "Disposed session leaves 0 active VMs, 0 contexts, and 0 live handles",
+      "passed": true,
+      "preLiveVmCount": 1,
+      "postLiveVmCount": 0,
+      "postLiveContextCount": 0,
+      "postLiveHandleCount": 0
+    },
+    {
+      "id": "P102-18",
+      "title": "Late onMessage from old terminated Worker transport does not pollute or resolve new Worker RPCs",
+      "passed": true,
+      "resolvedActiveSessionIds": [
+        "p102_18"
+      ]
+    },
+    {
+      "id": "P102-19",
+      "title": "Fresh sessionId + instanceId for same messageId succeeds cleanly while old session stays rejected",
+      "passed": true,
+      "freshCount": 1,
+      "oldDispatchStatus": "REJECTED_DISPOSED",
+      "oldResourceStatus": "REJECTED_DISPOSED_SESSION"
+    },
+    {
+      "id": "P102-20",
+      "title": "All host operations rejected after host.dispose()",
+      "passed": true,
+      "rejected": [
+        {
+          "call": "createSession",
+          "message": "BrowserRuntimeHost is disposed and cannot accept operations"
+        },
+        {
+          "call": "dispatchEvent",
+          "message": "BrowserRuntimeHost is disposed and cannot accept operations"
+        },
+        {
+          "call": "applyPatchEnvelope",
+          "message": "BrowserRuntimeHost is disposed and cannot accept operations"
+        },
+        {
+          "call": "restoreSessionFromCheckpoint",
+          "message": "BrowserRuntimeHost is disposed and cannot accept operations"
+        }
+      ]
+    }
+  ],
+  "partC_P102_03_ChromiumExact10StepAnd3xRestart": {
+    "beforeRestartRejected": true,
+    "beforeRestartError": "IUI-RT-WORKER-012",
+    "restarts": [
+      {
+        "restart": 1,
+        "workerDisasterRecoveryMs": 58.4,
+        "restoredSessionIds": [
+          "healthy_peer"
+        ],
+        "activeSessionIds": [
+          "healthy_peer"
+        ],
+        "deadRecreateRejected": true,
+        "deadRecreateErrorCode": "IUI-RT-WORKER-012",
+        "healthyPeerCount": 2
+      },
+      {
+        "restart": 2,
+        "workerDisasterRecoveryMs": 58,
+        "restoredSessionIds": [
+          "healthy_peer"
+        ],
+        "activeSessionIds": [
+          "healthy_peer"
+        ],
+        "deadRecreateRejected": true,
+        "deadRecreateErrorCode": "IUI-RT-WORKER-012",
+        "healthyPeerCount": 2
+      },
+      {
+        "restart": 3,
+        "workerDisasterRecoveryMs": 86.1,
+        "restoredSessionIds": [
+          "healthy_peer"
+        ],
+        "activeSessionIds": [
+          "healthy_peer"
+        ],
+        "deadRecreateRejected": true,
+        "deadRecreateErrorCode": "IUI-RT-WORKER-012",
+        "healthyPeerCount": 2
+      }
+    ],
+    "healthyPeerAfterInc": 3
+  },
+  "partD_ChromiumPointerDrag": {
+    "id": "PART-D-CHROMIUM-POINTER-DRAG",
+    "passed": true,
+    "boundingBox": {
+      "x": 249,
+      "y": 293,
+      "width": 870,
+      "height": 16
+    },
+    "initialSliders": [
+      80,
+      70,
+      50
+    ],
+    "emittedInputEventsCount": 3,
+    "emittedInputTrace": [
+      86,
+      116,
+      121
+    ],
+    "oracleExpectedSliders": [
+      121,
+      46,
+      33
+    ],
+    "finalSliders": [
+      121,
+      46,
+      33
+    ],
+    "totalDisplay": "¥200.00",
+    "pageErrorCount": 0,
+    "consoleErrorCount": 0
+  }
+}

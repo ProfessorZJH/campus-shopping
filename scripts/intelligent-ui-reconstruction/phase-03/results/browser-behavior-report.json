@@ -1,0 +1,331 @@
+{
+  "suite": "phase-03-playwright-chromium-browser-acceptance",
+  "generatedAt": "2027-01-02T09:57:58.551Z",
+  "completedAt": "2027-01-02T09:58:02.642Z",
+  "browserVersion": "Chromium 148.0.7778.96",
+  "engineIdentity": {
+    "engineFamily": "quickjs-ng",
+    "engineVersion": "0.12.1",
+    "cEngineBanner": "QuickJS-ng memory usage -- 0.12.1 version, 32-bit, Little Endian, malloc limit: 16777216",
+    "bindingPackage": "@jitl/quickjs-ng-wasmfile-release-sync",
+    "bindingVersion": "0.32.0",
+    "corePackage": "quickjs-emscripten-core",
+    "coreVersion": "0.32.0",
+    "wasmLoaded": true,
+    "wasmByteLength": 528551,
+    "wasmMagicVerified": true,
+    "wasmDeliveryMode": "local_same_origin_url",
+    "workerGlobalNetworkLocked": true,
+    "workerGlobalStorageLocked": true,
+    "hostRealmModelCodeExecutions": 0,
+    "probeProofToken": "qjs-ng-realm-verified:1401181199"
+  },
+  "wasmNetworkResponses": [
+    {
+      "url": "http://127.0.0.1:56479/dist/browser/emscripten-module.wasm",
+      "status": 200,
+      "contentType": "application/wasm"
+    }
+  ],
+  "pageErrorCount": 0,
+  "allCoreCasesPassed": true,
+  "cases": {
+    "C01": {
+      "passed": true,
+      "steps": [
+        {
+          "step": 1,
+          "action": "slider[0]=120",
+          "expected": [
+            120,
+            47,
+            33
+          ],
+          "actual": [
+            120,
+            47,
+            33
+          ]
+        },
+        {
+          "step": 3,
+          "action": "lock[1]=true, slider[0]=100",
+          "expected": [
+            100,
+            47,
+            53
+          ],
+          "actual": [
+            100,
+            47,
+            53
+          ]
+        },
+        {
+          "step": 4,
+          "action": "boundary clamp slider[0]=195 -> 153",
+          "expected": [
+            153,
+            47,
+            0
+          ],
+          "actual": [
+            153,
+            47,
+            0
+          ]
+        },
+        {
+          "step": 5,
+          "action": "zero-weight equal split slider[2]=200->100",
+          "expected": [
+            50,
+            50,
+            100
+          ],
+          "actual": [
+            50,
+            50,
+            100
+          ]
+        }
+      ],
+      "finalTotalDisplay": "¥200.00",
+      "desktopOverflowPx": 0
+    },
+    "C02": {
+      "passed": true,
+      "steps": [
+        {
+          "step": 1,
+          "snackParticipants": 4,
+          "shares": [
+            "25.00",
+            "25.00",
+            "25.00",
+            "25.00",
+            "10.00",
+            "10.00",
+            "10.00"
+          ]
+        },
+        {
+          "step": 2,
+          "snackParticipants": 5,
+          "shares": [
+            "22.00",
+            "22.00",
+            "22.00",
+            "22.00",
+            "22.00",
+            "10.00",
+            "10.00"
+          ]
+        },
+        {
+          "step": 3,
+          "drinkTotal": 105,
+          "shares": [
+            "27.00",
+            "27.00",
+            "27.00",
+            "27.00",
+            "27.00",
+            "15.00",
+            "15.00"
+          ]
+        },
+        {
+          "step": 5,
+          "zeroSnackParticipantsShares": [
+            "15.00",
+            "15.00",
+            "15.00",
+            "15.00",
+            "15.00",
+            "15.00",
+            "15.00"
+          ]
+        }
+      ]
+    },
+    "C03": {
+      "passed": true,
+      "steps": [
+        {
+          "step": 1,
+          "action": "addItem(每日坚果, 12.5)",
+          "total": "¥35.50"
+        },
+        {
+          "step": 2,
+          "action": "adjustQty(i1, +1)",
+          "total": "¥37.50"
+        },
+        {
+          "step": 3,
+          "action": "removeItem(i2)",
+          "total": "¥26.50"
+        },
+        {
+          "step": 4,
+          "action": "undo #1",
+          "total": "¥37.50"
+        },
+        {
+          "step": 5,
+          "action": "undo #2",
+          "total": "¥35.50"
+        },
+        {
+          "step": 6,
+          "action": "redo #1",
+          "total": "¥37.50"
+        },
+        {
+          "step": 7,
+          "action": "undo + new edit clears redo branch",
+          "total": "¥41.00",
+          "redoDisabled": true
+        }
+      ]
+    },
+    "C04": {
+      "passed": true,
+      "steps": [
+        {
+          "step": 1,
+          "weights": [
+            80,
+            20
+          ],
+          "topSku": "农夫山泉饮用天然水 550ml",
+          "order": [
+            "农夫山泉饮用天然水 550ml",
+            "东方树叶无糖乌龙茶 500ml",
+            "伊利纯牛奶宿舍六连包 250ml×6",
+            "科尔沁五香风干牛肉干 100g"
+          ]
+        },
+        {
+          "step": 2,
+          "weights": [
+            10,
+            90
+          ],
+          "topSku": "伊利纯牛奶宿舍六连包 250ml×6",
+          "order": [
+            "伊利纯牛奶宿舍六连包 250ml×6",
+            "科尔沁五香风干牛肉干 100g",
+            "农夫山泉饮用天然水 550ml",
+            "东方树叶无糖乌龙茶 500ml"
+          ]
+        },
+        {
+          "step": 3,
+          "weights": [
+            50,
+            50
+          ],
+          "topSku": "伊利纯牛奶宿舍六连包 250ml×6",
+          "order": [
+            "伊利纯牛奶宿舍六连包 250ml×6",
+            "农夫山泉饮用天然水 550ml",
+            "科尔沁五香风干牛肉干 100g",
+            "东方树叶无糖乌龙茶 500ml"
+          ]
+        },
+        {
+          "step": 4,
+          "weights": [
+            0,
+            0
+          ],
+          "topSku": "农夫山泉饮用天然水 550ml"
+        }
+      ]
+    },
+    "H03": {
+      "passed": true,
+      "steps": [
+        {
+          "step": 1,
+          "label": "initial S=115 post-discount shipping cliff",
+          "subtotal": "¥115.00",
+          "payA": "¥105.00",
+          "payB": "¥103.75",
+          "winner": "B"
+        },
+        {
+          "step": 2,
+          "label": "S=205 tier 200 vs 85%",
+          "subtotal": "¥205.00",
+          "payA": "¥175.00",
+          "payB": "¥174.25",
+          "winner": "B"
+        },
+        {
+          "step": 3,
+          "label": "S=300 tier 65 overtakes capped 45",
+          "subtotal": "¥300.00",
+          "payA": "¥235.00",
+          "payB": "¥255.00",
+          "winner": "A"
+        },
+        {
+          "step": 4,
+          "label": "S=0 empty cart zero shipping",
+          "subtotal": "¥0.00",
+          "payA": "¥0.00",
+          "payB": "¥0.00",
+          "winner": "TIE"
+        },
+        {
+          "step": 5,
+          "label": "S=90 without pass (+6 shipping)",
+          "subtotal": "¥90.00",
+          "payA": "¥96.00",
+          "payB": "¥82.50",
+          "winner": "B"
+        },
+        {
+          "step": 6,
+          "label": "S=90 with campus free-shipping pass",
+          "subtotal": "¥90.00",
+          "payA": "¥90.00",
+          "payB": "¥76.50",
+          "winner": "B"
+        }
+      ]
+    },
+    "F04": {
+      "passed": true,
+      "exceptionRollbackRecoveryMs": 0.2,
+      "cpuTimeoutExecutionElapsedMs": 150.5,
+      "cpuTimeoutRollbackRecoveryMs": 0.1,
+      "cpuTimeoutUserPerceivedTotalMs": 151.2,
+      "postTimeoutHealthyValue": 3,
+      "trailingPatchBlockInteractiveValue": 15
+    },
+    "MID_STREAM_100_PATCHES": {
+      "passed": true,
+      "trailingPatchesAppliedAfterUserEdit": 314,
+      "preservedValue": 7,
+      "stateInitializerCallCount": 1,
+      "mobile390OverflowPx": 0,
+      "postSuiteLiveHandleCount": 0
+    }
+  },
+  "screenshots": [
+    "C01-after.png",
+    "C01-before.png",
+    "C02-after.png",
+    "C03-after.png",
+    "C03-before.png",
+    "C04-price-first.png",
+    "C04-protein-first.png",
+    "F04-recovered.png",
+    "H03-after.png",
+    "H03-before.png"
+  ]
+}

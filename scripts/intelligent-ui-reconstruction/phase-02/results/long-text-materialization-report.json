@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2027-01-01T17:24:44.529Z",
+  "generatedAt": "2027-01-02T08:02:15.490Z",
   "command": "node scripts/intelligent-ui-reconstruction/phase-02/src/run_r1_review_verification.mjs",
-  "gitHeadSha": "c38230ce0fb315aa360c6bc4333772f1535ce42f",
+  "gitHeadSha": "68afa008b9c7bbf9ad79dde192e16e5e5e0ca6e3",
   "phase01ApprovedBaseSha": "fe95887eeef174129641e46cd8d4a50bcbd5853c",
-  "compilerSourceSha256": "f77017d0b4c68b929211e6a84e3176e321ec69d8801a3a77e5c25cc7a9c2e6ca",
+  "compilerSourceSha256": "61b6c5ce5eb65b64d5c50ea98dcb0d64e692dbf2d5d7c27b7a32eef135dadf08",
   "environment": {
     "cpuModel": "13th Gen Intel(R) Core(TM) i5-13500HX",
     "cpuLogicalCores": 20,
@@ -334,8 +334,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 20286,
-        "patchPayloadBytes": 20286
+        "serializedEnvelopeBytes": 20285,
+        "patchPayloadBytes": 20285
       },
       "materializationToInputRatio": 1.9929,
       "sliceBytesToInputRatio": 0.9998
@@ -376,8 +376,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 62030,
-        "patchPayloadBytes": 62030
+        "serializedEnvelopeBytes": 62029,
+        "patchPayloadBytes": 62029
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -418,8 +418,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 229294,
-        "patchPayloadBytes": 229294
+        "serializedEnvelopeBytes": 229292,
+        "patchPayloadBytes": 229292
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -502,8 +502,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 9287,
-        "patchPayloadBytes": 9287
+        "serializedEnvelopeBytes": 9286,
+        "patchPayloadBytes": 9286
       },
       "materializationToInputRatio": 0.9912,
       "sliceBytesToInputRatio": 0.9912
@@ -586,8 +586,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 63305,
-        "patchPayloadBytes": 63305
+        "serializedEnvelopeBytes": 63308,
+        "patchPayloadBytes": 63308
       },
       "materializationToInputRatio": 1.9957,
       "sliceBytesToInputRatio": 0.9995
@@ -628,8 +628,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 230426,
-        "patchPayloadBytes": 230426
+        "serializedEnvelopeBytes": 230430,
+        "patchPayloadBytes": 230430
       },
       "materializationToInputRatio": 1.9989,
       "sliceBytesToInputRatio": 0.9999
@@ -670,8 +670,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 904110,
-        "patchPayloadBytes": 904110
+        "serializedEnvelopeBytes": 904129,
+        "patchPayloadBytes": 904129
       },
       "materializationToInputRatio": 1.9997,
       "sliceBytesToInputRatio": 1
@@ -712,8 +712,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 5750,
-        "patchPayloadBytes": 5750
+        "serializedEnvelopeBytes": 5747,
+        "patchPayloadBytes": 5747
       },
       "materializationToInputRatio": 1.0439,
       "sliceBytesToInputRatio": 1.0439
@@ -754,8 +754,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 17230,
-        "patchPayloadBytes": 17230
+        "serializedEnvelopeBytes": 17229,
+        "patchPayloadBytes": 17229
       },
       "materializationToInputRatio": 2.0376,
       "sliceBytesToInputRatio": 1.0376
@@ -796,8 +796,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 55746,
-        "patchPayloadBytes": 55746
+        "serializedEnvelopeBytes": 55741,
+        "patchPayloadBytes": 55741
       },
       "materializationToInputRatio": 2.0347,
       "sliceBytesToInputRatio": 1.0347
@@ -838,8 +838,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 215607,
-        "patchPayloadBytes": 215607
+        "serializedEnvelopeBytes": 215604,
+        "patchPayloadBytes": 215604
       },
       "materializationToInputRatio": 2.0333,
       "sliceBytesToInputRatio": 1.0333
@@ -880,8 +880,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 860939,
-        "patchPayloadBytes": 860939
+        "serializedEnvelopeBytes": 860938,
+        "patchPayloadBytes": 860938
       },
       "materializationToInputRatio": 2.0332,
       "sliceBytesToInputRatio": 1.0332
@@ -922,8 +922,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 8136,
-        "patchPayloadBytes": 8136
+        "serializedEnvelopeBytes": 8137,
+        "patchPayloadBytes": 8137
       },
       "materializationToInputRatio": 0.999,
       "sliceBytesToInputRatio": 0.999
@@ -964,8 +964,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 21133,
-        "patchPayloadBytes": 21133
+        "serializedEnvelopeBytes": 21136,
+        "patchPayloadBytes": 21136
       },
       "materializationToInputRatio": 1.9929,
       "sliceBytesToInputRatio": 0.9998
@@ -1006,8 +1006,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 63553,
-        "patchPayloadBytes": 63553
+        "serializedEnvelopeBytes": 63554,
+        "patchPayloadBytes": 63554
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -1048,8 +1048,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 232353,
-        "patchPayloadBytes": 232353
+        "serializedEnvelopeBytes": 232355,
+        "patchPayloadBytes": 232355
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -1090,8 +1090,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 915084,
-        "patchPayloadBytes": 915084
+        "serializedEnvelopeBytes": 915094,
+        "patchPayloadBytes": 915094
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -1132,8 +1132,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 57823,
-        "patchPayloadBytes": 57823
+        "serializedEnvelopeBytes": 57822,
+        "patchPayloadBytes": 57822
       },
       "materializationToInputRatio": 0.832,
       "sliceBytesToInputRatio": 0.832
@@ -1174,8 +1174,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 107955,
-        "patchPayloadBytes": 107955
+        "serializedEnvelopeBytes": 107952,
+        "patchPayloadBytes": 107952
       },
       "materializationToInputRatio": 1.8396,
       "sliceBytesToInputRatio": 0.958
@@ -1258,8 +1258,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 762125,
-        "patchPayloadBytes": 762125
+        "serializedEnvelopeBytes": 762132,
+        "patchPayloadBytes": 762132
       },
       "materializationToInputRatio": 1.99,
       "sliceBytesToInputRatio": 0.9974
@@ -1300,8 +1300,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2880026,
-        "patchPayloadBytes": 2880026
+        "serializedEnvelopeBytes": 2880029,
+        "patchPayloadBytes": 2880029
       },
       "materializationToInputRatio": 1.9975,
       "sliceBytesToInputRatio": 0.9993
@@ -1384,8 +1384,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 34247,
-        "patchPayloadBytes": 34247
+        "serializedEnvelopeBytes": 34246,
+        "patchPayloadBytes": 34246
       },
       "materializationToInputRatio": 0.9966,
       "sliceBytesToInputRatio": 0.9966
@@ -1468,8 +1468,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 434153,
-        "patchPayloadBytes": 434153
+        "serializedEnvelopeBytes": 434150,
+        "patchPayloadBytes": 434150
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -1510,8 +1510,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1715062,
-        "patchPayloadBytes": 1715062
+        "serializedEnvelopeBytes": 1715067,
+        "patchPayloadBytes": 1715067
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -1636,8 +1636,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 16674,
-        "serializedEnvelopeBytes": 74788,
-        "patchPayloadBytes": 74788
+        "serializedEnvelopeBytes": 74789,
+        "patchPayloadBytes": 74789
       },
       "materializationToInputRatio": 1.9942,
       "sliceBytesToInputRatio": 0.9987
@@ -1678,8 +1678,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 66185,
-        "serializedEnvelopeBytes": 275409,
-        "patchPayloadBytes": 275409
+        "serializedEnvelopeBytes": 275407,
+        "patchPayloadBytes": 275407
       },
       "materializationToInputRatio": 1.9979,
       "sliceBytesToInputRatio": 0.9994
@@ -1720,8 +1720,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 264270,
-        "serializedEnvelopeBytes": 1082168,
-        "patchPayloadBytes": 1082168
+        "serializedEnvelopeBytes": 1082166,
+        "patchPayloadBytes": 1082166
       },
       "materializationToInputRatio": 1.999,
       "sliceBytesToInputRatio": 0.9996
@@ -1762,8 +1762,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 112923,
-        "patchPayloadBytes": 112923
+        "serializedEnvelopeBytes": 112924,
+        "patchPayloadBytes": 112924
       },
       "materializationToInputRatio": 0.7998,
       "sliceBytesToInputRatio": 0.7998
@@ -1804,8 +1804,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 464314,
-        "patchPayloadBytes": 464314
+        "serializedEnvelopeBytes": 464312,
+        "patchPayloadBytes": 464312
       },
       "materializationToInputRatio": 0.7959,
       "sliceBytesToInputRatio": 0.7937
@@ -1846,8 +1846,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1872700,
-        "patchPayloadBytes": 1872700
+        "serializedEnvelopeBytes": 1872697,
+        "patchPayloadBytes": 1872697
       },
       "materializationToInputRatio": 0.7949,
       "sliceBytesToInputRatio": 0.7922
@@ -1888,8 +1888,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2461399,
-        "patchPayloadBytes": 2461399
+        "serializedEnvelopeBytes": 2461402,
+        "patchPayloadBytes": 2461402
       },
       "materializationToInputRatio": 0.9889,
       "sliceBytesToInputRatio": 0.9374
@@ -1930,8 +1930,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 3294039,
-        "patchPayloadBytes": 3294039
+        "serializedEnvelopeBytes": 3294048,
+        "patchPayloadBytes": 3294048
       },
       "materializationToInputRatio": 1.2749,
       "sliceBytesToInputRatio": 0.9844
@@ -1972,8 +1972,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 8082,
-        "patchPayloadBytes": 8082
+        "serializedEnvelopeBytes": 8083,
+        "patchPayloadBytes": 8083
       },
       "materializationToInputRatio": 0.999,
       "sliceBytesToInputRatio": 0.999
@@ -2014,8 +2014,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 22464,
-        "patchPayloadBytes": 22464
+        "serializedEnvelopeBytes": 22463,
+        "patchPayloadBytes": 22463
       },
       "materializationToInputRatio": 1.9929,
       "sliceBytesToInputRatio": 0.9998
@@ -2056,8 +2056,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 74019,
-        "patchPayloadBytes": 74019
+        "serializedEnvelopeBytes": 74020,
+        "patchPayloadBytes": 74020
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2098,8 +2098,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 273335,
-        "patchPayloadBytes": 273335
+        "serializedEnvelopeBytes": 273337,
+        "patchPayloadBytes": 273337
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2140,8 +2140,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1082114,
-        "patchPayloadBytes": 1082114
+        "serializedEnvelopeBytes": 1082107,
+        "patchPayloadBytes": 1082107
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2266,8 +2266,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 82050,
-        "patchPayloadBytes": 82050
+        "serializedEnvelopeBytes": 82048,
+        "patchPayloadBytes": 82048
       },
       "materializationToInputRatio": 2.0224,
       "sliceBytesToInputRatio": 1.0391
@@ -2308,8 +2308,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 250140,
-        "patchPayloadBytes": 250140
+        "serializedEnvelopeBytes": 250138,
+        "patchPayloadBytes": 250138
       },
       "materializationToInputRatio": 2.0372,
       "sliceBytesToInputRatio": 1.0414
@@ -2350,8 +2350,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 927415,
-        "patchPayloadBytes": 927415
+        "serializedEnvelopeBytes": 927418,
+        "patchPayloadBytes": 927418
       },
       "materializationToInputRatio": 2.0409,
       "sliceBytesToInputRatio": 1.0419
@@ -2394,8 +2394,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 651201,
-        "patchPayloadBytes": 651201
+        "serializedEnvelopeBytes": 651208,
+        "patchPayloadBytes": 651208
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2436,8 +2436,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 179593,
-        "patchPayloadBytes": 179593
+        "serializedEnvelopeBytes": 179597,
+        "patchPayloadBytes": 179597
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2478,8 +2478,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 62028,
-        "patchPayloadBytes": 62028
+        "serializedEnvelopeBytes": 62030,
+        "patchPayloadBytes": 62030
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2520,8 +2520,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 32644,
-        "patchPayloadBytes": 32644
+        "serializedEnvelopeBytes": 32645,
+        "patchPayloadBytes": 32645
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -2562,8 +2562,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2598196,
-        "patchPayloadBytes": 2598196
+        "serializedEnvelopeBytes": 2598221,
+        "patchPayloadBytes": 2598221
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2604,8 +2604,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 702436,
-        "patchPayloadBytes": 702436
+        "serializedEnvelopeBytes": 702467,
+        "patchPayloadBytes": 702467
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2646,8 +2646,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 229292,
-        "patchPayloadBytes": 229292
+        "serializedEnvelopeBytes": 229295,
+        "patchPayloadBytes": 229295
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2688,8 +2688,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 111278,
-        "patchPayloadBytes": 111278
+        "serializedEnvelopeBytes": 111280,
+        "patchPayloadBytes": 111280
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -2730,8 +2730,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 10463877,
-        "patchPayloadBytes": 10463877
+        "serializedEnvelopeBytes": 10463236,
+        "patchPayloadBytes": 10463236
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2772,8 +2772,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2812478,
-        "patchPayloadBytes": 2812478
+        "serializedEnvelopeBytes": 2812619,
+        "patchPayloadBytes": 2812619
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2814,8 +2814,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 903578,
-        "patchPayloadBytes": 903578
+        "serializedEnvelopeBytes": 903544,
+        "patchPayloadBytes": 903544
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2856,8 +2856,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 426962,
-        "patchPayloadBytes": 426962
+        "serializedEnvelopeBytes": 426944,
+        "patchPayloadBytes": 426944
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -2898,8 +2898,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 607320,
-        "patchPayloadBytes": 607320
+        "serializedEnvelopeBytes": 607319,
+        "patchPayloadBytes": 607319
       },
       "materializationToInputRatio": 2.5303,
       "sliceBytesToInputRatio": 1.5303
@@ -2940,8 +2940,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 165955,
-        "patchPayloadBytes": 165955
+        "serializedEnvelopeBytes": 165958,
+        "patchPayloadBytes": 165958
       },
       "materializationToInputRatio": 2.1333,
       "sliceBytesToInputRatio": 1.1333
@@ -2982,8 +2982,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 55746,
-        "patchPayloadBytes": 55746
+        "serializedEnvelopeBytes": 55749,
+        "patchPayloadBytes": 55749
       },
       "materializationToInputRatio": 2.0347,
       "sliceBytesToInputRatio": 1.0347
@@ -3066,8 +3066,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2435039,
-        "patchPayloadBytes": 2435039
+        "serializedEnvelopeBytes": 2435014,
+        "patchPayloadBytes": 2435014
       },
       "materializationToInputRatio": 2.5309,
       "sliceBytesToInputRatio": 1.5309
@@ -3108,8 +3108,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 659586,
-        "patchPayloadBytes": 659586
+        "serializedEnvelopeBytes": 659579,
+        "patchPayloadBytes": 659579
       },
       "materializationToInputRatio": 2.1326,
       "sliceBytesToInputRatio": 1.1326
@@ -3192,8 +3192,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 106113,
-        "patchPayloadBytes": 106113
+        "serializedEnvelopeBytes": 106112,
+        "patchPayloadBytes": 106112
       },
       "materializationToInputRatio": 2.0086,
       "sliceBytesToInputRatio": 1.0086
@@ -3234,8 +3234,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 9799621,
-        "patchPayloadBytes": 9799621
+        "serializedEnvelopeBytes": 9799439,
+        "patchPayloadBytes": 9799439
       },
       "materializationToInputRatio": 2.5305,
       "sliceBytesToInputRatio": 1.5305
@@ -3276,8 +3276,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 2645120,
-        "patchPayloadBytes": 2645120
+        "serializedEnvelopeBytes": 2645126,
+        "patchPayloadBytes": 2645126
       },
       "materializationToInputRatio": 2.1327,
       "sliceBytesToInputRatio": 1.1327
@@ -3318,8 +3318,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 860944,
-        "patchPayloadBytes": 860944
+        "serializedEnvelopeBytes": 860945,
+        "patchPayloadBytes": 860945
       },
       "materializationToInputRatio": 2.0332,
       "sliceBytesToInputRatio": 1.0332
@@ -3402,8 +3402,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1216915,
-        "patchPayloadBytes": 1216915
+        "serializedEnvelopeBytes": 1216917,
+        "patchPayloadBytes": 1216917
       },
       "materializationToInputRatio": 0.9991,
       "sliceBytesToInputRatio": 0.9991
@@ -3444,8 +3444,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 334922,
-        "patchPayloadBytes": 334922
+        "serializedEnvelopeBytes": 334920,
+        "patchPayloadBytes": 334920
       },
       "materializationToInputRatio": 0.9991,
       "sliceBytesToInputRatio": 0.9991
@@ -3486,8 +3486,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 113607,
-        "patchPayloadBytes": 113607
+        "serializedEnvelopeBytes": 113608,
+        "patchPayloadBytes": 113608
       },
       "materializationToInputRatio": 0.9991,
       "sliceBytesToInputRatio": 0.9991
@@ -3570,8 +3570,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 4862777,
-        "patchPayloadBytes": 4862777
+        "serializedEnvelopeBytes": 4862701,
+        "patchPayloadBytes": 4862701
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3612,8 +3612,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1317741,
-        "patchPayloadBytes": 1317741
+        "serializedEnvelopeBytes": 1317747,
+        "patchPayloadBytes": 1317747
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3654,8 +3654,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 434152,
-        "patchPayloadBytes": 434152
+        "serializedEnvelopeBytes": 434153,
+        "patchPayloadBytes": 434153
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3696,8 +3696,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 213208,
-        "patchPayloadBytes": 213208
+        "serializedEnvelopeBytes": 213207,
+        "patchPayloadBytes": 213207
       },
       "materializationToInputRatio": 0.9998,
       "sliceBytesToInputRatio": 0.9998
@@ -3738,8 +3738,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 19543469,
-        "patchPayloadBytes": 19543469
+        "serializedEnvelopeBytes": 19543302,
+        "patchPayloadBytes": 19543302
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3780,8 +3780,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 5275346,
-        "patchPayloadBytes": 5275346
+        "serializedEnvelopeBytes": 5275316,
+        "patchPayloadBytes": 5275316
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3822,8 +3822,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1715038,
-        "patchPayloadBytes": 1715038
+        "serializedEnvelopeBytes": 1715027,
+        "patchPayloadBytes": 1715027
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3864,8 +3864,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 828621,
-        "patchPayloadBytes": 828621
+        "serializedEnvelopeBytes": 828625,
+        "patchPayloadBytes": 828625
       },
       "materializationToInputRatio": 0.9999,
       "sliceBytesToInputRatio": 0.9999
@@ -3906,8 +3906,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 826162,
-        "patchPayloadBytes": 826162
+        "serializedEnvelopeBytes": 826166,
+        "patchPayloadBytes": 826166
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -3948,8 +3948,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 223334,
-        "patchPayloadBytes": 223334
+        "serializedEnvelopeBytes": 223332,
+        "patchPayloadBytes": 223332
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -3990,8 +3990,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 74015,
-        "patchPayloadBytes": 74015
+        "serializedEnvelopeBytes": 74018,
+        "patchPayloadBytes": 74018
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -4032,8 +4032,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 34835,
-        "patchPayloadBytes": 34835
+        "serializedEnvelopeBytes": 34834,
+        "patchPayloadBytes": 34834
       },
       "materializationToInputRatio": 1.9982,
       "sliceBytesToInputRatio": 0.9999
@@ -4074,8 +4074,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 3309043,
-        "patchPayloadBytes": 3309043
+        "serializedEnvelopeBytes": 3309083,
+        "patchPayloadBytes": 3309083
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -4116,8 +4116,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 879672,
-        "patchPayloadBytes": 879672
+        "serializedEnvelopeBytes": 879681,
+        "patchPayloadBytes": 879681
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -4158,8 +4158,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 273337,
-        "patchPayloadBytes": 273337
+        "serializedEnvelopeBytes": 273334,
+        "patchPayloadBytes": 273334
       },
       "materializationToInputRatio": 1.9996,
       "sliceBytesToInputRatio": 1
@@ -4242,8 +4242,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 13316300,
-        "patchPayloadBytes": 13316300
+        "serializedEnvelopeBytes": 13316504,
+        "patchPayloadBytes": 13316504
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -4284,8 +4284,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 3524360,
-        "patchPayloadBytes": 3524360
+        "serializedEnvelopeBytes": 3524273,
+        "patchPayloadBytes": 3524273
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -4326,8 +4326,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 1082113,
-        "patchPayloadBytes": 1082113
+        "serializedEnvelopeBytes": 1082082,
+        "patchPayloadBytes": 1082082
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -4368,8 +4368,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 469971,
-        "patchPayloadBytes": 469971
+        "serializedEnvelopeBytes": 469966,
+        "patchPayloadBytes": 469966
       },
       "materializationToInputRatio": 1.9999,
       "sliceBytesToInputRatio": 1
@@ -4412,8 +4412,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 10045068,
-        "patchPayloadBytes": 10045068
+        "serializedEnvelopeBytes": 10045052,
+        "patchPayloadBytes": 10045052
       },
       "materializationToInputRatio": 2.0134,
       "sliceBytesToInputRatio": 1.0203
@@ -4454,8 +4454,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 40514254,
-        "patchPayloadBytes": 40514254
+        "serializedEnvelopeBytes": 40513147,
+        "patchPayloadBytes": 40513147
       },
       "materializationToInputRatio": 2.0034,
       "sliceBytesToInputRatio": 1.0051
@@ -4496,8 +4496,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 10175857,
-        "patchPayloadBytes": 10175857
+        "serializedEnvelopeBytes": 10175849,
+        "patchPayloadBytes": 10175849
       },
       "materializationToInputRatio": 2.0134,
       "sliceBytesToInputRatio": 1.0203
@@ -4580,8 +4580,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 78170,
-        "patchPayloadBytes": 78170
+        "serializedEnvelopeBytes": 78169,
+        "patchPayloadBytes": 78169
       },
       "materializationToInputRatio": 1.0007,
       "sliceBytesToInputRatio": 1.0007
@@ -4622,8 +4622,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 12158255,
-        "patchPayloadBytes": 12158255
+        "serializedEnvelopeBytes": 12158450,
+        "patchPayloadBytes": 12158450
       },
       "materializationToInputRatio": 3.1175,
       "sliceBytesToInputRatio": 2.1175
@@ -4664,8 +4664,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 4686685,
-        "patchPayloadBytes": 4686685
+        "serializedEnvelopeBytes": 4686734,
+        "patchPayloadBytes": 4686734
       },
       "materializationToInputRatio": 1.9983,
       "sliceBytesToInputRatio": 1
@@ -4706,8 +4706,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 675893,
-        "patchPayloadBytes": 675893
+        "serializedEnvelopeBytes": 675889,
+        "patchPayloadBytes": 675889
       },
       "materializationToInputRatio": 1.0018,
       "sliceBytesToInputRatio": 1.0018
@@ -4748,8 +4748,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 21798068,
-        "patchPayloadBytes": 21798068
+        "serializedEnvelopeBytes": 21798185,
+        "patchPayloadBytes": 21798185
       },
       "materializationToInputRatio": 1.0014,
       "sliceBytesToInputRatio": 1.0003
@@ -4790,8 +4790,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 16674,
-        "serializedEnvelopeBytes": 108035,
-        "patchPayloadBytes": 108035
+        "serializedEnvelopeBytes": 108033,
+        "patchPayloadBytes": 108033
       },
       "materializationToInputRatio": 1.9967,
       "sliceBytesToInputRatio": 1.0012
@@ -4832,8 +4832,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 8400578,
-        "patchPayloadBytes": 8400578
+        "serializedEnvelopeBytes": 8400597,
+        "patchPayloadBytes": 8400597
       },
       "materializationToInputRatio": 0.7927,
       "sliceBytesToInputRatio": 0.7927
@@ -4874,8 +4874,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 0,
-        "serializedEnvelopeBytes": 18323529,
-        "patchPayloadBytes": 18323529
+        "serializedEnvelopeBytes": 18323273,
+        "patchPayloadBytes": 18323273
       },
       "materializationToInputRatio": 1.9983,
       "sliceBytesToInputRatio": 1
@@ -4916,8 +4916,8 @@
         "snapshotExportCount": 0,
         "snapshotExportBytes": 0,
         "programCodegenBytes": 1203,
-        "serializedEnvelopeBytes": 15258638,
-        "patchPayloadBytes": 15258638
+        "serializedEnvelopeBytes": 15258558,
+        "patchPayloadBytes": 15258558
       },
       "materializationToInputRatio": 2.9935,
       "sliceBytesToInputRatio": 2.0036

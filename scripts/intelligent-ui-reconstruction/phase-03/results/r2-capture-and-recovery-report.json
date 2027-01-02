@@ -1,0 +1,2420 @@
+{
+  "suite": "phase-03-r2-capture-and-recovery-suite",
+  "startedAt": "2027-01-02T09:58:48.381Z",
+  "completedAt": "2027-01-02T10:00:05.984Z",
+  "browserVersion": "Chromium 148.0.7778.96",
+  "allPassed": true,
+  "compilerSourceValidation": {
+    "validatedCount": 51,
+    "zeroDiagnostics": true,
+    "programIds": [
+      "PART-A-P103-V1-NUMERIC",
+      "PART-A-P103-V2-BOX",
+      "PART-A-P104-RESTART",
+      "P103-01",
+      "P103-02",
+      "P103-03",
+      "P103-04",
+      "P103-05",
+      "P103-06",
+      "P103-07",
+      "P103-08",
+      "P103-09",
+      "P103-10",
+      "P103-11",
+      "P103-12",
+      "P103-13",
+      "P103-14",
+      "P103-15",
+      "P103-16",
+      "P103-17",
+      "P103-18",
+      "P103-19",
+      "P103-20",
+      "P103-21",
+      "P103-22",
+      "P103-23",
+      "P103-24",
+      "P103-25",
+      "P103-26",
+      "P103-27",
+      "P103-29",
+      "P103-28-PURE_DERIVED",
+      "P103-28-PURE_RENDER",
+      "P103-28-PURE_PROP",
+      "P103-30",
+      "P104-01",
+      "P104-02",
+      "P104-03",
+      "P104-04",
+      "P104-05",
+      "P104-06",
+      "P104-07",
+      "P104-08",
+      "P104-09",
+      "P104-10",
+      "P104-13",
+      "P104-15",
+      "P104-11",
+      "P104-12",
+      "PART-D-1000-STEP-PRNG",
+      "P104-14"
+    ]
+  },
+  "summary": {
+    "partAP103Variant1Passed": true,
+    "partAP103Variant2Passed": true,
+    "partAP104EightStepPassed": true,
+    "partBP103Passed": "30/30",
+    "partCP104ChromiumPassed": "15/15",
+    "partD1000StepPrngPassed": true,
+    "partDInjectedFaults": 132,
+    "partDForcedRestarts": 8,
+    "chromiumPageErrors": 0,
+    "chromiumConsoleErrors": 0
+  },
+  "partA": {
+    "p1_03_variant1_numeric_make_0": {
+      "nodeQuickJsWasm": {
+        "id": "PART-A-NODE-P103-V1",
+        "title": "Exact External Review P1-03 Variant 1 (`make(0)` numeric parameter `n`, Node + QuickJS-NG WASM)",
+        "passed": true,
+        "deepEqualPathAVsPathB": true,
+        "failedReceipts": [
+          {
+            "status": "ROLLED_BACK",
+            "errorCodes": [
+              "IUI-RT-EXEC-004"
+            ],
+            "rollbackRecoveryMs": 0.2726
+          }
+        ],
+        "pathAFinalState": {
+          "state::block:ui-1::count": 1
+        },
+        "pathBFinalState": {
+          "state::block:ui-1::count": 1
+        },
+        "pathAFinalDerived": {},
+        "pathBFinalDerived": {},
+        "pathADraftIntents": [],
+        "pathBDraftIntents": [],
+        "committedDraftEmissionsCount": {
+          "A": 0,
+          "B": 0
+        },
+        "liveHandlesBeforeDispose": {
+          "A": 1,
+          "B": 1
+        }
+      },
+      "chromiumDedicatedWorker": {
+        "id": "PART-A-CHROMIUM-P103-V1",
+        "title": "Exact External Review P1-03 Variant 1 (`make(0)` numeric parameter `n`, Chromium + Dedicated Web Worker + QuickJS-NG WASM)",
+        "passed": true,
+        "browserVersion": "Chromium 148.0.7778.96",
+        "controlGoodCount": 1,
+        "experimentBadStatus": "ROLLED_BACK",
+        "experimentBadRollbackMs": 0.3,
+        "experimentCountAfterBad": 0,
+        "experimentGoodCount": 1,
+        "deepEqualControlVsExperiment": true
+      }
+    },
+    "p1_03_variant2_object_make_box": {
+      "nodeQuickJsWasm": {
+        "id": "PART-A-NODE-P103-V2",
+        "title": "Exact External Review P1-03 Variant 2 (`make({ n: 0 })` object parameter `box`, Node + QuickJS-NG WASM)",
+        "passed": true,
+        "deepEqualPathAVsPathB": true,
+        "failedReceipts": [
+          {
+            "status": "ROLLED_BACK",
+            "errorCodes": [
+              "IUI-RT-EXEC-004"
+            ],
+            "rollbackRecoveryMs": 0.0821
+          }
+        ],
+        "pathAFinalState": {
+          "state::block:ui-1::count": 1
+        },
+        "pathBFinalState": {
+          "state::block:ui-1::count": 1
+        },
+        "pathAFinalDerived": {},
+        "pathBFinalDerived": {},
+        "pathADraftIntents": [],
+        "pathBDraftIntents": [],
+        "committedDraftEmissionsCount": {
+          "A": 0,
+          "B": 0
+        },
+        "liveHandlesBeforeDispose": {
+          "A": 1,
+          "B": 1
+        }
+      },
+      "chromiumDedicatedWorker": {
+        "id": "PART-A-CHROMIUM-P103-V2",
+        "title": "Exact External Review P1-03 Variant 2 (`make({ n: 0 })` object parameter `box`, Chromium + Dedicated Web Worker + QuickJS-NG WASM)",
+        "passed": true,
+        "browserVersion": "Chromium 148.0.7778.96",
+        "controlGoodCount": 1,
+        "experimentBadStatus": "ROLLED_BACK",
+        "experimentBadRollbackMs": 0,
+        "experimentCountAfterBad": 0,
+        "experimentGoodCount": 1,
+        "deepEqualControlVsExperiment": true
+      }
+    },
+    "p1_04_exact_8step_worker_restart": {
+      "nodeOsWorkerQuickJsWasm": {
+        "id": "PART-A-NODE-P104-8STEP",
+        "environment": "Node OS Worker + QuickJS-NG 0.12.1 WASM",
+        "passed": true,
+        "step3_inc": {
+          "status": "COMMITTED",
+          "count": 1
+        },
+        "step4_show": {
+          "status": "COMMITTED",
+          "count": 2
+        },
+        "step5_recovery": {
+          "workerDisasterRecoveryMs": 108.6015,
+          "restoredSessionIds": [
+            "p104_node_8step"
+          ],
+          "stageBreakdownMs": {
+            "workerSpawnAndRpcConnectMs": 70.1769,
+            "wasmLoadMs": 6.9526,
+            "programFragmentRecompileMs": 8.9693,
+            "stateSlotRestoreMs": 0.2348,
+            "closureEnvironmentRestoreMs": 0.7815,
+            "resourceBindingRestoreMs": 0.0345,
+            "eventRebindAndTreeEvalMs": 3.2058
+          },
+          "restoredCounts": {
+            "stateSlotCount": 1,
+            "closureCellCount": 1,
+            "closureObjectCount": 0,
+            "callableFunctionBindingCount": 4,
+            "eventBindingCount": 2
+          },
+          "failureReason": null
+        },
+        "step6_showAfterRestart": {
+          "status": "COMMITTED",
+          "count": 2
+        },
+        "step7_incAfterRestart": {
+          "status": "COMMITTED",
+          "count": 2
+        },
+        "step8_showFinal": {
+          "status": "COMMITTED",
+          "count": 3
+        }
+      },
+      "chromiumDedicatedWorker": {
+        "id": "PART-A-CHROMIUM-P104-8STEP",
+        "environment": "Chromium 148.0.7778.96 + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM",
+        "passed": true,
+        "step3_inc": {
+          "status": "COMMITTED",
+          "count": 1
+        },
+        "step4_show": {
+          "status": "COMMITTED",
+          "count": 2
+        },
+        "step5_recovery": {
+          "workerDisasterRecoveryMs": 67.5,
+          "restoredSessionIds": [
+            "chr_p104_8step"
+          ],
+          "stageBreakdownMs": {
+            "workerSpawnAndRpcConnectMs": 34.8,
+            "wasmLoadMs": 8.8,
+            "programFragmentRecompileMs": 6.6,
+            "stateSlotRestoreMs": 0.1,
+            "closureEnvironmentRestoreMs": 0.6,
+            "resourceBindingRestoreMs": 0,
+            "eventRebindAndTreeEvalMs": 2.6
+          },
+          "restoredCounts": {
+            "stateSlotCount": 1,
+            "closureCellCount": 1,
+            "closureObjectCount": 0,
+            "callableFunctionBindingCount": 4,
+            "eventBindingCount": 2
+          },
+          "failureReason": null
+        },
+        "step6_showAfterRestart": {
+          "status": "COMMITTED",
+          "count": 2
+        },
+        "step7_incAfterRestart": {
+          "status": "COMMITTED",
+          "count": 2
+        },
+        "step8_showFinal": {
+          "status": "COMMITTED",
+          "count": 3
+        }
+      }
+    }
+  },
+  "partB_P103_CapturedBindingTests": [
+    {
+      "id": "P103-01",
+      "title": "Captured numeric parameter (`function make(n)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.073
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": 10
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": 10
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::doubled": 20
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::doubled": 20
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-02",
+      "title": "Captured string parameter (`function make(prefix)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0884
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "tag-a-b"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "tag-a-b"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::upperLen": 7
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::upperLen": 7
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-03",
+      "title": "Captured boolean parameter (`function make(flag)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0476
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::active": false
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::active": false
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::label": "OFF"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::label": "OFF"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-04",
+      "title": "Captured plain object parameter (`function make(box)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0422
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::view": "s2:17"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::view": "s2:17"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::summary": "box=s2:17"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::summary": "box=s2:17"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-05",
+      "title": "Captured array parameter (`function make(arr)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0456
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::csv": "s0,s1,s2"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::csv": "s0,s1,s2"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::itemCount": 3
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::itemCount": 3
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-06",
+      "title": "Captured deep nested object parameter (`cfg.l1.l2.l3 += d`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0608
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::snap": "8:base|v5|v8"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::snap": "8:base|v5|v8"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::decorated": "[8:base|v5|v8]"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::decorated": "[8:base|v5|v8]"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-07",
+      "title": "Captured multiple function parameters (`function make(a, b, c)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0382
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "15|p12|true"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "15|p12|true"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "multi=15|p12|true"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "multi=15|p12|true"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-08",
+      "title": "Default parameters (`function make(a = 10, b = { k: 2 }, c = BASE_A + 5)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0366
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "15:12:17"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "15:12:17"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "def=15:12:17"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "def=15:12:17"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-09",
+      "title": "Object destructuring parameter (`function make({ base, meta: { step = 3 } })`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0308
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "30@5"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "30@5"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "obj=30@5"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "obj=30@5"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-10",
+      "title": "Array destructuring parameter (`function make([head, second = 4, [inner]])`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0324
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "10:6:105"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "10:6:105"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "arr=10:6:105"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "arr=10:6:105"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-11",
+      "title": "Rest parameter (`function make(first, ...rest)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0334
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "h:a,b,c,d"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "h:a,b,c,d"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "H:A,B,C,D"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "H:A,B,C,D"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-12",
+      "title": "Event-internal helper returning a closure interacting with persistent closure before throw vs healthy",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.035
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": 38
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": 38
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "tot=38"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "tot=38"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-13",
+      "title": "Factory function returning a closure (`makeCounter(5)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0325
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::val": 122
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::val": 122
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": 1122
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": 1122
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-14",
+      "title": "Factory function returning an object with multiple methods (`{ inc, dec, addObj, summary }`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0326
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::view": "13:init+p1+p2"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::view": "13:init+p1+p2"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::badgeTone": "brand"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::badgeTone": "brand"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-15",
+      "title": "Multiple closures sharing the same counter variable (`{ up: () => ++n, down: () => --n, peek: () => n }`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0514
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::cur": 11
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::cur": 11
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::parity": "odd"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::parity": "odd"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-16",
+      "title": "Multiple closures sharing the same plain object (`f1 = bind(shared); f2 = bind(shared)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0369
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::view": "7:A3,B7"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::view": "7:A3,B7"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "shared=7:A3,B7"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "shared=7:A3,B7"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-17",
+      "title": "Different instances created by the same factory remain isolated (`a = make(0); b = make(100)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0462
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::pairView": "10|140"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::pairView": "10|140"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::sumDerived": "10|140"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::sumDerived": "10|140"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-18",
+      "title": "Multi-level nested closures (`makeL1(a) -> makeL2(b) -> (c) => ...`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0278
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "12:28"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "12:28"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "nested=12:28"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "nested=12:28"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-19",
+      "title": "Variable reassignment inside closure (`let cur = initParam; cur = nextObj`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0288
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "v1:15"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "v1:15"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "cur=v1:15"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "cur=v1:15"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-20",
+      "title": "Array higher-order callbacks (`forEach` / `map`) mutating captured factory parameter before throw",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.027
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::out": "10|s,n3,n6,n10|14"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::out": "10|s,n3,n6,n10|14"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "10|s,n3,n6,n10|14"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "10|s,n3,n6,n10|14"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-21",
+      "title": "Closure calling another closure (`c1 = make(1); c2 = makeWrap(c1, 2)`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.0267
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::res": 24
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::res": 24
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dRes": 25
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dRes": 25
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-22",
+      "title": "Dynamic JSX event capturing function parameters (`(label, box) => <Row><Button onClick={...} /></Row>`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.025
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::view": "OK2:5"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::view": "OK2:5"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dView": "btn=OK2:5"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dView": "btn=OK2:5"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-23",
+      "title": "`.map()` callback producing event handlers capturing `(row, idx)` parameters + mutable row closure counter",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.1698
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::rows": [
+          {
+            "id": "r1",
+            "weight": 2
+          },
+          {
+            "id": "r2",
+            "weight": 5
+          }
+        ],
+        "state::block:ui-1::report": "r2:32"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::rows": [
+          {
+            "id": "r1",
+            "weight": 2
+          },
+          {
+            "id": "r2",
+            "weight": 5
+          }
+        ],
+        "state::block:ui-1::report": "r2:32"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dReport": "row=r2:32"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dReport": "row=r2:32"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-24",
+      "title": "Three committed transactions before failed 4th transaction roll back ONLY the 4th attempt",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.1536
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::snap": "15:init,a2,b5,c9,d14,e15"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::snap": "15:init,a2,b5,c9,d14,e15"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dSnap": "seq=15:init,a2,b5,c9,d14,e15"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dSnap": "seq=15:init,a2,b5,c9,d14,e15"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-25",
+      "title": "Captured parameter mutation followed by 150ms CPU timeout (`while (true) {}` -> `IUI-RT-CPU-008`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-CPU-008"
+          ],
+          "rollbackRecoveryMs": 0.3401
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::snap": "10:s,p4,p10"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::snap": "10:s,p4,p10"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dSnap": "cpu=10:s,p4,p10"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dSnap": "cpu=10:s,p4,p10"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-26",
+      "title": "Captured parameter mutation followed by dynamic prop validation failure (`<Slider min={50} max={maxState.value} />` -> `IUI-RT-VAL-005`)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-VAL-005"
+          ],
+          "rollbackRecoveryMs": 0.3858
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::maxState": 140,
+        "state::block:ui-1::score": 52
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::maxState": 140,
+        "state::block:ui-1::score": 52
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dInfo": "52/140"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dInfo": "52/140"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-27",
+      "title": "Captured parameter mutation + thrown exception + `<CommerceIntentBar>` draft intent (zero leaked draftIntents)",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.186
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::qty": 4,
+        "state::block:ui-1::summary": "4:4"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::qty": 4,
+        "state::block:ui-1::summary": "4:4"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dSummary": "intent=4:4"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dSummary": "intent=4:4"
+      },
+      "pathADraftIntents": [
+        {
+          "nodeId": "block:ui-1/Card:c/CommerceIntentBar:bar",
+          "authoritativeWriteAllowed": false,
+          "requiresUserConfirmation": true,
+          "proposalResourceId": "resource::block:ui-1::docSnap",
+          "items": [
+            {
+              "skuId": "sku_milk_250x6",
+              "quantity": 4
+            }
+          ]
+        }
+      ],
+      "pathBDraftIntents": [
+        {
+          "nodeId": "block:ui-1/Card:c/CommerceIntentBar:bar",
+          "authoritativeWriteAllowed": false,
+          "requiresUserConfirmation": true,
+          "proposalResourceId": "resource::block:ui-1::docSnap",
+          "items": [
+            {
+              "skuId": "sku_milk_250x6",
+              "quantity": 4
+            }
+          ]
+        }
+      ],
+      "committedDraftEmissionsCount": {
+        "A": 5,
+        "B": 5
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-28",
+      "title": "Pure evaluation contexts (`PURE_DERIVED`, `PURE_RENDER`, `PURE_PROP`) attempting persistent closure parameter mutation rejected with `IUI-RT-BARRIER-006`",
+      "passed": true,
+      "pureContextsVerified": [
+        {
+          "context": "PURE_DERIVED",
+          "barrierErrorCode": "IUI-RT-BARRIER-006",
+          "countAfterShow": 100,
+          "countAfterInc5": 5
+        },
+        {
+          "context": "PURE_RENDER",
+          "barrierErrorCode": "IUI-RT-BARRIER-006",
+          "countAfterShow": 100,
+          "countAfterInc5": 5
+        },
+        {
+          "context": "PURE_PROP",
+          "barrierErrorCode": "IUI-RT-BARRIER-006",
+          "countAfterShow": 100,
+          "countAfterInc5": 5
+        }
+      ]
+    },
+    {
+      "id": "P103-29",
+      "title": "Two consecutive failed transactions (thrown error + dynamic prop validation failure) followed by multi-step interaction",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "failedReceipts": [
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-EXEC-004"
+          ],
+          "rollbackRecoveryMs": 0.1739
+        },
+        {
+          "status": "ROLLED_BACK",
+          "errorCodes": [
+            "IUI-RT-VAL-005"
+          ],
+          "rollbackRecoveryMs": 0.3773
+        }
+      ],
+      "pathAFinalState": {
+        "state::block:ui-1::cap": 120,
+        "state::block:ui-1::out": "12:s0,a3,b7,c12"
+      },
+      "pathBFinalState": {
+        "state::block:ui-1::cap": 120,
+        "state::block:ui-1::out": "12:s0,a3,b7,c12"
+      },
+      "pathAFinalDerived": {
+        "derived::block:ui-1::dOut": "12:s0,a3,b7,c12|cap=120"
+      },
+      "pathBFinalDerived": {
+        "derived::block:ui-1::dOut": "12:s0,a3,b7,c12|cap=120"
+      },
+      "pathADraftIntents": [],
+      "pathBDraftIntents": [],
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      },
+      "liveHandlesBeforeDispose": {
+        "A": 1,
+        "B": 1
+      }
+    },
+    {
+      "id": "P103-30",
+      "title": "Multi-instance parallel sessions (`sess_1`, `sess_2`) with identical program & variable names interleave commits & rollbacks with zero cross-session closure bleed",
+      "passed": true,
+      "deepEqualPathAVsPathB": true,
+      "sess1FinalCount": 152,
+      "sess2FinalCount": 103
+    }
+  ],
+  "partC_P104_ChromiumDedicatedWorkerRecoveryTests": [
+    {
+      "id": "P104-01",
+      "title": "Factory counter (`make(0)`) survives real Chromium Dedicated Worker restart",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 88.8,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 40.5,
+        "wasmLoadMs": 23.4,
+        "programFragmentRecompileMs": 7.1,
+        "stateSlotRestoreMs": 0.1,
+        "closureEnvironmentRestoreMs": 0.7,
+        "resourceBindingRestoreMs": 0,
+        "eventRebindAndTreeEvalMs": 2.7
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 1,
+        "closureObjectCount": 0,
+        "callableFunctionBindingCount": 6,
+        "eventBindingCount": 4
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::count": 7
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dDouble": 14
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::count": 15
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dDouble": 30
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-02",
+      "title": "Object-parameter factory (`make({ n: 0, tag: \"init\" })`) + `<CommerceIntentBar>` (zero duplicate draft emission)",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 73.6,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 26.1,
+        "wasmLoadMs": 19.2,
+        "programFragmentRecompileMs": 8.1,
+        "stateSlotRestoreMs": 0.2,
+        "closureEnvironmentRestoreMs": 1.2,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 2.8
+      },
+      "restoredCounts": {
+        "stateSlotCount": 2,
+        "closureCellCount": 1,
+        "closureObjectCount": 1,
+        "callableFunctionBindingCount": 5,
+        "eventBindingCount": 3
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::qty": 7,
+          "state::block:ui-1::view": "p3:7"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dView": "box=p3:7"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::qty": 8,
+        "state::block:ui-1::view": "p2:8"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dView": "box=p2:8"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 6,
+        "B": 6
+      }
+    },
+    {
+      "id": "P104-03",
+      "title": "Array-parameter factory (`make([\"a\", \"b\"])`) survives Worker restart",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 59.2,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 25.1,
+        "wasmLoadMs": 9.2,
+        "programFragmentRecompileMs": 7.3,
+        "stateSlotRestoreMs": 0.2,
+        "closureEnvironmentRestoreMs": 0.5,
+        "resourceBindingRestoreMs": 0,
+        "eventRebindAndTreeEvalMs": 2.7
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 1,
+        "closureObjectCount": 1,
+        "callableFunctionBindingCount": 6,
+        "eventBindingCount": 4
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::joined": "a|b|c|d|e"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::countD": 5
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::joined": "a|b|c|d|e|f"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::countD": 6
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-04",
+      "title": "Counter factory returning object with multiple methods (`{ inc, dec, reset, peek }`)",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 261.5,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 102.3,
+        "wasmLoadMs": 24.8,
+        "programFragmentRecompileMs": 48.3,
+        "stateSlotRestoreMs": 0.8,
+        "closureEnvironmentRestoreMs": 4.5,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 16.5
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 2,
+        "closureObjectCount": 1,
+        "callableFunctionBindingCount": 10,
+        "eventBindingCount": 5
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::cur": 18
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dTag": "ctrl:18"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::cur": 13
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dTag": "ctrl:13"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-05",
+      "title": "Multiple instances of same factory (`c1 = make(0)`, `c2 = make(50)`) remain distinct after restart",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 249.7,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 105.5,
+        "wasmLoadMs": 27.6,
+        "programFragmentRecompileMs": 36.6,
+        "stateSlotRestoreMs": 0.7,
+        "closureEnvironmentRestoreMs": 2.9,
+        "resourceBindingRestoreMs": 0.2,
+        "eventRebindAndTreeEvalMs": 11.7
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 2,
+        "closureObjectCount": 0,
+        "callableFunctionBindingCount": 5,
+        "eventBindingCount": 2
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::pair": "9|60"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dPair": "p=9|60"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::pair": "9|70"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dPair": "p=9|70"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-06",
+      "title": "Multiple closures sharing same plain object (`f1`, `f2`) preserve shared aliasing across Worker restart",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 251.1,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 101.3,
+        "wasmLoadMs": 26.3,
+        "programFragmentRecompileMs": 39,
+        "stateSlotRestoreMs": 0.8,
+        "closureEnvironmentRestoreMs": 3.7,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 15.8
+      },
+      "restoredCounts": {
+        "stateSlotCount": 2,
+        "closureCellCount": 6,
+        "closureObjectCount": 2,
+        "callableFunctionBindingCount": 5,
+        "eventBindingCount": 2
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::val": 16,
+          "state::block:ui-1::histText": "A3,B13,A16"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dSummary": "16:A3,B13,A16"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::val": 26,
+        "state::block:ui-1::histText": "A3,B13,A16,B26"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dSummary": "26:A3,B13,A16,B26"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-07",
+      "title": "Multi-level nested closures (`makeOuter(2)(3)`) preserve all lexical tiers across Worker restart",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 283.5,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 111,
+        "wasmLoadMs": 44.1,
+        "programFragmentRecompileMs": 44.2,
+        "stateSlotRestoreMs": 1.1,
+        "closureEnvironmentRestoreMs": 3.9,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 14.1
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 2,
+        "closureObjectCount": 0,
+        "callableFunctionBindingCount": 6,
+        "eventBindingCount": 4
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::score": 512
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dScore": 513
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::score": 618
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dScore": 619
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-08",
+      "title": "Dynamic `.map()` list events (add item -> restart Worker -> click newly rendered dynamic button & delete item)",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 297.1,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 109.2,
+        "wasmLoadMs": 53.2,
+        "programFragmentRecompileMs": 41.4,
+        "stateSlotRestoreMs": 1,
+        "closureEnvironmentRestoreMs": 3.3,
+        "resourceBindingRestoreMs": 0.2,
+        "eventRebindAndTreeEvalMs": 20
+      },
+      "restoredCounts": {
+        "stateSlotCount": 2,
+        "closureCellCount": 4,
+        "closureObjectCount": 1,
+        "callableFunctionBindingCount": 6,
+        "eventBindingCount": 5
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::items": [
+            {
+              "id": "i1",
+              "label": "One"
+            },
+            {
+              "id": "i2",
+              "label": "Item-i2"
+            }
+          ],
+          "state::block:ui-1::log": "i2#2"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dCount": 2
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::items": [
+          {
+            "id": "i2",
+            "label": "Item-i2"
+          },
+          {
+            "id": "i3",
+            "label": "Item-i3"
+          }
+        ],
+        "state::block:ui-1::log": "i3#1"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dCount": 2
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-09",
+      "title": "Undo/redo history stack inside factory closure (`past`/`future` arrays inside `makeHistory({ text: \"v0\" })`)",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 281.8,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 100.1,
+        "wasmLoadMs": 50,
+        "programFragmentRecompileMs": 45.7,
+        "stateSlotRestoreMs": 0.8,
+        "closureEnvironmentRestoreMs": 5.8,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 15.8
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 4,
+        "closureObjectCount": 6,
+        "callableFunctionBindingCount": 10,
+        "eventBindingCount": 5
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::view": "v2|p2|f0"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dView": "hist=v2|p2|f0"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::view": "v1|p1|f1"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dView": "hist=v1|p1|f1"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-10",
+      "title": "Committed ops -> failed throwing op (`ROLLED_BACK`) -> forced Worker restart -> subsequent healthy ops",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 274.4,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 107.7,
+        "wasmLoadMs": 39.9,
+        "programFragmentRecompileMs": 45.4,
+        "stateSlotRestoreMs": 0.7,
+        "closureEnvironmentRestoreMs": 4.3,
+        "resourceBindingRestoreMs": 0.2,
+        "eventRebindAndTreeEvalMs": 12.7
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 2,
+        "closureObjectCount": 2,
+        "callableFunctionBindingCount": 6,
+        "eventBindingCount": 4
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::snap": "12:s,a3,b7,c12"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dSnap": "clean=12:s,a3,b7,c12"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::snap": "15:s,a3,b7,c12,a15"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dSnap": "clean=15:s,a3,b7,c12,a15"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-11",
+      "title": "Three consecutive forced Worker restarts (`restart #1 -> interact -> restart #2 -> interact -> restart #3 -> interact`)",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 282.8,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 100.9,
+        "wasmLoadMs": 49.7,
+        "programFragmentRecompileMs": 44.6,
+        "stateSlotRestoreMs": 0.7,
+        "closureEnvironmentRestoreMs": 4.6,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 15.8
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 2,
+        "closureObjectCount": 2,
+        "callableFunctionBindingCount": 6,
+        "eventBindingCount": 4
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::view": "5:init,p2,a5"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dView": "r3=5:init,p2,a5"
+        }
+      },
+      "allRecoveries": [
+        {
+          "workerDisasterRecoveryMs": 282.8,
+          "restoredSessionIds": [
+            "P104-11_sess"
+          ],
+          "stageBreakdownMs": {
+            "workerSpawnAndRpcConnectMs": 100.9,
+            "wasmLoadMs": 49.7,
+            "programFragmentRecompileMs": 44.6,
+            "stateSlotRestoreMs": 0.7,
+            "closureEnvironmentRestoreMs": 4.6,
+            "resourceBindingRestoreMs": 0.1,
+            "eventRebindAndTreeEvalMs": 15.8
+          },
+          "restoredCounts": {
+            "stateSlotCount": 1,
+            "closureCellCount": 2,
+            "closureObjectCount": 2,
+            "callableFunctionBindingCount": 6,
+            "eventBindingCount": 4
+          },
+          "failureReason": null,
+          "firstPostRecoveryOpResult": {
+            "status": "COMMITTED",
+            "committedStateSnapshot": {
+              "state::block:ui-1::view": "5:init,p2,a5"
+            },
+            "derivedSnapshot": {
+              "derived::block:ui-1::dView": "r3=5:init,p2,a5"
+            }
+          }
+        },
+        {
+          "workerDisasterRecoveryMs": 261.1,
+          "restoredSessionIds": [
+            "P104-11_sess"
+          ],
+          "stageBreakdownMs": {
+            "workerSpawnAndRpcConnectMs": 106.1,
+            "wasmLoadMs": 42.5,
+            "programFragmentRecompileMs": 44.8,
+            "stateSlotRestoreMs": 0.7,
+            "closureEnvironmentRestoreMs": 4,
+            "resourceBindingRestoreMs": 0.1,
+            "eventRebindAndTreeEvalMs": 15.9
+          },
+          "restoredCounts": {
+            "stateSlotCount": 1,
+            "closureCellCount": 2,
+            "closureObjectCount": 2,
+            "callableFunctionBindingCount": 6,
+            "eventBindingCount": 4
+          },
+          "failureReason": null,
+          "firstPostRecoveryOpResult": {
+            "status": "COMMITTED",
+            "committedStateSnapshot": {
+              "state::block:ui-1::view": "9:init,p2,a5,b9"
+            },
+            "derivedSnapshot": {
+              "derived::block:ui-1::dView": "r3=9:init,p2,a5,b9"
+            }
+          }
+        },
+        {
+          "workerDisasterRecoveryMs": 272.2,
+          "restoredSessionIds": [
+            "P104-11_sess"
+          ],
+          "stageBreakdownMs": {
+            "workerSpawnAndRpcConnectMs": 100.4,
+            "wasmLoadMs": 48.2,
+            "programFragmentRecompileMs": 40.1,
+            "stateSlotRestoreMs": 0.8,
+            "closureEnvironmentRestoreMs": 4.5,
+            "resourceBindingRestoreMs": 0.1,
+            "eventRebindAndTreeEvalMs": 15.7
+          },
+          "restoredCounts": {
+            "stateSlotCount": 1,
+            "closureCellCount": 2,
+            "closureObjectCount": 2,
+            "callableFunctionBindingCount": 6,
+            "eventBindingCount": 4
+          },
+          "failureReason": null,
+          "firstPostRecoveryOpResult": {
+            "status": "COMMITTED",
+            "committedStateSnapshot": {
+              "state::block:ui-1::view": "14:init,p2,a5,b9,c14"
+            },
+            "derivedSnapshot": {
+              "derived::block:ui-1::dView": "r3=14:init,p2,a5,b9,c14"
+            }
+          }
+        }
+      ],
+      "finalCommittedState": {
+        "state::block:ui-1::view": "14:init,p2,a5,b9,c14"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dView": "r3=14:init,p2,a5,b9,c14"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-12",
+      "title": "Two concurrent sessions (`sess_alpha`, `sess_beta`) on SAME BrowserRuntimeHost restored accurately after single forced Worker restart",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 357.1,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 108,
+        "wasmLoadMs": 43.3,
+        "programFragmentRecompileMs": 62.8,
+        "stateSlotRestoreMs": 1,
+        "closureEnvironmentRestoreMs": 5.6,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 19
+      },
+      "restoredCounts": {
+        "stateSlotCount": 2,
+        "closureCellCount": 4,
+        "closureObjectCount": 2,
+        "callableFunctionBindingCount": 10,
+        "eventBindingCount": 6
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::total": 202
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dTotal": "tot=202"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::total": 94
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dTotal": "tot=94"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-13",
+      "title": "Stateful factory initializer (`let initRuns = 0` / `make(0)` mutated to `7`) NEVER resets closure state to `0` on Worker restart",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 275.1,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 106.5,
+        "wasmLoadMs": 40.7,
+        "programFragmentRecompileMs": 46.3,
+        "stateSlotRestoreMs": 0.8,
+        "closureEnvironmentRestoreMs": 4.1,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 12.1
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 2,
+        "closureObjectCount": 0,
+        "callableFunctionBindingCount": 6,
+        "eventBindingCount": 4
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::view": "7@runs=1"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dView": "7@runs=1"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::view": "12@runs=1"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dView": "12@runs=1"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-14",
+      "title": "After Worker restart, session continues accepting streaming `BlockPatchEnvelope`s (`programDelta` adding second `<Card>` while preserving Block 1 closure state)",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 270.2,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 108.6,
+        "wasmLoadMs": 42.2,
+        "programFragmentRecompileMs": 35.7,
+        "stateSlotRestoreMs": 1,
+        "closureEnvironmentRestoreMs": 2.5,
+        "resourceBindingRestoreMs": 0.1,
+        "eventRebindAndTreeEvalMs": 14.9
+      },
+      "restoredCounts": {
+        "stateSlotCount": 1,
+        "closureCellCount": 1,
+        "closureObjectCount": 0,
+        "callableFunctionBindingCount": 3,
+        "eventBindingCount": 1
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::count1": 9,
+          "state::block:ui-2::count2": 100
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dCount1": 90,
+          "derived::block:ui-2::dCount2": 105
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::count1": 12,
+        "state::block:ui-2::count2": 110
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dCount1": 120,
+        "derived::block:ui-2::dCount2": 115
+      },
+      "committedDraftEmissionsCount": {
+        "A": 0,
+        "B": 0
+      }
+    },
+    {
+      "id": "P104-15",
+      "title": "Stream reaches `EOF_NORMAL` (+ ready `ResourceView`) -> interact -> forced Worker restart -> continues closure mutations",
+      "passed": true,
+      "parity100Percent": true,
+      "zeroDuplicateDraftEmission": true,
+      "workerDisasterRecoveryMs": 275.8,
+      "stageBreakdownMs": {
+        "workerSpawnAndRpcConnectMs": 98.5,
+        "wasmLoadMs": 43.8,
+        "programFragmentRecompileMs": 42,
+        "stateSlotRestoreMs": 1.2,
+        "closureEnvironmentRestoreMs": 3,
+        "resourceBindingRestoreMs": 0.8,
+        "eventRebindAndTreeEvalMs": 15.7
+      },
+      "restoredCounts": {
+        "stateSlotCount": 2,
+        "closureCellCount": 1,
+        "closureObjectCount": 0,
+        "callableFunctionBindingCount": 4,
+        "eventBindingCount": 2
+      },
+      "failureReason": null,
+      "firstPostRecoveryOpResult": {
+        "status": "COMMITTED",
+        "committedStateSnapshot": {
+          "state::block:ui-1::qty": 5,
+          "state::block:ui-1::note": "pk:5"
+        },
+        "derivedSnapshot": {
+          "derived::block:ui-1::dNote": "eof=pk:5"
+        }
+      },
+      "finalCommittedState": {
+        "state::block:ui-1::qty": 7,
+        "state::block:ui-1::note": "q:7"
+      },
+      "finalDerivedState": {
+        "derived::block:ui-1::dNote": "eof=q:7"
+      },
+      "committedDraftEmissionsCount": {
+        "A": 6,
+        "B": 6
+      }
+    }
+  ],
+  "partD_1000StepSeededPrngDifferential": {
+    "id": "PART-D-1000-STEP-PRNG-DIFFERENTIAL",
+    "passed": true,
+    "seed": 20270302,
+    "prngAlgorithm": "mulberry32",
+    "totalHealthySteps": 1000,
+    "stepByStepParityVerifiedSteps": 1000,
+    "totalInjectedFailedTransactions": 132,
+    "injectedFaultBreakdown": {
+      "thrownErrors": 65,
+      "propValidationFailures": 49,
+      "cpuTimeouts": 18
+    },
+    "forcedWatchdogRestartSteps": [
+      100,
+      225,
+      350,
+      475,
+      600,
+      725,
+      850,
+      950
+    ],
+    "forcedWatchdogRestartCount": 8,
+    "forcedWatchdogRecoveries": [
+      {
+        "step": 100,
+        "workerDisasterRecoveryMs": 676.9385,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 355.9356,
+          "wasmLoadMs": 34.1587,
+          "programFragmentRecompileMs": 115.7682,
+          "stateSlotRestoreMs": 2.219,
+          "closureEnvironmentRestoreMs": 11.1876,
+          "resourceBindingRestoreMs": 0.9675,
+          "eventRebindAndTreeEvalMs": 43.4086
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 16,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      },
+      {
+        "step": 225,
+        "workerDisasterRecoveryMs": 698.4341,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 353.4041,
+          "wasmLoadMs": 51.4529,
+          "programFragmentRecompileMs": 109.3915,
+          "stateSlotRestoreMs": 1.9576,
+          "closureEnvironmentRestoreMs": 10.9555,
+          "resourceBindingRestoreMs": 1.1597,
+          "eventRebindAndTreeEvalMs": 44.0461
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 21,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      },
+      {
+        "step": 350,
+        "workerDisasterRecoveryMs": 685.7541,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 341.5546,
+          "wasmLoadMs": 45.1888,
+          "programFragmentRecompileMs": 117.3419,
+          "stateSlotRestoreMs": 2.0672,
+          "closureEnvironmentRestoreMs": 10.3304,
+          "resourceBindingRestoreMs": 1.0746,
+          "eventRebindAndTreeEvalMs": 44.0393
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 18,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      },
+      {
+        "step": 475,
+        "workerDisasterRecoveryMs": 704.2416,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 367.0103,
+          "wasmLoadMs": 42.1697,
+          "programFragmentRecompileMs": 112.8563,
+          "stateSlotRestoreMs": 1.6218,
+          "closureEnvironmentRestoreMs": 10.654,
+          "resourceBindingRestoreMs": 0.9142,
+          "eventRebindAndTreeEvalMs": 45.8059
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 14,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      },
+      {
+        "step": 600,
+        "workerDisasterRecoveryMs": 704.7584,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 380.0579,
+          "wasmLoadMs": 37.7982,
+          "programFragmentRecompileMs": 110.8401,
+          "stateSlotRestoreMs": 1.9869,
+          "closureEnvironmentRestoreMs": 11.1534,
+          "resourceBindingRestoreMs": 1.1655,
+          "eventRebindAndTreeEvalMs": 45.1753
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 21,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      },
+      {
+        "step": 725,
+        "workerDisasterRecoveryMs": 660.4225,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 356.3453,
+          "wasmLoadMs": 35.1136,
+          "programFragmentRecompileMs": 108.0566,
+          "stateSlotRestoreMs": 0.9931,
+          "closureEnvironmentRestoreMs": 9.9429,
+          "resourceBindingRestoreMs": 0.6735,
+          "eventRebindAndTreeEvalMs": 50.887
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 20,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      },
+      {
+        "step": 850,
+        "workerDisasterRecoveryMs": 698.9759,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 357.34,
+          "wasmLoadMs": 39.0974,
+          "programFragmentRecompileMs": 117.4175,
+          "stateSlotRestoreMs": 1.4332,
+          "closureEnvironmentRestoreMs": 11.6685,
+          "resourceBindingRestoreMs": 1.0399,
+          "eventRebindAndTreeEvalMs": 47.0191
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 22,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      },
+      {
+        "step": 950,
+        "workerDisasterRecoveryMs": 657.6135,
+        "stageBreakdownMs": {
+          "workerSpawnAndRpcConnectMs": 337.4477,
+          "wasmLoadMs": 45.6303,
+          "programFragmentRecompileMs": 103.0866,
+          "stateSlotRestoreMs": 1.7066,
+          "closureEnvironmentRestoreMs": 10.8346,
+          "resourceBindingRestoreMs": 1.0787,
+          "eventRebindAndTreeEvalMs": 42.2415
+        },
+        "restoredCounts": {
+          "stateSlotCount": 9,
+          "closureCellCount": 20,
+          "closureObjectCount": 19,
+          "callableFunctionBindingCount": 28,
+          "eventBindingCount": 17
+        },
+        "failureReason": null
+      }
+    ],
+    "cumulativeCommittedDraftEmissions": {
+      "instanceA": 1002,
+      "instanceB": 1002
+    },
+    "finalCommittedState": {
+      "state::block:ui-1::numView": 277,
+      "state::block:ui-1::boxView": "342:306,310,314,318,322,326,330,334,338,342",
+      "state::block:ui-1::sharedView": "559:A539,A541,A543,A545,A547,B552,B557,A559",
+      "state::block:ui-1::histView": "h263|10|0",
+      "state::block:ui-1::rows": [
+        {
+          "id": "r77",
+          "v": 4
+        },
+        {
+          "id": "r78",
+          "v": 4
+        },
+        {
+          "id": "r79",
+          "v": 4
+        },
+        {
+          "id": "r80",
+          "v": 4
+        }
+      ],
+      "state::block:ui-1::rowLog": "r79=12",
+      "state::block:ui-1::limit": 94,
+      "state::block:ui-1::sliderVal": 17,
+      "state::block:ui-1::qty": 9
+    },
+    "finalDerivedState": {
+      "derived::block:ui-1::summary": "277|342:306,310,314,318,322,326,330,334,338,342|559:A539,A541,A543,A545,A547,B552,B557,A559|h263|10|0|r79=12|L94|S17|Q9"
+    }
+  }
+}

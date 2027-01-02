@@ -1,0 +1,51 @@
+{
+  "reportKind": "phase-03-r1-pre-fix-failure-reproduction",
+  "capturedOnBaseCommit": "5eebd1d3fe5b8b1da4f97af7f55e2a44f9cd329a",
+  "capturedAt": "2027-01-02T08:22:31.669Z",
+  "note": "Captured BEFORE applying R1 runtime/lifecycle/benchmark fixes. Preserved permanently per Section 11.",
+  "P1_01_plainClosureRollbackLeak": {
+    "nodeQuickJsWasm": {
+      "environment": "Node + QuickJS-NG 0.12.1 WASM",
+      "controlGroupDirectGoodCount": 1,
+      "experimentBadStatus": "ROLLED_BACK",
+      "experimentCountImmediatelyAfterBad": 0,
+      "experimentGoodCountAfterFailedBad": 2,
+      "closureMutationLeaked": true
+    },
+    "chromiumDedicatedWorkerQuickJsWasm": {
+      "environment": "Chromium 148.0.7778.96 + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM",
+      "controlGroupDirectGoodCount": 1,
+      "experimentBadStatus": "ROLLED_BACK",
+      "experimentCountImmediatelyAfterBad": 0,
+      "experimentGoodCountAfterFailedBad": 2,
+      "closureMutationLeaked": true
+    }
+  },
+  "P1_02_disposedSessionResurrectionAfterWorkerRestart": {
+    "step1_2_createdAndDisposedDead": true,
+    "step3_4_recreateBeforeRestartRejected": true,
+    "step3_4_error": "Error: Disposed sessionId \"dead\" cannot be resurrected",
+    "step6_firstWatchdogRestoredSessions": [
+      "healthy_peer"
+    ],
+    "step7_8_recreateAfterRestartErroneouslySucceeded": true,
+    "step7_8_errorIfRejected": "",
+    "step9_10_secondWatchdogRestoredSessions": [
+      "healthy_peer"
+    ],
+    "step10_activeSessionsInWorkerAfterSecondRestart": [
+      "healthy_peer"
+    ],
+    "splitBrainReproduced": true
+  },
+  "P2_01_missingRollbackTimeCoercedToZero": {
+    "hasNullishZeroCoercionInSource": true,
+    "syntheticInvalidReceipt": {
+      "status": "REJECTED_REVOKED",
+      "rollbackRecoveryMs": null,
+      "diagnostics": []
+    },
+    "legacyCoercedSampleValueMs": 0,
+    "falselyTreatedNullAsZeroMs": true
+  }
+}

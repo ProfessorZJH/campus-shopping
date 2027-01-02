@@ -1,0 +1,72 @@
+{
+  "reportKind": "PHASE_03_R2_PRE_FIX_BASELINE_FAILURE_EVIDENCE",
+  "baseHeadSha": "58e8508769ccd38c813e2ce7bf52e784feb6a369",
+  "capturedAt": "2027-01-02T09:26:30.310Z",
+  "p1_03_captured_parameter_mutation_leak": {
+    "variant1_numeric_param_make_0": {
+      "nodeQuickJsWasm": {
+        "environment": "Node + QuickJS-NG 0.12.1 WASM",
+        "controlGroupDirectGoodCount": 1,
+        "experimentBadStatus": "ROLLED_BACK",
+        "experimentCountImmediatelyAfterBad": 0,
+        "experimentGoodCountAfterFailedBad": 2,
+        "capturedParameterMutationLeaked": true
+      },
+      "chromiumDedicatedWorker": {
+        "environment": "Chromium 148.0.7778.96 + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM",
+        "controlGroupDirectGoodCount": 1,
+        "experimentBadStatus": "ROLLED_BACK",
+        "experimentCountImmediatelyAfterBad": 0,
+        "experimentGoodCountAfterFailedBad": 2,
+        "capturedParameterMutationLeaked": true
+      }
+    },
+    "variant2_object_param_make_box": {
+      "nodeQuickJsWasm": {
+        "environment": "Node + QuickJS-NG 0.12.1 WASM",
+        "controlGroupDirectGoodCount": 1,
+        "experimentBadStatus": "ROLLED_BACK",
+        "experimentCountImmediatelyAfterBad": 0,
+        "experimentGoodCountAfterFailedBad": 2,
+        "capturedParameterMutationLeaked": true
+      },
+      "chromiumDedicatedWorker": {
+        "environment": "Chromium 148.0.7778.96 + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM",
+        "controlGroupDirectGoodCount": 1,
+        "experimentBadStatus": "ROLLED_BACK",
+        "experimentCountImmediatelyAfterBad": 0,
+        "experimentGoodCountAfterFailedBad": 2,
+        "capturedParameterMutationLeaked": true
+      }
+    }
+  },
+  "p1_04_worker_restart_closure_not_a_function": {
+    "nodeOsWorkerQuickJsWasm": {
+      "environment": "Node OS Worker + QuickJS-NG 0.12.1 WASM",
+      "step3_increaseCount": 1,
+      "step4_showBeforeRestartCount": 2,
+      "step5_restoredSessionIds": [
+        "p104_node"
+      ],
+      "step6_showAfterRestartStatus": "ROLLED_BACK",
+      "step6_showAfterRestartErrorCode": "IUI-RT-EXEC-004",
+      "step6_showAfterRestartDiagnosticMessage": "[IUI-RT-EXEC-004] not a function",
+      "step6_showAfterRestartCount": 2,
+      "notAFunctionFailureReproduced": true
+    },
+    "chromiumDedicatedWorker": {
+      "environment": "Chromium 148.0.7778.96 + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM",
+      "step3_increaseCount": 1,
+      "step4_showBeforeRestartCount": 2,
+      "step5_restoredSessionIds": [
+        "chr_p104"
+      ],
+      "step5_workerDisasterRecoveryMs": 63.4,
+      "step6_showAfterRestartStatus": "ROLLED_BACK",
+      "step6_showAfterRestartErrorCode": "IUI-RT-EXEC-004",
+      "step6_showAfterRestartDiagnosticMessage": "[IUI-RT-EXEC-004] not a function",
+      "step6_showAfterRestartCount": 2,
+      "notAFunctionFailureReproduced": true
+    }
+  }
+}
