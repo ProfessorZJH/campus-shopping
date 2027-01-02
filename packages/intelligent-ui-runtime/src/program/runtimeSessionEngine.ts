@@ -96,6 +96,7 @@ interface DynamicVNodePayload {
   readonly parentScopePath?: string;
   readonly componentType?: string;
   readonly localKey?: string | null;
+  readonly localKeyType?: 'string' | 'number' | null;
   readonly textContent?: string;
   readonly props?: Readonly<Record<string, JsonValue>>;
   readonly events?: Readonly<Record<string, EvaluatedEventBindingRef>>;
@@ -2171,6 +2172,8 @@ export class RuntimeSessionEngine {
       vnode: DynamicVNodePayload,
       blockId: string | null,
       scopeId: string,
+      actualParentNodeId: string,
+      unkeyedIdPrefix: string,
       depth: number,
       idxInParent: number,
     ):
@@ -2192,12 +2195,12 @@ export class RuntimeSessionEngine {
         };
       }
       if (vnode.__iuiVNode === 'text') {
-        const txtId = `${scopeId}/dynText:${depth}:${idxInParent}`;
+        const txtId = vnode.nodeId ?? `${unkeyedIdPrefix}/dynText:${idxInParent}`;
         return {
           ok: true,
           node: Object.freeze({
             nodeId: txtId,
-            parentScopePath: scopeId,
+            parentScopePath: vnode.parentScopePath ?? actualParentNodeId,
             blockId,
             scopeId,
             nodeKind: 'text',
@@ -2214,11 +2217,24 @@ export class RuntimeSessionEngine {
         };
       }
 
+      const selfNodeId =
+        vnode.__iuiVNode === 'fragment'
+          ? (vnode.nodeId ?? `${unkeyedIdPrefix}/dynFrag:${idxInParent}`)
+          : (vnode.nodeId ?? `${unkeyedIdPrefix}/dynEl:${idxInParent}`);
+
       const childNodes: EvaluatedUiNode[] = [];
       const rawChildren = vnode.children ?? [];
       const childDepth = vnode.__iuiVNode === 'fragment' ? depth : depth + 1;
       for (let i = 0; i < rawChildren.length; i += 1) {
-        const sub = convertDynamicVNode(rawChildren[i], blockId, scopeId, childDepth, i);
+        const sub = convertDynamicVNode(
+          rawChildren[i],
+          blockId,
+          scopeId,
+          selfNodeId,
+          selfNodeId,
+          childDepth,
+          i,
+        );
         if (!sub.ok) return sub;
         childNodes.push(sub.node);
       }
@@ -2227,8 +2243,8 @@ export class RuntimeSessionEngine {
         return {
           ok: true,
           node: Object.freeze({
-            nodeId: `${scopeId}/dynFrag:${depth}:${idxInParent}`,
-            parentScopePath: scopeId,
+            nodeId: selfNodeId,
+            parentScopePath: vnode.parentScopePath ?? actualParentNodeId,
             blockId,
             scopeId,
             nodeKind: 'fragment',
@@ -2244,7 +2260,7 @@ export class RuntimeSessionEngine {
         };
       }
 
-      const elemNodeId = vnode.nodeId ?? `${scopeId}/dynEl:${depth}:${idxInParent}`;
+      const elemNodeId = selfNodeId;
       const elemProps = vnode.props ?? {};
       if (!skipValidation) {
         const propFailure = validateComponentEvaluatedProps(
@@ -2268,12 +2284,13 @@ export class RuntimeSessionEngine {
         ok: true,
         node: Object.freeze({
           nodeId: elemNodeId,
-          parentScopePath: vnode.parentScopePath ?? scopeId,
+          parentScopePath: vnode.parentScopePath ?? actualParentNodeId,
           blockId,
           scopeId,
           nodeKind: 'element',
           componentType: vnode.componentType ?? null,
           localKey: vnode.localKey ?? null,
+          ...(vnode.localKeyType ? { localKeyType: vnode.localKeyType } : {}),
           props: deepCloneAndFreezeJson(elemProps),
           events: deepCloneAndFreezeJson(vnode.events ?? {}),
           children: Object.freeze(childNodes),
@@ -2427,7 +2444,7 @@ export class RuntimeSessionEngine {
         if (!shouldReevalFragment(fragId) && this.cachedRenderChildren.has(fragId)) {
           const cached = this.cachedRenderChildren.get(fragId)!;
           for (const cn of cached) {
-            this.recordNodeFingerprint(cn, nextFingerprints, changedNodeIds);
+            this.recordDynamicSubtreeFingerprints(cn, nextFingerprints, changedNodeIds);
           }
           return { ok: true, nodes: cached };
         }
@@ -2439,6 +2456,8 @@ export class RuntimeSessionEngine {
         }>('EVAL_RENDER', {
           fragmentId: fragId,
           scopeId: inst.scopeId,
+          parentNodeId: inst.parentNodeId ?? inst.scopeId,
+          exprNodeId: inst.nodeId,
         });
 
         if (!evalRes.ok) {
@@ -2495,12 +2514,15 @@ export class RuntimeSessionEngine {
           this.resourceManager.registerDynamicFragmentConsumer(rId, fragId);
         }
 
+        const exprParentNodeId = inst.parentNodeId ?? inst.scopeId;
         const convertedList: EvaluatedUiNode[] = [];
         for (let i = 0; i < evalRes.data.vnodes.length; i += 1) {
           const conv = convertDynamicVNode(
             evalRes.data.vnodes[i],
             inst.blockId,
             inst.scopeId,
+            exprParentNodeId,
+            inst.nodeId,
             depth,
             i,
           );
@@ -2545,7 +2567,7 @@ export class RuntimeSessionEngine {
             };
           }
           convertedList.push(conv.node);
-          this.recordNodeFingerprint(conv.node, nextFingerprints, changedNodeIds);
+          this.recordDynamicSubtreeFingerprints(conv.node, nextFingerprints, changedNodeIds);
         }
 
         const frozenList = Object.freeze(convertedList);
@@ -2909,6 +2931,17 @@ export class RuntimeSessionEngine {
       }
     }
     return fallbackCommitted[stateDeclarationId] ?? null;
+  }
+
+  private recordDynamicSubtreeFingerprints(
+    node: EvaluatedUiNode,
+    nextMap: Map<string, string>,
+    changedOut: string[],
+  ): void {
+    for (const ch of node.children) {
+      this.recordDynamicSubtreeFingerprints(ch, nextMap, changedOut);
+    }
+    this.recordNodeFingerprint(node, nextMap, changedOut);
   }
 
   private recordNodeFingerprint(

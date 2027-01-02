@@ -1,6 +1,6 @@
 {
   "schemaVersion": "iui-capability-matrix/2.0",
-  "frozenAtPhase": "Phase 03 (Isolated QuickJS-NG WASM Client Runtime Implemented; Production Mall Engine Unchanged)",
+  "frozenAtPhase": "Phase 04 (Custom Reconciler, Platform-Neutral UI Patch Protocol & Streaming Interaction State Preservation Implemented; Production Mall Engine Unchanged)",
   "baselineCommitEvaluated": "780e390ad857f0c40560a7056b92544972003021",
   "comparisonCommits": {
     "baselineA": "e8d8f77253b13c4e954c1ec54917f03e7c74f669",
@@ -163,21 +163,24 @@
       "basisCategory": "Cat-A",
       "basisDetail": "OpenAI 官方明确指出当模型流式调整界面时，用户已调整的滑块值等交互状态必须被保留，不被后续模型输出覆盖。",
       "requirementDefinition": "支持 5 元组实例隔离、同名变量跨组件实例闭包隔离、相同 key 在不同父节点下严格隔离，且在流式追加、流结束落库切换（streaming -> done）及卡片折叠/展开全生命周期内 100% 保留用户已修改状态。",
-      "currentStatus": "FAILED",
+      "currentStatus": "PARTIAL",
       "legacyImplementation": "Baseline A 通过 protocol/identity.ts 5 元组与 __scopeKey 实现局部组件状态隔离（D01-D04 L1 PASS），但正式 IntelligentUiBlock 硬编码 instanceId='iui-1'。",
-      "currentImplementation": "在未修改的正式 Guide.vue 页面（Baseline B 与 Baseline C）上已真实复现：thinking=true->false 卸载 .is-streaming-row（blk-iui-*）并重新挂载持久化行（art-1，mounts=2, unmounts=1），用户流中调至 165 的滑块被 100% 清空回 100；Baseline B 同 skuId 双卡点击还触发 React 渲染死循环超时（D04）。",
-      "targetImplementation": "Phase 04 5 元组 StateIdentity 绑定稳定 turnId 跨 streaming->done 零重挂载 + 层次化 (parentScopePath, localKey) 状态寻址 + 宿主级持久化状态快照。",
-      "verificationMethod": "正式未修改 Guide.vue 页面 D01 生命周期测试（verify_formal_guide_d01.py）+ D02/D03/D04 真实浏览器测试。",
-      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/verify_formal_guide_d01.py",
-      "targetPhase": "Phase 04 / Phase 06",
+      "currentImplementation": "【Phase 04 已实现五域严格分离的层次化节点身份体系、动态 text/fragment 父作用域碰撞根治、Tier A/B/C/D 四层交互状态仲裁器与 MessageIdentityCoordinator 流式至终态零重挂载协议，并在真实 Chromium 148 + Vue 3.5.45 + QuickJS-NG WASM 下跑通 B01-B30（含 D01-D04/H04/P00-05，实测 turnUnmounts=0、blockUnmounts=0、滑块 165 与输入框焦点/光标完整保持）；按 Gate O 约束正式商城 Guide.vue 线上默认 OpenUI 路径暂未切流，留待 Phase 06 生产特性开关接线】",
+      "targetImplementation": "Phase 04 5 元组 StateIdentity 绑定稳定 logicalMessageId / uiComponentInstanceId 跨 streaming->done 零重挂载 + 双射转义层次化 ScopedNodeId + 四层状态仲裁（核心与 Vue 3 集成已验证）+ Phase 06 正式 Guide.vue 生产接线。",
+      "verificationMethod": "Phase 04 真实 Chromium 148 + Vue 3.5.45 30 场景验收（B01-B30, D01-D04, H04）+ 动态 text/fragment 修复前后对比探针 + 12,250 步独立差分 + 30/30 错误变体 + Phase 06 正式 Guide.vue D01 回归。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-04/verify_all.py",
+      "targetPhase": "Phase 04 (Core & Vue3 Host Verified) / Phase 06",
       "sourceLocations": [
+        "packages/intelligent-ui-reconciler/src/identity/scopedIdentity.ts",
+        "packages/intelligent-ui-reconciler/src/interaction/interactionStateArbiter.ts",
+        "packages/intelligent-ui-reconciler/src/lifecycle/messageIdentityCoordinator.ts",
+        "packages/intelligent-ui-runtime/src/program/runtimeSessionEngine.ts",
+        "scripts/intelligent-ui-reconstruction/phase-04/src/run_playwright_browser_acceptance.mjs",
         "frontend/src/pages/Guide.vue",
-        "frontend/src/components/GuideConversation.vue",
-        "frontend/src/genui/iui/IntelligentUiBlock.vue",
-        "frontend/src/genui/openui/campusMicroTools.ts"
+        "frontend/src/components/GuideConversation.vue"
       ],
-      "evidence": "scripts/intelligent-ui-reconstruction/phase-00/results/v2/formal_guide_d01.json (Baseline B & C 均实测 mounts=2, unmounts=1, 165->100); results/v2/deterministic_benchmarks_v2.json (D01-D04)",
-      "knownRisks": "自愈重编译若改变顶层状态变量名可能导致旧语义键孤立，需通过位置+语义槽位映射兜底。"
+      "evidence": "Phase 04: scripts/intelligent-ui-reconstruction/phase-04/results/browser-acceptance-report.json (30/30 Chromium 148 scenarios PASS, B01/B30 turnMounts=1, turnUnmounts=0, blockMounts=1, blockUnmounts=0, slider 165 preserved); results/pre-fix-dynamic-collision-reproduction.json & results/post-fix-dynamic-collision-verification.json (0 collisions); results/differential-report.json (12,250 steps PASS); Phase 00 baseline preserved: scripts/intelligent-ui-reconstruction/phase-00/results/v2/formal_guide_d01.json",
+      "knownRisks": "无显式 key 的动态交互列表在发生兄弟增删平移时语义身份不可判定（已制定保守瞬态失效与 IUI-RC-UNKEYED-003 诊断）；正式 Guide.vue 双分支合并接线按路线留待 Phase 06。"
     },
     {
       "id": "IUI-ARCH-007",
@@ -185,19 +188,22 @@
       "basisCategory": "Cat-A",
       "basisDetail": "OpenAI 官方明确披露构建了 Custom Reconciler，使生成程序在演进时仅协调差异部分，保持未变节点身份与用户交互上下文。",
       "requirementDefinition": "支持兄弟节点重排、子树替换、输入焦点与光标保持、滚动位置保持、未受影响节点零重挂载；单次补丁应用复杂度须为 O(k)（k 为变更节点数），禁止 O(k·N) 全树 DFS 与整树重挂载。",
-      "currentStatus": "PARTIAL",
+      "currentStatus": "IMPLEMENTED",
       "legacyImplementation": "Baseline A protocol/reconciler.ts 支持 CoW 引用保留与 REORDER_CHILDREN，但 applyPatches 每补丁执行 O(N) DFS 且每帧全树排序哈希。",
-      "currentImplementation": "Baseline B/C 依托 @openuidev/react-lang，数组子节点使用位置下标 key={i}（兄弟重排或前插节点导致焦点丢失与状态错位），且每次写 $var 触发全树 N 个 RenderNode 重执行。",
-      "targetImplementation": "Phase 04 维护 Map<scopedNodeId, NodeRecord> O(1) 索引表的层次化增量 Reconciler + LIS 最小移动重排。",
-      "verificationMethod": "250 步随机树变更差分测试 + 真实浏览器输入框前插兄弟节点焦点/selectionStart 保持测试 + 兄弟重排状态跟随测试。",
-      "verificationCommand": "python scripts/intelligent-ui-reconstruction/phase-00/run_deterministic_benchmarks.py",
+      "currentImplementation": "【Phase 04 平台无关通用 Custom Reconciler packages/intelligent-ui-reconciler 已完整实现并通过全量门禁；线上商城默认 OpenUI 主线保持未改动】已交付 Map<ScopedNodeId, NodeEntry> 平均 O(1) 节点与事件代际索引、13 类无歧义操作语义、对粗粒度 changedNodeIds 9 类劣化零依赖、双端前缀/后缀收敛 + O(k log k) LIS 最少移动重排（n=1..7 全部 5,913 排列经独立 BFS 最短路与 DP LIS 穷举证明 moveCount === retainedCount - LISLength）、12,250 步独立 Oracle 随机差分（0 偏差）、30/30 真实错误变体击杀、连续 5 轮独立进程多规模性能基准（1,024 单叶更新 P95=0.9748ms<=8ms、1,024 无变化 0 操作、4,096 逆序重排 P95=33.7087ms<=50ms、正常交互主线程 >50ms Long Task=0）及 100 轮完整生命周期 9 维逻辑资源 100% 归零审计；待 Phase 06/09/12 全链路上线验收后升级 VERIFIED。",
+      "targetImplementation": "Phase 04 维护 Map<ScopedNodeId, NodeEntry> O(1) 索引表的层次化增量 Reconciler + 双端 + O(k log k) LIS 最小移动重排（已实现）。",
+      "verificationMethod": "n=1..7 全排列 5,913 穷举最少移动证明 + 250+12,000=12,250 步独立差分测试 + 30 个真实 Chromium 场景（含焦点/selectionStart/IME/拖拽/滚动保持）+ 30 项错误变体 + 5 轮 32..10,000 节点基准与 100 轮生命周期零残留审计。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-04/verify_all.py",
       "targetPhase": "Phase 04",
       "sourceLocations": [
-        "frontend/src/genui/openui/reactIsland.ts",
-        "frontend/src/genui/openui/OpenUiHost.vue"
+        "packages/intelligent-ui-reconciler/src/index/nodeIndex.ts",
+        "packages/intelligent-ui-reconciler/src/algorithm/lis.ts",
+        "packages/intelligent-ui-reconciler/src/algorithm/reconcileTree.ts",
+        "packages/intelligent-ui-reconciler/src/session/reconcilerSessionManager.ts",
+        "scripts/intelligent-ui-reconstruction/phase-04/verify_all.py"
       ],
-      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/04-legacy-engine-asset-audit.md; results/v2/deterministic_benchmarks_v2.json (C04, D03, D04)",
-      "knownRisks": "模型忘记在动态 map 列表上写 key 时需编译器按块行号+迭代实体主键自动注入稳定回退 key。"
+      "evidence": "Phase 04: scripts/intelligent-ui-reconstruction/phase-04/results/performance-report.json (5 rounds: 1024 single-leaf P95=0.9748ms<=8ms, 4096 reverse P95=33.7087ms<=50ms, LongTasks=0, 100-cycle residue=0); results/differential-report.json (12,250 steps PASS); results/mutation-report.json (30/30 mutants killed); results/browser-acceptance-report.json (30/30 Chromium scenarios PASS)",
+      "knownRisks": "跨 Worker postMessage 结构化克隆传入全新树对象图时需 O(N_visited) 线性扫描一次输入树以提取 O(k) 增量 Patch（1,024 节点 P95=0.9748ms）；若未来超大规模需消除跨线程整树克隆可在契约 v1.1 扩展运行时细粒度脏路径输出。"
     },
     {
       "id": "IUI-ARCH-008",
@@ -287,17 +293,21 @@
       "requirementDefinition": "编译器、客户端隔离 JS Runtime 与 UI 更新协议（纯 JSON 节点与增量 Patch / Event Envelope）必须 100% 独立于浏览器 DOM / Vue / React API，使 Web Vue 3 Renderer 与未来 iOS/Android 原生 Renderer 共享同一协议契约。",
       "currentStatus": "PARTIAL",
       "legacyImplementation": "Baseline A genui-engine/protocol 定义了平台无关的 VNode 与 RenderPatchEnvelope JSON 协议（零 DOM 依赖），但掺杂了商城特定字段。",
-      "currentImplementation": "Baseline B/C 直接依赖仅支持 React DOM 的 @openuidev/react-lang 与浏览器 DOM MutationObserver，不具备跨平台原生渲染器解耦边界。",
-      "targetImplementation": "Phase 04 冻结平台无关 Typed UI Patch Protocol v2 + Phase 05 Web Vue 3 适配器 + Phase 11 跨端协议边界验证。",
-      "verificationMethod": "协议与 Runtime 包零 DOM / 零 Vue / 零 React 依赖静态门禁（Node 纯无头环境完整跑通编译、沙箱执行与增量树输出）。",
-      "verificationCommand": "python -X utf8 scripts/verify-release.py",
-      "targetPhase": "Phase 04 / Phase 05 / Phase 11",
+      "currentImplementation": "【Phase 02–04 编译器、隔离 Runtime 与平台无关 UI Patch Protocol iui-ui-patch/1.0 协议侧已完整冻结并实现零 DOM/Vue/React 无头运行；Phase 05 29 组件 Vue 3 原生设计系统与 Phase 11 跨端压测待实施】packages/intelligent-ui-reconciler 已冻结 iui-ui-patch/1.0（严格区分 Program Patch 与 UI Patch，支持规范化 JSON.stringify/parse、跨 Worker structuredClone、离线 .jsonl 确定性回放、重复/过期/缺口/跨身份检测、中途失败影子工作树 100% 原子回滚与 FULL_SNAPSHOT_RECOVERY 快照恢复，运行时校验器强制拦截 DOM/Vue/React/函数/原型污染/innerHTML/javascript:/越权交易字段）；线上默认仍保持 OpenUI 未切流。",
+      "targetImplementation": "Phase 04 冻结平台无关 iui-ui-patch/1.0 协议、校验器与独立事务型 ReferencePatchConsumer（已完成）+ Phase 05 Web Vue 3 29 原子组件适配器 + Phase 11 跨端协议边界验证。",
+      "verificationMethod": "协议、Compiler、Runtime 与 Reconciler 四层零 DOM / 零 Vue / 零 React 依赖静态与 Node 无头门禁 + ReferenceApply(oldTree, patches) == expectedNewTree 确定性回放与中途失败原子回滚校验。",
+      "verificationCommand": "python -X utf8 scripts/intelligent-ui-reconstruction/phase-04/verify_all.py",
+      "targetPhase": "Phase 04 (Protocol Frozen) / Phase 05 / Phase 11",
       "sourceLocations": [
+        "packages/intelligent-ui-reconciler/src/protocol/uiPatchProtocol.ts",
+        "packages/intelligent-ui-reconciler/src/protocol/uiPatchValidator.ts",
+        "packages/intelligent-ui-reconciler/src/protocol/referencePatchConsumer.ts",
+        "packages/intelligent-ui-reconciler/src/protocol/uiPatchReplayer.ts",
         "frontend/src/genui/openui/reactIsland.ts",
         "scripts/verify-ddd-boundaries.py"
       ],
-      "evidence": "docs/architecture/intelligent-ui-reconstruction/phase-00/10-architecture-gap-matrix.md; 11-target-architecture-adr.md (Section 13)",
-      "knownRisks": "CSS 类名或内联像素直传会破坏多端可移植性，布局与视觉属性必须收敛为语义设计 Token。"
+      "evidence": "Phase 04: scripts/intelligent-ui-reconstruction/phase-04/results/differential-report.json (12,250 steps ReferencePatchConsumer JSON replay parity); results/mutation-report.json (M14-M17 protocol & atomic rollback mutants killed); packages/intelligent-ui-reconciler/tsconfig.json (lib: ES2022, zero DOM/Vue/React)",
+      "knownRisks": "CSS 类名或内联像素直传会破坏多端可移植性，Phase 05 原子组件布局与视觉属性必须收敛为语义设计 Token。"
     },
     {
       "id": "IUI-ARCH-013",

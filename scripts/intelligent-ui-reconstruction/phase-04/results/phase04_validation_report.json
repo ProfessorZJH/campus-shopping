@@ -1,0 +1,259 @@
+{
+  "generatedAt": "2027-01-02T12:41:50.983725+00:00",
+  "phase": "Phase 04 — Custom Reconciler, Platform-Neutral UI Patch Protocol & Streaming Interaction State Preservation",
+  "mode": "all",
+  "baselinePhase03Sha": "8776c8a3bec64c4ed232c452892ac7507ae22fa9",
+  "capabilityIds": [
+    "IUI-ARCH-006 (PARTIAL — hierarchical node identity, cross-parent isolation, and Vue 3 streaming-to-persisted zero-remount coordinator implemented & verified; formal Guide.vue production flag cutover scheduled for Phase 06)",
+    "IUI-ARCH-007 (IMPLEMENTED — O(1) Map<ScopedNodeId, NodeEntry> index & two-ended O(k log k) LIS minimal-move Custom Reconciler verified across 5,913 exhaustive permutations, 12,250 differential steps, 30 mutants, and 5-round 32..10,000-node benchmarks)",
+    "IUI-ARCH-012 (PARTIAL — platform-neutral iui-ui-patch/1.0 protocol, validator, atomic ReferencePatchConsumer, and offline JSONL replayer frozen; Phase 05 29-component Vue 3 design system & Phase 11 cross-platform stress pending)"
+  ],
+  "verificationTier": "coded / build / unit / integration / e2e (real Playwright Chromium + Vue 3.5.45 + Dedicated Web Worker + QuickJS-NG 0.12.1 WASM)",
+  "allPassed": true,
+  "totalSteps": 24,
+  "passedSteps": 24,
+  "failedSteps": 0,
+  "failedStepNames": [],
+  "steps": [
+    {
+      "name": "reconciler_pkg_typecheck",
+      "command": "npm run typecheck",
+      "cwd": "packages/intelligent-ui-reconciler",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 2.369,
+      "stdoutTail": "\n> @campus-shopping/intelligent-ui-reconciler@1.0.0 typecheck\n> tsc -p tsconfig.json --noEmit\n\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "reconciler_pkg_unit_tests",
+      "command": "npm test",
+      "cwd": "packages/intelligent-ui-reconciler",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 3.282,
+      "stdoutTail": "key rejection\nok 1 - Section 4 — Bijective encoding, adversarial Key torture matrix, typed key isolation & illegal key rejection\n  ---\n  duration_ms: 1.7689\n  type: 'test'\n  ...\n# Subtest: Section 4 — Cross-parent same-key isolation (D04), duplicate sibling key isolation & incompatible type replacement\nok 2 - Section 4 — Cross-parent same-key isolation (D04), duplicate sibling key isolation & incompatible type replacement\n  ---\n  duration_ms: 8.5793\n  type: 'test'\n  ...\n# Subtest: Section 5 — All 8 Dynamic Text & Fragment Collision Closure Scenarios via Real Compiler + QuickJS-NG WASM Runtime\nok 3 - Section 5 — All 8 Dynamic Text & Fragment Collision Closure Scenarios via Real Compiler + QuickJS-NG WASM Runtime\n  ---\n  duration_ms: 161.3732\n  type: 'test'\n  ...\n# Subtest: Section 6 — Exhaustive n = 1..7 (all 5,913 permutations) exact BFS & DP minimal-move proof\nok 4 - Section 6 — Exhaustive n = 1..7 (all 5,913 permutations) exact BFS & DP minimal-move proof\n  ---\n  duration_ms: 1105.74\n  type: 'test'\n  ...\n# Subtest: Section 6 & Section 3 — All 12 list patterns, 9 coarse changedNodeIds cases & delete+reinsert generation guard\nok 5 - Section 6 & Section 3 — All 12 list patterns, 9 coarse changedNodeIds cases & delete+reinsert generation guard\n  ---\n  duration_ms: 6.7149\n  type: 'test'\n  ...\n# Subtest: Section 7 & Section 17 — UI Patch Protocol serialization, duplicate/stale/gap/cross-session, atomic rollback & security guard\nok 6 - Section 7 & Section 17 — UI Patch Protocol serialization, duplicate/stale/gap/cross-session, atomic rollback & security guard\n  ---\n  duration_ms: 155.1881\n  type: 'test'\n  ...\n# Subtest: Section 11 — All 15 Model Free-Generation Regressions + Section 18 Four R2 Closure Recovery Cases\nok 7 - Section 11 — All 15 Model Free-Generation Regressions + Section 18 Four R2 Closure Recovery Cases\n  ---\n  duration_ms: 682.0417\n  type: 'test'\n  ...\n1..7\n# tests 7\n# suites 0\n# pass 7\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1291.0978\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase04_dynamic_collision_closure_probe",
+      "command": "node src/reproduce_pre_fix_dynamic_collision.mjs --out <REPO_ROOT>\\scripts\\intelligent-ui-reconstruction\\phase-04\\results\\post-fix-dynamic-collision-verification.json",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-04",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 0.302,
+      "stdoutTail": "{\n  \"generatedAt\": \"2027-01-02T12:31:56.068Z\",\n  \"baselineCommit\": \"8776c8a3bec64c4ed232c452892ac7507ae22fa9\",\n  \"case1SameDepthDynamicText\": {\n    \"totalNodes\": 7,\n    \"uniqueNodeIds\": 7,\n    \"collisionCount\": 0,\n    \"collisions\": []\n  },\n  \"case2SameDepthDynamicFragment\": {\n    \"totalNodes\": 9,\n    \"uniqueNodeIds\": 9,\n    \"collisionCount\": 0,\n    \"collisions\": []\n  },\n  \"case3MultiLevelMapNestedText\": {\n    \"initial\": {\n      \"totalNodes\": 14,\n      \"uniqueNodeIds\": 14,\n      \"collisionCount\": 0,\n      \"collisions\": []\n    },\n    \"afterBump\": {\n      \"totalNodes\": 14,\n      \"uniqueNodeIds\": 14,\n      \"collisionCount\": 0,\n      \"collisions\": []\n    },\n    \"afterBumpChangedNodeIds\": [\n      \"block:ui-1/Stack:1/Card:s$g1/Row:s$i1/Text:u$0/dynText:0\"\n    ]\n  },\n  \"anyCollisionDetected\": false\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase04_playwright_chromium_30_scenarios",
+      "command": "node src/run_playwright_browser_acceptance.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-04",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 16.09,
+      "stdoutTail": "[phase-04 browser acceptance] PASSED=true | scenarios=30/30 in Chromium 148.0.7778.96 | errors=(page:0, console:0) -> browser-acceptance-report.json\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase04_independent_differential_12250_steps",
+      "command": "node src/run_differential_suite.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-04",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 2.916,
+      "stdoutTail": "[phase-04 differential] PASSED=true | baseline250=250 | seeds=12x1000=12000 (12250 total steps in 2756.97ms) -> differential-report.json\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase04_anti_cheat_30_mutants",
+      "command": "node src/run_mutation_suite.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-04",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 0.346,
+      "stdoutTail": "[phase-04 mutation anti-cheat] baseline=true | killed=30/30 (100%) in 204.11ms -> mutation-report.json\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase01_language_spec_regression",
+      "command": "<USER_HOME>\\AppData\\Local\\Programs\\Python\\Python311\\python.exe -X utf8 verify_all.py --results-dir E:\\Temp\\iui-p04-hist-6g8ecdk9\\phase-01\\results --intermediate-dir E:\\Temp\\iui-p04-hist-6g8ecdk9\\phase-01\\intermediate --no-e2e-recursion",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-01",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 26.731,
+      "stdoutTail": " Specification (R2 Remediated)\",\n  \"offlineOnly\": true,\n  \"executesModelJs\": false,\n  \"allPassed\": true,\n  \"steps\": [\n    {\n      \"name\": \"node_reference_validator\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"exhaustive_valid_prefix_suite\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"static_semantics_and_grammar_suite\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"reactive_provenance_suite_r2\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"python_cross_language_verifier\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"mutation_test_suite_45\",\n      \"exitCode\": 0,\n      \"passed\": true\n    },\n    {\n      \"name\": \"capability_matrix_13phase_gate\",\n      \"exitCode\": 0,\n      \"passed\": true\n    }\n  ],\n  \"summary\": {\n    \"examplesPassed\": \"12/12\",\n    \"exampleChunkVariantsChecked\": 60,\n    \"goldenPrefixStepsPassed\": \"14/14\",\n    \"corpusValidComplete\": 63,\n    \"corpusInvalidComplete\": 33,\n    \"corpusStreamingPrefix\": 30,\n    \"corpusPassedBaseCases\": \"126/126\",\n    \"corpusChunkVariantsChecked\": 630,\n    \"corpusContinuationStitchedRuns\": 30,\n    \"chunkInvarianceFailures\": 0,\n    \"assertionNormativeFieldsTotal\": 39,\n    \"assertionUnconsumedNormativeCount\": 0,\n    \"exhaustivePrefixesTotalABC\": 95319,\n    \"exhaustiveExamples12PrematureErrorsBeforeAfter\": \"425 -> 0\",\n    \"exhaustiveNegativeControlsPassed\": \"18/18\",\n    \"staticSemanticsPassed\": \"51/51\",\n    \"reactiveProvenanceR2Passed\": \"47/47 (26/26 scenarios)\",\n    \"grammarConformanceMatrixPassed\": \"17/17\",\n    \"pythonIndependentAstsValidated\": 168,\n    \"pythonIndependentContinuationChecks\": 30,\n    \"pythonIndependentRecoveryModeChecks\": 126,\n    \"pythonCoverageTags\": \"34/34\",\n    \"pythonDeduplicationStructuralDups\": 0,\n    \"ebnfProductions\": 112,\n    \"ebnfValid\": true,\n    \"mutationTestsKilled\": \"45/45\",\n    \"e2eVerifyAllMutationProofsPassed\": \"SKIPPED_IN_CHILD_RECURSION\"\n  },\n  \"failedStepDetails\": []\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase02_compiler_typecheck",
+      "command": "npm run typecheck",
+      "cwd": "packages/intelligent-ui-compiler",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 2.002,
+      "stdoutTail": "\n> @campus-shopping/intelligent-ui-compiler@1.0.0 typecheck\n> tsc -p tsconfig.json --noEmit\n\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase02_compiler_unit_tests",
+      "command": "npm test",
+      "cwd": "packages/intelligent-ui-compiler",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 19.658,
+      "stdoutTail": "00 interleaved sessions sharing symbol names and localKeys\n      ---\n      duration_ms: 209.9014\n      type: 'test'\n      ...\n    # Subtest: enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n    ok 3 - enforces limit - 1, limit, and limit + 1 across frozen language-version.json resource limits mid-stream\n      ---\n      duration_ms: 92.0808\n      type: 'test'\n      ...\n    1..3\nok 8 - CompilerSession Lifecycle, 100-Session Isolation & Resource Limits\n  ---\n  duration_ms: 321.2743\n  type: 'suite'\n  ...\n# Subtest: Incremental UTF-8 Decoder & Persistent Lexical State Machine\n    # Subtest: decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n    ok 1 - decodes split multibyte CJK, 4-byte Emoji, combining marks, BOM, and CRLF across 1-byte chunks\n      ---\n      duration_ms: 50.1966\n      type: 'test'\n      ...\n    # Subtest: rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n    ok 2 - rejects invalid UTF-8 lead/overlong bytes and NUL (0x00) with IUI-E101 without crashing\n      ---\n      duration_ms: 1.4099\n      type: 'test'\n      ...\n    # Subtest: prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n    ok 3 - prevents Phase 01 R1 premature error regressions on <But, <Slider min={0} /, and :::js scope=\n      ---\n      duration_ms: 7.1869\n      type: 'test'\n      ...\n    # Subtest: handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n    ok 4 - handles ::: inside strings, template literals, comments, fenced code, inline code, and JSX >/< comparisons\n      ---\n      duration_ms: 22.128\n      type: 'test'\n      ...\n    1..4\nok 9 - Incremental UTF-8 Decoder & Persistent Lexical State Machine\n  ---\n  duration_ms: 82.0304\n  type: 'suite'\n  ...\n1..9\n# tests 27\n# suites 8\n# pass 27\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 16943.3161\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase02_differential_and_manifest_replay",
+      "command": "node src/run_differential_and_conformance.mjs --mode=all",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 36.796,
+      "stdoutTail": "{\n  \"mode\": \"all\",\n  \"allPassed\": true,\n  \"complexExamples\": {\n    \"total\": 12,\n    \"passed\": 12,\n    \"failed\": 0,\n    \"chunkRuns\": 60,\n    \"replayParityPasses\": 60,\n    \"failures\": []\n  },\n  \"conformanceCorpus\": {\n    \"totalBaseCases\": 126,\n    \"passedBaseCases\": 126,\n    \"failedBaseCases\": 0,\n    \"chunkRuns\": 630,\n    \"stitchedContinuationRuns\": 30,\n    \"replayParityPasses\": 630,\n    \"unconsumedNormativeAssertionFields\": 0,\n    \"failures\": []\n  },\n  \"goldenStreamingPrefixes\": {\n    \"totalSteps\": 14,\n    \"passedSteps\": 14,\n    \"failedSteps\": 0,\n    \"failures\": []\n  },\n  \"staticSemantics\": {\n    \"total\": 51,\n    \"passed\": 51,\n    \"failed\": 0,\n    \"grammarGroupsTotal\": 17,\n    \"grammarGroupsPassed\": 17,\n    \"failures\": []\n  },\n  \"reactiveProvenance\": {\n    \"total\": 47,\n    \"passed\": 47,\n    \"failed\": 0,\n    \"failures\": []\n  }\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase02_streaming_demos_and_handover_samples",
+      "command": "node src/run_streaming_demos.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 1.077,
+      "stdoutTail": "unt\": 7,\n        \"dependencyEdgeCount\": 5,\n        \"allFragmentsPureEs2022Verified\": true,\n        \"runtimeExecutionClaimedInPhase02\": false,\n        \"passed\": true\n      }\n    ]\n  },\n  \"phase03HandoverSamples\": [\n    {\n      \"file\": \"01-simple-counter.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 4,\n      \"envelopeCount\": 6\n    },\n    {\n      \"file\": \"02-three-slider-linkage.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 3,\n      \"envelopeCount\": 36\n    },\n    {\n      \"file\": \"03-product-budget-simulation.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 4,\n      \"envelopeCount\": 33\n    },\n    {\n      \"file\": \"04-undo-redo-editor.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 8,\n      \"envelopeCount\": 50\n    },\n    {\n      \"file\": \"05-multi-ui-block.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 10,\n      \"envelopeCount\": 20\n    },\n    {\n      \"file\": \"06-complex-ranking.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"COMMITTED\",\n      \"execEligibility\": \"ELIGIBLE\",\n      \"fragmentCount\": 9,\n      \"envelopeCount\": 32\n    },\n    {\n      \"file\": \"07-partial-incomplete-streaming.json\",\n      \"streamTermination\": \"STREAMING\",\n      \"docStatus\": \"PREVIEWABLE\",\n      \"execEligibility\": \"DEFERRED_INCOMPLETE\",\n      \"fragmentCount\": 3,\n      \"envelopeCount\": 5\n    },\n    {\n      \"file\": \"08-local-failure-recovery.json\",\n      \"streamTermination\": \"EOF_NORMAL\",\n      \"docStatus\": \"RECOVERABLE\",\n      \"execEligibility\": \"BLOCKED_INVALID\",\n      \"fragmentCount\": 4,\n      \"envelopeCount\": 8\n    }\n  ]\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase02_sourcemap_resource_abi_serialization",
+      "command": "node src/run_r2_review_verification.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 43.597,
+      "stdoutTail": "{\n  \"allPassed\": true,\n  \"programManifestParityPassed\": true,\n  \"sourceMappingDeterminismPassed\": true,\n  \"resourceBindingDeltaPassed\": true,\n  \"runtimeAbiConformancePassed\": true,\n  \"manifestSemanticMutationsPassed\": true,\n  \"reviewer60SourceMappingDiffs\": 0,\n  \"reviewer60ResourceDiffs\": 0,\n  \"semanticMutationsKilled\": \"16/16\"\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase02_report_validator_and_linux_gate_checks",
+      "command": "node src/run_r4_review_verification.mjs --mode=validator-only",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 2.267,
+      "stdoutTail": "{\n  \"mode\": \"validator-only\",\n  \"allPassed\": true,\n  \"decoupledFromLiveBenchmark\": true,\n  \"liveBenchmarkProcessesSpawned\": 0,\n  \"syntheticFixtureRejectedByOfficialGate\": true,\n  \"validatorCasesPassed\": \"29/29\",\n  \"outputPath\": \"G:\\\\develop\\\\campus-shopping\\\\var\\\\worktrees\\\\phase-04\\\\scripts\\\\intelligent-ui-reconstruction\\\\phase-02\\\\results\\\\r4-report-validator-negative-tests.json\"\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase02_r5_runner_and_validator_isolation",
+      "command": "node src/run_r5_runner_and_validator_tests.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-02",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 16.084,
+      "stdoutTail": "{\n  \"allPassed\": true,\n  \"runnerScenariosPassed\": \"5/5\",\n  \"validatorCasesPassedUnder100MsHost\": \"29/29\",\n  \"liveBenchmarksSpawnedByValidatorSuite\": 0,\n  \"syntheticFixtureBlockedFromOfficialGate\": true,\n  \"repoRoot\": \"scripts/intelligent-ui-reconstruction/phase-02\"\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase03_runtime_typecheck",
+      "command": "npm run typecheck",
+      "cwd": "packages/intelligent-ui-runtime",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 1.633,
+      "stdoutTail": "\n> @campus-shopping/intelligent-ui-runtime@1.0.0 typecheck\n> tsc -p tsconfig.json --noEmit\n\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase03_runtime_unit_security_all_50_mutants",
+      "command": "npm test",
+      "cwd": "packages/intelligent-ui-runtime",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 126.131,
+      "stdoutTail": " all 8 Phase 02 handover samples in QuickJS-NG WASM & proves incremental patch == manifest parity\n  ---\n  duration_ms: 585.8677\n  type: 'test'\n  ...\n# Subtest: 20 Mandatory Generality, State-Protection, Barrier, Transaction & Resource Tests (Section 21 \\#1-\\#20)\nok 2 - 20 Mandatory Generality, State-Protection, Barrier, Transaction & Resource Tests (Section 21 \\#1-\\#20)\n  ---\n  duration_ms: 314.9597\n  type: 'test'\n  ...\n# Subtest: 1,000-Step Deterministic Seeded PRNG State Evolution Differential Test (seed=20270102)\nok 3 - 1,000-Step Deterministic Seeded PRNG State Evolution Differential Test (seed=20270102)\n  ---\n  duration_ms: 592.3732\n  type: 'test'\n  ...\n# Subtest: Quotas, 50-Cycle Handle Zero-Leak Baseline & Real OS Worker-Thread External Watchdog Disaster Recovery\nok 4 - Quotas, 50-Cycle Handle Zero-Leak Baseline & Real OS Worker-Thread External Watchdog Disaster Recovery\n  ---\n  duration_ms: 1146.3897\n  type: 'test'\n  ...\n# Subtest: Security Boundary & Fault-Injection Behavioral Gate (Sections 10, 12, 18, 22)\nok 5 - Security Boundary & Fault-Injection Behavioral Gate (Sections 10, 12, 18, 22)\n  ---\n  duration_ms: 1011.3848\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat 20-Mutant Behavioral Scorer Gate (Section 23 \\#1-\\#20)\nok 6 - Anti-Cheat 20-Mutant Behavioral Scorer Gate (Section 23 \\#1-\\#20)\n  ---\n  duration_ms: 34047.215\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat R1 15-Mutant Behavioral & Rollback Validator Scorer Gate (R1 Section 8 \\#01-\\#15)\nok 7 - Anti-Cheat R1 15-Mutant Behavioral & Rollback Validator Scorer Gate (R1 Section 8 \\#01-\\#15)\n  ---\n  duration_ms: 35342.6158\n  type: 'test'\n  ...\n# Subtest: Anti-Cheat R2 15-Mutant Captured-Param & Behavioral Recovery Scorer Gate (R2 Section 8 \\#01-\\#15)\nok 8 - Anti-Cheat R2 15-Mutant Captured-Param & Behavioral Recovery Scorer Gate (R2 Section 8 \\#01-\\#15)\n  ---\n  duration_ms: 53263.2037\n  type: 'test'\n  ...\n1..8\n# tests 8\n# suites 0\n# pass 8\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 123784.7846\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase03_playwright_chromium_acceptance",
+      "command": "node src/run_playwright_browser_acceptance.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 4.603,
+      "stdoutTail": "[phase-03 browser acceptance] ALL CORE CASES PASSED in Chromium 148.0.7778.96 (WASM=528551B, screenshots=10)\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase03_r1_closure_and_lifecycle",
+      "command": "node src/run_r1_closure_and_lifecycle_suite.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 18.407,
+      "stdoutTail": "[phase-03 R1 closure & lifecycle] PASSED | PartA=2/2 | P101=20/20 | P102=20/20 | PartD=true | errors=(page:0, console:0)\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase03_r2_capture_and_recovery",
+      "command": "node src/run_r2_capture_and_recovery_suite.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 79.42,
+      "stdoutTail": "[phase-03 R2 capture & recovery] PASSED | PartA=6/6 | P103=30/30 | P104=15/15 | PartD=1000/1000 (faults:132, restarts:8) | errors=(page:0, console:0)\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "history_phase03_performance_and_rollback_report_gate",
+      "command": "node src/run_browser_performance_benchmark.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-03",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 29.923,
+      "stdoutTail": "[phase-03 browser perf] Completed in Chromium 148.0.7778.96: WASM P50=8.6ms, Click P50=3.5ms, ThrowRollback P50=0.1ms (Max=0.6ms < 15ms, failures=0, exactZero=20), CpuRollback P50=0.2ms (Max=0.3ms < 15ms, failures=0, exactZero=0), WatchdogRecovery P50=338.7ms, FirstPostRecoveryClick P50=6.4ms\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "formal_mall_frontend_unit_tests",
+      "command": "npm test",
+      "cwd": "frontend",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 162.236,
+      "stdoutTail": "r logout\n  ---\n  duration_ms: 23.4539\n  type: 'test'\n  ...\n# Subtest: realtime-client enforces maxReconnectAttempts and cleanly resets backoff on online and visibilitychange\nok 200 - realtime-client enforces maxReconnectAttempts and cleanly resets backoff on online and visibilitychange\n  ---\n  duration_ms: 2.4874\n  type: 'test'\n  ...\n# Subtest: realtime-client survives oversized SSE frames, malformed JSON payloads, and subscriber exceptions\nok 201 - realtime-client survives oversized SSE frames, malformed JSON payloads, and subscriber exceptions\n  ---\n  duration_ms: 1.3277\n  type: 'test'\n  ...\n# Subtest: guide-conversation cancels active streams and recovery polling timers on conversation/identity switch and recovers from malformed SSE\nok 202 - guide-conversation cancels active streams and recovery polling timers on conversation/identity switch and recovers from malformed SSE\n  ---\n  duration_ms: 2.6799\n  type: 'test'\n  ...\n# Subtest: Guide page aborts stream on identityVersion/unmount switch, exposes focusable error retry, and preserves composer keyboard contract\nok 203 - Guide page aborts stream on identityVersion/unmount switch, exposes focusable error retry, and preserves composer keyboard contract\n  ---\n  duration_ms: 29.8788\n  type: 'test'\n  ...\n# Subtest: api.js and store.js enforce identity-epoch CSRF isolation, timeout precedence, atomic cache purge, and single /auth/me probe\nok 204 - api.js and store.js enforce identity-epoch CSRF isolation, timeout precedence, atomic cache purge, and single /auth/me probe\n  ---\n  duration_ms: 84.3224\n  type: 'test'\n  ...\n# Subtest: ConsumerShell and BackofficeShell provide semantic landmarks, aria-current=\"page\", and Escape menu focus handling\nok 205 - ConsumerShell and BackofficeShell provide semantic landmarks, aria-current=\"page\", and Escape menu focus handling\n  ---\n  duration_ms: 1.8857\n  type: 'test'\n  ...\n1..205\n# tests 205\n# suites 0\n# pass 205\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 161831.6779\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "phase04_decoupled_report_validator",
+      "command": "node src/validate_phase04_reports.mjs",
+      "cwd": "scripts/intelligent-ui-reconstruction/phase-04",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 0.077,
+      "stdoutTail": "{\n  \"selfTest\": {\n    \"negativeTestsPassed\": 3\n  },\n  \"valid\": true,\n  \"checkedFiles\": [\n    \"pre-fix-dynamic-collision-reproduction.json\",\n    \"post-fix-dynamic-collision-verification.json\",\n    \"differential-report.json\",\n    \"mutation-report.json\",\n    \"performance-report.json\",\n    \"performance-samples.csv\",\n    \"browser-acceptance-report.json\"\n  ],\n  \"errors\": []\n}\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "capability_matrix_governance_gate",
+      "command": "<USER_HOME>\\AppData\\Local\\Programs\\Python\\Python311\\python.exe -X utf8 <REPO_ROOT>\\scripts\\intelligent-ui-reconstruction\\phase-00\\verify_capability_matrix.py",
+      "cwd": ".",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 0.103,
+      "stdoutTail": "[MATRIX_OK] Verified 16 capabilities (IUI-ARCH-001..IUI-ARCH-016) and exact 13-phase governance roadmap (Phase 00..Phase 12)\n",
+      "stderrTail": ""
+    },
+    {
+      "name": "repo_verify_release_gate",
+      "command": "<USER_HOME>\\AppData\\Local\\Programs\\Python\\Python311\\python.exe -X utf8 <REPO_ROOT>\\scripts\\verify-release.py",
+      "cwd": ".",
+      "exitCode": 0,
+      "passed": true,
+      "durationSeconds": 3.585,
+      "stdoutTail": "{\n  \"status\": \"PASS\",\n  \"kind\": \"STATIC_BOUNDARIES_WITH_REJECTION_FIXTURES\",\n  \"timestamp\": \"2027-01-02T12:41:50.934532+00:00\",\n  \"javaSources\": 519,\n  \"sqlStatements\": 242,\n  \"rejectedFixtures\": [\n    \"cross-domain type\",\n    \"wrong dependency direction\",\n    \"HTTP SDK in domain\",\n    \"raw aggregate state\",\n    \"broad service returns\",\n    \"catalog controller read composition\",\n    \"cart controller read composition\",\n    \"conversation writes proposals\",\n    \"cross-domain write\",\n    \"unapproved read\",\n    \"query write\",\n    \"query lock\",\n    \"new projection table\"\n  ],\n  \"errors\": []\n}\n{\n  \"timestamp\": \"2027-01-02T12:41:50.758158+00:00\",\n  \"type\": \"STATIC_SOURCE_AND_CONTRACT_ONLY\",\n  \"status\": \"PASS\",\n  \"counts\": {\n    \"javaSyntaxFiles\": 638,\n    \"internalInterfaceImplementations\": 80,\n    \"schemaTables\": 47,\n    \"mybatisMapperFiles\": 13,\n    \"mavenPomFiles\": 8\n  },\n  \"errors\": [],\n  \"warnings\": [],\n  \"mavenCompiled\": false,\n  \"springMySqlTested\": false\n}\n",
+      "stderrTail": ""
+    }
+  ]
+}

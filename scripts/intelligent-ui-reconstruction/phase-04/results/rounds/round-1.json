@@ -1,0 +1,7763 @@
+{
+  "roundIndex": 1,
+  "executedAt": "2027-01-02T12:06:39.530Z",
+  "pid": 26956,
+  "browserVersion": "Chromium 148.0.7778.96",
+  "roundDurationMs": 64152.35,
+  "metrics": [
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "01_initial_index_build",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.188,
+      "p50Ms": 0.2588,
+      "p95Ms": 0.403,
+      "p99Ms": 0.4925,
+      "maxMs": 0.5149,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 18188,
+      "allocatedCount": 32,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.3599
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3281
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5149
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3833
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3485
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2699
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3229
+        },
+        {
+          "ok": true,
+          "durationMs": 0.301
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3475
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2296
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1923
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1937
+        },
+        {
+          "ok": true,
+          "durationMs": 0.188
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1926
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2208
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1945
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2478
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2473
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "02_single_leaf_text_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0687,
+      "p50Ms": 0.0748,
+      "p95Ms": 0.1157,
+      "p99Ms": 0.1419,
+      "maxMs": 0.1484,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 1232,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0994
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0972
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1484
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1064
+        },
+        {
+          "ok": true,
+          "durationMs": 0.097
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1099
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0786
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0744
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0709
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0731
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0695
+        },
+        {
+          "ok": true,
+          "durationMs": 0.092
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0752
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0721
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0687
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0739
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0714
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0689
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "03_single_prop_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0713,
+      "p50Ms": 0.0787,
+      "p95Ms": 0.1198,
+      "p99Ms": 0.1271,
+      "maxMs": 0.1289,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 1381,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.072
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0718
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0713
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0748
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1182
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0781
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0858
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1289
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0772
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0811
+        },
+        {
+          "ok": true,
+          "durationMs": 0.077
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0891
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0934
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0825
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0773
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0784
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0865
+        },
+        {
+          "ok": true,
+          "durationMs": 0.079
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "04_one_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0483,
+      "p50Ms": 0.0674,
+      "p95Ms": 0.1506,
+      "p99Ms": 0.2663,
+      "maxMs": 0.2952,
+      "operationsCount": 2,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 1533,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0645
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0655
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2952
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0673
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0665
+        },
+        {
+          "ok": true,
+          "durationMs": 0.114
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0701
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0701
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0703
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0963
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0676
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1251
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0639
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0597
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1135
+        },
+        {
+          "ok": true,
+          "durationMs": 0.065
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0494
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0483
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "05_ten_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0555,
+      "p50Ms": 0.0607,
+      "p95Ms": 0.0805,
+      "p99Ms": 0.0838,
+      "maxMs": 0.0846,
+      "operationsCount": 6,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 2467,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0597
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0583
+        },
+        {
+          "ok": true,
+          "durationMs": 0.059
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0631
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0584
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0798
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0555
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0597
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0596
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0636
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0617
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0651
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0579
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0637
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0846
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0656
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0625
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0597
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "06_head_insertion",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0495,
+      "p50Ms": 0.0537,
+      "p95Ms": 0.104,
+      "p99Ms": 0.1643,
+      "maxMs": 0.1794,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 33,
+      "patchBytes": 1773,
+      "allocatedCount": 1,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.055
+        },
+        {
+          "ok": true,
+          "durationMs": 0.054
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0592
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0907
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0552
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0536
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0537
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0537
+        },
+        {
+          "ok": true,
+          "durationMs": 0.053
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0564
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0534
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0532
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1794
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0526
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0565
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0537
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0511
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0495
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "07_large_list_reverse",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0773,
+      "p50Ms": 0.0829,
+      "p95Ms": 0.1126,
+      "p99Ms": 0.1217,
+      "maxMs": 0.124,
+      "operationsCount": 31,
+      "moveCount": 30,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 11077,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0858
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0868
+        },
+        {
+          "ok": true,
+          "durationMs": 0.085
+        },
+        {
+          "ok": true,
+          "durationMs": 0.083
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0865
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1082
+        },
+        {
+          "ok": true,
+          "durationMs": 0.124
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0865
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0829
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1106
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0782
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0788
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0773
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0776
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0815
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0785
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0792
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0773
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "08_random_reorder",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0748,
+      "p50Ms": 0.0776,
+      "p95Ms": 0.0875,
+      "p99Ms": 0.0993,
+      "maxMs": 0.1022,
+      "operationsCount": 24,
+      "moveCount": 23,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 9091,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1022
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0784
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0757
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0766
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0791
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0758
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0748
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0753
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0834
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0849
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0811
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0763
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0794
+        },
+        {
+          "ok": true,
+          "durationMs": 0.082
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0768
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0768
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0798
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0762
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "09_full_tree_no_change",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0078,
+      "p50Ms": 0.008,
+      "p95Ms": 0.0088,
+      "p99Ms": 0.0119,
+      "maxMs": 0.0127,
+      "operationsCount": 0,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1,
+      "patchBytes": 1073,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0081
+        },
+        {
+          "ok": true,
+          "durationMs": 0.008
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0081
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0079
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0081
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0081
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0127
+        },
+        {
+          "ok": true,
+          "durationMs": 0.008
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0079
+        },
+        {
+          "ok": true,
+          "durationMs": 0.008
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0079
+        },
+        {
+          "ok": true,
+          "durationMs": 0.008
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0079
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0078
+        },
+        {
+          "ok": true,
+          "durationMs": 0.008
+        },
+        {
+          "ok": true,
+          "durationMs": 0.008
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0078
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0079
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "10_delete_large_subtree",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0448,
+      "p50Ms": 0.0575,
+      "p95Ms": 0.0991,
+      "p99Ms": 0.1386,
+      "maxMs": 0.1485,
+      "operationsCount": 16,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 16,
+      "patchBytes": 5300,
+      "allocatedCount": 0,
+      "disposedCount": 16,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.058
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0578
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0588
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0572
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0577
+        },
+        {
+          "ok": true,
+          "durationMs": 0.059
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1485
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0618
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0904
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0513
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0466
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0448
+        },
+        {
+          "ok": true,
+          "durationMs": 0.045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0456
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0473
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0619
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0486
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0457
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "11_ui_patch_json_serialize",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 0.0042,
+      "p50Ms": 0.0044,
+      "p95Ms": 0.0059,
+      "p99Ms": 0.0066,
+      "maxMs": 0.0068,
+      "operationsCount": 6,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 2467,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0052
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0052
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0054
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0068
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0058
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0043
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0046
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0044
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0044
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0043
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0043
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0042
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0043
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0043
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0042
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0043
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "12_ui_patch_json_parse",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 0.0772,
+      "p50Ms": 0.0835,
+      "p95Ms": 0.1872,
+      "p99Ms": 0.2398,
+      "maxMs": 0.253,
+      "operationsCount": 6,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 2467,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0845
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0836
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0834
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0851
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0847
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1017
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0813
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1756
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0888
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0823
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0801
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0797
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0811
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0874
+        },
+        {
+          "ok": true,
+          "durationMs": 0.253
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0833
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0832
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0772
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "13_patch_consumer_apply",
+      "category": "patch_apply",
+      "sampleCount": 18,
+      "minMs": 0.1133,
+      "p50Ms": 0.1242,
+      "p95Ms": 0.1917,
+      "p99Ms": 0.2963,
+      "maxMs": 0.3224,
+      "operationsCount": 6,
+      "moveCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 2496,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1686
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1496
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1347
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1268
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1229
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1217
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1254
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1267
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3224
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1368
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1207
+        },
+        {
+          "ok": true,
+          "durationMs": 0.116
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1326
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1176
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1176
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1223
+        },
+        {
+          "ok": true,
+          "durationMs": 0.114
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1133
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "14_index_cleanup_dispose",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0042,
+      "p50Ms": 0.0049,
+      "p95Ms": 0.0674,
+      "p99Ms": 0.0903,
+      "maxMs": 0.096,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 0,
+      "allocatedCount": 0,
+      "disposedCount": 32,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0183
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0231
+        },
+        {
+          "ok": true,
+          "durationMs": 0.096
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0624
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0394
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0066
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0052
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0074
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0047
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0043
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0044
+        },
+        {
+          "ok": true,
+          "durationMs": 0.005
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0044
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0042
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "01_initial_index_build",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.4728,
+      "p50Ms": 0.5282,
+      "p95Ms": 0.8149,
+      "p99Ms": 1.1245,
+      "maxMs": 1.2019,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 70167,
+      "allocatedCount": 128,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.7129
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7466
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6972
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4945
+        },
+        {
+          "ok": true,
+          "durationMs": 0.526
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5183
+        },
+        {
+          "ok": true,
+          "durationMs": 0.555
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5684
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2019
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5551
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6102
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5305
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4797
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4728
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4798
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4834
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4732
+        },
+        {
+          "ok": true,
+          "durationMs": 0.497
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "02_single_leaf_text_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.1556,
+      "p50Ms": 0.1608,
+      "p95Ms": 0.1965,
+      "p99Ms": 0.1971,
+      "maxMs": 0.1972,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 1245,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1601
+        },
+        {
+          "ok": true,
+          "durationMs": 0.193
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1628
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1596
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1591
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1581
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1556
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1556
+        },
+        {
+          "ok": true,
+          "durationMs": 0.161
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1627
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1607
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1797
+        },
+        {
+          "ok": true,
+          "durationMs": 0.159
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1964
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1622
+        },
+        {
+          "ok": true,
+          "durationMs": 0.161
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1972
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1604
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "03_single_prop_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0712,
+      "p50Ms": 0.1518,
+      "p95Ms": 0.1851,
+      "p99Ms": 0.2009,
+      "maxMs": 0.2049,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 1389,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1554
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1531
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2049
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1524
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1542
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1511
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1493
+        },
+        {
+          "ok": true,
+          "durationMs": 0.15
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1816
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1541
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1739
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1571
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1513
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0743
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0712
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0763
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0892
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0722
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "04_one_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.072,
+      "p50Ms": 0.0733,
+      "p95Ms": 0.0843,
+      "p99Ms": 0.1003,
+      "maxMs": 0.1043,
+      "operationsCount": 2,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 1543,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1043
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0748
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0733
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0734
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0787
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0757
+        },
+        {
+          "ok": true,
+          "durationMs": 0.073
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0725
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0758
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0723
+        },
+        {
+          "ok": true,
+          "durationMs": 0.073
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0724
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0771
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0732
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0733
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0808
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0762
+        },
+        {
+          "ok": true,
+          "durationMs": 0.072
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "05_ten_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0743,
+      "p50Ms": 0.0777,
+      "p95Ms": 0.1373,
+      "p99Ms": 0.3171,
+      "maxMs": 0.362,
+      "operationsCount": 26,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 7182,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0976
+        },
+        {
+          "ok": true,
+          "durationMs": 0.362
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0821
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0784
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0778
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0776
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0783
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0869
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0807
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0754
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0755
+        },
+        {
+          "ok": true,
+          "durationMs": 0.079
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0747
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0747
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0745
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0745
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0743
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0747
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "06_head_insertion",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0518,
+      "p50Ms": 0.0536,
+      "p95Ms": 0.0587,
+      "p99Ms": 0.062,
+      "maxMs": 0.0628,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 129,
+      "patchBytes": 1785,
+      "allocatedCount": 1,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0562
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0569
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0536
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0529
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0535
+        },
+        {
+          "ok": true,
+          "durationMs": 0.052
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0518
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0532
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0628
+        },
+        {
+          "ok": true,
+          "durationMs": 0.058
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0532
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0568
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0525
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0576
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0574
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0526
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0536
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0537
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "07_large_list_reverse",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.1458,
+      "p50Ms": 0.1601,
+      "p95Ms": 0.1824,
+      "p99Ms": 0.1918,
+      "maxMs": 0.1942,
+      "operationsCount": 127,
+      "moveCount": 126,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 42990,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1609
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1636
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1604
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1651
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1628
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1592
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1942
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1727
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1803
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1483
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1599
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1524
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1689
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1495
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1548
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1458
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1485
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1497
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "08_random_reorder",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.12,
+      "p50Ms": 0.142,
+      "p95Ms": 0.1612,
+      "p99Ms": 0.1626,
+      "maxMs": 0.1629,
+      "operationsCount": 106,
+      "moveCount": 105,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 37073,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1629
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1483
+        },
+        {
+          "ok": true,
+          "durationMs": 0.141
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1502
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1593
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1421
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1419
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1422
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1424
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1423
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1377
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1359
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1388
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1254
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1204
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1218
+        },
+        {
+          "ok": true,
+          "durationMs": 0.12
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1609
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "09_full_tree_no_change",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0061,
+      "p50Ms": 0.0062,
+      "p95Ms": 0.0063,
+      "p99Ms": 0.0065,
+      "maxMs": 0.0065,
+      "operationsCount": 0,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1,
+      "patchBytes": 1079,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0063
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0062
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0063
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0065
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0062
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0062
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0063
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0063
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0062
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0063
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "10_delete_large_subtree",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0999,
+      "p50Ms": 0.1048,
+      "p95Ms": 0.4145,
+      "p99Ms": 0.4862,
+      "maxMs": 0.5041,
+      "operationsCount": 64,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 64,
+      "patchBytes": 18389,
+      "allocatedCount": 0,
+      "disposedCount": 64,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1072
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1098
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1045
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1044
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1054
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1015
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1643
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1042
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1033
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1149
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1022
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3987
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1038
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0999
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1103
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1051
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5041
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1026
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "11_ui_patch_json_serialize",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 0.0103,
+      "p50Ms": 0.0106,
+      "p95Ms": 0.011,
+      "p99Ms": 0.0112,
+      "maxMs": 0.0112,
+      "operationsCount": 26,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 7182,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0112
+        },
+        {
+          "ok": true,
+          "durationMs": 0.011
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0107
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0104
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0106
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0106
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0104
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0105
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0108
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0104
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0106
+        },
+        {
+          "ok": true,
+          "durationMs": 0.011
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0107
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0107
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0105
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0103
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0105
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0105
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "12_ui_patch_json_parse",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 0.1666,
+      "p50Ms": 0.1726,
+      "p95Ms": 0.1763,
+      "p99Ms": 0.1769,
+      "maxMs": 0.1771,
+      "operationsCount": 26,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 7182,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1719
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1687
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1709
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1757
+        },
+        {
+          "ok": true,
+          "durationMs": 0.175
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1771
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1756
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1734
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1666
+        },
+        {
+          "ok": true,
+          "durationMs": 0.168
+        },
+        {
+          "ok": true,
+          "durationMs": 0.17
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1687
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1762
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1708
+        },
+        {
+          "ok": true,
+          "durationMs": 0.175
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1715
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1737
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1757
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "13_patch_consumer_apply",
+      "category": "patch_apply",
+      "sampleCount": 18,
+      "minMs": 0.3626,
+      "p50Ms": 0.3951,
+      "p95Ms": 0.5339,
+      "p99Ms": 0.5894,
+      "maxMs": 0.6033,
+      "operationsCount": 26,
+      "moveCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 7271,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.5216
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3916
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3675
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3967
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4063
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3742
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3626
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3949
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3781
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3953
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4011
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4519
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4054
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6033
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4196
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3867
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3945
+        },
+        {
+          "ok": true,
+          "durationMs": 0.373
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "14_index_cleanup_dispose",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0047,
+      "p50Ms": 0.0054,
+      "p95Ms": 0.0079,
+      "p99Ms": 0.0084,
+      "maxMs": 0.0085,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 0,
+      "allocatedCount": 0,
+      "disposedCount": 128,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0056
+        },
+        {
+          "ok": true,
+          "durationMs": 0.005
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0078
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0075
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0071
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0054
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0058
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0052
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0048
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0085
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0053
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0053
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0058
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0058
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0053
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0049
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0052
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0047
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "01_initial_index_build",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 1.8681,
+      "p50Ms": 2.0144,
+      "p95Ms": 2.8813,
+      "p99Ms": 2.9702,
+      "maxMs": 2.9924,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 279831,
+      "allocatedCount": 512,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.9827
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9482
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0243
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0289
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9913
+        },
+        {
+          "ok": true,
+          "durationMs": 2.9924
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0174
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9887
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0114
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0049
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0525
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0449
+        },
+        {
+          "ok": true,
+          "durationMs": 2.8617
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9365
+        },
+        {
+          "ok": true,
+          "durationMs": 1.8681
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0795
+        },
+        {
+          "ok": true,
+          "durationMs": 1.8874
+        },
+        {
+          "ok": true,
+          "durationMs": 2.1729
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "02_single_leaf_text_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.1834,
+      "p50Ms": 0.1936,
+      "p95Ms": 0.3511,
+      "p99Ms": 0.7769,
+      "maxMs": 0.8834,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 1246,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1834
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1914
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1855
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1935
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1841
+        },
+        {
+          "ok": true,
+          "durationMs": 0.191
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2034
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2572
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1962
+        },
+        {
+          "ok": true,
+          "durationMs": 0.8834
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2012
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1967
+        },
+        {
+          "ok": true,
+          "durationMs": 0.198
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2118
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1937
+        },
+        {
+          "ok": true,
+          "durationMs": 0.185
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1838
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1925
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "03_single_prop_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.1856,
+      "p50Ms": 0.1943,
+      "p95Ms": 0.3236,
+      "p99Ms": 0.5566,
+      "maxMs": 0.6148,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 1393,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.1965
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1955
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1857
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2196
+        },
+        {
+          "ok": true,
+          "durationMs": 0.193
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1904
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1979
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2722
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1865
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1974
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1912
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1872
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6148
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1862
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1871
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2197
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1969
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1856
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "04_one_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.2,
+      "p50Ms": 0.2078,
+      "p95Ms": 0.3046,
+      "p99Ms": 0.6111,
+      "maxMs": 0.6877,
+      "operationsCount": 10,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 3441,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.2351
+        },
+        {
+          "ok": true,
+          "durationMs": 0.237
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2169
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2068
+        },
+        {
+          "ok": true,
+          "durationMs": 0.207
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2058
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2036
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2049
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2042
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2102
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2147
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2086
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2154
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2042
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6877
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2062
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2116
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "05_ten_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.2988,
+      "p50Ms": 0.3096,
+      "p95Ms": 0.3742,
+      "p99Ms": 0.5131,
+      "maxMs": 0.5478,
+      "operationsCount": 102,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 25285,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.3436
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5478
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3013
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3113
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3148
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3075
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3029
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2988
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3031
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3182
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3073
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3286
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3139
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3155
+        },
+        {
+          "ok": true,
+          "durationMs": 0.308
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3267
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3076
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3025
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "06_head_insertion",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.1838,
+      "p50Ms": 0.1953,
+      "p95Ms": 0.242,
+      "p99Ms": 0.3154,
+      "maxMs": 0.3338,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 513,
+      "patchBytes": 1784,
+      "allocatedCount": 1,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.2258
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1912
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1876
+        },
+        {
+          "ok": true,
+          "durationMs": 0.185
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1934
+        },
+        {
+          "ok": true,
+          "durationMs": 0.204
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1955
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2004
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1951
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1838
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1901
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1983
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1896
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2242
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2065
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3338
+        },
+        {
+          "ok": true,
+          "durationMs": 0.2061
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1888
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "07_large_list_reverse",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.4479,
+      "p50Ms": 0.4758,
+      "p95Ms": 0.5042,
+      "p99Ms": 0.5072,
+      "maxMs": 0.5079,
+      "operationsCount": 511,
+      "moveCount": 510,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 172398,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.4791
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4662
+        },
+        {
+          "ok": true,
+          "durationMs": 0.464
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4541
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4479
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4636
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4537
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4823
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4719
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4774
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5036
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4987
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5079
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4649
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5034
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4743
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4836
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4997
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "08_random_reorder",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.4613,
+      "p50Ms": 0.5033,
+      "p95Ms": 0.5485,
+      "p99Ms": 0.6254,
+      "maxMs": 0.6446,
+      "operationsCount": 473,
+      "moveCount": 472,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 161515,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.4613
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4777
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4859
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5018
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4936
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5032
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4781
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5316
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4917
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5092
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5086
+        },
+        {
+          "ok": true,
+          "durationMs": 0.508
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5249
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5034
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4893
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5065
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5197
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6446
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "09_full_tree_no_change",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.012,
+      "p50Ms": 0.0122,
+      "p95Ms": 0.0131,
+      "p99Ms": 0.0138,
+      "maxMs": 0.014,
+      "operationsCount": 0,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1,
+      "patchBytes": 1080,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0125
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0121
+        },
+        {
+          "ok": true,
+          "durationMs": 0.014
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0123
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0122
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0127
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0122
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0129
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0121
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0121
+        },
+        {
+          "ok": true,
+          "durationMs": 0.012
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0124
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0121
+        },
+        {
+          "ok": true,
+          "durationMs": 0.012
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0121
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0122
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0124
+        },
+        {
+          "ok": true,
+          "durationMs": 0.012
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "10_delete_large_subtree",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.3305,
+      "p50Ms": 0.3493,
+      "p95Ms": 0.807,
+      "p99Ms": 0.9008,
+      "maxMs": 0.9243,
+      "operationsCount": 256,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 256,
+      "patchBytes": 70462,
+      "allocatedCount": 0,
+      "disposedCount": 256,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.4176
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3519
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3771
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3355
+        },
+        {
+          "ok": true,
+          "durationMs": 0.339
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3438
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9243
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3424
+        },
+        {
+          "ok": true,
+          "durationMs": 0.341
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3721
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3382
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3305
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3347
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7863
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3468
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3525
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3853
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3527
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "11_ui_patch_json_serialize",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 0.0333,
+      "p50Ms": 0.0338,
+      "p95Ms": 0.0342,
+      "p99Ms": 0.0343,
+      "maxMs": 0.0343,
+      "operationsCount": 102,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 25285,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0342
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0343
+        },
+        {
+          "ok": true,
+          "durationMs": 0.034
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0341
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0337
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0338
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0338
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0339
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0339
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0334
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0333
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0341
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0337
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0338
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0338
+        },
+        {
+          "ok": true,
+          "durationMs": 0.034
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0339
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0337
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "12_ui_patch_json_parse",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 0.568,
+      "p50Ms": 0.5897,
+      "p95Ms": 0.8208,
+      "p99Ms": 1.1202,
+      "maxMs": 1.1951,
+      "operationsCount": 102,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 25285,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.7137
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6539
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6872
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1951
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6477
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5913
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5863
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6031
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6147
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7548
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5881
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5863
+        },
+        {
+          "ok": true,
+          "durationMs": 0.568
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5813
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5821
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5769
+        },
+        {
+          "ok": true,
+          "durationMs": 0.573
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5752
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "13_patch_consumer_apply",
+      "category": "patch_apply",
+      "sampleCount": 18,
+      "minMs": 1.168,
+      "p50Ms": 1.2552,
+      "p95Ms": 2.0206,
+      "p99Ms": 2.2367,
+      "maxMs": 2.2907,
+      "operationsCount": 102,
+      "moveCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 25601,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.2042
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2536
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2511
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2568
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9729
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2845
+        },
+        {
+          "ok": true,
+          "durationMs": 1.203
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7483
+        },
+        {
+          "ok": true,
+          "durationMs": 1.3281
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2051
+        },
+        {
+          "ok": true,
+          "durationMs": 2.2907
+        },
+        {
+          "ok": true,
+          "durationMs": 1.168
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2058
+        },
+        {
+          "ok": true,
+          "durationMs": 1.3535
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7062
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1914
+        },
+        {
+          "ok": true,
+          "durationMs": 1.284
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1784
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "14_index_cleanup_dispose",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0067,
+      "p50Ms": 0.0106,
+      "p95Ms": 0.0157,
+      "p99Ms": 0.017,
+      "maxMs": 0.0173,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 0,
+      "allocatedCount": 0,
+      "disposedCount": 512,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0145
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0096
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0096
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0111
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0105
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0072
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0067
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0097
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0107
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0094
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0129
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0111
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0173
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0141
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0127
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0095
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0098
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0154
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "01_initial_index_build",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 3.7009,
+      "p50Ms": 3.9541,
+      "p95Ms": 4.799,
+      "p99Ms": 4.9173,
+      "maxMs": 4.9469,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 560579,
+      "allocatedCount": 1024,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 3.8762
+        },
+        {
+          "ok": true,
+          "durationMs": 3.7451
+        },
+        {
+          "ok": true,
+          "durationMs": 4.7729
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9854
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9406
+        },
+        {
+          "ok": true,
+          "durationMs": 3.7009
+        },
+        {
+          "ok": true,
+          "durationMs": 4.4822
+        },
+        {
+          "ok": true,
+          "durationMs": 3.7696
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9111
+        },
+        {
+          "ok": true,
+          "durationMs": 4.5733
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9054
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9676
+        },
+        {
+          "ok": true,
+          "durationMs": 3.8309
+        },
+        {
+          "ok": true,
+          "durationMs": 4.9469
+        },
+        {
+          "ok": true,
+          "durationMs": 4.0099
+        },
+        {
+          "ok": true,
+          "durationMs": 4.5776
+        },
+        {
+          "ok": true,
+          "durationMs": 4.5368
+        },
+        {
+          "ok": true,
+          "durationMs": 3.8637
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "02_single_leaf_text_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.3662,
+      "p50Ms": 0.3816,
+      "p95Ms": 0.9032,
+      "p99Ms": 0.9738,
+      "maxMs": 0.9915,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 1259,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.383
+        },
+        {
+          "ok": true,
+          "durationMs": 0.372
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3743
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9915
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3815
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3711
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3685
+        },
+        {
+          "ok": true,
+          "durationMs": 0.374
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3662
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3662
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6962
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3739
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3816
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4186
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3968
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3942
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3874
+        },
+        {
+          "ok": true,
+          "durationMs": 0.8876
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "03_single_prop_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.3683,
+      "p50Ms": 0.3861,
+      "p95Ms": 0.471,
+      "p99Ms": 0.6643,
+      "maxMs": 0.7126,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 1402,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.4026
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3897
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3923
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7126
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3876
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3926
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4284
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3902
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3914
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3759
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3694
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3847
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3691
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3722
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3706
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3753
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3683
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3816
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "04_one_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.4015,
+      "p50Ms": 0.4278,
+      "p95Ms": 0.7277,
+      "p99Ms": 1.6055,
+      "maxMs": 1.8249,
+      "operationsCount": 20,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 5849,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.4297
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4525
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5341
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4243
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4021
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5062
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4436
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4259
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4312
+        },
+        {
+          "ok": true,
+          "durationMs": 1.8249
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4326
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4057
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4078
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4176
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4016
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4486
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4255
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4015
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "05_ten_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.6229,
+      "p50Ms": 0.6373,
+      "p95Ms": 0.8255,
+      "p99Ms": 1.0129,
+      "maxMs": 1.0598,
+      "operationsCount": 204,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 49789,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.628
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7419
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7004
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6249
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6276
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6229
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6269
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6609
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6427
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7842
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6261
+        },
+        {
+          "ok": true,
+          "durationMs": 0.749
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6396
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6461
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6258
+        },
+        {
+          "ok": true,
+          "durationMs": 0.635
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0598
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6278
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "06_head_insertion",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.3694,
+      "p50Ms": 0.3841,
+      "p95Ms": 0.5006,
+      "p99Ms": 0.5379,
+      "maxMs": 0.5472,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1025,
+      "patchBytes": 1797,
+      "allocatedCount": 1,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.3778
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3697
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3737
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3694
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3978
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3893
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3844
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3935
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4924
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3783
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3837
+        },
+        {
+          "ok": true,
+          "durationMs": 0.4412
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3865
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3796
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3959
+        },
+        {
+          "ok": true,
+          "durationMs": 0.5472
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3791
+        },
+        {
+          "ok": true,
+          "durationMs": 0.3745
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "07_large_list_reverse",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.913,
+      "p50Ms": 0.9469,
+      "p95Ms": 1.2938,
+      "p99Ms": 1.5339,
+      "maxMs": 1.5939,
+      "operationsCount": 1023,
+      "moveCount": 1022,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 346139,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.9487
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9276
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9373
+        },
+        {
+          "ok": true,
+          "durationMs": 1.5939
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9533
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9387
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9192
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9221
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1256
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2409
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0405
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9523
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9451
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9234
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9819
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9588
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9255
+        },
+        {
+          "ok": true,
+          "durationMs": 0.913
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "08_random_reorder",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.973,
+      "p50Ms": 1.0248,
+      "p95Ms": 1.6019,
+      "p99Ms": 1.8476,
+      "maxMs": 1.909,
+      "operationsCount": 966,
+      "moveCount": 965,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 329763,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.909
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0835
+        },
+        {
+          "ok": true,
+          "durationMs": 0.973
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9974
+        },
+        {
+          "ok": true,
+          "durationMs": 1.009
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0848
+        },
+        {
+          "ok": true,
+          "durationMs": 1.082
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9798
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0063
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0236
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9825
+        },
+        {
+          "ok": true,
+          "durationMs": 1.5477
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0018
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1762
+        },
+        {
+          "ok": true,
+          "durationMs": 1.026
+        },
+        {
+          "ok": true,
+          "durationMs": 1.158
+        },
+        {
+          "ok": true,
+          "durationMs": 0.977
+        },
+        {
+          "ok": true,
+          "durationMs": 1.0391
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "09_full_tree_no_change",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0244,
+      "p50Ms": 0.0255,
+      "p95Ms": 0.0269,
+      "p99Ms": 0.0271,
+      "maxMs": 0.0272,
+      "operationsCount": 0,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1,
+      "patchBytes": 1087,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0272
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0263
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0246
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0256
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0259
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0258
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0249
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0244
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0247
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0247
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0252
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0256
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0258
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0255
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0265
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0254
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0268
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0244
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "10_delete_large_subtree",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.6631,
+      "p50Ms": 0.7021,
+      "p95Ms": 1.236,
+      "p99Ms": 1.4075,
+      "maxMs": 1.4504,
+      "operationsCount": 512,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 142939,
+      "allocatedCount": 0,
+      "disposedCount": 512,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.6794
+        },
+        {
+          "ok": true,
+          "durationMs": 1.4504
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7204
+        },
+        {
+          "ok": true,
+          "durationMs": 0.8975
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7447
+        },
+        {
+          "ok": true,
+          "durationMs": 0.699
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7498
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7143
+        },
+        {
+          "ok": true,
+          "durationMs": 0.71
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6806
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6737
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6655
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1982
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7048
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6631
+        },
+        {
+          "ok": true,
+          "durationMs": 0.673
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6993
+        },
+        {
+          "ok": true,
+          "durationMs": 0.6776
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "11_ui_patch_json_serialize",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 0.0643,
+      "p50Ms": 0.065,
+      "p95Ms": 0.0662,
+      "p99Ms": 0.0667,
+      "maxMs": 0.0668,
+      "operationsCount": 204,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 49789,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0657
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0648
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0653
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0648
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0651
+        },
+        {
+          "ok": true,
+          "durationMs": 0.066
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0661
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0654
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0668
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0643
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0654
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0644
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0654
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0646
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0648
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0645
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0648
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0648
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "12_ui_patch_json_parse",
+      "category": "serialization",
+      "sampleCount": 18,
+      "minMs": 1.1138,
+      "p50Ms": 1.1621,
+      "p95Ms": 1.582,
+      "p99Ms": 1.6766,
+      "maxMs": 1.7002,
+      "operationsCount": 204,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 49789,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.1301
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1386
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7002
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2153
+        },
+        {
+          "ok": true,
+          "durationMs": 1.3227
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2234
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1664
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1156
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1578
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1348
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1138
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1272
+        },
+        {
+          "ok": true,
+          "durationMs": 1.5611
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1389
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2169
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2011
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1297
+        },
+        {
+          "ok": true,
+          "durationMs": 1.201
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "13_patch_consumer_apply",
+      "category": "patch_apply",
+      "sampleCount": 18,
+      "minMs": 2.2338,
+      "p50Ms": 2.3626,
+      "p95Ms": 3.2767,
+      "p99Ms": 3.3338,
+      "maxMs": 3.3481,
+      "operationsCount": 204,
+      "moveCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 50411,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 2.2476
+        },
+        {
+          "ok": true,
+          "durationMs": 2.3991
+        },
+        {
+          "ok": true,
+          "durationMs": 3.2641
+        },
+        {
+          "ok": true,
+          "durationMs": 2.3028
+        },
+        {
+          "ok": true,
+          "durationMs": 2.2603
+        },
+        {
+          "ok": true,
+          "durationMs": 2.2819
+        },
+        {
+          "ok": true,
+          "durationMs": 2.4268
+        },
+        {
+          "ok": true,
+          "durationMs": 3.1362
+        },
+        {
+          "ok": true,
+          "durationMs": 2.2558
+        },
+        {
+          "ok": true,
+          "durationMs": 2.351
+        },
+        {
+          "ok": true,
+          "durationMs": 2.5445
+        },
+        {
+          "ok": true,
+          "durationMs": 2.2402
+        },
+        {
+          "ok": true,
+          "durationMs": 3.0359
+        },
+        {
+          "ok": true,
+          "durationMs": 2.2338
+        },
+        {
+          "ok": true,
+          "durationMs": 2.2349
+        },
+        {
+          "ok": true,
+          "durationMs": 2.3742
+        },
+        {
+          "ok": true,
+          "durationMs": 2.5171
+        },
+        {
+          "ok": true,
+          "durationMs": 3.3481
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "14_index_cleanup_dispose",
+      "category": "pure_algorithm",
+      "sampleCount": 18,
+      "minMs": 0.0097,
+      "p50Ms": 0.0162,
+      "p95Ms": 0.0221,
+      "p99Ms": 0.0226,
+      "maxMs": 0.0227,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 0,
+      "allocatedCount": 0,
+      "disposedCount": 1024,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0097
+        },
+        {
+          "ok": true,
+          "durationMs": 0.013
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0146
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0101
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0158
+        },
+        {
+          "ok": true,
+          "durationMs": 0.017
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0143
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0143
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0181
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0139
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0184
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0166
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0186
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0166
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0227
+        },
+        {
+          "ok": true,
+          "durationMs": 0.022
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0198
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0112
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "01_initial_index_build",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 17.2964,
+      "p50Ms": 18.7579,
+      "p95Ms": 20.5243,
+      "p99Ms": 20.6729,
+      "maxMs": 20.7101,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 2262470,
+      "allocatedCount": 4096,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 17.9884
+        },
+        {
+          "ok": true,
+          "durationMs": 20.3722
+        },
+        {
+          "ok": true,
+          "durationMs": 19.6638
+        },
+        {
+          "ok": true,
+          "durationMs": 17.2964
+        },
+        {
+          "ok": true,
+          "durationMs": 18.5161
+        },
+        {
+          "ok": true,
+          "durationMs": 19.1818
+        },
+        {
+          "ok": true,
+          "durationMs": 20.7101
+        },
+        {
+          "ok": true,
+          "durationMs": 18.6139
+        },
+        {
+          "ok": true,
+          "durationMs": 17.6801
+        },
+        {
+          "ok": true,
+          "durationMs": 18.8847
+        },
+        {
+          "ok": true,
+          "durationMs": 18.9467
+        },
+        {
+          "ok": true,
+          "durationMs": 18.6311
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "02_single_leaf_text_update",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 1.7484,
+      "p50Ms": 2.0796,
+      "p95Ms": 2.8316,
+      "p99Ms": 3.0559,
+      "maxMs": 3.112,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 1259,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 2.113
+        },
+        {
+          "ok": true,
+          "durationMs": 3.112
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0462
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7484
+        },
+        {
+          "ok": true,
+          "durationMs": 2.489
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0171
+        },
+        {
+          "ok": true,
+          "durationMs": 2.5451
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7797
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9107
+        },
+        {
+          "ok": true,
+          "durationMs": 2.6022
+        },
+        {
+          "ok": true,
+          "durationMs": 2.0392
+        },
+        {
+          "ok": true,
+          "durationMs": 2.3701
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "03_single_prop_update",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 1.7011,
+      "p50Ms": 1.9874,
+      "p95Ms": 2.5739,
+      "p99Ms": 2.7963,
+      "maxMs": 2.8519,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 1405,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.8798
+        },
+        {
+          "ok": true,
+          "durationMs": 2.3021
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7852
+        },
+        {
+          "ok": true,
+          "durationMs": 2.095
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7011
+        },
+        {
+          "ok": true,
+          "durationMs": 1.82
+        },
+        {
+          "ok": true,
+          "durationMs": 2.3465
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7248
+        },
+        {
+          "ok": true,
+          "durationMs": 2.1233
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7857
+        },
+        {
+          "ok": true,
+          "durationMs": 2.298
+        },
+        {
+          "ok": true,
+          "durationMs": 2.8519
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "04_one_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 1.7206,
+      "p50Ms": 1.9282,
+      "p95Ms": 2.9146,
+      "p99Ms": 2.9528,
+      "maxMs": 2.9624,
+      "operationsCount": 82,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 20843,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.8397
+        },
+        {
+          "ok": true,
+          "durationMs": 2.8532
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7856
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9221
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9344
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7206
+        },
+        {
+          "ok": true,
+          "durationMs": 2.8754
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7278
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9356
+        },
+        {
+          "ok": true,
+          "durationMs": 2.9624
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9393
+        },
+        {
+          "ok": true,
+          "durationMs": 1.814
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "05_ten_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 2.8364,
+      "p50Ms": 17.6528,
+      "p95Ms": 19.3862,
+      "p99Ms": 19.7091,
+      "maxMs": 19.7898,
+      "operationsCount": 820,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 199077,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 2.8364
+        },
+        {
+          "ok": true,
+          "durationMs": 15.7359
+        },
+        {
+          "ok": true,
+          "durationMs": 18.8566
+        },
+        {
+          "ok": true,
+          "durationMs": 18.4566
+        },
+        {
+          "ok": true,
+          "durationMs": 17.7543
+        },
+        {
+          "ok": true,
+          "durationMs": 16.5916
+        },
+        {
+          "ok": true,
+          "durationMs": 16.8934
+        },
+        {
+          "ok": true,
+          "durationMs": 19.7898
+        },
+        {
+          "ok": true,
+          "durationMs": 18.3475
+        },
+        {
+          "ok": true,
+          "durationMs": 19.0559
+        },
+        {
+          "ok": true,
+          "durationMs": 17.5512
+        },
+        {
+          "ok": true,
+          "durationMs": 17.5138
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "06_head_insertion",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 9.1159,
+      "p50Ms": 10.0861,
+      "p95Ms": 12.2055,
+      "p99Ms": 12.8487,
+      "maxMs": 13.0095,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 4097,
+      "patchBytes": 1797,
+      "allocatedCount": 1,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 11.5476
+        },
+        {
+          "ok": true,
+          "durationMs": 9.5877
+        },
+        {
+          "ok": true,
+          "durationMs": 11.3382
+        },
+        {
+          "ok": true,
+          "durationMs": 9.9202
+        },
+        {
+          "ok": true,
+          "durationMs": 10.9563
+        },
+        {
+          "ok": true,
+          "durationMs": 10.0501
+        },
+        {
+          "ok": true,
+          "durationMs": 9.2884
+        },
+        {
+          "ok": true,
+          "durationMs": 13.0095
+        },
+        {
+          "ok": true,
+          "durationMs": 10.1222
+        },
+        {
+          "ok": true,
+          "durationMs": 9.1159
+        },
+        {
+          "ok": true,
+          "durationMs": 9.7428
+        },
+        {
+          "ok": true,
+          "durationMs": 11.0904
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "07_large_list_reverse",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 25.5509,
+      "p50Ms": 28.8138,
+      "p95Ms": 34.0168,
+      "p99Ms": 34.2483,
+      "maxMs": 34.3062,
+      "operationsCount": 4095,
+      "moveCount": 4094,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 1405979,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 25.9396
+        },
+        {
+          "ok": true,
+          "durationMs": 29.2068
+        },
+        {
+          "ok": true,
+          "durationMs": 34.3062
+        },
+        {
+          "ok": true,
+          "durationMs": 27.7222
+        },
+        {
+          "ok": true,
+          "durationMs": 28.6533
+        },
+        {
+          "ok": true,
+          "durationMs": 30.5704
+        },
+        {
+          "ok": true,
+          "durationMs": 29.7296
+        },
+        {
+          "ok": true,
+          "durationMs": 33.78
+        },
+        {
+          "ok": true,
+          "durationMs": 28.9377
+        },
+        {
+          "ok": true,
+          "durationMs": 25.5509
+        },
+        {
+          "ok": true,
+          "durationMs": 28.6899
+        },
+        {
+          "ok": true,
+          "durationMs": 28.2357
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "08_random_reorder",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 22.5096,
+      "p50Ms": 33.0884,
+      "p95Ms": 38.8176,
+      "p99Ms": 41.7706,
+      "maxMs": 42.5089,
+      "operationsCount": 3976,
+      "moveCount": 3975,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 1371288,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 33.5963
+        },
+        {
+          "ok": true,
+          "durationMs": 34.3955
+        },
+        {
+          "ok": true,
+          "durationMs": 30.6527
+        },
+        {
+          "ok": true,
+          "durationMs": 27.7542
+        },
+        {
+          "ok": true,
+          "durationMs": 33.1244
+        },
+        {
+          "ok": true,
+          "durationMs": 35.0524
+        },
+        {
+          "ok": true,
+          "durationMs": 33.0524
+        },
+        {
+          "ok": true,
+          "durationMs": 27.802
+        },
+        {
+          "ok": true,
+          "durationMs": 22.5096
+        },
+        {
+          "ok": true,
+          "durationMs": 29.175
+        },
+        {
+          "ok": true,
+          "durationMs": 42.5089
+        },
+        {
+          "ok": true,
+          "durationMs": 35.7974
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "09_full_tree_no_change",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 0.7439,
+      "p50Ms": 0.7706,
+      "p95Ms": 0.8746,
+      "p99Ms": 0.9105,
+      "maxMs": 0.9195,
+      "operationsCount": 0,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1,
+      "patchBytes": 1087,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.7719
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7554
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7573
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7439
+        },
+        {
+          "ok": true,
+          "durationMs": 0.8378
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7601
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7808
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9195
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7693
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7486
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7993
+        },
+        {
+          "ok": true,
+          "durationMs": 0.7792
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "10_delete_large_subtree",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 12.9865,
+      "p50Ms": 18.2947,
+      "p95Ms": 21.8841,
+      "p99Ms": 21.9563,
+      "maxMs": 21.9744,
+      "operationsCount": 2048,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 2048,
+      "patchBytes": 570441,
+      "allocatedCount": 0,
+      "disposedCount": 2048,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 19.655
+        },
+        {
+          "ok": true,
+          "durationMs": 12.9865
+        },
+        {
+          "ok": true,
+          "durationMs": 17.7554
+        },
+        {
+          "ok": true,
+          "durationMs": 21.8102
+        },
+        {
+          "ok": true,
+          "durationMs": 16.3483
+        },
+        {
+          "ok": true,
+          "durationMs": 18.0671
+        },
+        {
+          "ok": true,
+          "durationMs": 18.5223
+        },
+        {
+          "ok": true,
+          "durationMs": 21.3655
+        },
+        {
+          "ok": true,
+          "durationMs": 17.878
+        },
+        {
+          "ok": true,
+          "durationMs": 17.5369
+        },
+        {
+          "ok": true,
+          "durationMs": 21.646
+        },
+        {
+          "ok": true,
+          "durationMs": 21.9744
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "11_ui_patch_json_serialize",
+      "category": "serialization",
+      "sampleCount": 12,
+      "minMs": 1.6159,
+      "p50Ms": 1.6691,
+      "p95Ms": 1.75,
+      "p99Ms": 1.7602,
+      "maxMs": 1.7627,
+      "operationsCount": 820,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 199077,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.7177
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7627
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6914
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6736
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6163
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6159
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6405
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6753
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7396
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6573
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6553
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6646
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "12_ui_patch_json_parse",
+      "category": "serialization",
+      "sampleCount": 12,
+      "minMs": 25.2051,
+      "p50Ms": 27.8497,
+      "p95Ms": 29.6029,
+      "p99Ms": 30.4215,
+      "maxMs": 30.6261,
+      "operationsCount": 820,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 199077,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 28.0223
+        },
+        {
+          "ok": true,
+          "durationMs": 27.8547
+        },
+        {
+          "ok": true,
+          "durationMs": 30.6261
+        },
+        {
+          "ok": true,
+          "durationMs": 27.4135
+        },
+        {
+          "ok": true,
+          "durationMs": 27.8446
+        },
+        {
+          "ok": true,
+          "durationMs": 27.609
+        },
+        {
+          "ok": true,
+          "durationMs": 28.4181
+        },
+        {
+          "ok": true,
+          "durationMs": 25.2051
+        },
+        {
+          "ok": true,
+          "durationMs": 27.7105
+        },
+        {
+          "ok": true,
+          "durationMs": 28.7657
+        },
+        {
+          "ok": true,
+          "durationMs": 28.4159
+        },
+        {
+          "ok": true,
+          "durationMs": 27.6027
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "13_patch_consumer_apply",
+      "category": "patch_apply",
+      "sampleCount": 12,
+      "minMs": 52.6654,
+      "p50Ms": 60.5421,
+      "p95Ms": 62.7482,
+      "p99Ms": 63.9077,
+      "maxMs": 64.1976,
+      "operationsCount": 820,
+      "moveCount": 0,
+      "inputNodesVisited": 4096,
+      "patchBytes": 201547,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 60.6289
+        },
+        {
+          "ok": true,
+          "durationMs": 64.1976
+        },
+        {
+          "ok": true,
+          "durationMs": 58.1642
+        },
+        {
+          "ok": true,
+          "durationMs": 56.4362
+        },
+        {
+          "ok": true,
+          "durationMs": 52.6654
+        },
+        {
+          "ok": true,
+          "durationMs": 61.5624
+        },
+        {
+          "ok": true,
+          "durationMs": 60.4553
+        },
+        {
+          "ok": true,
+          "durationMs": 61.3355
+        },
+        {
+          "ok": true,
+          "durationMs": 61.4931
+        },
+        {
+          "ok": true,
+          "durationMs": 57.7496
+        },
+        {
+          "ok": true,
+          "durationMs": 61.0194
+        },
+        {
+          "ok": true,
+          "durationMs": 57.4488
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 4096,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "14_index_cleanup_dispose",
+      "category": "pure_algorithm",
+      "sampleCount": 12,
+      "minMs": 0.067,
+      "p50Ms": 0.0809,
+      "p95Ms": 0.0887,
+      "p99Ms": 0.0894,
+      "maxMs": 0.0896,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 0,
+      "allocatedCount": 0,
+      "disposedCount": 4096,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0754
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0827
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0763
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0879
+        },
+        {
+          "ok": true,
+          "durationMs": 0.08
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0818
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0779
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0777
+        },
+        {
+          "ok": true,
+          "durationMs": 0.067
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0868
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0851
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0896
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "01_initial_index_build",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 274.4358,
+      "p50Ms": 296.7069,
+      "p95Ms": 303.9662,
+      "p99Ms": 306.07,
+      "maxMs": 306.596,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 5533292,
+      "allocatedCount": 10000,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 274.4358
+        },
+        {
+          "ok": true,
+          "durationMs": 300.7521
+        },
+        {
+          "ok": true,
+          "durationMs": 290.3649
+        },
+        {
+          "ok": true,
+          "durationMs": 300.7062
+        },
+        {
+          "ok": true,
+          "durationMs": 306.596
+        },
+        {
+          "ok": true,
+          "durationMs": 298.4365
+        },
+        {
+          "ok": true,
+          "durationMs": 298.1574
+        },
+        {
+          "ok": true,
+          "durationMs": 295.2564
+        },
+        {
+          "ok": true,
+          "durationMs": 290.0321
+        },
+        {
+          "ok": true,
+          "durationMs": 292.2863
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "02_single_leaf_text_update",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 28.0821,
+      "p50Ms": 31.9611,
+      "p95Ms": 34.7369,
+      "p99Ms": 34.8299,
+      "maxMs": 34.8531,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 1271,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 31.0795
+        },
+        {
+          "ok": true,
+          "durationMs": 33.707
+        },
+        {
+          "ok": true,
+          "durationMs": 30.6392
+        },
+        {
+          "ok": true,
+          "durationMs": 31.3423
+        },
+        {
+          "ok": true,
+          "durationMs": 32.6465
+        },
+        {
+          "ok": true,
+          "durationMs": 32.5799
+        },
+        {
+          "ok": true,
+          "durationMs": 28.4514
+        },
+        {
+          "ok": true,
+          "durationMs": 34.5949
+        },
+        {
+          "ok": true,
+          "durationMs": 34.8531
+        },
+        {
+          "ok": true,
+          "durationMs": 28.0821
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "03_single_prop_update",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 19.228,
+      "p50Ms": 31.5076,
+      "p95Ms": 35.1116,
+      "p99Ms": 36.125,
+      "maxMs": 36.3783,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 1414,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 28.329
+        },
+        {
+          "ok": true,
+          "durationMs": 33.5635
+        },
+        {
+          "ok": true,
+          "durationMs": 33.5589
+        },
+        {
+          "ok": true,
+          "durationMs": 26.9395
+        },
+        {
+          "ok": true,
+          "durationMs": 36.3783
+        },
+        {
+          "ok": true,
+          "durationMs": 19.228
+        },
+        {
+          "ok": true,
+          "durationMs": 28.3693
+        },
+        {
+          "ok": true,
+          "durationMs": 32.3093
+        },
+        {
+          "ok": true,
+          "durationMs": 31.8923
+        },
+        {
+          "ok": true,
+          "durationMs": 31.1228
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "04_one_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 27.8455,
+      "p50Ms": 33.0184,
+      "p95Ms": 37.4298,
+      "p99Ms": 39.6903,
+      "maxMs": 40.2554,
+      "operationsCount": 200,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 49611,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 33.9764
+        },
+        {
+          "ok": true,
+          "durationMs": 30.9184
+        },
+        {
+          "ok": true,
+          "durationMs": 33.3199
+        },
+        {
+          "ok": true,
+          "durationMs": 32.7169
+        },
+        {
+          "ok": true,
+          "durationMs": 32.5505
+        },
+        {
+          "ok": true,
+          "durationMs": 33.7074
+        },
+        {
+          "ok": true,
+          "durationMs": 27.8455
+        },
+        {
+          "ok": true,
+          "durationMs": 40.2554
+        },
+        {
+          "ok": true,
+          "durationMs": 32.3355
+        },
+        {
+          "ok": true,
+          "durationMs": 33.6715
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "05_ten_percent_nodes_update",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 39.9829,
+      "p50Ms": 45.1125,
+      "p95Ms": 46.6308,
+      "p99Ms": 46.7778,
+      "maxMs": 46.8146,
+      "operationsCount": 2000,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 487237,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 45.2001
+        },
+        {
+          "ok": true,
+          "durationMs": 46.4062
+        },
+        {
+          "ok": true,
+          "durationMs": 45.0249
+        },
+        {
+          "ok": true,
+          "durationMs": 46.8146
+        },
+        {
+          "ok": true,
+          "durationMs": 46.1279
+        },
+        {
+          "ok": true,
+          "durationMs": 46.3215
+        },
+        {
+          "ok": true,
+          "durationMs": 44.5426
+        },
+        {
+          "ok": true,
+          "durationMs": 39.9829
+        },
+        {
+          "ok": true,
+          "durationMs": 44.7383
+        },
+        {
+          "ok": true,
+          "durationMs": 44.3332
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "06_head_insertion",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 27.5057,
+      "p50Ms": 32.7979,
+      "p95Ms": 37.1367,
+      "p99Ms": 37.4177,
+      "maxMs": 37.488,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 10001,
+      "patchBytes": 1810,
+      "allocatedCount": 1,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 37.488
+        },
+        {
+          "ok": true,
+          "durationMs": 30.787
+        },
+        {
+          "ok": true,
+          "durationMs": 33.3015
+        },
+        {
+          "ok": true,
+          "durationMs": 31.773
+        },
+        {
+          "ok": true,
+          "durationMs": 29.7094
+        },
+        {
+          "ok": true,
+          "durationMs": 33.7228
+        },
+        {
+          "ok": true,
+          "durationMs": 32.2943
+        },
+        {
+          "ok": true,
+          "durationMs": 27.5057
+        },
+        {
+          "ok": true,
+          "durationMs": 36.7074
+        },
+        {
+          "ok": true,
+          "durationMs": 34.206
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "07_large_list_reverse",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 81.9356,
+      "p50Ms": 83.3209,
+      "p95Ms": 90.0544,
+      "p99Ms": 92.7699,
+      "maxMs": 93.4488,
+      "operationsCount": 9999,
+      "moveCount": 9998,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 3452868,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 84.8601
+        },
+        {
+          "ok": true,
+          "durationMs": 83.6248
+        },
+        {
+          "ok": true,
+          "durationMs": 83.5825
+        },
+        {
+          "ok": true,
+          "durationMs": 83.0594
+        },
+        {
+          "ok": true,
+          "durationMs": 85.9056
+        },
+        {
+          "ok": true,
+          "durationMs": 82.7445
+        },
+        {
+          "ok": true,
+          "durationMs": 81.9356
+        },
+        {
+          "ok": true,
+          "durationMs": 82.6308
+        },
+        {
+          "ok": true,
+          "durationMs": 82.2299
+        },
+        {
+          "ok": true,
+          "durationMs": 93.4488
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "08_random_reorder",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 93.5718,
+      "p50Ms": 100.3441,
+      "p95Ms": 109.3474,
+      "p99Ms": 110.8706,
+      "maxMs": 111.2514,
+      "operationsCount": 9812,
+      "moveCount": 9811,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 3397923,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 95.2409
+        },
+        {
+          "ok": true,
+          "durationMs": 97.4167
+        },
+        {
+          "ok": true,
+          "durationMs": 93.5718
+        },
+        {
+          "ok": true,
+          "durationMs": 100.3197
+        },
+        {
+          "ok": true,
+          "durationMs": 107.0202
+        },
+        {
+          "ok": true,
+          "durationMs": 94.1911
+        },
+        {
+          "ok": true,
+          "durationMs": 100.3685
+        },
+        {
+          "ok": true,
+          "durationMs": 104.4794
+        },
+        {
+          "ok": true,
+          "durationMs": 111.2514
+        },
+        {
+          "ok": true,
+          "durationMs": 105.6386
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "09_full_tree_no_change",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 1.4814,
+      "p50Ms": 1.7022,
+      "p95Ms": 2.1208,
+      "p99Ms": 2.265,
+      "maxMs": 2.301,
+      "operationsCount": 0,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 1,
+      "patchBytes": 1093,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.5304
+        },
+        {
+          "ok": true,
+          "durationMs": 1.5156
+        },
+        {
+          "ok": true,
+          "durationMs": 1.4814
+        },
+        {
+          "ok": true,
+          "durationMs": 2.301
+        },
+        {
+          "ok": true,
+          "durationMs": 1.8588
+        },
+        {
+          "ok": true,
+          "durationMs": 1.9005
+        },
+        {
+          "ok": true,
+          "durationMs": 1.6259
+        },
+        {
+          "ok": true,
+          "durationMs": 1.8115
+        },
+        {
+          "ok": true,
+          "durationMs": 1.7785
+        },
+        {
+          "ok": true,
+          "durationMs": 1.5225
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "10_delete_large_subtree",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 46.5222,
+      "p50Ms": 48.6856,
+      "p95Ms": 56.0932,
+      "p99Ms": 56.8567,
+      "maxMs": 57.0476,
+      "operationsCount": 5000,
+      "moveCount": 0,
+      "mountCount": 0,
+      "replaceCount": 0,
+      "inputNodesVisited": 5000,
+      "patchBytes": 1401103,
+      "allocatedCount": 0,
+      "disposedCount": 5000,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 49.6347
+        },
+        {
+          "ok": true,
+          "durationMs": 47.6921
+        },
+        {
+          "ok": true,
+          "durationMs": 57.0476
+        },
+        {
+          "ok": true,
+          "durationMs": 49.5274
+        },
+        {
+          "ok": true,
+          "durationMs": 47.8438
+        },
+        {
+          "ok": true,
+          "durationMs": 51.1305
+        },
+        {
+          "ok": true,
+          "durationMs": 54.9267
+        },
+        {
+          "ok": true,
+          "durationMs": 47.0713
+        },
+        {
+          "ok": true,
+          "durationMs": 46.5222
+        },
+        {
+          "ok": true,
+          "durationMs": 46.8238
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "11_ui_patch_json_serialize",
+      "category": "serialization",
+      "sampleCount": 10,
+      "minMs": 4.1782,
+      "p50Ms": 4.5973,
+      "p95Ms": 5.6965,
+      "p99Ms": 5.8905,
+      "maxMs": 5.939,
+      "operationsCount": 2000,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 487237,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 4.5415
+        },
+        {
+          "ok": true,
+          "durationMs": 4.3931
+        },
+        {
+          "ok": true,
+          "durationMs": 5.1975
+        },
+        {
+          "ok": true,
+          "durationMs": 4.4007
+        },
+        {
+          "ok": true,
+          "durationMs": 5.4002
+        },
+        {
+          "ok": true,
+          "durationMs": 5.939
+        },
+        {
+          "ok": true,
+          "durationMs": 4.6531
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1782
+        },
+        {
+          "ok": true,
+          "durationMs": 5.2583
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2559
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "12_ui_patch_json_parse",
+      "category": "serialization",
+      "sampleCount": 10,
+      "minMs": 56.372,
+      "p50Ms": 70.1929,
+      "p95Ms": 74.565,
+      "p99Ms": 75.1126,
+      "maxMs": 75.2495,
+      "operationsCount": 2000,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 487237,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 70.6204
+        },
+        {
+          "ok": true,
+          "durationMs": 69.7654
+        },
+        {
+          "ok": true,
+          "durationMs": 68.9796
+        },
+        {
+          "ok": true,
+          "durationMs": 72.209
+        },
+        {
+          "ok": true,
+          "durationMs": 75.2495
+        },
+        {
+          "ok": true,
+          "durationMs": 72.8062
+        },
+        {
+          "ok": true,
+          "durationMs": 68.3244
+        },
+        {
+          "ok": true,
+          "durationMs": 56.372
+        },
+        {
+          "ok": true,
+          "durationMs": 73.7285
+        },
+        {
+          "ok": true,
+          "durationMs": 68.2201
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "13_patch_consumer_apply",
+      "category": "patch_apply",
+      "sampleCount": 10,
+      "minMs": 154.1974,
+      "p50Ms": 159.1709,
+      "p95Ms": 164.578,
+      "p99Ms": 164.8876,
+      "maxMs": 164.965,
+      "operationsCount": 2000,
+      "moveCount": 0,
+      "inputNodesVisited": 10000,
+      "patchBytes": 491243,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 158.9341
+        },
+        {
+          "ok": true,
+          "durationMs": 154.1974
+        },
+        {
+          "ok": true,
+          "durationMs": 157.5597
+        },
+        {
+          "ok": true,
+          "durationMs": 154.9561
+        },
+        {
+          "ok": true,
+          "durationMs": 159.4077
+        },
+        {
+          "ok": true,
+          "durationMs": 155.3859
+        },
+        {
+          "ok": true,
+          "durationMs": 163.2968
+        },
+        {
+          "ok": true,
+          "durationMs": 164.965
+        },
+        {
+          "ok": true,
+          "durationMs": 163.884
+        },
+        {
+          "ok": true,
+          "durationMs": 164.1051
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 10000,
+      "isAlgorithmStressScaleAboveRuntimeQuota": true,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "14_index_cleanup_dispose",
+      "category": "pure_algorithm",
+      "sampleCount": 10,
+      "minMs": 0.0811,
+      "p50Ms": 0.0854,
+      "p95Ms": 0.0998,
+      "p99Ms": 0.1018,
+      "maxMs": 0.1023,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 0,
+      "patchBytes": 0,
+      "allocatedCount": 0,
+      "disposedCount": 10000,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.0871
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0811
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0903
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0967
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0846
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0863
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0823
+        },
+        {
+          "ok": true,
+          "durationMs": 0.084
+        },
+        {
+          "ok": true,
+          "durationMs": 0.1023
+        },
+        {
+          "ok": true,
+          "durationMs": 0.0831
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "15_browser_render_and_paint",
+      "category": "browser_render_paint",
+      "sampleCount": 12,
+      "minMs": 0.8,
+      "p50Ms": 4.2,
+      "p95Ms": 18.465,
+      "p99Ms": 32.413,
+      "maxMs": 35.9,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 32,
+      "patchBytes": 1215,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.8
+        },
+        {
+          "ok": true,
+          "durationMs": 35.9
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 128,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "15_browser_render_and_paint",
+      "category": "browser_render_paint",
+      "sampleCount": 12,
+      "minMs": 2.1,
+      "p50Ms": 4.1,
+      "p95Ms": 4.345,
+      "p99Ms": 4.389,
+      "maxMs": 4.4,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 128,
+      "patchBytes": 1227,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 2.1
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9
+        },
+        {
+          "ok": true,
+          "durationMs": 4.3
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 4.4
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 512,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "15_browser_render_and_paint",
+      "category": "browser_render_paint",
+      "sampleCount": 12,
+      "minMs": 1.9,
+      "p50Ms": 4.1,
+      "p95Ms": 4.29,
+      "p99Ms": 4.378,
+      "maxMs": 4.4,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 512,
+      "patchBytes": 1227,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.9
+        },
+        {
+          "ok": true,
+          "durationMs": 3
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.4
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 1024,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": true,
+      "operation": "15_browser_render_and_paint",
+      "category": "browser_render_paint",
+      "sampleCount": 12,
+      "minMs": 2.4,
+      "p50Ms": 4,
+      "p95Ms": 4.68,
+      "p99Ms": 4.856,
+      "maxMs": 4.9,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 1024,
+      "patchBytes": 1237,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 4.9
+        },
+        {
+          "ok": true,
+          "durationMs": 2.4
+        },
+        {
+          "ok": true,
+          "durationMs": 2.9
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9
+        },
+        {
+          "ok": true,
+          "durationMs": 4.5
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 3.8
+        },
+        {
+          "ok": true,
+          "durationMs": 4.3
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "16_worker_ipc_roundtrip",
+      "category": "worker_communication",
+      "sampleCount": 15,
+      "minMs": 0.8,
+      "p50Ms": 1,
+      "p95Ms": 1.23,
+      "p99Ms": 1.286,
+      "maxMs": 1.3,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 3,
+      "patchBytes": 320,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 0.9
+        },
+        {
+          "ok": true,
+          "durationMs": 0.8
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1
+        },
+        {
+          "ok": true,
+          "durationMs": 1.3
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2
+        },
+        {
+          "ok": true,
+          "durationMs": 1.2
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1
+        },
+        {
+          "ok": true,
+          "durationMs": 0.9
+        },
+        {
+          "ok": true,
+          "durationMs": 1
+        },
+        {
+          "ok": true,
+          "durationMs": 1.1
+        },
+        {
+          "ok": true,
+          "durationMs": 0.8
+        }
+      ]
+    },
+    {
+      "roundIndex": 1,
+      "scale": 32,
+      "isAlgorithmStressScaleAboveRuntimeQuota": false,
+      "exceedsDynamicSubtreeRuntimeQuota": false,
+      "operation": "17_event_to_paint_e2e",
+      "category": "event_to_paint",
+      "sampleCount": 15,
+      "minMs": 1.6,
+      "p50Ms": 4.2,
+      "p95Ms": 4.3,
+      "p99Ms": 4.3,
+      "maxMs": 4.3,
+      "operationsCount": 1,
+      "moveCount": 0,
+      "inputNodesVisited": 3,
+      "patchBytes": 320,
+      "allocatedCount": 0,
+      "disposedCount": 0,
+      "mainThreadLongTaskCount": 0,
+      "rawSamples": [
+        {
+          "ok": true,
+          "durationMs": 1.6
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.3
+        },
+        {
+          "ok": true,
+          "durationMs": 4.2
+        },
+        {
+          "ok": true,
+          "durationMs": 4.3
+        },
+        {
+          "ok": true,
+          "durationMs": 3.9
+        },
+        {
+          "ok": true,
+          "durationMs": 4.1
+        },
+        {
+          "ok": true,
+          "durationMs": 4.3
+        }
+      ]
+    }
+  ]
+}

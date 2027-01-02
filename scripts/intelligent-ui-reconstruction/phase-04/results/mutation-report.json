@@ -1,0 +1,362 @@
+{
+  "generatedAt": "2027-01-02T12:32:15.317Z",
+  "environment": {
+    "phase": "Phase 04 — Custom Reconciler, Platform-Neutral UI Patch Protocol & Streaming Interaction State Preservation",
+    "baselinePhase03Sha": "8776c8a3bec64c4ed232c452892ac7507ae22fa9",
+    "headSha": "8776c8a3bec64c4ed232c452892ac7507ae22fa9",
+    "branch": "feat/intelligent-ui-reconstruction-phase-04",
+    "phase03AncestorVerified": true,
+    "os": {
+      "platform": "win32",
+      "release": "10.0.22631",
+      "arch": "x64"
+    },
+    "cpu": {
+      "model": "13th Gen Intel(R) Core(TM) i5-13500HX",
+      "logicalCores": 20
+    },
+    "memoryTotalGiB": 31.7,
+    "runtimeVersions": {
+      "node": "v22.16.0",
+      "v8": "12.4.254.21-node.26",
+      "compilerPackage": "1.0.0",
+      "runtimePackage": "1.0.0",
+      "reconcilerPackage": "1.0.0",
+      "typescript": "5.8.3",
+      "playwright": "1.66.1",
+      "quickjsNgWasm": "0.32.0",
+      "vue": "3.5.45"
+    }
+  },
+  "productionBaselinePassed": true,
+  "productionBaselineFailures": [],
+  "productionBaselineDurationMs": 16.92,
+  "totalMutants": 30,
+  "killedMutants": 30,
+  "survivedMutants": 0,
+  "killRatePercent": 100,
+  "allPassed": true,
+  "totalDurationMs": 204.11,
+  "mutants": [
+    {
+      "mutantId": "M01",
+      "description": "全局仅按 Key 建索引",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"globalKey|s:shared-key\" detected while mounting snapshot",
+        "PROBE_SCOPED_IDENTITY_COLLISION:index=12,consumer=0,expected=13"
+      ],
+      "failureReasonSummary": "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"globalKey|s:shared-key\" detected while mounting snapshot",
+      "durationMs": 3.96
+    },
+    {
+      "mutantId": "M02",
+      "description": "忽略父节点作用域",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"$root/element:Input:s:shared-key\" detected while mounting snapshot",
+        "PROBE_SCOPED_IDENTITY_COLLISION:index=8,consumer=0,expected=13"
+      ],
+      "failureReasonSummary": "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"$root/element:Input:s:shared-key\" detected while mounting snapshot",
+      "durationMs": 3.84
+    },
+    {
+      "mutantId": "M03",
+      "description": "同 Key 不同类型强制复用",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_INCOMPATIBLE_TYPE_FORCED_REUSE:Card"
+      ],
+      "failureReasonSummary": "PROBE_INCOMPATIBLE_TYPE_FORCED_REUSE:Card",
+      "durationMs": 3.52
+    },
+    {
+      "mutantId": "M04",
+      "description": "使用数组下标代替 Key",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_REORDER_RESULT_MISMATCH:k1,k2,k3,k4",
+        "PROBE_NON_MINIMAL_LIS_MOVES:expected=1,got=0",
+        "PROBE_KEY_IDENTITY_LOST_ON_REORDER"
+      ],
+      "failureReasonSummary": "PROBE_REORDER_RESULT_MISMATCH:k1,k2,k3,k4",
+      "durationMs": 3.56
+    },
+    {
+      "mutantId": "M05",
+      "description": "动态 text 取消父节点身份",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"$root/dynTextFlat:2/text:text:u:text%3Aexpr%230@0\" detected while mounting snapshot",
+        "PROBE_SCOPED_IDENTITY_COLLISION:index=11,consumer=0,expected=13"
+      ],
+      "failureReasonSummary": "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"$root/dynTextFlat:2/text:text:u:text%3Aexpr%230@0\" detected while mounting snapshot",
+      "durationMs": 2.86
+    },
+    {
+      "mutantId": "M06",
+      "description": "fragment 取消父节点身份",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"$root/dynFragFlat:3/fragment:fragment:u:fragment%3Aexpr%231@0\" detected while mounting snapshot",
+        "PROBE_SCOPED_IDENTITY_COLLISION:index=11,consumer=0,expected=13"
+      ],
+      "failureReasonSummary": "PROBE_CROSS_PARENT_PATCH_COLLISION:ROLLED_BACK_ATOMIC:Duplicate ScopedNodeId \"$root/dynFragFlat:3/fragment:fragment:u:fragment%3Aexpr%231@0\" detected while mounting snapshot",
+      "durationMs": 2.54
+    },
+    {
+      "mutantId": "M07",
+      "description": "重排时全部重新 Mount",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_REORDER_ILLEGALLY_REMOUNTED:removes=4,inserts=4",
+        "PROBE_NON_MINIMAL_LIS_MOVES:expected=1,got=0",
+        "PROBE_KEY_IDENTITY_LOST_ON_REORDER",
+        "PROBE_FOCUS_LOST_ON_KEYED_REORDER"
+      ],
+      "failureReasonSummary": "PROBE_REORDER_ILLEGALLY_REMOUNTED:removes=4,inserts=4",
+      "durationMs": 3.14
+    },
+    {
+      "mutantId": "M08",
+      "description": "禁用 LIS",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_NON_MINIMAL_LIS_MOVES:expected=1,got=4"
+      ],
+      "failureReasonSummary": "PROBE_NON_MINIMAL_LIS_MOVES:expected=1,got=4",
+      "durationMs": 3.31
+    },
+    {
+      "mutantId": "M09",
+      "description": "忽略节点删除",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_NODE_DELETION_IGNORED:count=5,expected=3",
+        "PROBE_INCOMPATIBLE_TYPE_FORCED_REUSE:Card",
+        "PROBE_STALE_EVENT_GENERATION_ACCEPTED"
+      ],
+      "failureReasonSummary": "PROBE_NODE_DELETION_IGNORED:count=5,expected=3",
+      "durationMs": 2.22
+    },
+    {
+      "mutantId": "M10",
+      "description": "不清理旧事件",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_OLD_EVENT_NOT_CLEANED_IN_CONSUMER",
+        "PROBE_EVENT_BINDING_MISMATCH:active=2,expected=1"
+      ],
+      "failureReasonSummary": "PROBE_OLD_EVENT_NOT_CLEANED_IN_CONSUMER",
+      "durationMs": 2.09
+    },
+    {
+      "mutantId": "M11",
+      "description": "忽略事件 generation",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_STALE_EVENT_GENERATION_ACCEPTED"
+      ],
+      "failureReasonSummary": "PROBE_STALE_EVENT_GENERATION_ACCEPTED",
+      "durationMs": 2.08
+    },
+    {
+      "mutantId": "M12",
+      "description": "忽略 runtimeRevision",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_STALE_RUNTIME_REVISION_ACCEPTED",
+        "PROBE_USER_VALUE_OVERWRITTEN_BY_DEFAULT:default-init",
+        "PROBE_IME_COMPOSITION_CLOBBERED"
+      ],
+      "failureReasonSummary": "PROBE_STALE_RUNTIME_REVISION_ACCEPTED",
+      "durationMs": 2.38
+    },
+    {
+      "mutantId": "M13",
+      "description": "接受过期快照",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_STALE_RUNTIME_REVISION_ACCEPTED",
+        "PROBE_USER_VALUE_OVERWRITTEN_BY_DEFAULT:default-init",
+        "PROBE_IME_COMPOSITION_CLOBBERED"
+      ],
+      "failureReasonSummary": "PROBE_STALE_RUNTIME_REVISION_ACCEPTED",
+      "durationMs": 2.43
+    },
+    {
+      "mutantId": "M14",
+      "description": "重复应用 Patch",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_DUPLICATE_PATCH_NOT_IGNORED:ROLLED_BACK_ATOMIC"
+      ],
+      "failureReasonSummary": "PROBE_DUPLICATE_PATCH_NOT_IGNORED:ROLLED_BACK_ATOMIC",
+      "durationMs": 2.36
+    },
+    {
+      "mutantId": "M15",
+      "description": "跨会话应用 Patch",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_CROSS_SESSION_PATCH_ACCEPTED:APPLIED"
+      ],
+      "failureReasonSummary": "PROBE_CROSS_SESSION_PATCH_ACCEPTED:APPLIED",
+      "durationMs": 2.63
+    },
+    {
+      "mutantId": "M16",
+      "description": "不校验 baseRevision",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_MISSING_BASE_REVISION_ACCEPTED:APPLIED"
+      ],
+      "failureReasonSummary": "PROBE_MISSING_BASE_REVISION_ACCEPTED:APPLIED",
+      "durationMs": 2.05
+    },
+    {
+      "mutantId": "M17",
+      "description": "中途失败仅应用部分操作",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_PARTIAL_PATCH_MUTATION_LEAKED_ON_FAILURE"
+      ],
+      "failureReasonSummary": "PROBE_PARTIAL_PATCH_MUTATION_LEAKED_ON_FAILURE",
+      "durationMs": 1.99
+    },
+    {
+      "mutantId": "M18",
+      "description": "忽略属性删除",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_PROP_REMOVAL_IGNORED"
+      ],
+      "failureReasonSummary": "PROBE_PROP_REMOVAL_IGNORED",
+      "durationMs": 2.15
+    },
+    {
+      "mutantId": "M19",
+      "description": "忽略文本变化",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_TEXT_CHANGE_IGNORED:TXT-V1"
+      ],
+      "failureReasonSummary": "PROBE_TEXT_CHANGE_IGNORED:TXT-V1",
+      "durationMs": 2.16
+    },
+    {
+      "mutantId": "M20",
+      "description": "忽略事件绑定变化",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_OLD_EVENT_NOT_CLEANED_IN_CONSUMER"
+      ],
+      "failureReasonSummary": "PROBE_OLD_EVENT_NOT_CLEANED_IN_CONSUMER",
+      "durationMs": 1.96
+    },
+    {
+      "mutantId": "M21",
+      "description": "changedNodeIds 为空直接跳过更新",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_REORDER_RESULT_MISMATCH:k1,k2,k3,k4",
+        "PROBE_NON_MINIMAL_LIS_MOVES:expected=1,got=0"
+      ],
+      "failureReasonSummary": "PROBE_REORDER_RESULT_MISMATCH:k1,k2,k3,k4",
+      "durationMs": 2.04
+    },
+    {
+      "mutantId": "M22",
+      "description": "流式 done 时重新挂载",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_BLOCK_COMPONENT_KEY_SWAPPED_ON_DONE",
+        "PROBE_REMOUNTED_ON_STREAM_DONE"
+      ],
+      "failureReasonSummary": "PROBE_BLOCK_COMPONENT_KEY_SWAPPED_ON_DONE",
+      "durationMs": 2.46
+    },
+    {
+      "mutantId": "M23",
+      "description": "默认值覆盖用户已修改值",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_USER_VALUE_OVERWRITTEN_BY_DEFAULT:default-init",
+        "PROBE_IME_COMPOSITION_CLOBBERED"
+      ],
+      "failureReasonSummary": "PROBE_USER_VALUE_OVERWRITTEN_BY_DEFAULT:default-init",
+      "durationMs": 2.14
+    },
+    {
+      "mutantId": "M24",
+      "description": "清空焦点",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_FOCUS_LOST_ON_KEYED_REORDER",
+        "PROBE_FOCUS_CLEARED_ON_UPDATE"
+      ],
+      "failureReasonSummary": "PROBE_FOCUS_LOST_ON_KEYED_REORDER",
+      "durationMs": 2.59
+    },
+    {
+      "mutantId": "M25",
+      "description": "清空 selection",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_SELECTION_CLEARED_ON_UPDATE"
+      ],
+      "failureReasonSummary": "PROBE_SELECTION_CLEARED_ON_UPDATE",
+      "durationMs": 2.21
+    },
+    {
+      "mutantId": "M26",
+      "description": "忽略中文 composition",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_IME_COMPOSITION_CLOBBERED"
+      ],
+      "failureReasonSummary": "PROBE_IME_COMPOSITION_CLOBBERED",
+      "durationMs": 1.96
+    },
+    {
+      "mutantId": "M27",
+      "description": "重复发送用户事件",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_DUPLICATE_USER_EVENT_DISPATCHED:count=2"
+      ],
+      "failureReasonSummary": "PROBE_DUPLICATE_USER_EVENT_DISPATCHED:count=2",
+      "durationMs": 1.94
+    },
+    {
+      "mutantId": "M28",
+      "description": "Worker 恢复重复执行已提交事件",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_WORKER_RECOVERY_REPLAYED_COMMITTED_EVENTS:1"
+      ],
+      "failureReasonSummary": "PROBE_WORKER_RECOVERY_REPLAYED_COMMITTED_EVENTS:1",
+      "durationMs": 1.95
+    },
+    {
+      "mutantId": "M29",
+      "description": "Dispose 后保留旧节点索引",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_RESIDUAL_INDEX_AFTER_DISPOSE:nodes=1,sessions=0"
+      ],
+      "failureReasonSummary": "PROBE_RESIDUAL_INDEX_AFTER_DISPOSE:nodes=1,sessions=0",
+      "durationMs": 2.19
+    },
+    {
+      "mutantId": "M30",
+      "description": "错误地把失败性能样本计为 0ms",
+      "status": "KILLED",
+      "detectedByProbes": [
+        "PROBE_FAILED_PERF_SAMPLE_COUNTED_AS_ZERO_MS:minMs=0"
+      ],
+      "failureReasonSummary": "PROBE_FAILED_PERF_SAMPLE_COUNTED_AS_ZERO_MS:minMs=0",
+      "durationMs": 2.04
+    }
+  ]
+}

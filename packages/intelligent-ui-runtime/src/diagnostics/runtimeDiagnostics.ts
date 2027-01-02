@@ -1,7 +1,7 @@
 /**
  * Phase 03 Structured Runtime Diagnostics, SourceMapping Resolution & Sensitive Info Redaction.
  *
- * Strictly distinguishes all 12 mandatory runtime error categories, maps back to Phase 02
+ * Strictly distinguishes all 13 mandatory runtime error categories, maps back to Phase 02
  * `SourceMapping` (`sourceSpan` & `openingTagSpan`), records optional fields ONLY when applicable,
  * and scrubs internal stack frames, host file paths, credentials, and raw private data.
  */
